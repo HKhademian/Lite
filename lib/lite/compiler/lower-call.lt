@@ -2381,6 +2381,12 @@ tryLowerMetaReflectCall := fn(
     if intr == intrinsics.KEY_META_FIELD_GET and e.childCount >= 1 {
         objE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
         if not sl.found { return (handled = true, exprId = lowerTypes.zeroExprForLmirType(mut mod, 2)); }
+        if tTy >= 0 and tTy < mod.types.length and mod.types[tTy].kind == .Array {
+            objK := mod.exprs[objE].kind;
+            arrRef := if objK == .LocalGet or objK == .GlobalGet or objK == .FieldGet or objK == .PtrDerefMut { objE } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, objE, mut outStmts, depth) };
+            mut icG := lmir.makeExpr(.IntConst, 2); icG.intVal = sl.slotIdx;
+            return (handled = true, exprId = lowerTypes.emitArrayElemPtrLoad(mut mod, ctx, arrRef, sl.fieldTy, lmir.pushExpr(mut mod, icG)));
+        }
         mut fg := lmir.makeExpr(.FieldGet, sl.fieldTy);
         fg.lhsId = objE;
         fg.strVal = sl.fieldName;
@@ -2393,11 +2399,22 @@ tryLowerMetaReflectCall := fn(
         dstE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, dstAst, mut outStmts, depth);
         valE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + 1], mut outStmts, depth);
         if sl.found {
-            mut fs := lmir.makeStmt(.FieldSet);
-            fs.targetId = dstE;
-            fs.strVal = sl.fieldName;
-            fs.exprId = valE;
-            mut outStmts.pushBack(fs);
+            if tTy >= 0 and tTy < mod.types.length and mod.types[tTy].kind == .Array {
+                ptrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, sl.fieldTy);
+                baseP := lmir.makeIntrinsicCall(mut mod, .ArrayDataPtrMut, ptrTy, [dstE]);
+                mut icS := lmir.makeExpr(.IntConst, 2); icS.intVal = sl.slotIdx;
+                elP := lmir.makeIntrinsicCall(mut mod, .PtrAdd, ptrTy, [baseP, lmir.pushExpr(mut mod, icS)]);
+                mut ps := lmir.makeStmt(.PtrStore);
+                ps.targetId = elP;
+                ps.exprId = valE;
+                mut outStmts.pushBack(ps);
+            } else {
+                mut fs := lmir.makeStmt(.FieldSet);
+                fs.targetId = dstE;
+                fs.strVal = sl.fieldName;
+                fs.exprId = valE;
+                mut outStmts.pushBack(fs);
+            }
         }
         return (handled = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
     }

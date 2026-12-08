@@ -3828,8 +3828,12 @@ emitRecordInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
         }
         return;
     }
+    if td.kind == .Array and td.fieldCount == 0 {
+        emitArrayInitInto(ctx, m, mut st, mut code, e, dest);
+        return;
+    }
     nArgs := if e.argCount < td.fieldCount { e.argCount } else { td.fieldCount };
-    if nArgs < td.fieldCount and sz > 0 {
+    if (nArgs < td.fieldCount or td.fieldCount == 0) and sz > 0 {
         emitPushDestAddr(mut code, dest, 0);
         emitI32Const(mut code, 0);
         emitI32Const(mut code, sz);

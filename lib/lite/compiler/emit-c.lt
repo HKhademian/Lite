@@ -194,6 +194,9 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
         mut b.append(td.name);
         mut b.append(" */\n");
     } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union or td.kind == .Option or td.kind == .Fallible {
+        if td.kind == .Array and td.elemTypeId >= 0 {
+            emitCompositeTypeDefRec(m, td.elemTypeId, mut vis, mut b);
+        }
         var fi0 := 0;
         loop fi0 < td.fieldCount {
             emitCompositeTypeDefRec(m, m.fields[td.fieldStart + fi0].typeId, mut vis, mut b);
@@ -1517,6 +1520,15 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                         fi += 1;
                     }
                     res = "((" + tyStr + "){" + inits.join(", ") + "})";
+                } else if e.argCount > 0 and td.arrayLen > 0 {
+                    mut inits: List<String> = [];
+                    var ai := 0;
+                    loop ai < e.argCount {
+                        valS := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + ai], true, false, canHoist, mut stCtx);
+                        mut inits.pushBack(valS);
+                        ai += 1;
+                    }
+                    res = "((" + tyStr + "){ ._data = { " + inits.join(", ") + " } })";
                 } else { res = "((" + tyStr + "){0})"; }
             } else { res = cZeroInitForType(m, e.typeId); }
         }

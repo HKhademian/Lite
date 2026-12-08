@@ -42,8 +42,12 @@ pub lowerDestructureDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
             mut dcG := lmir.makeExpr(.DirectCall, fldTy);
             dcG.strVal = seqGetFn; dcG.argStart = gArgs.start; dcG.argCount = gArgs.count;
             fgId = lmir.pushExpr(mut mod, dcG);
+        } else if initTd.kind == .Array {
+            fldTy = if initTd.elemTypeId >= 0 { initTd.elemTypeId } else { 6 };
+            mut icN := lmir.makeExpr(.IntConst, 2); icN.intVal = ni;
+            fgId = lowerTypes.emitArrayElemPtrLoad(mut mod, ctx, tmpRefId, fldTy, lmir.pushExpr(mut mod, icN));
         } else {
-            if d.specifier == "[" or initTd.kind == .Array {
+            if d.specifier == "[" {
                 fldName = "_" + ni.toText();
                 fInfo := lowerTypes.findFieldTypeAndIdx(mod, initTy, fldName);
                 fldTy = if fInfo.found { fInfo.typeId } else if initTd.elemTypeId >= 0 { initTd.elemTypeId } else { 6 };
@@ -142,7 +146,7 @@ pub coerceArrayInitElems := fn(mod: mut lmir.LmirModule, targetArrTy: Int, srcEx
         aei += 1;
     }
     cSp := lmir.pushChildren(mut mod, castEls);
-    mut newAi := lmir.makeExpr(.RecordInit, targetArrTy);
+    mut newAi := lmir.makeExpr(.ArrayInit, targetArrTy);
     newAi.strVal = mod.types[targetArrTy].name;
     newAi.argStart = cSp.start;
     newAi.argCount = cSp.count;
@@ -172,7 +176,7 @@ pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     }
     if expElTy < 0 { expElTy = 2; }
     ptrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, expElTy);
-    cnt := if isSrcArrInit { srcExpr.argCount } else { mod.types[srcExpr.typeId].fieldCount };
+    cnt := if isSrcArrInit { srcExpr.argCount } else { mod.types[srcExpr.typeId].arrayLen };
     if cnt <= 0 {
         nullPtr := lmir.makeIntrinsicCall(mut mod, .PtrNull, ptrTy, []);
         mut zLen := lmir.makeExpr(.IntConst, 2); zLen.intVal = 0;
@@ -203,8 +207,8 @@ pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
             srcElTy := if mod.types[srcExpr.typeId].elemTypeId >= 0 { mod.types[srcExpr.typeId].elemTypeId } else { expElTy };
             var i := 0;
             loop i < cnt {
-                mut fgA := lmir.makeExpr(.FieldGet, srcElTy); fgA.lhsId = arrRef; fgA.strVal = "_" + i.toText();
-                var ev := lmir.pushExpr(mut mod, fgA);
+                mut icA := lmir.makeExpr(.IntConst, 2); icA.intVal = i;
+                var ev := lowerTypes.emitArrayElemPtrLoad(mut mod, ctx, arrRef, srcElTy, lmir.pushExpr(mut mod, icA));
                 if expElTy >= 0 and expElTy < mod.types.length and mod.types[expElTy].kind == .Record {
                     ev = coerceArrayExprToList(mut mod, mut ctx, sess, modPath, expElTy, ev, mut outStmts, depth);
                 } else if ev >= 0 and ev < mod.exprs.length and mod.exprs[ev].typeId =!= expElTy {
@@ -217,7 +221,7 @@ pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
         }
         arrBufTy = lowerTypes.ensureArrayTypeId(mut mod, expElTy, cnt);
         cSp := lmir.pushChildren(mut mod, coercedEls);
-        mut ri := lmir.makeExpr(.RecordInit, arrBufTy); ri.strVal = mod.types[arrBufTy].name; ri.argStart = cSp.start; ri.argCount = cSp.count;
+        mut ri := lmir.makeExpr(.ArrayInit, arrBufTy); ri.strVal = mod.types[arrBufTy].name; ri.argStart = cSp.start; ri.argCount = cSp.count;
         arrBufExpr = lmir.pushExpr(mut mod, ri);
     }
     bufNm := "$lbuf_" + ctx.tmpCounter.toText();

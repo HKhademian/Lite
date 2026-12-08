@@ -508,25 +508,14 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
             mut flds: List<lmir.LmirField> = [];
             var byteOff := 0;
             maxAlign := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
-            if n > 0 and n <= 256 {
-                var fi := 0;
-                loop fi < n {
-                    byteOff = alignUp(byteOff, maxAlign);
-                    mut flds.pushBack(lmir.LmirField { name = "_" + fi.toText(), typeId = elem, byteOffset = byteOff, bitOffset = byteOff * 8 });
-                    byteOff += eTd.byteSize;
-                    fi += 1;
-                }
-            } else {
-                byteOff = eTd.byteSize * n;
-            }
-            totalBytes := alignUp(byteOff, maxAlign);
-            fSpan := lmir.pushFields(mut mod, flds);
+            elStride := alignUp(eTd.byteSize, maxAlign);
+            totalBytes := alignUp(elStride * n, maxAlign);
             return lmir.pushType(mut mod, lmir.LmirType {
                 kind = .Array, name = "[" + eTd.name + "; " + n.toText() + "]",
                 bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAlign,
                 isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
                 hasDrop = eTd.hasDrop, hasCopy = eTd.hasCopy, elemTypeId = elem, keyTypeId = -1, retTypeId = -1,
-                arrayLen = n, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+                arrayLen = n, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
                 }, "Array#" + elem.toText() + "#" + n.toText());
         }
         .Record or .Enum or .Distinct or .Interface {
@@ -1406,23 +1395,14 @@ pub ensureArrayTypeId := fn(mod: mut lmir.LmirModule, elemTy: Int, count: Int): 
     eTd := if elemTy >= 0 and elemTy < mod.types.length { mod.types[elemTy] } else { mod.types[6] };
     aln := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
     eSz := if eTd.byteSize > 0 { eTd.byteSize } else { 8 };
-    mut flds: List<lmir.LmirField> = [];
-    var byteOff := 0;
-    var fi := 0;
-    loop fi < count {
-        byteOff = alignUp(byteOff, aln);
-        mut flds.pushBack(lmir.LmirField { name = "_" + fi.toText(), typeId = elemTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
-        byteOff += eSz;
-        fi += 1;
-    }
-    totalBytes := alignUp(byteOff, aln);
-    fSpan := lmir.pushFields(mut mod, flds);
+    elStride := alignUp(eSz, aln);
+    totalBytes := alignUp(elStride * count, aln);
     aName := "[" + eTd.name + "; " + count.toText() + "]";
     lmir.pushType(mut mod, lmir.LmirType {
         kind = .Array, name = aName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = aln,
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = false, hasCopy = false, elemTypeId = elemTy, keyTypeId = -1, retTypeId = -1,
-        arrayLen = count, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+        hasDrop = eTd.hasDrop, hasCopy = eTd.hasCopy, elemTypeId = elemTy, keyTypeId = -1, retTypeId = -1,
+        arrayLen = count, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
         }, aKey)
 };
 
@@ -3698,28 +3678,15 @@ pub ensureFallibleTypeId := fn(mod: mut lmir.LmirModule, okTy: Int, errTy: Int):
 
 pub makeFixedArrayLmirType := fn(mod: mut lmir.LmirModule, elem: Int, n: Int): Int {
     eTd := mod.types[elem];
-    mut fldsA: List<lmir.LmirField> = [];
-    var byteOffA := 0;
-    var maxAlignA := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
-    if n > 0 and n <= 256 {
-        var fiA := 0;
-        loop fiA < n {
-            byteOffA = alignUp(byteOffA, maxAlignA);
-            mut fldsA.pushBack(lmir.LmirField { name = "_" + fiA.toText(), typeId = elem, byteOffset = byteOffA, bitOffset = byteOffA * 8 });
-            byteOffA += eTd.byteSize;
-            fiA += 1;
-        }
-    } else {
-        byteOffA = eTd.byteSize * n;
-    }
-    totalBytesA := alignUp(byteOffA, maxAlignA);
-    fSpanA := lmir.pushFields(mut mod, fldsA);
+    maxAlignA := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
+    elStrideA := alignUp(eTd.byteSize, maxAlignA);
+    totalBytesA := alignUp(elStrideA * n, maxAlignA);
     lmir.pushType(mut mod, lmir.LmirType {
         kind = .Array, name = "[" + eTd.name + "; " + n.toText() + "]",
         bitSize = totalBytesA * 8, byteSize = totalBytesA, byteAlign = maxAlignA,
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
         hasDrop = eTd.hasDrop, hasCopy = eTd.hasCopy, elemTypeId = elem, keyTypeId = -1, retTypeId = -1,
-        arrayLen = n, fieldStart = fSpanA.start, fieldCount = fSpanA.count, paramStart = 0, paramCount = 0
+        arrayLen = n, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
         }, "Array#" + elem.toText() + "#" + n.toText())
 };
 
@@ -6244,6 +6211,11 @@ pub zeroExprForLmirTypeDepth := fn(mod: mut lmir.LmirModule, typeId: Int, recDep
         if td.name.startsWith("$Env_") or recDepth >= 8 {
             mut z := lmir.makeExpr(.IntConst, typeId); z.intVal = 0;
             return lmir.pushExpr(mut mod, z);
+        }
+        if td.kind == .Array {
+            mut ai := lmir.makeExpr(.ArrayInit, typeId);
+            ai.strVal = td.name;
+            return lmir.pushExpr(mut mod, ai);
         }
         if td.isOverlap {
             mut ori := lmir.makeExpr(.RecordInit, typeId);

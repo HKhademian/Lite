@@ -903,12 +903,17 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                 elMlA := lvmMemLayoutForType(m, elTyA);
                 elStride := if elTyA >= 0 and elTyA < m.types.length and m.types[elTyA].byteSize > 0 { m.types[elTyA].byteSize } else { elMlA.byteSize };
                 allocSzA := if tdA.byteSize > 0 { tdA.byteSize } else if tdA.arrayLen > 0 { tdA.arrayLen * elStride } else { 8 };
+                /* Evaluate all element expressions onto the VM stack BEFORE allocating/storing into memTmpSlot1 so nested ArrayInit literals never clobber outer slots. */
+                var eiP := 0;
+                loop eiP < e.argCount {
+                    compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart + eiP]);
+                    eiP += 1;
+                }
                 mut maA := makeOp(.MemAlloc); maA.intArg = allocSzA; mut ops.pushBack(maA);
                 mut st1A := makeOp(.StoreLocal); st1A.intArg = fCtx.memTmpSlot1; mut ops.pushBack(st1A);
                 elInlineA := lvmIsInlineBytesType(fCtx, elTyA);
-                var eiA := 0;
-                loop eiA < e.argCount {
-                    compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart + eiA]);
+                var eiA := e.argCount - 1;
+                loop eiA >= 0 {
                     mut st2A := makeOp(.StoreLocal); st2A.intArg = fCtx.memTmpSlot2; mut ops.pushBack(st2A);
                     mut ld1A := makeOp(.LoadLocal); ld1A.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ld1A);
                     if eiA * elStride > 0 {
@@ -922,7 +927,7 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                     } else {
                         mut msA := makeOp(.MemStore); msA.intArg = elMlA.width; msA.intArg2 = elMlA.kindTag; mut ops.pushBack(msA);
                     }
-                    eiA += 1;
+                    eiA -= 1;
                 }
                 mut ldRetA := makeOp(.LoadLocal); ldRetA.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ldRetA);
             } else {
