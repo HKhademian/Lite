@@ -1,6 +1,6 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **In Discussion — Pillar 1 (`245f445b`) & Phase 1.25 Locked (2026-12-08); Phases 1.5–3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
+Status: **In Discussion — Pillar 1 (`245f445b`), Phase 1.25 (`b8e598c4`) & Phase 1.5 Locked (2026-12-08); Phases 1.75–3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
 
 ## Standing North Star & Repo Ground Truth (2026-12-08)
 
@@ -63,18 +63,42 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
    - **Wait-all / settled:** `sync (a, b)` / `sync tasks` / `Task.allSettled(...)` — waits for all branches, never short-circuits.
    - **Fail-fast:** `Task.tryAll(a, b)` / `Task.tryAll(tasks)` — takes `Task<T ! E>`s, immediately **drops & cancels** remaining siblings on first `Err`, returns `(A, B) ! E` / `List<T> ! E` (0 heap allocs on fixed arities).
    - **First `Ok` wins:** `Task.anyOk(tasks)` (and fixed-arity) — first `Ok(v)` wins & immediately drops/cancels the rest; returns `Err(List<E>)` only if every branch fails.
-   - **First completion wins:** `Task.race(a, b): Task<Either<A, B>>` (`.Left(a) | .Right(b)` — preserves winner identity even when `A == B`) and `Task.raceAny(tasks): Task<(index: Int, value: T)>`, immediately dropping/cancelling losers.
-   - **Deadline & cooperative helpers:** `Task.timeout(duration, task): Task<T ! TimeoutError>` (auto-cancels `task` on expiry), `Task.sleep(duration)`, `Task.yieldNow()`, `Task.nextFrame()` — all real `async fn`s driven via ambient `context` (clock / I/O driver).
+   - **First completion wins:** `Task.race(a, b): Task<Either<A, B>>` (`.Left(a) | .Right(b)` — preserves winner identity & exhaustive type narrowing even when `A == B`) and variadic `Task.raceAll(...tasks: Task<T>)` / `Task.raceAll(tasks): Task<(index: Int, value: T)>` (covering 3+-way homogeneous or enum-wrapped heterogeneous `select` with `[Task<T>; N]` stack-unboxed / 0-heap-alloc packing and zero Law 0 overload ambiguity), immediately dropping/cancelling losers.
+   - **Deadline & cooperative helpers:** `Task.timeout(duration, task): Task<T ! TimeoutError>` (auto-cancels `task` on expiry), `Task.interval(period)` (drift-free repeating `Flow<Unit>` with explicit `.Skip | .Delay | .Burst` missed-tick policy), `Task.sleep(duration)`, `Task.yieldNow()`, `Task.nextFrame()` — all real `async fn`s driven via ambient `context` (clock / I/O driver).
 3. **Uniform `context(waker)` Plumbing & Hard Ban on Leaking Global Runtime Tables:**
    - Retire all raw `PollOut` / `TaskStepFn` callback adapters in `lib/core/task.lt` & `lib/core/executor.lt`. Drivers (`Task.*`, `TaskGroup`, `SingleThreadExecutor`, and later Phase 2 `ThreadPoolExecutor`) bind the active `Waker` in ambient `context` before `task.resume(...)` so every combinator and executor operates directly on real `Task<R>`.
+   - **Opaque & non-`pub` runtime plumbing:** Keep `Waker`, `.wake()`, `WakeQueue`, `TaskId`, `ReqId`, and internal refcounted cell backing **non-`pub` / opaque** (never exposed in everyday public APIs), allowing Phase 2 to upgrade internal cells to thread-safe atomic/Biased-RC storage with zero public API breakage.
    - **Hard ban on append-only global slot tables:** Delete `wakeHubs` (`core/coro.lt`), `execSlots` (`core/executor.lt`), `cancelNodes` (`core/cancel.lt`), and `hostDrivers` (`core/host-io.lt`), replacing each with self-contained refcounted handles freed deterministically on `Drop` (with weak/generational `Waker` safety and parent-child detach on `CancelScope` `Drop`).
 4. **Structured `TaskGroup`:**
    - Dynamic fan-out defaults to structured concurrency (`TaskGroup`) — all spawned child tasks are guaranteed awaited or dropped/cancelled on scope exit. Detached background tasks require an explicit `Scope` / `Executor` handle rather than an unowned global `spawn(...)`.
 
-### Phase 1.5 — Single-Thread Coordination Across `.await` *(Bridge)*
-- Needed: `TaskGroup` + `CancelScope`, `Channel<T>` (`Sender`/`Receiver` auto-close on `Drop`, uniting with [Topic 027](./027-abstract-channel-architecture-and-variants.md)), `Broadcast<T>`, `State<T>`, `AsyncSemaphore`, `AsyncMutex<T>`.
-- Redundant: Remove fake single-thread global-table `Atomic<T>`/`AtomicInt` from Phase 1 (`var` is already atomic between `.await`s on 1 thread).
-- All Phase 1.5 code upgrades to Phase 2 multi-core **unmodified** by swapping `context(exec)`.
+---
+
+## Phase 1.5 — Single-Thread Coordination Across `sync` / `.await` (**LOCKED — Owner Accepted 2026-12-08**)
+
+All Phase 1.5 coordination primitives share one uniform architecture: **opaque refcounted shared heap cells freed deterministically on `Drop`** (fixing today's broken inline value-copy semantics on `Channel`/`Broadcast`/`State`/`Mutex` and deleting the remaining leaking global tables `semSlots`, `mutexSlots`, `atomicIntSlots`, `chanMetas`, `bcastMetas`, `stateMetas`), **non-`pub` internal `Waker` plumbing**, **mandatory cancellation-safety on `Drop`** (so `Task.race` / `Task.raceAll` act as a zero-lost-message `select`), **0 bytes binary footprint when unused**, and **zero-rewrite upgrade to Phase 2 multi-core** via `context(exec)`:
+
+1. **`CancelScope` & `CancelToken` (`core/cancel`):**
+   - Opaque shared node (no `ScopeId` / `cancelNodes` / public `onCancel(waker)`).
+   - Child `CancelScope.drop()` cascades cancellation AND detaches O(1) from its parent (zero long-lived server leaks).
+   - `token.isCancelled`, **`sync token.cancelled(): Task<Unit>`**, and ambient **`context(cancel)`** integration across `Task.sleep`, `Task.timeout`, `TaskGroup`, and I/O.
+2. **`Channel<T>` — Unified with [Topic 027](./027-abstract-channel-architecture-and-variants.md) (`core/channel`):**
+   - Split `(tx, rx)` handles (`Sender<T>` / `Receiver<T>`) backed by one opaque shared cell with live `senderCount`/`receiverCount` — auto-closing on `Drop` when the last sender or last receiver drops (returning unreceived `v` in `Err(SendError.Closed(v))`).
+   - Constructors: `Channel<T>.bounded(cap)`, `.unbounded()`, `.rendezvous()`, `.ring(cap, policy)`.
+   - Abstract `SendChannel<T>` / `RecvChannel<T>` interfaces (decoupling callers from bounded/unbounded/rendezvous/Phase 2 MPMC/Phase 3 `ProcessChannel<T>`).
+   - One unified `tx.send(v)` / `rx.recv()` API (usable in both async & sync code via `sync`, avoiding `sendSync`/`sendAsync` API splitting), alongside non-blocking `trySend`/`tryRecv` and `rx.stream(): Flow<T>`.
+3. **`Oneshot<T>`, `Broadcast<T>` & `State<T>`:**
+   - **`Oneshot<T>`:** Single-use reply/completion channel `(tx, rx) := Oneshot<T>.create();` where `rx` implements `Syncable<T ! ClosedError>` directly (`val := sync rx!`). Actors compose naturally from `Channel<Cmd>` + `Oneshot<Reply>` + loop task (no `actor` keyword).
+   - **`Broadcast<T>`:** 1-to-many hot event stream `(bus, rx) := Broadcast<T>.create(cap)` + `bus.subscribe()`; `sync rx.recv()` returns dedicated enum **`.Item(v) | .Lagged(count) | .Closed`**, unsubscribing on `Drop`.
+   - **`State<T>`:** Reactive latest-value watch cell (`get`, `set`, `Equatable`-based `setIfChanged`, `update`, non-yielding `transact`, `sub := state.subscribe()` + `sync sub.changed()`), auto-pruning dropped subscribers.
+4. **Cooperative Async Locks, Gates & Single-Flight (`core/sync`):**
+   - **`AsyncMutex<T>`** (owns `T` inside shared cell; both scoped `withLock`/`withLockAsync` AND RAII `guard := sync m.lock()`), **`AsyncRwLock<T>`** (writer-fair multi-reader / single-writer across `sync`), **`AsyncSemaphore`** (`acquire`/`tryAcquire`/`withPermit` + `Drop` `Permit`). *(Plain `Mutex<T>` / `RwLock<T>` / `Semaphore` remain reserved for Phase 2's non-suspending 4-byte futex locks.)*
+   - **`AsyncEvent` & `Notify`** (~30 LOC lightweight payload-free readiness gate & 1/all wake signal), **`AsyncOnce<T>`** (lightweight single-flight async lazy init — runs in Caller #1's task frame with 0 extra spawn, retries on `Err`/cancellation), and **`AsyncBarrier`** (0-footprint when unused).
+5. **`Flow<T>` Async Stream Combinators (`core/flow`):**
+   - Pure-Lite `merge`, `buffer`, `debounce`, `throttle`, and `takeUntil` composing seamlessly with `Channel.stream()`, `Broadcast`, and `Task.interval`.
+6. **Low-Level Intrinsics — 0 New Magic + Minimal `lib/lite/intrinsic/atomic.lt`:**
+   - Every primitive above (`CancelScope`, `TaskGroup`, `Channel`, `Oneshot`, `Broadcast`, `State`, `AsyncMutex`/`AsyncRwLock`/`AsyncSemaphore`/`AsyncEvent`/`Notify`/`AsyncOnce`/`AsyncBarrier`, `Flow` combinators) is **100% pure Lite** with **0 new compiler intrinsics** and **0 new syntax sugar**.
+   - Replace today's broken global-table `AtomicInt` and value-copy `Atomic<T>` in `lib/core/sync.lt` with **real inline, move-only `Atomic<T>`** (for 1/2/4/8-byte scalars, pointers, and fieldless enums — zero hidden lock fallback) built on a minimal Layer 0 **`lib/lite/intrinsic/atomic.lt`** (`#intrinsic(.Op.AtomicLoad|Store|Swap|Cas|FetchAdd|FetchAnd|FetchOr|Fence)`, matching `lib/lite/intrinsic/mem.lt`). Lowers to plain non-atomic memory ops (`0%` tax) on single-threaded builds and real C11 `<stdatomic.h>` / WASM `memory.atomic.*` in Phase 2.
 
 ### Phase 1.75 — Scoped Lock-Free Data Parallelism *(Bridge — 0 Locks, 0 `Arc`!)*
 - Target workloads: voxel/terrain chunk generation, image tiles, AST compilation, batch analytics.
