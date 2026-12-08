@@ -63,6 +63,35 @@ pub UnsignedInt64.BIT_SIZE: Int := 64;
 /** Bit width of target pointer-sized unsigned integer (`TARGET_PTR_BITS`). */
 pub UnsignedIntPtrSize.BIT_SIZE: Int := prim.TARGET_PTR_BITS;
 
+/** Minimum value of `UnsignedInt1` (`0`). */
+pub UnsignedInt1.MIN: UnsignedInt1 := 0;
+/** Maximum value of `UnsignedInt1` (`1`). */
+pub UnsignedInt1.MAX: UnsignedInt1 := 1;
+/** Minimum value of `UnsignedInt2` (`0`). */
+pub UnsignedInt2.MIN: UnsignedInt2 := 0;
+/** Maximum value of `UnsignedInt2` (`3`). */
+pub UnsignedInt2.MAX: UnsignedInt2 := 3;
+/** Minimum value of `UnsignedInt4` (`0`). */
+pub UnsignedInt4.MIN: UnsignedInt4 := 0;
+/** Maximum value of `UnsignedInt4` (`15`). */
+pub UnsignedInt4.MAX: UnsignedInt4 := 15;
+/** Minimum value of `UnsignedInt8` (`0`). */
+pub UnsignedInt8.MIN: UnsignedInt8 := 0;
+/** Maximum value of `UnsignedInt8` (`255`). */
+pub UnsignedInt8.MAX: UnsignedInt8 := 255;
+/** Minimum value of `UnsignedInt16` (`0`). */
+pub UnsignedInt16.MIN: UnsignedInt16 := 0;
+/** Maximum value of `UnsignedInt16` (`65535`). */
+pub UnsignedInt16.MAX: UnsignedInt16 := 65535;
+/** Minimum value of `UnsignedInt32` (`0`). */
+pub UnsignedInt32.MIN: UnsignedInt32 := 0;
+/** Maximum value of `UnsignedInt32` (`4294967295`). */
+pub UnsignedInt32.MAX: UnsignedInt32 := 4294967295;
+/** Minimum value of `UnsignedInt64` (`0`). */
+pub UnsignedInt64.MIN: UnsignedInt64 := 0;
+/** Maximum value of `UnsignedInt64` (`18446744073709551615`). */
+pub UnsignedInt64.MAX: UnsignedInt64 := 18446744073709551615;
+
 /** Shared compile-time minimum value across all unsigned integer widths (`0`). */
 pub UnsignedInteger.MIN: Self := comptime {
     cast<Self>(0)

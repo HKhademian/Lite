@@ -82,6 +82,35 @@ pub SignedInt64.BIT_SIZE: Int := 64;
 /** Bit width of target pointer-sized signed integer (`TARGET_PTR_BITS`). */
 pub SignedIntPtrSize.BIT_SIZE: Int := prim.TARGET_PTR_BITS;
 
+/** Minimum value of `SignedInt1` (`-1`). */
+pub SignedInt1.MIN: SignedInt1 := -1;
+/** Maximum value of `SignedInt1` (`0`). */
+pub SignedInt1.MAX: SignedInt1 := 0;
+/** Minimum value of `SignedInt2` (`-2`). */
+pub SignedInt2.MIN: SignedInt2 := -2;
+/** Maximum value of `SignedInt2` (`1`). */
+pub SignedInt2.MAX: SignedInt2 := 1;
+/** Minimum value of `SignedInt4` (`-8`). */
+pub SignedInt4.MIN: SignedInt4 := -8;
+/** Maximum value of `SignedInt4` (`7`). */
+pub SignedInt4.MAX: SignedInt4 := 7;
+/** Minimum value of `SignedInt8` (`-128`). */
+pub SignedInt8.MIN: SignedInt8 := -128;
+/** Maximum value of `SignedInt8` (`127`). */
+pub SignedInt8.MAX: SignedInt8 := 127;
+/** Minimum value of `SignedInt16` (`-32768`). */
+pub SignedInt16.MIN: SignedInt16 := -32768;
+/** Maximum value of `SignedInt16` (`32767`). */
+pub SignedInt16.MAX: SignedInt16 := 32767;
+/** Minimum value of `SignedInt32` (`-2147483648`). */
+pub SignedInt32.MIN: SignedInt32 := -2147483648;
+/** Maximum value of `SignedInt32` (`2147483647`). */
+pub SignedInt32.MAX: SignedInt32 := 2147483647;
+/** Minimum value of `SignedInt64` (`-9223372036854775808`). */
+pub SignedInt64.MIN: SignedInt64 := -9223372036854775808;
+/** Maximum value of `SignedInt64` (`9223372036854775807`). */
+pub SignedInt64.MAX: SignedInt64 := 9223372036854775807;
+
 /** Shared compile-time maximum value across all signed integer widths (`2^(BIT_SIZE - 1) - 1`). */
 pub SignedInteger.MAX: Self := comptime {
     var acc: SignedInt64 = 0;

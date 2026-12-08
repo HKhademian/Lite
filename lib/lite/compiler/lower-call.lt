@@ -1584,6 +1584,9 @@ tryLowerCoreMethodFastPaths := fn(
             }
         }
         if enTy < 0 { enTy = lowerTypes.resolveTypeExprToLmir(mut mod, mut ctx, sess, m, modPath, calleeNode.lhsId); }
+        if enTy >= 0 and enTy < mod.types.length and lowerTypes.isTypeSingletonLmirTy(mod, enTy) {
+            enTy = mod.types[enTy].elemTypeId;
+        }
         if enTy >= 0 and enTy < mod.types.length and mod.types[enTy].kind == .Enum {
             return (handled = true, exprId = lowerTypes.lowerEnumFromValue(mut mod, mut ctx, enTy, argIds[0], mut outStmts, depth));
         }

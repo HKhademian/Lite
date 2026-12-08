@@ -214,7 +214,7 @@ Parser.looksLikeGenericExprArgs := fn(p: Self, openIdx: Int): Bool {
                 if after.isSym("(") or after.isSym("{") or after.isSym(".") or
                     after.isSym("[") or after.isSym("::") or after.isSym(")") or
                     after.isSym(",") or after.isSym(";") or after.isSym("]") or
-                    after.isSym("}") or after.isName("as") {
+                    after.isSym("}") or after.isSym("#") or after.isName("as") {
                     return true;
                 }
                 return false;

@@ -58,6 +58,14 @@ pub impl Panic as Debug {
     toDebug := fn(self: Self): String { "Panic(" + self.message.toDebug() + ")" };
 };
 
+pub impl Error as ToError {
+    toError := fn(self: Self): Error { self };
+};
+
+pub impl Panic as ToError {
+    toError := fn(self: Self): Error { Error.new("Panic", self.message) };
+};
+
 { RawString } := import "lite/intrinsic/containers";
 intrCtrl := import "lite/intrinsic/control";
 intrErr := import "lite/intrinsic/error";

@@ -30,6 +30,20 @@ pub Option<T>.unwrapOr := fn(opt: Self, fallback: T): T {
     }
 };
 
+/** Returns the wrapped value when `.Some(v)`, or panics when `.None`. */
+pub Option<T>.unwrap := fn(opt: Self): T {
+    match opt {
+        Option<T>.None {
+            diag.fail("Option", "called unwrap on .None");
+        }
+        Option<T>.Some(v) {
+            return v;
+        }
+    }
+    var fallback: T;
+    fallback
+};
+
 /** Returns the wrapped value when `.Some(v)`, or exits with `message` when `.None`. */
 pub Option<T>.expect := fn(opt: Self, message: String): T {
     match opt {

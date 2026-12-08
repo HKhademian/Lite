@@ -56,6 +56,9 @@ pub idKey := fn(tok: id.IntrinsicId): String {
 /* --- Direct canonical keys referenced by compiler passes (all derived from `id.IntrinsicId`) --- */
 pub KEY_ROOT: String := idKey(id.IntrinsicId.Root);
 pub KEY_TYPE_RAW_PTR: String := idKey(id.IntrinsicId.Type.RawPtr);
+pub KEY_TYPE_CORO: String := idKey(id.IntrinsicId.Type.Coro);
+pub KEY_TYPE_META_TYPE: String := idKey(id.IntrinsicId.Type.MetaType);
+pub KEY_IMPL_CORO_DROP: String := idKey(id.IntrinsicId.Impl.CoroDrop);
 pub KEY_ATTR_CONTRACT: String := idKey(id.IntrinsicId.Attr.Contract);
 pub KEY_ATTR_REPEATABLE: String := idKey(id.IntrinsicId.Attr.Repeatable);
 pub KEY_ATTR_INTRINSIC: String := idKey(id.IntrinsicId.Attr.Intrinsic);
@@ -64,7 +67,22 @@ pub KEY_ATTR_INLINE: String := idKey(id.IntrinsicId.Attr.Inline);
 pub KEY_LIFECYCLE_INIT: String := idKey(id.IntrinsicId.Lifecycle.Init);
 pub KEY_LIFECYCLE_MOVE: String := idKey(id.IntrinsicId.Lifecycle.Move);
 pub KEY_LIFECYCLE_COPY: String := idKey(id.IntrinsicId.Lifecycle.Copy);
+pub KEY_LIFECYCLE_COPY_FN: String := idKey(id.IntrinsicId.Lifecycle.CopyFn);
 pub KEY_LIFECYCLE_DROP: String := idKey(id.IntrinsicId.Lifecycle.Drop);
+pub KEY_LIFECYCLE_DROP_FN: String := idKey(id.IntrinsicId.Lifecycle.DropFn);
+pub KEY_META_TYPE_BIT_SIZE: String := idKey(id.IntrinsicId.Meta.TypeBitSize);
+pub KEY_META_TYPE_BYTE_SIZE: String := idKey(id.IntrinsicId.Meta.TypeByteSize);
+pub KEY_META_TYPE_BYTE_ALIGN: String := idKey(id.IntrinsicId.Meta.TypeByteAlign);
+pub KEY_META_TYPE_NAME: String := idKey(id.IntrinsicId.Meta.TypeName);
+pub KEY_META_ENUM_NAME: String := idKey(id.IntrinsicId.Meta.EnumName);
+pub KEY_META_ENUM_VALUE: String := idKey(id.IntrinsicId.Meta.EnumValue);
+pub KEY_META_ENUM_VALUE_TYPE: String := idKey(id.IntrinsicId.Meta.EnumValueType);
+pub KEY_META_ENUM_FROM: String := idKey(id.IntrinsicId.Meta.EnumFrom);
+pub KEY_META_ENUM_VARIANT_COUNT: String := idKey(id.IntrinsicId.Meta.EnumVariantCount);
+pub KEY_META_RECORD_FIELD_COUNT: String := idKey(id.IntrinsicId.Meta.RecordFieldCount);
+pub KEY_META_TUPLE_LENGTH: String := idKey(id.IntrinsicId.Meta.TupleLength);
+pub KEY_META_UNION_VARIANT_COUNT: String := idKey(id.IntrinsicId.Meta.UnionVariantCount);
+pub KEY_META_ARRAY_LENGTH: String := idKey(id.IntrinsicId.Meta.ArrayLength);
 pub KEY_META_FIELD_OF: String := idKey(id.IntrinsicId.Meta.FieldOf);
 pub KEY_META_FIELD_TYPE: String := idKey(id.IntrinsicId.Meta.FieldType);
 pub KEY_META_FIELD_OFFSET: String := idKey(id.IntrinsicId.Meta.FieldOffset);
@@ -100,10 +118,26 @@ pub KEY_SUGAR_INDEX_MODIFY: String := idKey(id.IntrinsicId.Sugar.IndexModify);
 pub KEY_SUGAR_ARRAY_TYPE: String := idKey(id.IntrinsicId.Sugar.ArrayType);
 pub KEY_SUGAR_SLICE_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceType);
 pub KEY_SUGAR_OPTION_TYPE: String := idKey(id.IntrinsicId.Sugar.OptionType);
+pub KEY_SUGAR_OPTION_RAW: String := idKey(id.IntrinsicId.Sugar.OptionRaw);
+pub KEY_SUGAR_OPTION_RAW_SOME_FN: String := idKey(id.IntrinsicId.Sugar.OptionRawSomeFn);
+pub KEY_SUGAR_OPTION_RAW_NONE_FN: String := idKey(id.IntrinsicId.Sugar.OptionRawNoneFn);
+pub KEY_SUGAR_OPTION_RAW_IS_SOME_FN: String := idKey(id.IntrinsicId.Sugar.OptionRawIsSomeFn);
+pub KEY_SUGAR_OPTION_RAW_UNWRAP_FN: String := idKey(id.IntrinsicId.Sugar.OptionRawUnwrapFn);
 pub KEY_SUGAR_RESULT_TYPE: String := idKey(id.IntrinsicId.Sugar.ResultType);
+pub KEY_SUGAR_RESULT_RAW: String := idKey(id.IntrinsicId.Sugar.ResultRaw);
+pub KEY_SUGAR_RESULT_RAW_OK_FN: String := idKey(id.IntrinsicId.Sugar.ResultRawOkFn);
+pub KEY_SUGAR_RESULT_RAW_ERR_FN: String := idKey(id.IntrinsicId.Sugar.ResultRawErrFn);
+pub KEY_SUGAR_RESULT_RAW_IS_OK_FN: String := idKey(id.IntrinsicId.Sugar.ResultRawIsOkFn);
+pub KEY_SUGAR_RESULT_RAW_UNWRAP_OK_FN: String := idKey(id.IntrinsicId.Sugar.ResultRawUnwrapOkFn);
+pub KEY_SUGAR_RESULT_RAW_UNWRAP_ERR_FN: String := idKey(id.IntrinsicId.Sugar.ResultRawUnwrapErrFn);
+pub KEY_SUGAR_PANIC_TYPE: String := idKey(id.IntrinsicId.Sugar.PanicType);
+pub KEY_SUGAR_PANIC_FROM_MSG_FN: String := idKey(id.IntrinsicId.Sugar.PanicFromMsgFn);
 pub KEY_SUGAR_GEN_TYPE: String := idKey(id.IntrinsicId.Sugar.GenType);
 pub KEY_SUGAR_TASK_TYPE: String := idKey(id.IntrinsicId.Sugar.TaskType);
 pub KEY_SUGAR_RESUMABLE: String := idKey(id.IntrinsicId.Sugar.Resumable);
+pub KEY_SUGAR_RESUMABLE_FN: String := idKey(id.IntrinsicId.Sugar.ResumableFn);
+pub KEY_SUGAR_RAW_RESUMABLE: String := idKey(id.IntrinsicId.Sugar.RawResumable);
+pub KEY_SUGAR_RAW_RESUMABLE_FN: String := idKey(id.IntrinsicId.Sugar.RawResumableFn);
 pub KEY_LIT_FROM_RAW_BOOL: String := idKey(id.IntrinsicId.Lit.FromRawBool);
 pub KEY_LIT_FROM_RAW_INT: String := idKey(id.IntrinsicId.Lit.FromRawInt);
 pub KEY_LIT_FROM_RAW_FLOAT: String := idKey(id.IntrinsicId.Lit.FromRawFloat);
@@ -133,9 +167,12 @@ pub KEY_SUGAR_ITERATOR: String := idKey(id.IntrinsicId.Sugar.Iterator);
 pub KEY_SUGAR_ITERABLE: String := idKey(id.IntrinsicId.Sugar.Iterable);
 pub KEY_SUGAR_RAW_ITERATOR: String := idKey(id.IntrinsicId.Sugar.RawIterator);
 pub KEY_SUGAR_AWAITABLE: String := idKey(id.IntrinsicId.Sugar.Awaitable);
+pub KEY_SUGAR_AWAITABLE_FN: String := idKey(id.IntrinsicId.Sugar.AwaitableFn);
 pub KEY_SUGAR_YIELDABLE: String := idKey(id.IntrinsicId.Sugar.Yieldable);
+pub KEY_SUGAR_YIELDABLE_FN: String := idKey(id.IntrinsicId.Sugar.YieldableFn);
 pub KEY_SUGAR_FORMATTABLE: String := idKey(id.IntrinsicId.Sugar.Formattable);
 pub KEY_SUGAR_TO_ERROR: String := idKey(id.IntrinsicId.Sugar.ToError);
+pub KEY_SUGAR_TO_ERROR_FN: String := idKey(id.IntrinsicId.Sugar.ToErrorFn);
 
 addCoreAndOpKeys := fn(out: mut Set<String>): Unit {
     toks: List<id.IntrinsicId> = [
@@ -285,6 +322,8 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Meta.TypeName,
         id.IntrinsicId.Meta.EnumName,
         id.IntrinsicId.Meta.EnumValue,
+        id.IntrinsicId.Meta.EnumValueType,
+        id.IntrinsicId.Meta.EnumFrom,
         id.IntrinsicId.Meta.EnumVariantCount,
         id.IntrinsicId.Meta.RecordFieldCount,
         id.IntrinsicId.Meta.TupleLength,
@@ -335,15 +374,33 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Sugar.RawIterator,
         id.IntrinsicId.Sugar.Iterable,
         id.IntrinsicId.Sugar.Resumable,
+        id.IntrinsicId.Sugar.ResumableFn,
         id.IntrinsicId.Sugar.RawResumable,
+        id.IntrinsicId.Sugar.RawResumableFn,
         id.IntrinsicId.Sugar.Awaitable,
+        id.IntrinsicId.Sugar.AwaitableFn,
         id.IntrinsicId.Sugar.Yieldable,
+        id.IntrinsicId.Sugar.YieldableFn,
         id.IntrinsicId.Sugar.Formattable,
         id.IntrinsicId.Sugar.ToError,
+        id.IntrinsicId.Sugar.ToErrorFn,
         id.IntrinsicId.Sugar.ArrayType,
         id.IntrinsicId.Sugar.SliceType,
         id.IntrinsicId.Sugar.OptionType,
+        id.IntrinsicId.Sugar.OptionRaw,
+        id.IntrinsicId.Sugar.OptionRawSomeFn,
+        id.IntrinsicId.Sugar.OptionRawNoneFn,
+        id.IntrinsicId.Sugar.OptionRawIsSomeFn,
+        id.IntrinsicId.Sugar.OptionRawUnwrapFn,
         id.IntrinsicId.Sugar.ResultType,
+        id.IntrinsicId.Sugar.ResultRaw,
+        id.IntrinsicId.Sugar.ResultRawOkFn,
+        id.IntrinsicId.Sugar.ResultRawErrFn,
+        id.IntrinsicId.Sugar.ResultRawIsOkFn,
+        id.IntrinsicId.Sugar.ResultRawUnwrapOkFn,
+        id.IntrinsicId.Sugar.ResultRawUnwrapErrFn,
+        id.IntrinsicId.Sugar.PanicType,
+        id.IntrinsicId.Sugar.PanicFromMsgFn,
         id.IntrinsicId.Sugar.GenType,
         id.IntrinsicId.Sugar.TaskType,
         id.IntrinsicId.Lit.FromRawBool,
@@ -449,6 +506,7 @@ buildDefaultableKeys := fn(): Set<String> {
         id.IntrinsicId.Sugar.SliceType,
         id.IntrinsicId.Sugar.OptionType,
         id.IntrinsicId.Sugar.ResultType,
+        id.IntrinsicId.Sugar.PanicType,
         id.IntrinsicId.Sugar.GenType,
         id.IntrinsicId.Sugar.TaskType
     ];

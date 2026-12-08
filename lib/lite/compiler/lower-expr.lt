@@ -3736,6 +3736,13 @@ lowerNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         if refFnNm =!= "" and (mod.fnIdxByName.has(refFnNm) or ctx.fnRetTypes.has(refFnNm)) {
             return emitFnValueRef(mut mod, mut ctx, sess, refFnNm);
         }
+        valTyN := if ctx.curTypeParamMap.has(e.text) { ctx.curTypeParamMap[e.text] } else { lowerTypes.resolveTypeInMod(ctx, mod, modPath, e.text) };
+        if valTyN >= 0 and valTyN < mod.types.length {
+            singTyN := lowerTypes.ensureTypeSingletonLmirType(mut mod, mut ctx, valTyN);
+            mut riSing := lmir.makeExpr(.RecordInit, singTyN);
+            riSing.strVal = mod.types[singTyN].name;
+            return lmir.pushExpr(mut mod, riSing);
+        }
     }
     mut ge := lmir.makeExpr(.GlobalGet, gTy);
     ge.strVal = gName;
@@ -4184,6 +4191,18 @@ tryLowerMetaTypeProp := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
             rArgM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[lhsNode.childStart]);
             tId = lowerTypes.ensureMapFieldsLmirType(mut mod, mut ctx, sess, m, modPath, rArgM, m.childIds[lhsNode.childStart + 1]);
         }
+        if gBase.kind == .Name and gBase.text == "Type" and lhsNode.childCount == 1 {
+            innerAst := m.childIds[lhsNode.childStart];
+            innerTn := m.types[innerAst];
+            if innerTn.kind == .Generic and innerTn.targetId >= 0 and m.types[innerTn.targetId].name == "RawPtr" and (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") {
+                valP := if e.text == "bitSize" { ctx.target.ptrBits } else { ctx.target.ptrBits / 8 };
+                mut szP := lmir.makeExpr(if e.text == "byteAlign" { .AlignOf } else { .SizeOf }, 2);
+                szP.strVal = "RawPtr." + e.text;
+                szP.intVal = valP;
+                return lmir.pushExpr(mut mod, szP);
+            }
+            tId = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, innerAst);
+        }
         if tId < 0 and gBase.kind == .Name and gBase.text == "RawPtr" and (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") {
             val := if e.text == "bitSize" { ctx.target.ptrBits } else { ctx.target.ptrBits / 8 };
             mut sz := lmir.makeExpr(if e.text == "byteAlign" { .AlignOf } else { .SizeOf }, 2);
@@ -4602,7 +4621,7 @@ tryLowerModOrEnumField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
 };
 
 tryLowerTypeExprField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, lhsNode: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
-    if lhsNode.kind =!= .Field and not (lhsNode.kind == .Cast and lhsNode.op == "generic") and not (lhsNode.kind == .Name and lhsNode.text == "Self") {
+    if lhsNode.kind =!= .Field and not (lhsNode.kind == .Cast and lhsNode.op == "generic") and not (lhsNode.kind == .Name and (lhsNode.text == "Self" or ctx.curTypeParamMap.has(lhsNode.text))) {
         return -1;
     }
     if lhsNode.kind == .Field and lhsNode.lhsId >= 0 and m.exprs[lhsNode.lhsId].kind == .Name {
