@@ -1,55 +1,91 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **In Discussion — Pillar 1 Locked & Reported (2026-12-08); Pillars 2–5 Open / In Discussion (NOT locked)**.
+Status: **In Discussion — Pillar 1 Locked & Reported (`245f445b`); Phases 0–3 Working Draft & Notes (NOT locked)**.
 
-## Repo Ground Truth Baseline (2026-12-08)
+## Standing North Star & Repo Ground Truth (2026-12-08)
 
-- Today's `lib/core/sync.lt`, `lib/core/channel.lt`, `lib/core/cancel.lt`, and `lib/core/state.lt` are strictly single-threaded and store state in **unsynchronized module-global `List<Slot>` tables** (`semSlots`, `chanMetas`, `cancelNodes`) that also never reclaim freed slots — an immediate data race + leak under OS threads.
-- CoW containers (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) use non-atomic `rc` refcounts (`lib/type/list.lt:39-40`).
-- `lib/core/process.lt` only supports blocking one-shot `run` / `runBytes` / `runStreams` (no live `ChildProcess`, streaming pipes, `waitAsync`, or typed IPC).
-- No hardware atomic intrinsics (`<stdatomic.h>` / WASM atomics) or `Sendable` / `Shareable` / `Arc<T>` contracts exist yet.
+- **North Star (Owner Mandate):** Never degrade Lite's **95% (Phase 0 sync) + 4.9% (Phase 1/1.5 coro)** user experience for the **0.1%** (multi-threading / atomics / locks / IPC). Forcing `NoLock` policy boilerplate onto core types (`List`/`Map`/`String`) is **strictly forbidden**; normal internals stay single-threaded in mind with `0%` cost on single-threaded programs.
+- **Repo Baseline:**
+  - Today's `lib/core/{sync,channel,cancel,state}.lt` are strictly single-threaded and store state in unsynchronized, non-reclaiming module-global `List<Slot>` tables (`semSlots`, `chanMetas`, `cancelNodes`).
+  - CoW containers (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) use non-atomic `rc` refcounts (`lib/type/list.lt:39-40`).
+  - `lib/core/sync.lt` ships fake single-thread global-table `Atomic<T>` / `AtomicInt` (redundant in Phase 1).
+  - `lib/core/host-io.lt` already implements the Submit/Park + `Drop` cancellation protocol (ready for browser JS `Promise` / `AbortController` glue without Asyncify).
+  - `lib/core/process.lt` only supports blocking one-shot `run` / `runBytes` / `runStreams` (writing temp files to disk).
 
 ---
 
 ## Pillar 1 — Thread-Crossing Memory Safety, Biased Sign-Bit RC & Thread-Local Internals (**LOCKED — Owner Accepted 2026-12-08**)
 
-### Core Guiding Principle
-> **Normal internals stay single-threaded in mind.** Single-threaded code (even inside a multi-threaded process!) pays **zero atomic instruction cost** on thread-local values; crossing a thread boundary automatically transitions shared values to thread-safe atomic ownership, and single-threaded builds (`--threads=off` / default WASM) compile away multi-thread branches completely (`0%` overhead).
+### 1.1 Lean 4 Biased Sign-Bit Reference Counting (`rc: Int`) for CoW Containers
+Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 64-bit `rc: Int`:
+- **`rc > 0` (`+1, +2, ...`) — Thread-Local (Non-Atomic Fast Path):** Plain `rc += 1` / `rc -= 1` — **0 atomic instructions** for all thread-local allocations, even inside a 64-core multi-threaded program.
+- **`rc < 0` (`-1, -2, ...`) — Multi-Threaded Atomic-Shared:** `__atomic_fetch_sub(rc, 1, __ATOMIC_RELAXED)` on retain, `__atomic_fetch_add(rc, 1, __ATOMIC_ACQ_REL) == -1` on release. CoW mutation (`ensureUnique`) sees `rc != 1`, allocates a fresh `+1` thread-local buffer, and atomically releases the old shared buffer.
+- **`rc == 0` — Static Immortal (`.rodata` literals):** Skipped on both retain and release.
+- **Boundary Transition (`markShared`):** Unique move (`rc == 1`) stays `+1` (O(1) zero-copy transfer). Shared (`rc > 1` or entering `Arc<T>`) flips `rc = -rc` once on the sender before Release fence, enabling zero-copy, race-free `Arc<Config>` field reads across worker threads.
+- **Automatic Whole-Program Elision (Zero Flag Friction — Under Phase 2 Detail Check):** When no multi-thread spawn primitive is reachable in the program (or `--threads=off`), the `rc < 0` branch compiles away completely (`0%` overhead).
 
-### 1.1 Lean 4 Biased Sign-Bit Reference Counting (`rc: Int`) for CoW Containers (`String`, `List<T>`, `Map<K, V>`, `Set<T>`)
-Every CoW header already carries a signed 64-bit `rc: Int`:
-- **`rc > 0` (`+1, +2, ...`) — Thread-Local (Non-Atomic Fast Path):**
-  - `retain`: plain non-atomic `rc += 1`.
-  - `release`: plain non-atomic `rc -= 1`; frees buffer if `0`.
-  - **0 atomic instructions** for all thread-local allocations, even inside a 64-core multi-threaded program!
-- **`rc < 0` (`-1, -2, ...`) — Multi-Threaded Atomic-Shared:**
-  - `retain`: `__atomic_fetch_sub(rc, 1, __ATOMIC_RELAXED)`.
-  - `release`: `__atomic_fetch_add(rc, 1, __ATOMIC_ACQ_REL) == -1` → frees buffer.
-  - Once flipped negative, `rc` never returns positive; CoW mutation (`ensureUnique`) sees `rc != 1`, allocates a **brand-new thread-local buffer (`rc = +1`)**, and atomically releases the old shared buffer!
-- **`rc == 0` — Static Immortal (`.rodata` string literals):** Skipped on both retain and release.
-- **Boundary Transition (`markShared`):**
-  - When a value crosses a thread boundary (`Thread.spawn`, `Channel.send`, `Arc.create`):
-    - **Unique move (`rc == 1`):** O(1) zero-copy ownership transfer — stays `rc = +1` (non-atomic on the receiving thread!).
-    - **Shared (`rc > 1` or entering `Arc<T>`):** Sender thread (still the sole thread able to see positive `rc`s!) recursively flips `rc = -rc` once (skipping subtrees already `< 0` in O(1)) before the Release fence publishes the value — enabling **zero-copy, race-free reads** of `String`/`List`/`Map`/`Set` fields out of `Arc<Config>` across arbitrary worker threads!
-- **Single-Threaded Build Elision (`--threads=off` / default WASM):** The `if (rc < 0)` branch compiles away completely (**`0%` runtime & size overhead**).
+### 1.2 Structurally Auto-Derived `Sendable` + `Shareable` & `Rc<T>` vs. `Arc<T>`
+- **`Sendable`:** Safe to transfer ownership across threads; **`Shareable`:** safe for concurrent read-only access across threads.
+- Structurally auto-derived (zero boilerplate on ordinary user records); `Rc<T>` and raw non-owning views/pointers are neither `Sendable` nor `Shareable`; `Arc<T>` requires `T: Sendable + Shareable`; `Mutex<T>`/`RwLock<T>` require `T: Sendable`; exclusive `mut` extends across parallel scopes (except disjoint `mut slice.splitAt(mid)`).
 
-### 1.2 Compile-Time `Sendable` + `Shareable` Contracts & `Rc<T>` vs. `Arc<T>`
-- **`Sendable`:** Safe to transfer ownership across thread boundaries.
-- **`Shareable`:** Safe for multiple threads to hold concurrent read-only access (prevents smuggling unsynchronized interior-mutable handles into `Arc<T>` or scoped parallel read-borrows!).
-- **Structurally auto-derived by the compiler** (matching `Copy`/`Move` — ordinary user records require zero boilerplate `impl`s; only low-level `#extern` / `RawPtr` / `Rc` / `Arc` / `Mutex` stdlib wrappers declare explicit conformance):
-  - Scalars, pure value records of `Sendable`/`Shareable` fields, `String`, `List<T>`, `Map<K, V>`, `Set<T>` (when elements satisfy the bound), `Arc<T>` (requires `T: Sendable + Shareable`), `Mutex<T>`/`RwLock<T>` (requires `T: Sendable`), `Atomic<T>`, and thread-safe `Channel` endpoints satisfy `Sendable` + `Shareable`.
-  - Single-threaded `Rc<T>` and raw non-owning views/pointers are **neither `Sendable` nor `Shareable`** (compile error if moved into `Thread.spawn` or `Channel.send`).
-- **Exclusive `mut` across threads:** Extends Lite's existing single-active-`mut`-grant rule across parallel scopes — two threads can never hold `mut` to the same location (except disjoint `mut slice.splitAt(mid)` in scoped data parallelism).
-
-### 1.3 Thread-Local Ambient `context` & Eliminating Global Slot Tables
-- **Thread-local `context` stack:** Each OS thread owns its own ambient `context` stack (`defaultAlloc`, `defaultOut`, `defaultExec`, etc.) — **zero locking** to read ambient `context` inside normal functions.
-- **Self-contained handle ownership:** Replace today's leaking, unsynchronized global `List<Slot>` tables (`semSlots`, `mutexSlots`, `atomicSlots`, `chanMetas`, `cancelNodes`) with self-contained refcounted/`Arc`-backed heap handles freed deterministically on `Drop` (works identically in single-threaded and multi-threaded worlds with zero global table contention or slot leaks!).
+### 1.3 Thread-Local Ambient `context` & Self-Contained Handles
+- Each OS thread owns its own lock-free ambient `context` stack (`defaultAlloc`, `defaultOut`, `defaultExec`, etc.).
+- Replace leaking global `List<Slot>` tables (`semSlots`, `mutexSlots`, `atomicSlots`, `chanMetas`, `cancelNodes`) with self-contained refcounted/`Arc`-backed heap handles freed deterministically on `Drop`.
 
 ---
 
-## Remaining Pillars (In Discussion — NOT Locked Yet)
+## Working Exploration Notes: Progressive UX Ladder (`Phase 0 → Phase 3` + Phase 4 GPU Horizon — **DRAFT, NOT LOCKED**)
 
-- **Pillar 2 (Active Exploration):** Hardware `Atomic<T>` (`Ordering`: `Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`) + `atomicWait`/`atomicNotifyOne`/`atomicNotifyAll` (futex/WASM wait), pure-Lite locks (`Mutex`/`RwLock`/`Semaphore`/`CondVar`/`Barrier`/`Latch`/`OnceLock`/`SpinLock`), sync vs. `Async*` lock separation + `Coro` `Waker` integration, and panic poisoning policy (`P3` non-poisoning default + 1-bit `isPoisoned`/`lockChecked()`).
-- **Pillar 3 (Queued):** OS `Thread.spawn`, structured `ThreadScope` / `parallelScope` + lock-free `mut slice.splitAt(mid)` data parallelism, multi-core work-stealing `ThreadPoolExecutor` (`context(exec)`), `spawnBlocking`, and Web Workers / WASM threads.
-- **Pillar 4 (Queued — unites with [Topic 027](./027-abstract-channel-architecture-and-variants.md)):** Cross-thread & sync↔async MPMC `Channel<T>` (`Sender`/`Receiver`, `Bounded`/`Unbounded`/`Rendezvous`/`Broadcast`), `select`/`race`, and cross-thread `Waker`.
-- **Pillar 5 (Queued):** Multiprocessing (`ChildProcess`, streaming sync/async `stdin`/`stdout`/`stderr` pipes via [Topic 018](./018-standard-abstract-io.md), `waitSync`/`waitAsync`, typed IPC `ProcessChannel<T>`, and optional `SharedMem`).
+### Cross-Language Benchmark & Lite Cost Targets
+- Synthesized best practices from **Kotlin** (structured `coroutineScope` + `CoroutineContext` dispatchers), **Swift** (CoW + `Sendable` + `TaskGroup` + `Actor` — beaten on single-thread cost by Lite's Biased RC), **Rust** (zero-runtime stackless frames, `Send`/`Sync`, `rayon` scoped `splitAt`, futex locks), **Go / V** (`Channel` + `select`, scoped locking), **Odin / C3 / Zig** (zero hidden runtime, thread-local `context`, explicit `Io`/executor separation), avoiding JVM/Go GC+stack-copy overhead and V's heavy OS-thread-only `spawn`.
+- **Lite cost ladder:** Phase 0 (`0 B`, `0%` tax) → Phase 1/1.5 (`32–256 B` stackless `Coro` frame, `~2–5 ns` switch, 0 KB executor unless imported, 100% native Direct `.wasm` with 0 Asyncify) → Phase 1.75 (`0 B`/item lock-free slice splits) → Phase 2 (`4 B` futex locks, `4–8 B` `Atomic<T>`, `N_cores` OS worker threads, 0 atomics on thread-local CoW) → Phase 2.5/3 (separate workers/processes).
+
+### Phase 0 — Sync Programming *(95%)*
+- Plain `fn`, `var`/`mut`, CoW, `T ! E`, `Drop`, thread-local `context`.
+- **`Module<Contract>` + `distinct module`:** Opt-in for library authors needing zero-byte layout policies (`Cache<NoLock>` = `0B` vs `Cache<OsLock>` = `4B`) or isolated per-subsystem module state — never forced on core containers.
+- **Ambient `context(...)`:** Dynamic swapping of execution/runtime policies (`alloc`, `exec`, `io`, `clock`, `cancel`) across call trees without viral generics.
+
+### Phase 1 — Single-Thread Cooperative Concurrency *(4.9% — `Coro`: `Gen`, `Task`, `Flow`)*
+- `Gen`, `Task`, `Flow`, `.await`, `.yieldAll`, `join`, `race`, `Drop` cancellation.
+- Pure-Lite `Executor` (`lib/core/executor.lt`, ~200 LOC, 0 KB if unused); browsers/games can also drive `task.resume(...)` directly from `requestAnimationFrame`.
+- **JS `Promise` Integration:** Submit/Park (`lib/core/host-io.lt`) + ~25-line JS trampoline maps Lite `async fn -> Promise<R>`, `flow fn -> AsyncIterable<T>`, and `Drop` cancellation → `AbortController.abort()` (0 Asyncify, 0 JSPI required).
+
+### Phase 1.5 — Single-Thread Coordination Across `.await` *(Bridge)*
+- Needed: `TaskGroup` + `CancelScope`, `Channel<T>` (`Sender`/`Receiver` auto-close on `Drop`, uniting with [Topic 027](./027-abstract-channel-architecture-and-variants.md)), `Broadcast<T>`, `State<T>`, `AsyncSemaphore`, `AsyncMutex<T>`.
+- Redundant: Remove fake single-thread global-table `Atomic<T>`/`AtomicInt` from Phase 1 (`var` is already atomic between `.await`s on 1 thread).
+- All Phase 1.5 code upgrades to Phase 2 multi-core **unmodified** by swapping `context(exec)`.
+
+### Phase 1.75 — Scoped Lock-Free Data Parallelism *(Bridge — 0 Locks, 0 `Arc`!)*
+- Target workloads: voxel/terrain chunk generation, image tiles, AST compilation, batch analytics.
+- `parallelJoin(a, b)`, `parallelScope`, `parMap`/`parForEach`/`parReduce`/`parChunksMut`, and GPU-shaped indexed `dispatch(count, kernelFn, params, mut out)` built on disjoint `mut slice.splitAt(mid)` + guaranteed join-before-exit (borrows parent stack/slices directly, 0 locks, 0 copies).
+- Graceful `context(pool)` fallback: executes inline sequentially on 1-thread WASM / `-Odev` / `--threads=off`; scales across all cores on native MT builds.
+- Perf hygiene: default min-grain chunk threshold (`minChunk`) + `>= 64B` alignment to prevent false sharing.
+
+### Phase 2 — Multi-Threading *(0.1% — Shared-Memory Multi-Core & Sync↔Async)*
+- **Minimal Layer 0 intrinsics:** Inline `Atomic<T>` (`Ordering`: `Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`, C11 `<stdatomic.h>` & WASM atomics) + `atomicWait`/`atomicNotifyOne`/`atomicNotifyAll` (`futex` / `os_sync_wait_on_address` / `WaitOnAddress` / WASM `memory.atomic.wait32`/`notify`).
+- **Locks & `Coro` integration (candidates under review):**
+  - **L1:** Separate fast 4-byte futex sync locks (`Mutex<T>`, `RwLock<T>`, `Semaphore`, statically rejected across `.await`) + FIFO `Waker`-suspending `AsyncMutex`/`AsyncRwLock`/`AsyncSemaphore` (with optional `lockBlocking()`).
+  - **P3:** Non-poisoning `lock()` default (0 `!` boilerplate) + 1-bit `isPoisoned` inside the 32-bit futex state word (0 extra bytes) + `lockChecked(): MutexGuard<T> ! PoisonError`.
+  - Pure-Lite extras (0 new intrinsics): `SpinLock`, `OnceLock<T>`, `CondVar`, `Barrier`, `Latch`.
+- **Threads, Executors & Unified MPMC `Channel<T>`:** `ThreadPoolExecutor` (`context(exec)`), `spawnBlocking`, `Thread.spawn`/`JoinHandle<R>`, and **one unified MPMC `Channel<T>`** (`Sender`/`Receiver` with explicit `sendSync`/`recvSync` + `sendAsync`/`recvAsync` + `select`) bridging Thread↔Thread, Task↔Task, and Thread↔Task.
+
+### Phase 2.5 — Isolated Shared-Nothing Workers
+- `Worker<Req, Res>` typed message-passing isolates — uniform API across Browser Web Workers (`postMessage`, no `SharedArrayBuffer`/COOP-COEP needed), native OS threads, and child processes.
+
+### Phase 3 — Multi-Processing & IPC
+- Live `ChildProcess` (`Process.spawn` via `posix_spawn`/`CreateProcess` — **no** POSIX `fork()`!): streaming Topic 018 `stdin`/`stdout`/`stderr` pipes (retiring temp-file `runStreams`), `waitSync`/`waitAsync`, `kill`/`signal`, `killOnDrop` via `Drop`.
+- Typed IPC `ProcessChannel<T>` (OS pipes / Unix sockets + `Codec`, sharing `Sender`/`Receiver` shape with Topic 027).
+- Opt-in `core/shm` (`SharedMem` + `Atomic` ring for zero-copy huge buffers).
+
+### Future Phase 4 Horizon — GPU Compute *(Candidate Topic 030)*
+- Pure `#kernel` functions (flat POD / `Simd` / `SoA` / `Slice` / `Atomic<UInt4>`, no heap growth/recursion/host I/O) lowered from LiteMIR → WGSL (WebGPU) / SPIR-V (Vulkan) / MSL (Metal), dispatched via `context (compute = gpuDevice)` returning a standard Submit/Park `Task` (`join(cpuTask, gpuComputeTask).await`).
+
+---
+
+## Open Items Still Under Exploration (Before Final Lock)
+
+1. Deep-check Phase 2 Biased Sign-Bit RC mechanics (`markShared` graph traversal, C FFI boundary, `--threads=auto|on|off`).
+2. Confirm Pillar 2 lock policy (`L1` separate sync vs `Async*`, `P3` non-poisoning + 1-bit `isPoisoned`/`lockChecked()`, guard/`withLock` API).
+3. Align [Topic 027 — Abstract `Channel`](./027-abstract-channel-architecture-and-variants.md) with Phase 1.5 / Phase 2 unified MPMC `Channel<T>` & `ProcessChannel<T>`.
+4. Finalize JS/WASM `#export async fn` / `#export flow fn` trampoline & Phase 2.5 Web Worker transport contract.
+5. Decide whether to split Future Phase 4 GPU Compute into queued **Topic 030**.
