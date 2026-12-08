@@ -1,17 +1,17 @@
 /* Core hash map type (`Map<K, V>`), implemented in 100% pure Lite over `RawPtr<T>`,
    `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */
 
-mapTrap := fn<T: Type>(msg: String): Never {
+mapTrap := fn(msg: String): Never {
     _ := msg;
     prim.trap();
 };
 
-/** Internal heap header shared by CoW `Map<K, V>` and `MapIter<K, V>` handles. */
-MapHeader := record<K: Type, V: Type> {
+/** Single non-generic heap header shared by all CoW `Map<K, V>` and `MapIter<K, V>` handles. */
+RawMapHeader := record {
     rc: Int;
     buckets: RawPtr<Int>;
-    keys: RawPtr<K>;
-    vals: RawPtr<V>;
+    keys: RawPtr<Byte>;
+    vals: RawPtr<Byte>;
     alive: RawPtr<Byte>;
     bCap: Int;
     bUsed: Int;
@@ -20,42 +20,27 @@ MapHeader := record<K: Type, V: Type> {
     count: Int;
 };
 
-mapReleaseHeader := fn<K: Type, V: Type>(hdr: RawPtr<MapHeader<K, V>>): Unit {
-    if mem.ptrEq<MapHeader<K, V>>(hdr, mem.ptrNull<MapHeader<K, V>>()) { return; }
-    var h := mem.ptrLoad<MapHeader<K, V>>(hdr);
-    nextRc := h.rc - 1;
-    if nextRc <= 0 {
-        var i := 0;
-        loop i < h.iLen {
-            if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
-                mem.dropInPlace<K>(mem.ptrOffset<K>(h.keys, i));
-                mem.dropInPlace<V>(mem.ptrOffset<V>(h.vals, i));
-            }
-            i += 1;
-        }
-        alloc.freeTyped<Int>(h.buckets);
-        alloc.freeTyped<K>(h.keys);
-        alloc.freeTyped<V>(h.vals);
-        alloc.freeTyped<Byte>(h.alive);
-        alloc.freeTyped<MapHeader<K, V>>(hdr);
-    } else {
-        h.rc = nextRc;
-        mem.ptrStore<MapHeader<K, V>>(hdr, h);
-    }
+rawMapAllocArrays := fn(newBCap: Int, newICap: Int, keyBytes: Int, valBytes: Int): (buckets: RawPtr<Int>, keys: RawPtr<Byte>, vals: RawPtr<Byte>, alive: RawPtr<Byte>) {
+    bCnt := if newBCap > 0 { newBCap } else { 1 };
+    iCnt := if newICap > 0 { newICap } else { 1 };
+    kb := if keyBytes > 0 { keyBytes } else { 1 };
+    vb := if valBytes > 0 { valBytes } else { 1 };
+    bkts := alloc.allocTyped<Int>(bCnt);
+    ks := alloc.callocBytes(iCnt, kb);
+    vs := alloc.callocBytes(iCnt, vb);
+    alv := alloc.callocBytes(iCnt, 1);
+    (buckets = bkts, keys = ks, vals = vs, alive = alv)
 };
 
-mapAllocHeader := fn<K: Type, V: Type>(bCap: Int, iCap: Int): RawPtr<MapHeader<K, V>> {
-    hdr := alloc.allocTyped<MapHeader<K, V>>(1);
-    bkts := alloc.allocTyped<Int>(bCap);
-    ks := alloc.allocTyped<K>(iCap);
-    vs := alloc.allocTyped<V>(iCap);
-    alv := alloc.allocTyped<Byte>(iCap);
-    mem.ptrStore<MapHeader<K, V>>(hdr, MapHeader<K, V> {
+rawMapAllocHeader := fn(bCap: Int, iCap: Int, keyBytes: Int, valBytes: Int): RawPtr<RawMapHeader> {
+    hdr := alloc.allocTyped<RawMapHeader>(1);
+    arrs := rawMapAllocArrays(bCap, iCap, keyBytes, valBytes);
+    mem.ptrStore<RawMapHeader>(hdr, RawMapHeader {
         rc = 1,
-        buckets = bkts,
-        keys = ks,
-        vals = vs,
-        alive = alv,
+        buckets = arrs.buckets,
+        keys = arrs.keys,
+        vals = arrs.vals,
+        alive = arrs.alive,
         bCap = bCap,
         bUsed = 0,
         iLen = 0,
@@ -65,39 +50,69 @@ mapAllocHeader := fn<K: Type, V: Type>(bCap: Int, iCap: Int): RawPtr<MapHeader<K
     hdr
 };
 
-mapRehashCompact := fn<K: Type, V: Type>(hdr: RawPtr<MapHeader<K, V>>, newBCap: Int): Unit {
-    var h := mem.ptrLoad<MapHeader<K, V>>(hdr);
-    var newICap := 8;
-    loop newICap < h.count * 2 {
-        newICap = newICap * 2;
+rawMapRetainHeader := fn(hdr: RawPtr<RawMapHeader>): Unit {
+    if not mem.ptrEq<RawMapHeader>(hdr, mem.ptrNull<RawMapHeader>()) {
+        var h := mem.ptrLoad<RawMapHeader>(hdr);
+        h.rc = h.rc.wrappingAdd(1);
+        mem.ptrStore<RawMapHeader>(hdr, h);
     }
-    if newICap < h.count + 1 { newICap = h.count + 1; }
-    newBkts := alloc.allocTyped<Int>(newBCap);
-    newKeys := alloc.allocTyped<K>(newICap);
-    newVals := alloc.allocTyped<V>(newICap);
-    newAlive := alloc.allocTyped<Byte>(newICap);
-    mask := newBCap - 1;
-    var nLen := 0;
-    var i := 0;
-    loop i < h.iLen {
-        if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
-            hv := mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, i)).hash64();
-            mem.ptrStore<K>(mem.ptrOffset<K>(newKeys, nLen), mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, i)));
-            mem.ptrStore<V>(mem.ptrOffset<V>(newVals, nLen), mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, i)));
-            mem.ptrStore<Byte>(mem.ptrOffset<Byte>(newAlive, nLen), 1);
-            var slot := hv.bitAnd(mask);
-            loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(newBkts, slot)) =!= 0 {
-                slot = (slot + 1).bitAnd(mask);
-            }
-            mem.ptrStore<Int>(mem.ptrOffset<Int>(newBkts, slot), nLen + 1);
-            nLen += 1;
-        }
-        i += 1;
-    }
+};
+
+rawMapDecRef := fn(hdr: RawPtr<RawMapHeader>): Bool {
+    if mem.ptrEq<RawMapHeader>(hdr, mem.ptrNull<RawMapHeader>()) { return false; }
+    var h := mem.ptrLoad<RawMapHeader>(hdr);
+    nextRc := h.rc.wrappingSub(1);
+    if nextRc <= 0 { return true; }
+    h.rc = nextRc;
+    mem.ptrStore<RawMapHeader>(hdr, h);
+    false
+};
+
+rawMapFreeHeader := fn(hdr: RawPtr<RawMapHeader>): Unit {
+    h := mem.ptrLoad<RawMapHeader>(hdr);
     alloc.freeTyped<Int>(h.buckets);
-    alloc.freeTyped<K>(h.keys);
-    alloc.freeTyped<V>(h.vals);
-    alloc.freeTyped<Byte>(h.alive);
+    alloc.freeBytes(h.keys);
+    alloc.freeBytes(h.vals);
+    alloc.freeBytes(h.alive);
+    alloc.freeTyped<RawMapHeader>(hdr);
+};
+
+rawMapRehashCaps := fn(count: Int): (bCap: Int, iCap: Int) {
+    var newBCap := 8;
+    loop count.wrappingAdd(1).wrappingMul(10) >= newBCap.wrappingMul(7) {
+        newBCap = newBCap.wrappingMul(2);
+    }
+    var newICap := 8;
+    loop newICap < count.wrappingMul(2) {
+        newICap = newICap.wrappingMul(2);
+    }
+    if newICap < count.wrappingAdd(1) { newICap = count.wrappingAdd(1); }
+    (bCap = newBCap, iCap = newICap)
+};
+
+rawMapInsertBucket := fn(buckets: RawPtr<Int>, mask: Int, hash: Int, entryOneBased: Int): Unit {
+    var slot := hash.bitAnd(mask);
+    loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(buckets, slot)) =!= 0 {
+        slot = slot.wrappingAdd(1).bitAnd(mask);
+    }
+    mem.ptrStore<Int>(mem.ptrOffset<Int>(buckets, slot), entryOneBased);
+};
+
+rawMapSwapArrays := fn(
+    hdr: RawPtr<RawMapHeader>,
+    newBkts: RawPtr<Int>,
+    newKeys: RawPtr<Byte>,
+    newVals: RawPtr<Byte>,
+    newAlive: RawPtr<Byte>,
+    newBCap: Int,
+    newICap: Int,
+    nLen: Int,
+): Unit {
+    var h := mem.ptrLoad<RawMapHeader>(hdr);
+    alloc.freeTyped<Int>(h.buckets);
+    alloc.freeBytes(h.keys);
+    alloc.freeBytes(h.vals);
+    alloc.freeBytes(h.alive);
     h.buckets = newBkts;
     h.keys = newKeys;
     h.vals = newVals;
@@ -107,45 +122,144 @@ mapRehashCompact := fn<K: Type, V: Type>(hdr: RawPtr<MapHeader<K, V>>, newBCap: 
     h.iLen = nLen;
     h.iCap = newICap;
     h.count = nLen;
-    mem.ptrStore<MapHeader<K, V>>(hdr, h);
+    mem.ptrStore<RawMapHeader>(hdr, h);
 };
 
-mapDetachHeader := fn<K: Type, V: Type>(oldHdr: RawPtr<MapHeader<K, V>>): RawPtr<MapHeader<K, V>> {
-    var oldH := mem.ptrLoad<MapHeader<K, V>>(oldHdr);
-    var newBCap := 8;
-    loop (oldH.count + 1) * 10 >= newBCap * 7 {
-        newBCap = newBCap * 2;
+rawMapGrowEntries := fn(hdr: RawPtr<RawMapHeader>, keyBytes: Int, valBytes: Int): Unit {
+    var h := mem.ptrLoad<RawMapHeader>(hdr);
+    newICap := h.iCap.wrappingMul(2);
+    kb := if keyBytes > 0 { keyBytes } else { 1 };
+    vb := if valBytes > 0 { valBytes } else { 1 };
+    newKeys := alloc.callocBytes(newICap, kb);
+    newVals := alloc.callocBytes(newICap, vb);
+    newAlive := alloc.callocBytes(newICap, 1);
+    if h.iLen > 0 {
+        mem.memCopy<Byte>(newKeys, h.keys, cast<IntegerBits<mem.TARGET_PTR_BITS>>(h.iLen.wrappingMul(kb)));
+        mem.memCopy<Byte>(newVals, h.vals, cast<IntegerBits<mem.TARGET_PTR_BITS>>(h.iLen.wrappingMul(vb)));
+        mem.memCopy<Byte>(newAlive, h.alive, cast<IntegerBits<mem.TARGET_PTR_BITS>>(h.iLen));
     }
-    var newICap := 8;
-    loop newICap < oldH.count * 2 {
-        newICap = newICap * 2;
+    alloc.freeBytes(h.keys);
+    alloc.freeBytes(h.vals);
+    alloc.freeBytes(h.alive);
+    h.keys = newKeys;
+    h.vals = newVals;
+    h.alive = newAlive;
+    h.iCap = newICap;
+    mem.ptrStore<RawMapHeader>(hdr, h);
+};
+
+rawMapResetBuckets := fn(hdr: RawPtr<RawMapHeader>): Unit {
+    var h := mem.ptrLoad<RawMapHeader>(hdr);
+    var bi := 0;
+    loop bi < h.bCap {
+        mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, bi), 0);
+        bi = bi.wrappingAdd(1);
     }
-    newHdr := mapAllocHeader<K, V>(newBCap, newICap);
-    var nh := mem.ptrLoad<MapHeader<K, V>>(newHdr);
-    mask := newBCap - 1;
+    h.bUsed = 0;
+    h.iLen = 0;
+    h.count = 0;
+    mem.ptrStore<RawMapHeader>(hdr, h);
+};
+
+rawMapSize := fn(hdr: RawPtr<RawMapHeader>): Int {
+    if mem.ptrEq<RawMapHeader>(hdr, mem.ptrNull<RawMapHeader>()) { return 0; }
+    mem.ptrLoad<RawMapHeader>(hdr).count
+};
+
+/** Key-only probe helper shared across all `Map<K, *>` value instantiations. */
+mapFindSlot := fn<K: Type>(hdr: RawPtr<RawMapHeader>, key: K): Int {
+    if mem.ptrEq<RawMapHeader>(hdr, mem.ptrNull<RawMapHeader>()) { return -1; }
+    h := mem.ptrLoad<RawMapHeader>(hdr);
+    if h.count == 0 { return -1; }
+    keysP := mem.ptrCast<Byte, K>(h.keys);
+    mask := h.bCap.wrappingSub(1);
+    var slot := key.hash64().bitAnd(mask);
+    loop true {
+        bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
+        if bVal == 0 { return -1; }
+        if bVal > 0 {
+            idx := bVal.wrappingSub(1);
+            if mem.ptrLoad<K>(mem.ptrOffset<K>(keysP, idx)) == key {
+                return idx;
+            }
+        }
+        slot = slot.wrappingAdd(1).bitAnd(mask);
+    }
+    -1
+};
+
+mapReleaseHeader := fn<K: Type, V: Type>(hdr: RawPtr<RawMapHeader>): Unit {
+    if not rawMapDecRef(hdr) { return; }
+    h := mem.ptrLoad<RawMapHeader>(hdr);
+    keysP := mem.ptrCast<Byte, K>(h.keys);
+    valsP := mem.ptrCast<Byte, V>(h.vals);
+    var i := 0;
+    loop i < h.iLen {
+        if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+            mem.dropInPlace<K>(mem.ptrOffset<K>(keysP, i));
+            mem.dropInPlace<V>(mem.ptrOffset<V>(valsP, i));
+        }
+        i = i.wrappingAdd(1);
+    }
+    rawMapFreeHeader(hdr);
+};
+
+mapRehashCompact := fn<K: Type, V: Type>(hdr: RawPtr<RawMapHeader>, newBCap: Int): Unit {
+    h := mem.ptrLoad<RawMapHeader>(hdr);
+    caps := rawMapRehashCaps(h.count);
+    arrs := rawMapAllocArrays(newBCap, caps.iCap, K.byteSize, V.byteSize);
+    oldKeys := mem.ptrCast<Byte, K>(h.keys);
+    oldVals := mem.ptrCast<Byte, V>(h.vals);
+    newKeys := mem.ptrCast<Byte, K>(arrs.keys);
+    newVals := mem.ptrCast<Byte, V>(arrs.vals);
+    mask := newBCap.wrappingSub(1);
+    var nLen := 0;
+    var i := 0;
+    loop i < h.iLen {
+        if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+            kVal := mem.ptrLoad<K>(mem.ptrOffset<K>(oldKeys, i));
+            hv := kVal.hash64();
+            mem.ptrStore<K>(mem.ptrOffset<K>(newKeys, nLen), kVal);
+            mem.ptrStore<V>(mem.ptrOffset<V>(newVals, nLen), mem.ptrLoad<V>(mem.ptrOffset<V>(oldVals, i)));
+            mem.ptrStore<Byte>(mem.ptrOffset<Byte>(arrs.alive, nLen), 1);
+            rawMapInsertBucket(arrs.buckets, mask, hv, nLen.wrappingAdd(1));
+            nLen = nLen.wrappingAdd(1);
+        }
+        i = i.wrappingAdd(1);
+    }
+    rawMapSwapArrays(hdr, arrs.buckets, arrs.keys, arrs.vals, arrs.alive, newBCap, caps.iCap, nLen);
+};
+
+mapDetachHeader := fn<K: Type, V: Type>(oldHdr: RawPtr<RawMapHeader>): RawPtr<RawMapHeader> {
+    var oldH := mem.ptrLoad<RawMapHeader>(oldHdr);
+    caps := rawMapRehashCaps(oldH.count);
+    newHdr := rawMapAllocHeader(caps.bCap, caps.iCap, K.byteSize, V.byteSize);
+    var nh := mem.ptrLoad<RawMapHeader>(newHdr);
+    oldKeys := mem.ptrCast<Byte, K>(oldH.keys);
+    oldVals := mem.ptrCast<Byte, V>(oldH.vals);
+    newKeys := mem.ptrCast<Byte, K>(nh.keys);
+    newVals := mem.ptrCast<Byte, V>(nh.vals);
+    mask := caps.bCap.wrappingSub(1);
     var nLen := 0;
     var i := 0;
     loop i < oldH.iLen {
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(oldH.alive, i)) =!= 0 {
-            hv := mem.ptrLoad<K>(mem.ptrOffset<K>(oldH.keys, i)).hash64();
-            mem.ptrStore<K>(mem.ptrOffset<K>(nh.keys, nLen), mem.copyValue<K>(mem.ptrLoad<K>(mem.ptrOffset<K>(oldH.keys, i))));
-            mem.ptrStore<V>(mem.ptrOffset<V>(nh.vals, nLen), mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(oldH.vals, i))));
+            kVal := mem.ptrLoad<K>(mem.ptrOffset<K>(oldKeys, i));
+            hv := kVal.hash64();
+            mem.ptrStore<K>(mem.ptrOffset<K>(newKeys, nLen), mem.copyValue<K>(kVal));
+            mem.ptrStore<V>(mem.ptrOffset<V>(newVals, nLen), mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(oldVals, i))));
             mem.ptrStore<Byte>(mem.ptrOffset<Byte>(nh.alive, nLen), 1);
-            var slot := hv.bitAnd(mask);
-            loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(nh.buckets, slot)) =!= 0 {
-                slot = (slot + 1).bitAnd(mask);
-            }
-            mem.ptrStore<Int>(mem.ptrOffset<Int>(nh.buckets, slot), nLen + 1);
-            nLen += 1;
+            rawMapInsertBucket(nh.buckets, mask, hv, nLen.wrappingAdd(1));
+            nLen = nLen.wrappingAdd(1);
         }
-        i += 1;
+        i = i.wrappingAdd(1);
     }
     nh.bUsed = nLen;
     nh.iLen = nLen;
     nh.count = nLen;
-    mem.ptrStore<MapHeader<K, V>>(newHdr, nh);
-    oldH.rc = oldH.rc - 1;
-    mem.ptrStore<MapHeader<K, V>>(oldHdr, oldH);
+    mem.ptrStore<RawMapHeader>(newHdr, nh);
+    oldH.rc = oldH.rc.wrappingSub(1);
+    mem.ptrStore<RawMapHeader>(oldHdr, oldH);
     newHdr
 };
 
@@ -157,22 +271,24 @@ pub MapEntry := record<K: Type, V: Type> {
 
 /** Insertion-order forward iterator over a `Map<K, V>`. */
 pub MapIter := record<K: Type, V: Type> {
-    hdr: RawPtr<MapHeader<K, V>>;
+    hdr: RawPtr<RawMapHeader>;
     idx: Int;
 };
 
 /** Advances `it`, returning `.Some(MapEntry { key, value })` or `.None` when exhausted. */
 pub MapIter<K, V>.next := fn(it: mut Self): Option<MapEntry<K, V>> {
-    if mem.ptrEq<MapHeader<K, V>>(it.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+    if mem.ptrEq<RawMapHeader>(it.hdr, mem.ptrNull<RawMapHeader>()) {
         return .None;
     }
-    h := mem.ptrLoad<MapHeader<K, V>>(it.hdr);
+    h := mem.ptrLoad<RawMapHeader>(it.hdr);
+    keysP := mem.ptrCast<Byte, K>(h.keys);
+    valsP := mem.ptrCast<Byte, V>(h.vals);
     loop it.idx < h.iLen {
         i := it.idx;
         it.idx = i + 1;
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
-            k := mem.copyValue<K>(mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, i)));
-            v := mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, i)));
+            k := mem.copyValue<K>(mem.ptrLoad<K>(mem.ptrOffset<K>(keysP, i)));
+            v := mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(valsP, i)));
             return .Some(MapEntry<K, V> { key = k, value = v });
         }
     }
@@ -180,17 +296,13 @@ pub MapIter<K, V>.next := fn(it: mut Self): Option<MapEntry<K, V>> {
 };
 
 pub MapIter<K, V>.retain := fn(it: Self): Self {
-    if not mem.ptrEq<MapHeader<K, V>>(it.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        var h := mem.ptrLoad<MapHeader<K, V>>(it.hdr);
-        h.rc = h.rc + 1;
-        mem.ptrStore<MapHeader<K, V>>(it.hdr, h);
-    }
+    rawMapRetainHeader(it.hdr);
     Self { hdr = it.hdr, idx = it.idx }
 };
 
 pub MapIter<K, V>.release := fn(it: mut Self): Unit {
     mapReleaseHeader<K, V>(it.hdr);
-    it.hdr = mem.ptrNull<MapHeader<K, V>>();
+    it.hdr = mem.ptrNull<RawMapHeader>();
 };
 
 pub impl<K: Type, V: Type> MapIter<K, V> as Copy {
@@ -203,16 +315,18 @@ pub impl<K: Type, V: Type> MapIter<K, V> as Drop {
 
 pub impl<K: Type, V: Type> MapIter<K, V> as IntrRawIterator<MapEntry<K, V>> {
     rawNext := fn(self: mut Self): (hasMore: RawBool, value: MapEntry<K, V>) #inline(.Hint) {
-        if mem.ptrEq<MapHeader<K, V>>(self.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+        if mem.ptrEq<RawMapHeader>(self.hdr, mem.ptrNull<RawMapHeader>()) {
             return (hasMore = cast<RawBool>(false), value = zeroInit<MapEntry<K, V>>());
         }
-        h := mem.ptrLoad<MapHeader<K, V>>(self.hdr);
+        h := mem.ptrLoad<RawMapHeader>(self.hdr);
+        keysP := mem.ptrCast<Byte, K>(h.keys);
+        valsP := mem.ptrCast<Byte, V>(h.vals);
         loop self.idx < h.iLen {
             i := self.idx;
             self.idx = i + 1;
             if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
-                k := mem.copyValue<K>(mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, i)));
-                v := mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, i)));
+                k := mem.copyValue<K>(mem.ptrLoad<K>(mem.ptrOffset<K>(keysP, i)));
+                v := mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(valsP, i)));
                 return (hasMore = cast<RawBool>(true), value = MapEntry<K, V> { key = k, value = v });
             }
         }
@@ -222,151 +336,104 @@ pub impl<K: Type, V: Type> MapIter<K, V> as IntrRawIterator<MapEntry<K, V>> {
 
 /** Hash map container `Map<K, V>` preserving insertion order with CoW value semantics. */
 pub Map := record<K: Type, V: Type> {
-    hdr: RawPtr<MapHeader<K, V>>;
+    hdr: RawPtr<RawMapHeader>;
 };
 
 /** Constructs an empty `Map<K, V>` with zero heap allocation. */
 pub Map<K, V>.create := fn(): Self #inline(.Hint) {
-    Self { hdr = mem.ptrNull<MapHeader<K, V>>() }
+    Self { hdr = mem.ptrNull<RawMapHeader>() }
 };
 
 /** Retains the underlying CoW header when copying a `Map<K, V>`. */
 pub Map<K, V>.retain := fn(entries: Self): Self {
-    if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        var h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-        h.rc = h.rc + 1;
-        mem.ptrStore<MapHeader<K, V>>(entries.hdr, h);
-    }
+    rawMapRetainHeader(entries.hdr);
     Self { hdr = entries.hdr }
 };
 
 /** Releases the underlying CoW header when dropping a `Map<K, V>`. */
 pub Map<K, V>.release := fn(entries: mut Self): Unit {
     mapReleaseHeader<K, V>(entries.hdr);
-    entries.hdr = mem.ptrNull<MapHeader<K, V>>();
+    entries.hdr = mem.ptrNull<RawMapHeader>();
 };
 
 /** Inserts or updates `key` with `value` in O(1) amortized. */
 pub Map<K, V>.set := fn(entries: mut Self, key: K, value: V): Unit {
-    if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        entries.hdr = mapAllocHeader<K, V>(8, 8);
+    if mem.ptrEq<RawMapHeader>(entries.hdr, mem.ptrNull<RawMapHeader>()) {
+        entries.hdr = rawMapAllocHeader(8, 8, K.byteSize, V.byteSize);
     } else {
-        hChk := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+        hChk := mem.ptrLoad<RawMapHeader>(entries.hdr);
         if hChk.rc > 1 {
             entries.hdr = mapDetachHeader<K, V>(entries.hdr);
         }
     }
-    var h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+    var h := mem.ptrLoad<RawMapHeader>(entries.hdr);
     hv := key.hash64();
-    mask := h.bCap - 1;
+    mask := h.bCap.wrappingSub(1);
     var slot := hv.bitAnd(mask);
     var firstTomb := -1;
+    keysP0 := mem.ptrCast<Byte, K>(h.keys);
+    valsP0 := mem.ptrCast<Byte, V>(h.vals);
     loop true {
         bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
         if bVal == 0 { break; }
         if bVal < 0 {
             if firstTomb < 0 { firstTomb = slot; }
         } else {
-            idx := bVal - 1;
-            if mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, idx)) == key {
-                oldV := mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, idx));
-                mem.ptrStore<V>(mem.ptrOffset<V>(h.vals, idx), mem.copyValue<V>(value));
+            idx := bVal.wrappingSub(1);
+            if mem.ptrLoad<K>(mem.ptrOffset<K>(keysP0, idx)) == key {
+                oldV := mem.ptrLoad<V>(mem.ptrOffset<V>(valsP0, idx));
+                mem.ptrStore<V>(mem.ptrOffset<V>(valsP0, idx), mem.copyValue<V>(value));
                 _ := oldV;
                 return;
             }
         }
-        slot = (slot + 1).bitAnd(mask);
+        slot = slot.wrappingAdd(1).bitAnd(mask);
     }
-    if (h.bUsed + 1) * 10 >= h.bCap * 7 {
-        newBCap := if h.count * 2 >= h.bCap { h.bCap * 2 } else { h.bCap };
+    if h.bUsed.wrappingAdd(1).wrappingMul(10) >= h.bCap.wrappingMul(7) {
+        newBCap := if h.count.wrappingMul(2) >= h.bCap { h.bCap.wrappingMul(2) } else { h.bCap };
         mapRehashCompact<K, V>(entries.hdr, newBCap);
-        h = mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-        newMask := h.bCap - 1;
+        h = mem.ptrLoad<RawMapHeader>(entries.hdr);
+        newMask := h.bCap.wrappingSub(1);
         slot = hv.bitAnd(newMask);
         loop mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot)) =!= 0 {
-            slot = (slot + 1).bitAnd(newMask);
+            slot = slot.wrappingAdd(1).bitAnd(newMask);
         }
         firstTomb = -1;
     }
     if h.iLen >= h.iCap {
-        newICap := h.iCap * 2;
-        newKeys := alloc.allocTyped<K>(newICap);
-        newVals := alloc.allocTyped<V>(newICap);
-        newAlive := alloc.allocTyped<Byte>(newICap);
-        var gi := 0;
-        loop gi < h.iLen {
-            av := mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, gi));
-            mem.ptrStore<Byte>(mem.ptrOffset<Byte>(newAlive, gi), av);
-            if av =!= 0 {
-                mem.ptrStore<K>(mem.ptrOffset<K>(newKeys, gi), mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, gi)));
-                mem.ptrStore<V>(mem.ptrOffset<V>(newVals, gi), mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, gi)));
-            }
-            gi += 1;
-        }
-        alloc.freeTyped<K>(h.keys);
-        alloc.freeTyped<V>(h.vals);
-        alloc.freeTyped<Byte>(h.alive);
-        h.keys = newKeys;
-        h.vals = newVals;
-        h.alive = newAlive;
-        h.iCap = newICap;
+        rawMapGrowEntries(entries.hdr, K.byteSize, V.byteSize);
+        h = mem.ptrLoad<RawMapHeader>(entries.hdr);
     }
     insIdx := h.iLen;
-    mem.ptrStore<K>(mem.ptrOffset<K>(h.keys, insIdx), mem.copyValue<K>(key));
-    mem.ptrStore<V>(mem.ptrOffset<V>(h.vals, insIdx), mem.copyValue<V>(value));
+    mem.ptrStore<K>(mem.ptrOffset<K>(mem.ptrCast<Byte, K>(h.keys), insIdx), mem.copyValue<K>(key));
+    mem.ptrStore<V>(mem.ptrOffset<V>(mem.ptrCast<Byte, V>(h.vals), insIdx), mem.copyValue<V>(value));
     mem.ptrStore<Byte>(mem.ptrOffset<Byte>(h.alive, insIdx), 1);
     targetSlot := if firstTomb >= 0 { firstTomb } else { slot };
-    mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, targetSlot), insIdx + 1);
-    if firstTomb < 0 { h.bUsed = h.bUsed + 1; }
-    h.iLen = insIdx + 1;
-    h.count = h.count + 1;
-    mem.ptrStore<MapHeader<K, V>>(entries.hdr, h);
+    mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, targetSlot), insIdx.wrappingAdd(1));
+    if firstTomb < 0 { h.bUsed = h.bUsed.wrappingAdd(1); }
+    h.iLen = insIdx.wrappingAdd(1);
+    h.count = h.count.wrappingAdd(1);
+    mem.ptrStore<RawMapHeader>(entries.hdr, h);
 };
 
 /** Returns the stored value for `key`, faulting with `BoundPanic: map key not found` when absent. */
 pub Map<K, V>.at := fn(entries: Self, key: K): V {
-    if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-        if h.count > 0 {
-            mask := h.bCap - 1;
-            var slot := key.hash64().bitAnd(mask);
-            loop true {
-                bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
-                if bVal == 0 { break; }
-                if bVal > 0 {
-                    idx := bVal - 1;
-                    if mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, idx)) == key {
-                        return mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, idx)));
-                    }
-                }
-                slot = (slot + 1).bitAnd(mask);
-            }
-        }
+    idx := mapFindSlot<K>(entries.hdr, key);
+    if idx >= 0 {
+        h := mem.ptrLoad<RawMapHeader>(entries.hdr);
+        return mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(mem.ptrCast<Byte, V>(h.vals), idx)));
     }
-    mapTrap<K>("BoundPanic: map key not found");
+    mapTrap("BoundPanic: map key not found");
     var z: V;
     z
 };
 
 /** Returns `(found = true, value = v)` when present, or `(found = false, value = zero(V))` in O(1). */
 pub Map<K, V>.get := fn(entries: Self, key: K): (found: Bool, value: V) {
-    if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-        if h.count > 0 {
-            mask := h.bCap - 1;
-            var slot := key.hash64().bitAnd(mask);
-            loop true {
-                bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
-                if bVal == 0 { break; }
-                if bVal > 0 {
-                    idx := bVal - 1;
-                    if mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, idx)) == key {
-                        return (found = true, value = mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, idx))));
-                    }
-                }
-                slot = (slot + 1).bitAnd(mask);
-            }
-        }
+    idx := mapFindSlot<K>(entries.hdr, key);
+    if idx >= 0 {
+        h := mem.ptrLoad<RawMapHeader>(entries.hdr);
+        return (found = true, value = mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(mem.ptrCast<Byte, V>(h.vals), idx))));
     }
     var z: V;
     (found = false, value = z)
@@ -374,34 +441,31 @@ pub Map<K, V>.get := fn(entries: Self, key: K): (found: Bool, value: V) {
 
 /** Returns the stored value for `key` or `fallback` when absent in O(1). */
 pub Map<K, V>.getOr := fn(entries: Self, key: K, fallback: V): V {
-    if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-        if h.count > 0 {
-            mask := h.bCap - 1;
-            var slot := key.hash64().bitAnd(mask);
-            loop true {
-                bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
-                if bVal == 0 { break; }
-                if bVal > 0 {
-                    idx := bVal - 1;
-                    if mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, idx)) == key {
-                        return mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, idx)));
-                    }
-                }
-                slot = (slot + 1).bitAnd(mask);
-            }
-        }
+    idx := mapFindSlot<K>(entries.hdr, key);
+    if idx >= 0 {
+        h := mem.ptrLoad<RawMapHeader>(entries.hdr);
+        return mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(mem.ptrCast<Byte, V>(h.vals), idx)));
     }
     mem.copyValue<V>(fallback)
 };
 
 /** True when `entries` contains `key` in O(1). */
 pub Map<K, V>.has := fn(entries: Self, key: K): Bool {
-    if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+    mapFindSlot<K>(entries.hdr, key) >= 0
+};
+
+/** Removes `key` and returns true when it was present in O(1). */
+pub Map<K, V>.remove := fn(entries: mut Self, key: K): Bool {
+    if mapFindSlot<K>(entries.hdr, key) < 0 {
         return false;
     }
-    h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-    if h.count == 0 { return false; }
+    hPre := mem.ptrLoad<RawMapHeader>(entries.hdr);
+    if hPre.rc > 1 {
+        entries.hdr = mapDetachHeader<K, V>(entries.hdr);
+    }
+    var h := mem.ptrLoad<RawMapHeader>(entries.hdr);
+    keysP := mem.ptrCast<Byte, K>(h.keys);
+    valsP := mem.ptrCast<Byte, V>(h.vals);
     mask := h.bCap - 1;
     var slot := key.hash64().bitAnd(mask);
     loop true {
@@ -409,56 +473,13 @@ pub Map<K, V>.has := fn(entries: Self, key: K): Bool {
         if bVal == 0 { return false; }
         if bVal > 0 {
             idx := bVal - 1;
-            if mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, idx)) == key {
-                return true;
-            }
-        }
-        slot = (slot + 1).bitAnd(mask);
-    }
-    false
-};
-
-/** Removes `key` and returns true when it was present in O(1). */
-pub Map<K, V>.remove := fn(entries: mut Self, key: K): Bool {
-    if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        return false;
-    }
-    hPre := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-    if hPre.count == 0 { return false; }
-    hv := key.hash64();
-    if hPre.rc > 1 {
-        preMask := hPre.bCap - 1;
-        var pSlot := hv.bitAnd(preMask);
-        var foundPre := false;
-        loop true {
-            pb := mem.ptrLoad<Int>(mem.ptrOffset<Int>(hPre.buckets, pSlot));
-            if pb == 0 { break; }
-            if pb > 0 {
-                if mem.ptrLoad<K>(mem.ptrOffset<K>(hPre.keys, pb - 1)) == key {
-                    foundPre = true;
-                    break;
-                }
-            }
-            pSlot = (pSlot + 1).bitAnd(preMask);
-        }
-        if not foundPre { return false; }
-        entries.hdr = mapDetachHeader<K, V>(entries.hdr);
-    }
-    var h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-    mask := h.bCap - 1;
-    var slot := hv.bitAnd(mask);
-    loop true {
-        bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
-        if bVal == 0 { return false; }
-        if bVal > 0 {
-            idx := bVal - 1;
-            if mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, idx)) == key {
+            if mem.ptrLoad<K>(mem.ptrOffset<K>(keysP, idx)) == key {
                 mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, slot), -1);
                 mem.ptrStore<Byte>(mem.ptrOffset<Byte>(h.alive, idx), 0);
-                mem.dropInPlace<K>(mem.ptrOffset<K>(h.keys, idx));
-                mem.dropInPlace<V>(mem.ptrOffset<V>(h.vals, idx));
+                mem.dropInPlace<K>(mem.ptrOffset<K>(keysP, idx));
+                mem.dropInPlace<V>(mem.ptrOffset<V>(valsP, idx));
                 h.count = h.count - 1;
-                mem.ptrStore<MapHeader<K, V>>(entries.hdr, h);
+                mem.ptrStore<RawMapHeader>(entries.hdr, h);
                 return true;
             }
         }
@@ -470,56 +491,48 @@ pub Map<K, V>.remove := fn(entries: mut Self, key: K): Bool {
 /** Number of entries in `entries` in O(1). */
 pub Map<K, V>.size := property: Int #inline(.Hint) {
     get := (entries) {
-        if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-            return 0;
-        }
-        mem.ptrLoad<MapHeader<K, V>>(entries.hdr).count
+        rawMapSize(entries.hdr)
     };
 };
 
 /** Removes all entries from `entries` in O(1) when shared or O(n) when uniquely owned. */
 pub Map<K, V>.clear := fn(entries: mut Self): Unit {
-    if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+    if mem.ptrEq<RawMapHeader>(entries.hdr, mem.ptrNull<RawMapHeader>()) {
         return;
     }
-    var h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+    var h := mem.ptrLoad<RawMapHeader>(entries.hdr);
     if h.rc > 1 {
         h.rc = h.rc - 1;
-        mem.ptrStore<MapHeader<K, V>>(entries.hdr, h);
-        entries.hdr = mem.ptrNull<MapHeader<K, V>>();
+        mem.ptrStore<RawMapHeader>(entries.hdr, h);
+        entries.hdr = mem.ptrNull<RawMapHeader>();
         return;
     }
+    keysP := mem.ptrCast<Byte, K>(h.keys);
+    valsP := mem.ptrCast<Byte, V>(h.vals);
     var i := 0;
     loop i < h.iLen {
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
-            mem.dropInPlace<K>(mem.ptrOffset<K>(h.keys, i));
-            mem.dropInPlace<V>(mem.ptrOffset<V>(h.vals, i));
+            mem.dropInPlace<K>(mem.ptrOffset<K>(keysP, i));
+            mem.dropInPlace<V>(mem.ptrOffset<V>(valsP, i));
             mem.ptrStore<Byte>(mem.ptrOffset<Byte>(h.alive, i), 0);
         }
         i += 1;
     }
-    var bi := 0;
-    loop bi < h.bCap {
-        mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, bi), 0);
-        bi += 1;
-    }
-    h.bUsed = 0;
-    h.iLen = 0;
-    h.count = 0;
-    mem.ptrStore<MapHeader<K, V>>(entries.hdr, h);
+    rawMapResetBuckets(entries.hdr);
 };
 
 /** Returns all keys in insertion order in O(n). */
 pub Map<K, V>.keys := fn(entries: Self): List<K> {
     mut out: List<K> = [];
-    if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+    if mem.ptrEq<RawMapHeader>(entries.hdr, mem.ptrNull<RawMapHeader>()) {
         return out;
     }
-    h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+    h := mem.ptrLoad<RawMapHeader>(entries.hdr);
+    keysP := mem.ptrCast<Byte, K>(h.keys);
     var i := 0;
     loop i < h.iLen {
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
-            mut out.pushBack(mem.copyValue<K>(mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, i))));
+            mut out.pushBack(mem.copyValue<K>(mem.ptrLoad<K>(mem.ptrOffset<K>(keysP, i))));
         }
         i += 1;
     }
@@ -529,14 +542,15 @@ pub Map<K, V>.keys := fn(entries: Self): List<K> {
 /** Returns all values in insertion order in O(n). */
 pub Map<K, V>.values := fn(entries: Self): List<V> {
     mut out: List<V> = [];
-    if mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+    if mem.ptrEq<RawMapHeader>(entries.hdr, mem.ptrNull<RawMapHeader>()) {
         return out;
     }
-    h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+    h := mem.ptrLoad<RawMapHeader>(entries.hdr);
+    valsP := mem.ptrCast<Byte, V>(h.vals);
     var i := 0;
     loop i < h.iLen {
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
-            mut out.pushBack(mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, i))));
+            mut out.pushBack(mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(valsP, i))));
         }
         i += 1;
     }
@@ -545,11 +559,7 @@ pub Map<K, V>.values := fn(entries: Self): List<V> {
 
 /** Returns an insertion-order forward iterator over `entries` (CoW-safe snapshot). */
 pub Map<K, V>.iter := fn(entries: Self): MapIter<K, V> {
-    if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        var h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-        h.rc = h.rc + 1;
-        mem.ptrStore<MapHeader<K, V>>(entries.hdr, h);
-    }
+    rawMapRetainHeader(entries.hdr);
     MapIter<K, V> { hdr = entries.hdr, idx = 0 }
 };
 
@@ -562,13 +572,15 @@ pub Map<K, V>.isEmpty := property: Bool #inline(.Hint) {
 pub Map<K: Type<Formattable>, V: Type<Formattable>>.formatMap := fn(entries: Self): String {
     var out := "{";
     var first := true;
-    if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+    if not mem.ptrEq<RawMapHeader>(entries.hdr, mem.ptrNull<RawMapHeader>()) {
+        h := mem.ptrLoad<RawMapHeader>(entries.hdr);
+        keysP := mem.ptrCast<Byte, K>(h.keys);
+        valsP := mem.ptrCast<Byte, V>(h.vals);
         var i := 0;
         loop i < h.iLen {
             if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
                 if not first { out = out + ", "; }
-                out = out + mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, i)).toText() + ": " + mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, i)).toText();
+                out = out + mem.ptrLoad<K>(mem.ptrOffset<K>(keysP, i)).toText() + ": " + mem.ptrLoad<V>(mem.ptrOffset<V>(valsP, i)).toText();
                 first = false;
             }
             i += 1;
@@ -592,29 +604,18 @@ pub impl<K: Type, V: Type> Map<K, V> as IndexGet<K, V> {
 
 /** Returns a mutable raw pointer to the stored value slot for `key` (detaching CoW if shared), faulting when absent. */
 pub Map<K, V>.rawMutValuePtr := fn(entries: mut Self, key: K): RawPtr<V> {
-    if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
-        hChk := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+    if not mem.ptrEq<RawMapHeader>(entries.hdr, mem.ptrNull<RawMapHeader>()) {
+        hChk := mem.ptrLoad<RawMapHeader>(entries.hdr);
         if hChk.rc > 1 {
             entries.hdr = mapDetachHeader<K, V>(entries.hdr);
         }
-        h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
-        if h.count > 0 {
-            mask := h.bCap - 1;
-            var slot := key.hash64().bitAnd(mask);
-            loop true {
-                bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
-                if bVal == 0 { break; }
-                if bVal > 0 {
-                    idx := bVal - 1;
-                    if mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, idx)) == key {
-                        return mem.ptrOffset<V>(h.vals, idx);
-                    }
-                }
-                slot = (slot + 1).bitAnd(mask);
-            }
+        idx := mapFindSlot<K>(entries.hdr, key);
+        if idx >= 0 {
+            h := mem.ptrLoad<RawMapHeader>(entries.hdr);
+            return mem.ptrOffset<V>(mem.ptrCast<Byte, V>(h.vals), idx);
         }
     }
-    mapTrap<K>("BoundPanic: map key not found");
+    mapTrap("BoundPanic: map key not found");
     mem.ptrNull<V>()
 };
 
@@ -650,7 +651,7 @@ alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
 { RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
 prim := import "lite/intrinsic/primitives";
-{ RawBool, RawPtr, Never } := import "lite/intrinsic/primitives";
+{ IntegerBits, RawBool, RawPtr, Never } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";

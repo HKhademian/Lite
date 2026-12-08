@@ -1,9 +1,76 @@
 /* Core dynamic list type (`List<T>`), implemented in 100% pure Lite over `RawPtr<T>`,
    `internal/mem`, `internal/alloc`, and `Copy`/`Drop` CoW lifecycle hooks. */
 
-listTrap := fn<T: Type>(msg: String): Never {
+listTrap := fn(msg: String): Never {
     _ := msg;
     prim.trap();
+};
+
+rawListAlloc := fn(minCap: Int, hdrBytes: Int, elemBytes: Int): (rc: RawPtr<Int>, data: RawPtr<Byte>, cap: Int) {
+    raw := alloc.callocBytes(1, hdrBytes.wrappingAdd(minCap.wrappingMul(elemBytes)));
+    rcP := mem.ptrCast<Byte, Int>(raw);
+    mem.ptrStore<Int>(rcP, 1);
+    dataP := mem.ptrOffset<Byte>(raw, hdrBytes);
+    (rc = rcP, data = dataP, cap = minCap)
+};
+
+rawListRetain := fn(rc: RawPtr<Int>, cap: Int): Unit {
+    if cap > 0 {
+        cur := mem.ptrLoad<Int>(rc);
+        mem.ptrStore<Int>(rc, cur.wrappingAdd(1));
+    }
+};
+
+rawListDecRef := fn(rc: RawPtr<Int>, cap: Int): Bool {
+    if cap <= 0 { return false; }
+    nextRc := mem.ptrLoad<Int>(rc).wrappingSub(1);
+    if nextRc <= 0 {
+        return true;
+    }
+    mem.ptrStore<Int>(rc, nextRc);
+    false
+};
+
+rawListEnsureUniqueGrow := fn(
+    rc: RawPtr<Int>,
+    data: RawPtr<Byte>,
+    len: Int,
+    cap: Int,
+    minCap: Int,
+    hdrBytes: Int,
+    elemBytes: Int,
+): (rc: RawPtr<Int>, data: RawPtr<Byte>, cap: Int, needCopy: Bool, oldRc: Int) {
+    need := if minCap > len { minCap } else { len };
+    if cap == 0 {
+        if need <= 0 {
+            return (rc = rc, data = data, cap = 0, needCopy = false, oldRc = 0);
+        }
+        newCap := if need < 8 { 8 } else { need };
+        a := rawListAlloc(newCap, hdrBytes, elemBytes);
+        return (rc = a.rc, data = a.data, cap = a.cap, needCopy = false, oldRc = 0);
+    }
+    rcVal := mem.ptrLoad<Int>(rc);
+    if rcVal == 1 and cap >= need {
+        return (rc = rc, data = data, cap = cap, needCopy = false, oldRc = 1);
+    }
+    var newCap := if cap > 0 { cap } else { 8 };
+    loop newCap < need {
+        newCap = newCap.wrappingMul(2);
+    }
+    if rcVal == 1 {
+        oldTotal := hdrBytes.wrappingAdd(cap.wrappingMul(elemBytes));
+        newTotal := hdrBytes.wrappingAdd(newCap.wrappingMul(elemBytes));
+        reRaw := alloc.reallocBytes(mem.ptrCast<Int, Byte>(rc), oldTotal, newTotal);
+        return (
+            rc = mem.ptrCast<Byte, Int>(reRaw),
+            data = mem.ptrOffset<Byte>(reRaw, hdrBytes),
+            cap = newCap,
+            needCopy = false,
+            oldRc = 1,
+        );
+    }
+    a := rawListAlloc(newCap, hdrBytes, elemBytes);
+    (rc = a.rc, data = a.data, cap = a.cap, needCopy = true, oldRc = rcVal)
 };
 
 /** Growable owning array container `List<T>` with CoW value semantics. */
@@ -26,35 +93,26 @@ pub List<T>.withCapacity := fn(minCap: Int): Self {
     }
     hdrBytes := if T.byteAlign > 8 { T.byteAlign } else { 8 };
     elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
-    raw := alloc.callocBytes(1, hdrBytes + minCap * elemBytes);
-    rcP := mem.ptrCast<Byte, Int>(raw);
-    mem.ptrStore<Int>(rcP, 1);
-    dataP := mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(raw, hdrBytes));
-    Self { rc = rcP, data = dataP, len = 0, cap = minCap }
+    a := rawListAlloc(minCap, hdrBytes, elemBytes);
+    Self { rc = a.rc, data = mem.ptrCast<Byte, T>(a.data), len = 0, cap = a.cap }
 };
 
 /** Retains the CoW backing buffer when copying a `List<T>`. */
 pub List<T>.retain := fn(values: Self): Self {
-    if values.cap > 0 {
-        cur := mem.ptrLoad<Int>(values.rc);
-        mem.ptrStore<Int>(values.rc, cur + 1);
-    }
+    rawListRetain(values.rc, values.cap);
     Self { rc = values.rc, data = values.data, len = values.len, cap = values.cap }
 };
 
 /** Releases the CoW backing buffer when dropping a `List<T>`. */
 pub List<T>.release := fn(values: mut Self): Unit {
     if values.cap > 0 {
-        nextRc := mem.ptrLoad<Int>(values.rc) - 1;
-        if nextRc <= 0 {
+        if rawListDecRef(values.rc, values.cap) {
             var i := 0;
             loop i < values.len {
                 mem.dropInPlace<T>(mem.ptrOffset<T>(values.data, i));
-                i += 1;
+                i = i.wrappingAdd(1);
             }
             alloc.freeBytes(mem.ptrCast<Int, Byte>(values.rc));
-        } else {
-            mem.ptrStore<Int>(values.rc, nextRc);
         }
         values.rc = mem.ptrNull<Int>();
         values.data = mem.ptrNull<T>();
@@ -65,49 +123,29 @@ pub List<T>.release := fn(values: mut Self): Unit {
 
 /** Ensures `values` owns a unique backing buffer with capacity at least `minCap` (CoW detach if shared). */
 pub List<T>.ensureUnique := fn(values: mut Self, minCap: Int): Unit {
-    need := if minCap > values.len { minCap } else { values.len };
     hdrBytes := if T.byteAlign > 8 { T.byteAlign } else { 8 };
     elemBytes := if T.byteSize > 0 { T.byteSize } else { 1 };
-    if values.cap == 0 {
-        if need <= 0 { return; }
-        newCap := if need < 8 { 8 } else { need };
-        raw := alloc.callocBytes(1, hdrBytes + newCap * elemBytes);
-        rcP := mem.ptrCast<Byte, Int>(raw);
-        mem.ptrStore<Int>(rcP, 1);
-        values.rc = rcP;
-        values.data = mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(raw, hdrBytes));
-        values.cap = newCap;
-        return;
+    g := rawListEnsureUniqueGrow(
+        values.rc,
+        mem.ptrCast<T, Byte>(values.data),
+        values.len,
+        values.cap,
+        minCap,
+        hdrBytes,
+        elemBytes,
+    );
+    newData := mem.ptrCast<Byte, T>(g.data);
+    if g.needCopy {
+        var i := 0;
+        loop i < values.len {
+            mem.ptrStore<T>(mem.ptrOffset<T>(newData, i), mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, i))));
+            i = i.wrappingAdd(1);
+        }
+        mem.ptrStore<Int>(values.rc, g.oldRc.wrappingSub(1));
     }
-    rcVal := mem.ptrLoad<Int>(values.rc);
-    if rcVal == 1 and values.cap >= need { return; }
-    var newCap := if values.cap > 0 { values.cap } else { 8 };
-    loop newCap < need {
-        newCap = newCap * 2;
-    }
-    if rcVal == 1 {
-        oldTotal := hdrBytes + values.cap * elemBytes;
-        newTotal := hdrBytes + newCap * elemBytes;
-        reRaw := alloc.reallocBytes(mem.ptrCast<Int, Byte>(values.rc), oldTotal, newTotal);
-        values.rc = mem.ptrCast<Byte, Int>(reRaw);
-        values.data = mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(reRaw, hdrBytes));
-        values.cap = newCap;
-        return;
-    }
-    /* Shared buffer: allocate fresh unique copy, retain copied elements, and decrement old rc. */
-    newRaw := alloc.callocBytes(1, hdrBytes + newCap * elemBytes);
-    newRc := mem.ptrCast<Byte, Int>(newRaw);
-    mem.ptrStore<Int>(newRc, 1);
-    newData := mem.ptrCast<Byte, T>(mem.ptrOffset<Byte>(newRaw, hdrBytes));
-    var i := 0;
-    loop i < values.len {
-        mem.ptrStore<T>(mem.ptrOffset<T>(newData, i), mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, i))));
-        i += 1;
-    }
-    mem.ptrStore<Int>(values.rc, rcVal - 1);
-    values.rc = newRc;
+    values.rc = g.rc;
     values.data = newData;
-    values.cap = newCap;
+    values.cap = g.cap;
 };
 
 /** Returns raw read-only element pointer for slice creation (`null` when empty/unallocated). */
@@ -126,16 +164,16 @@ pub List<T>.rawMutDataPtr := fn(values: mut Self): RawPtr<T> {
 /** Appends `value` to the end of `values`. */
 pub List<T>.pushBack := fn(values: mut Self, value: T): Unit {
     if values.len >= values.cap or mem.ptrLoad<Int>(values.rc) > 1 {
-        mut values.ensureUnique(values.len + 1);
+        mut values.ensureUnique(values.len.wrappingAdd(1));
     }
     mem.ptrStore<T>(mem.ptrOffset<T>(values.data, values.len), mem.copyValue<T>(value));
-    values.len += 1;
+    values.len = values.len.wrappingAdd(1);
 };
 
 /** Removes and returns the last element of `values`, faulting when empty. */
 pub List<T>.popBack := fn(values: mut Self): T {
     if values.len <= 0 {
-        listTrap<T>("BoundPanic: pop_back on an empty list");
+        listTrap("BoundPanic: pop_back on an empty list");
     }
     if mem.ptrLoad<Int>(values.rc) > 1 {
         mut values.ensureUnique(values.len);
@@ -158,7 +196,7 @@ pub List<T>.pushFront := fn(values: mut Self, value: T): Unit {
 /** Removes and returns the first element of `values`, faulting when empty. */
 pub List<T>.popFront := fn(values: mut Self): T {
     if values.len <= 0 {
-        listTrap<T>("BoundPanic: pop_front on an empty list");
+        listTrap("BoundPanic: pop_front on an empty list");
     }
     if mem.ptrLoad<Int>(values.rc) > 1 {
         mut values.ensureUnique(values.len);
@@ -182,7 +220,7 @@ pub List<T>.length := property: Int #inline(.Hint) {
 /** Returns the element at zero-based `index` in `values`, faulting when out of bounds. */
 pub List<T>.at := fn(values: Self, index: Int): T {
     if index < 0 or index >= values.len {
-        listTrap<T>("BoundPanic: list index outside its extent");
+        listTrap("BoundPanic: list index outside its extent");
     }
     mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(values.data, index)))
 };
@@ -190,7 +228,7 @@ pub List<T>.at := fn(values: Self, index: Int): T {
 /** Replaces the element at zero-based `index` in `values`, faulting when out of bounds. */
 pub List<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit {
     if index < 0 or index >= values.len {
-        listTrap<Unit>("BoundPanic: list index outside its extent");
+        listTrap("BoundPanic: list index outside its extent");
     }
     if mem.ptrLoad<Int>(values.rc) > 1 {
         mut values.ensureUnique(values.len);
@@ -491,7 +529,7 @@ pub List<T>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value: T)
 /** Fills `length` bytes of `dst` starting at `offset` with `value`, faulting when out of bounds. */
 pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: Byte): Unit {
     if offset < 0 or length < 0 or length > dst.length or offset > dst.length - length {
-        listTrap<Unit>("BoundPanic: list index outside its extent");
+        listTrap("BoundPanic: list index outside its extent");
     }
     var i := 0;
     loop i < length {
@@ -503,7 +541,7 @@ pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: B
 /** Copies `length` bytes from `src[srcOffset..]` into `dst[dstOffset..]`, overlap-safe and bounds-checked. */
 pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffset: Int, length: Int): Unit {
     if dstOffset < 0 or srcOffset < 0 or length < 0 or length > dst.length or dstOffset > dst.length - length or length > src.length or srcOffset > src.length - length {
-        listTrap<Unit>("BoundPanic: list index outside its extent");
+        listTrap("BoundPanic: list index outside its extent");
     }
     if length == 0 { return; }
     if dstOffset > srcOffset {
@@ -644,7 +682,7 @@ pub impl<T: Type> List<T> as IndexSet<Int, T> {
 pub impl<T: Type> List<T> as IndexModify<Int, T> {
     modify := fn(self: mut Self, key: Int): mut T #inline(.Hint) {
         if key < 0 or key >= self.len {
-            listTrap<T>("BoundPanic: list index outside its extent");
+            listTrap("BoundPanic: list index outside its extent");
         }
         base := mut self.rawMutDataPtr();
         mem.ptrDerefMut<T>(mem.ptrOffset<T>(base, key))

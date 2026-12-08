@@ -4398,6 +4398,186 @@ simplifyRawCmpOps := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
+isIdxPlusOneExpr := fn(m: lmir.LmirModule, exprId: Int, idxVar: String): Bool {
+    uId := unwrapOptCast(m, exprId);
+    if uId < 0 or uId >= m.exprs.length { return false; }
+    e := m.exprs[uId];
+    if e.kind == .IntrinsicCall and (e.intrinsicOp == .IntAddWrap or e.intrinsicOp == .SignedIntAddOverflow) and e.argCount == 2 {
+        a0 := unwrapOptCast(m, m.childIds[e.argStart]);
+        a1 := unwrapOptCast(m, m.childIds[e.argStart + 1]);
+        return a0 >= 0 and a1 >= 0 and m.exprs[a0].kind == .LocalGet and m.exprs[a0].strVal == idxVar and m.exprs[a1].kind == .IntConst and m.exprs[a1].intVal == 1;
+    }
+    if e.kind == .DirectCall and e.argCount == 2 and e.strVal.contains("signedAdd") {
+        a0 := unwrapOptCast(m, m.childIds[e.argStart]);
+        a1 := unwrapOptCast(m, m.childIds[e.argStart + 1]);
+        return a0 >= 0 and a1 >= 0 and m.exprs[a0].kind == .LocalGet and m.exprs[a0].strVal == idxVar and m.exprs[a1].kind == .IntConst and m.exprs[a1].intVal == 1;
+    }
+    false
+};
+
+isPureLoopBodyExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 12 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { true }
+        .Cast or .BitCast or .FieldGet { isPureLoopBodyExpr(m, e.lhsId, depth + 1) }
+        .Unary { isPureLoopBodyExpr(m, if e.rhsId >= 0 { e.rhsId } else { e.lhsId }, depth + 1) }
+        .IntrinsicCall {
+            op := e.intrinsicOp;
+            if op == .PtrAdd or op == .PtrCast or op == .PtrNull or op == .IntAddWrap or op == .IntSubWrap or op == .IntEq or op == .SignedIntLt or op == .UnsignedIntLt {
+                var ai := 0;
+                loop ai < e.argCount {
+                    if not isPureLoopBodyExpr(m, m.childIds[e.argStart + ai], depth + 1) { return false; }
+                    ai += 1;
+                }
+                return true;
+            }
+            false
+        }
+        _ { false }
+    }
+};
+
+checkEmptyCounterLoopStmts := fn(
+    m: lmir.LmirModule,
+    blkId: Int,
+    startSi: Int,
+    idxVar: String,
+    incTemps: mut Set<String>,
+    sawInc: mut List<Bool>,
+    depth: Int,
+): Bool {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 12 { return false; }
+    blk := m.blocks[blkId];
+    var si := startSi;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
+        if s.kind == .Block and s.bodyBlockId >= 0 {
+            if not checkEmptyCounterLoopStmts(m, s.bodyBlockId, 0, idxVar, mut incTemps, mut sawInc, depth + 1) {
+                return false;
+            }
+        } else if s.kind == .ExprEval {
+            if s.exprId >= 0 and not isPureLoopBodyExpr(m, s.exprId, 0) { return false; }
+        } else if s.kind == .LocalDecl and (s.strVal.startsWith("$cw_") or s.strVal.startsWith("$opw_") or s.strVal.startsWith("$inl")) {
+            if s.exprId >= 0 and isIdxPlusOneExpr(m, s.exprId, idxVar) {
+                mut incTemps.add(s.strVal);
+            } else if s.exprId >= 0 and not isPureLoopBodyExpr(m, s.exprId, 0) {
+                return false;
+            }
+        } else if s.kind == .UnwindCheck and s.strVal.contains("signedAdd") {
+            /* Safe: loop guard `idxVar < bound` proves `idxVar + 1` cannot overflow. */
+        } else if s.kind == .LocalSet and s.strVal == idxVar and s.exprId >= 0 {
+            uRhs := unwrapOptCast(m, s.exprId);
+            isInc := isIdxPlusOneExpr(m, s.exprId, idxVar) or
+                (uRhs >= 0 and uRhs < m.exprs.length and m.exprs[uRhs].kind == .LocalGet and incTemps.has(m.exprs[uRhs].strVal));
+            if not isInc or sawInc[0] { return false; }
+            mut sawInc.setAt(0, true);
+        } else {
+            return false;
+        }
+        si += 1;
+    }
+    true
+};
+
+blockMentionsLocalOutsideSpan := fn(m: lmir.LmirModule, blkId: Int, localNm: String, skipA: Int, skipB: Int, depth: Int): Bool {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return true; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        sIdx := blk.stmtStart + si;
+        if sIdx =!= skipA and sIdx =!= skipB {
+            s := m.stmts[sIdx];
+            if s.kind =!= .Nop {
+                if (s.kind == .LocalDecl or s.kind == .LocalSet or s.kind == .DropCall or s.kind == .CopyCall) and s.strVal == localNm { return true; }
+                if s.condId >= 0 and exprMentionsLocal(m, s.condId, localNm, 0) { return true; }
+                if s.targetId >= 0 and exprMentionsLocal(m, s.targetId, localNm, 0) { return true; }
+                if s.exprId >= 0 and exprMentionsLocal(m, s.exprId, localNm, 0) { return true; }
+                if s.thenBlockId >= 0 and blockMentionsLocalOutsideSpan(m, s.thenBlockId, localNm, skipA, skipB, depth + 1) { return true; }
+                if s.elseBlockId >= 0 and blockMentionsLocalOutsideSpan(m, s.elseBlockId, localNm, skipA, skipB, depth + 1) { return true; }
+                if s.bodyBlockId >= 0 and blockMentionsLocalOutsideSpan(m, s.bodyBlockId, localNm, skipA, skipB, depth + 1) { return true; }
+                if s.cleanupBlockId >= 0 and blockMentionsLocalOutsideSpan(m, s.cleanupBlockId, localNm, skipA, skipB, depth + 1) { return true; }
+                if s.kind == .Switch {
+                    var sci := 0;
+                    loop sci < s.caseCount {
+                        if blockMentionsLocalOutsideSpan(m, m.switchCases[s.caseStart + sci].blockId, localNm, skipA, skipB, depth + 1) { return true; }
+                        sci += 1;
+                    }
+                }
+            }
+        }
+        si += 1;
+    }
+    blk.resultExprId >= 0 and exprMentionsLocal(m, blk.resultExprId, localNm, 0)
+};
+
+eliminateEmptyCounterLoopsInBlock := fn(m: mut lmir.LmirModule, fnBodyBlkId: Int, fnCleanupBlkId: Int, blkId: Int, depth: Int): Unit {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
+    blk := m.blocks[blkId];
+    var prevDeclIdx := -1;
+    var prevDeclVar := "";
+    var si := 0;
+    loop si < blk.stmtCount {
+        sIdx := blk.stmtStart + si;
+        s := m.stmts[sIdx];
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
+        if s.kind == .LocalDecl and s.strVal =!= "" and s.exprId >= 0 and s.exprId < m.exprs.length and m.exprs[s.exprId].kind == .IntConst and m.exprs[s.exprId].intVal == 0 {
+            prevDeclIdx = sIdx;
+            prevDeclVar = s.strVal;
+        } else if s.kind == .Loop and s.bodyBlockId >= 0 and prevDeclIdx >= 0 and prevDeclVar =!= "" {
+            det := detectBoundedLoopIdxVar(m, s.bodyBlockId);
+            if det.name == prevDeclVar {
+                mut incTemps: Set<String> = [];
+                mut sawInc: List<Bool> = [false];
+                if checkEmptyCounterLoopStmts(m, s.bodyBlockId, det.guardStmtIdx + 1, det.name, mut incTemps, mut sawInc, 0) and sawInc[0] {
+                    usedOut := blockMentionsLocalOutsideSpan(m, fnBodyBlkId, det.name, prevDeclIdx, sIdx, 0) or
+                        (fnCleanupBlkId >= 0 and blockMentionsLocalOutsideSpan(m, fnCleanupBlkId, det.name, prevDeclIdx, sIdx, 0));
+                    if not usedOut {
+                        mut m.stmts.setAt(prevDeclIdx, lmir.makeStmt(.Nop));
+                        mut m.stmts.setAt(sIdx, lmir.makeStmt(.Nop));
+                        m.optStats.dceRemoved += 2;
+                    }
+                }
+            }
+            prevDeclIdx = -1;
+            prevDeclVar = "";
+        } else {
+            prevDeclIdx = -1;
+            prevDeclVar = "";
+        }
+        if s.thenBlockId >= 0 { eliminateEmptyCounterLoopsInBlock(mut m, fnBodyBlkId, fnCleanupBlkId, s.thenBlockId, depth + 1); }
+        if s.elseBlockId >= 0 { eliminateEmptyCounterLoopsInBlock(mut m, fnBodyBlkId, fnCleanupBlkId, s.elseBlockId, depth + 1); }
+        if s.bodyBlockId >= 0 { eliminateEmptyCounterLoopsInBlock(mut m, fnBodyBlkId, fnCleanupBlkId, s.bodyBlockId, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                eliminateEmptyCounterLoopsInBlock(mut m, fnBodyBlkId, fnCleanupBlkId, m.switchCases[s.caseStart + sci].blockId, depth + 1);
+                sci += 1;
+            }
+        }
+        si += 1;
+    }
+};
+
+/** Eliminates provably-terminating empty `var i := 0; loop i < bound { i += 1 }` loops (e.g. POD `List<Int>.release` drop loops). */
+eliminateEmptyCounterLoops := fn(m: mut lmir.LmirModule): Unit {
+    var fi := 0;
+    loop fi < m.fns.length {
+        f := m.fns[fi];
+        if not f.isExtern and f.bodyBlockId >= 0 {
+            eliminateEmptyCounterLoopsInBlock(mut m, f.bodyBlockId, f.cleanupBlockId, f.bodyBlockId, 0);
+        }
+        fi += 1;
+    }
+};
+
 /** Runs target-agnostic optimization passes over `m`: devirtualization, wrapper/statement inlining, constant folding, definite-init, branch/temp DCE, fixed-point no-panic propagation, generalized copy+drop elision, and post-inline unreachable function DCE. */
 pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 0a. Known-concrete `dyn Interface` and closure devirtualization (Step 2.4.1) + pre-inline unreachable DCE so fanout counts reflect live code only. */
@@ -4425,8 +4605,9 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 2. Structured definite-initialization analysis, zero-init elision, and static $alive_* guard removal (Step 2.2) */
     runDefInitAndGuardElision(mut m);
 
-    /* 2b. Constant-condition branch folding, empty-block cleanup, and dead devirt temp DCE (Step 2.4.2) */
+    /* 2b. Constant-condition branch folding, empty-block cleanup, dead devirt temp DCE, and empty counter-loop DCE (Step 2.4.2 + 26A.5) */
     foldConstBranchesAndDeadTemps(mut m);
+    eliminateEmptyCounterLoops(mut m);
 
     /* 2c. True recursive fixed-point `noPanic`, `[no-suspend]`, and `LmirEffect` call-graph propagation */
     propagateNoPanicFixedPoint(mut m);

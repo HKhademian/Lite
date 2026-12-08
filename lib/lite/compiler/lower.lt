@@ -2551,6 +2551,96 @@ collectGenericFnTypeParamNames := fn(gm: ast.ModuleAst, gd: ast.DeclNode, fnE: a
     tpNames
 };
 
+/** Conservatively computes which generic parameter names in `tpNames` appear anywhere inside `gd`'s token span outside their own declaration tokens. */
+computeUsedGenericParamMask := fn(gm: ast.ModuleAst, gd: ast.DeclNode, fnE: ast.ExprNode, tpNames: List<String>): List<Bool> {
+    mut used: List<Bool> = [];
+    mut tpIdxByName: Map<String, Int> = [];
+    var i := 0;
+    loop i < tpNames.length {
+        mut used.pushBack(false);
+        mut tpIdxByName.set(tpNames[i], i);
+        i += 1;
+    }
+    if tpNames.length == 0 { return used; }
+    if gd.tokenId < 0 or gd.endTokenId < gd.tokenId or gd.endTokenId >= gm.tokens.length {
+        var ai := 0;
+        loop ai < used.length {
+            mut used.setAt(ai, true);
+            ai += 1;
+        }
+        return used;
+    }
+    mut declTokIds: Set<Int> = [];
+    var pi := 0;
+    loop pi < gd.paramCount {
+        p := gm.params[gd.paramStart + pi];
+        if p.isTypeParam and tpIdxByName.has(p.name) and p.tokenId >= 0 { mut declTokIds.add(p.tokenId); }
+        pi += 1;
+    }
+    var ci := 0;
+    loop ci < fnE.childCount {
+        p := gm.params[fnE.childStart + ci];
+        if tpIdxByName.has(p.name) and p.tokenId >= 0 { mut declTokIds.add(p.tokenId); }
+        ci += 1;
+    }
+    var fpi := 0;
+    loop fpi < fnE.paramCount {
+        p := gm.params[fnE.paramStart + fpi];
+        if p.isTypeParam and tpIdxByName.has(p.name) and p.tokenId >= 0 { mut declTokIds.add(p.tokenId); }
+        fpi += 1;
+    }
+    var ti := gd.tokenId;
+    loop ti <= gd.endTokenId {
+        if not declTokIds.has(ti) {
+            txt := gm.tokens[ti].text;
+            if tpIdxByName.has(txt) {
+                mut used.setAt(tpIdxByName[txt], true);
+            }
+        }
+        ti += 1;
+    }
+    used
+};
+
+buildGenericFnSigParts := fn(
+    mod: lmir.LmirModule,
+    ctx: lowerTypes.LowerCtx,
+    gm: ast.ModuleAst,
+    gd: ast.DeclNode,
+    fnE: ast.ExprNode,
+    argIds: List<Int>,
+    explicitTys: List<Int>,
+    explicitMods: List<String>,
+    explicitIsConst: List<Bool>,
+    explicitConstVals: List<Int>,
+): String {
+    tpNamesSig := collectGenericFnTypeParamNames(gm, gd, fnE);
+    usedTpMask := computeUsedGenericParamMask(gm, gd, fnE, tpNamesSig);
+    var sigParts := "";
+    var eti := 0;
+    loop eti < explicitTys.length {
+        if eti > 0 { sigParts += "_"; }
+        if eti < usedTpMask.length and not usedTpMask[eti] {
+            sigParts += "_";
+        } else if eti < explicitIsConst.length and explicitIsConst[eti] {
+            sigParts += "c" + explicitConstVals[eti].toText();
+        } else if eti < explicitMods.length and explicitMods[eti] =!= "" {
+            sigParts += "m" + ctx.modIdxByPath.getOr(explicitMods[eti], eti).toText();
+        } else {
+            sigParts += "t" + explicitTys[eti].toText();
+        }
+        eti += 1;
+    }
+    var sai := 0;
+    loop sai < argIds.length {
+        if sigParts =!= "" { sigParts += "_"; }
+        aTy := if argIds[sai] >= 0 and argIds[sai] < mod.exprs.length { mod.exprs[argIds[sai]].typeId } else { 2 };
+        sigParts += aTy.toText();
+        sai += 1;
+    }
+    sigParts
+};
+
 /** On-demand monomorphization of a generic top-level `fn<...>` call. */
 pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, gfKey: String, argIds: List<Int>, explicitTys: List<Int>): String {
     if not ctx.genFnDeclByKey.has(gfKey) { return ""; }
@@ -2572,26 +2662,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     ctx.pendingExplicitIsConst = emptyExpIsC;
     ctx.pendingExplicitConstVals = emptyExpCV;
 
-    var sigParts := "";
-    var eti := 0;
-    loop eti < explicitTys.length {
-        if eti > 0 { sigParts += "_"; }
-        if eti < explicitIsConst.length and explicitIsConst[eti] {
-            sigParts += "c" + explicitConstVals[eti].toText();
-        } else if eti < explicitMods.length and explicitMods[eti] =!= "" {
-            sigParts += "m" + ctx.modIdxByPath.getOr(explicitMods[eti], eti).toText();
-        } else {
-            sigParts += "t" + explicitTys[eti].toText();
-        }
-        eti += 1;
-    }
-    var sai := 0;
-    loop sai < argIds.length {
-        if sigParts =!= "" { sigParts += "_"; }
-        aTy := if argIds[sai] >= 0 and argIds[sai] < mod.exprs.length { mod.exprs[argIds[sai]].typeId } else { 2 };
-        sigParts += aTy.toText();
-        sai += 1;
-    }
+    sigParts := buildGenericFnSigParts(mod, ctx, gm, gd, fnE, argIds, explicitTys, explicitMods, explicitIsConst, explicitConstVals);
     rawSpecNm := gd.name + "$g$" + sigParts;
     specFnName := lowerTypes.mangleSymbolForMod(ctx, rawGfMod, rawSpecNm, false);
     if mod.fnIdxByName.has(specFnName) or ctx.fnRetTypes.has(specFnName) { return specFnName; }
@@ -3060,6 +3131,13 @@ bindGenericMethodTypeParams := fn(
 ): String {
     var methSig := initSig;
     if fnE.childCount == 0 or (explicitTys.length == 0 and allArgTys.length == 0) { return methSig; }
+    mut methTpNames: List<String> = [];
+    var mni := 0;
+    loop mni < fnE.childCount {
+        mut methTpNames.pushBack(curOm.params[fnE.childStart + mni].name);
+        mni += 1;
+    }
+    methUsedMask := computeUsedGenericParamMask(curOm, gd, fnE, methTpNames);
     var mtpi := 0;
     loop mtpi < fnE.childCount {
         mprm := curOm.params[fnE.childStart + mtpi];
@@ -3087,7 +3165,11 @@ bindGenericMethodTypeParams := fn(
             }
             if boundMTy >= 0 {
                 mut candTP.set(mprm.name, boundMTy);
-                methSig = methSig + "$" + boundMTy.toText();
+                if mtpi < methUsedMask.length and not methUsedMask[mtpi] {
+                    methSig = methSig + "$_";
+                } else {
+                    methSig = methSig + "$" + boundMTy.toText();
+                }
             }
         }
         mtpi += 1;
@@ -5738,6 +5820,13 @@ computeReachableDecls := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, 
             enqueueReachDecl(mut reachable, mut workMods, mut workDecls, b.targetOriginMod, b.targetOriginDeclId);
         }
         bi += 1;
+    }
+    /* Seed any generic records already instantiated during Pass 1 type population so their Copy/Drop helpers are always lowered. */
+    loop ctx.genInstBaseByTyKey as giEnt {
+        gbKey := giEnt.value;
+        if ctx.genRecModByKey.has(gbKey) and ctx.genRecDeclByKey.has(gbKey) {
+            enqueueReachDecl(mut reachable, mut workMods, mut workDecls, ctx.genRecModByKey[gbKey], ctx.genRecDeclByKey[gbKey]);
+        }
     }
     mut typeStack: List<Int> = [];
     mut exprStack: List<Int> = [];

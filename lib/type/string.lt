@@ -180,7 +180,7 @@ concatStrings := fn(a: String, b: String): String {
     if aLen == 0 { return b; }
     bLen := cast<Int>(c.strByteLen(cast<c.RawString>(b)));
     if bLen == 0 { return a; }
-    tot := aLen + bLen;
+    tot := aLen.wrappingAdd(bLen);
     aPtr := c.strBytesPtr(cast<c.RawString>(a));
     bPtr := c.strBytesPtr(cast<c.RawString>(b));
     if tot <= 32 {
@@ -339,9 +339,9 @@ pub String.hash64 := fn(text: Self): Int {
     var i := 0;
     loop i < n {
         h = h.bitXor(strPtrByte(ptr, i)).wrappingMul(1099511628211);
-        i += 1;
+        i = i.wrappingAdd(1);
     }
-    h.bitXor(h.shiftRight(33))
+    h.bitXor(cast<Int>(prim.signedIntShiftRight<64>(cast<prim.IntegerBits<64>>(h), cast<prim.IntegerBits<64>>(33))))
 };
 
 /* --- Pure Unicode scalar & UTF-8 / UTF-16 helpers --- */
@@ -997,7 +997,7 @@ pub String.startsWith := fn(source: Self, prefix: Self): Bool {
     var i := 0;
     loop i < pLen {
         if sb.uncheckedGet(i) =!= pb.uncheckedGet(i) { return false; }
-        i += 1;
+        i = i.wrappingAdd(1);
     }
     true
 };
@@ -1009,11 +1009,11 @@ pub String.endsWith := fn(source: Self, suffix: Self): Bool {
     sLen := sb.length;
     pLen := pb.length;
     if pLen > sLen { return false; }
-    off := sLen - pLen;
+    off := sLen.wrappingSub(pLen);
     var i := 0;
     loop i < pLen {
-        if sb.uncheckedGet(off + i) =!= pb.uncheckedGet(i) { return false; }
-        i += 1;
+        if sb.uncheckedGet(off.wrappingAdd(i)) =!= pb.uncheckedGet(i) { return false; }
+        i = i.wrappingAdd(1);
     }
     true
 };
@@ -1042,22 +1042,22 @@ pub String.contains := fn(source: Self, needle: Self): Bool {
     sLen := sb.length;
     if nLen > sLen { return false; }
     first := nb.uncheckedGet(0);
-    limit := sLen - nLen;
+    limit := sLen.wrappingSub(nLen);
     var i := 0;
     loop i <= limit {
         if sb.uncheckedGet(i) == first {
             var j := 1;
             var ok := true;
             loop j < nLen {
-                if sb.uncheckedGet(i + j) =!= nb.uncheckedGet(j) {
+                if sb.uncheckedGet(i.wrappingAdd(j)) =!= nb.uncheckedGet(j) {
                     ok = false;
                     break;
                 }
-                j += 1;
+                j = j.wrappingAdd(1);
             }
             if ok { return true; }
         }
-        i += 1;
+        i = i.wrappingAdd(1);
     }
     false
 };
