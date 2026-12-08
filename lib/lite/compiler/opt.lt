@@ -101,7 +101,7 @@ analyzeInlineExpr := fn(
             if sub > maxNodes { return maxNodes + 1; }
             1 + sub
         }
-        .Binary or .IndexGet {
+        .Binary {
             ls := analyzeInlineExpr(m, fnName, paramNames, e.lhsId, depth + 1, maxNodes, mut useCounts);
             if ls > maxNodes { return maxNodes + 1; }
             rs := analyzeInlineExpr(m, fnName, paramNames, e.rhsId, depth + 1, maxNodes, mut useCounts);
@@ -175,7 +175,7 @@ cloneSubstExpr := fn(
             }
             ne
         }
-        .Binary or .IndexGet {
+        .Binary {
             var mut ne := e;
             if e.lhsId >= 0 {
                 ls := cloneSubstExpr(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
@@ -456,7 +456,7 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, allow
             if e.lhsId < 0 { return true; }
             checkInlineBodyExpr(m, fnName, e.lhsId, allowTrap, depth + 1)
         }
-        .Binary or .IndexGet {
+        .Binary {
             checkInlineBodyExpr(m, fnName, e.lhsId, allowTrap, depth + 1) and checkInlineBodyExpr(m, fnName, e.rhsId, allowTrap, depth + 1)
         }
         .IntrinsicCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
@@ -497,10 +497,6 @@ analyzeInlineStmtBlock := fn(m: lmir.LmirModule, fnName: String, blkId: Int, all
             }
             .FieldSet or .PtrStore {
                 if not checkInlineBodyExpr(m, fnName, st.targetId, allowPanicTrap, 0) or not checkInlineBodyExpr(m, fnName, st.exprId, allowPanicTrap, 0) { return maxStmts + 1; }
-                total += 1;
-            }
-            .IndexSet {
-                if not checkInlineBodyExpr(m, fnName, st.targetId, allowPanicTrap, 0) or not checkInlineBodyExpr(m, fnName, st.condId, allowPanicTrap, 0) or not checkInlineBodyExpr(m, fnName, st.exprId, allowPanicTrap, 0) { return maxStmts + 1; }
                 total += 1;
             }
             .Block {
@@ -584,7 +580,7 @@ cloneSubstExprWithRename := fn(
             }
             ne
         }
-        .Binary or .IndexGet {
+        .Binary {
             var mut ne := e;
             if e.lhsId >= 0 {
                 ls := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);
@@ -708,22 +704,6 @@ cloneSubstStmts := fn(
                 }
                 mut outStmts.pushBack(ns);
             }
-            .IndexSet {
-                var mut ns := st;
-                if st.targetId >= 0 {
-                    te := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, st.targetId, 0);
-                    ns.targetId = lmir.pushExpr(mut m, te);
-                }
-                if st.condId >= 0 {
-                    ke := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, st.condId, 0);
-                    ns.condId = lmir.pushExpr(mut m, ke);
-                }
-                if st.exprId >= 0 {
-                    ve := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, st.exprId, 0);
-                    ns.exprId = lmir.pushExpr(mut m, ve);
-                }
-                mut outStmts.pushBack(ns);
-            }
             .Block {
                 mut subStmts: List<lmir.LmirStmt> = [];
                 cloneSubstStmts(mut m, paramNames, argExprIds, localRenameMap, st.bodyBlockId, false, callerCleanupBlkId, mut subStmts, depth + 1);
@@ -796,10 +776,6 @@ hoistGetterCallsInExpr := fn(
             if e.binaryOp =!= .And and e.binaryOp =!= .Or {
                 if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.rhsId, callerCleanupBlkId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
             }
-        }
-        .IndexGet {
-            if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.lhsId, callerCleanupBlkId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
-            if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, e.rhsId, callerCleanupBlkId, mut preStmts, mut addedLocals, mut inlCounter, depth + 1) { changed = true; }
         }
         .IntrinsicCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
             if e.kind == .IntrinsicCall and e.intrinsicOp == .Trap { return false; }
@@ -1093,13 +1069,6 @@ inlineStmtsInBlock := fn(
             if st.exprId >= 0 and hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, st.exprId, callerUwCln, mut preStmts, mut addedLocals, mut inlCounter, 0) {
                 blkChanged = true;
             }
-        } else if st.kind == .IndexSet {
-            if st.condId >= 0 and hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, st.condId, callerUwCln, mut preStmts, mut addedLocals, mut inlCounter, 0) {
-                blkChanged = true;
-            }
-            if st.exprId >= 0 and hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, st.exprId, callerUwCln, mut preStmts, mut addedLocals, mut inlCounter, 0) {
-                blkChanged = true;
-            }
         } else if st.kind == .ExprEval and st.exprId >= 0 {
             if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, st.exprId, callerUwCln, mut preStmts, mut addedLocals, mut inlCounter, 0) {
                 blkChanged = true;
@@ -1309,7 +1278,7 @@ collectExprReads := fn(m: lmir.LmirModule, exprId: Int, depth: Int, knownInit: S
             collectExprReads(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
             if e.rhsId >= 0 { collectExprReads(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite); }
         }
-        .Binary or .IndexGet {
+        .Binary {
             collectExprReads(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
             collectExprReads(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite);
         }
@@ -1616,7 +1585,7 @@ exprMentionsLocal := fn(m: lmir.LmirModule, exprId: Int, localName: String, dept
         .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .UnionWrap or .FallibleOk or .FallibleErr {
             exprMentionsLocal(m, e.lhsId, localName, depth + 1) or (e.rhsId >= 0 and exprMentionsLocal(m, e.rhsId, localName, depth + 1))
         }
-        .Binary or .IndexGet {
+        .Binary {
             exprMentionsLocal(m, e.lhsId, localName, depth + 1) or exprMentionsLocal(m, e.rhsId, localName, depth + 1)
         }
         .IntrinsicCall or .DirectCall or .IndirectCall or .DynCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
@@ -1697,9 +1666,6 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
         }
         .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
             exprMayPanic(m, e.lhsId, depth + 1) or (e.rhsId >= 0 and exprMayPanic(m, e.rhsId, depth + 1))
-        }
-        .IndexGet {
-            exprMayPanic(m, e.lhsId, depth + 1) or exprMayPanic(m, e.rhsId, depth + 1)
         }
         .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
             var i := 0;
@@ -1868,7 +1834,7 @@ placeRootLocalName := fn(m: lmir.LmirModule, exprId: Int, depth: Int): String {
     if exprId < 0 or exprId >= m.exprs.length or depth > 16 { return ""; }
     e := m.exprs[exprId];
     if e.kind == .LocalGet { return e.strVal; }
-    if e.kind == .FieldGet or e.kind == .IndexGet or e.kind == .AddrOf {
+    if e.kind == .FieldGet or e.kind == .PtrDerefMut or e.kind == .AddrOf {
         return placeRootLocalName(m, e.lhsId, depth + 1);
     }
     ""
@@ -1893,7 +1859,7 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
             rr := if e.rhsId >= 0 { exprEffectRank(m, e.rhsId, depth + 1) } else { 0 };
             if lr > rr { lr } else { rr }
         }
-        .Binary or .IndexGet {
+        .Binary {
             lr := exprEffectRank(m, e.lhsId, depth + 1);
             rr := exprEffectRank(m, e.rhsId, depth + 1);
             if lr > rr { lr } else { rr }
@@ -1975,7 +1941,7 @@ blockEffectRank := fn(m: lmir.LmirModule, blkId: Int, mutParamNames: Set<String>
             .LocalSet {
                 if (mutParamNames.has(s.strVal) or not allLocalNames.has(s.strVal)) and 2 > best { best = 2; }
             }
-            .FieldSet or .IndexSet {
+            .FieldSet {
                 rootNm := placeRootLocalName(m, s.targetId, 0);
                 if (rootNm == "" or mutParamNames.has(rootNm)) and 2 > best { best = 2; }
             }
@@ -2069,7 +2035,7 @@ rootLocalName := fn(m: lmir.LmirModule, exprId: Int, depth: Int): String {
     if exprId < 0 or exprId >= m.exprs.length or depth > 16 { return ""; }
     e := m.exprs[exprId];
     if e.kind == .LocalGet { return e.strVal; }
-    if (e.kind == .FieldGet or e.kind == .IndexGet) and e.lhsId >= 0 {
+    if e.kind == .FieldGet and e.lhsId >= 0 {
         return rootLocalName(m, e.lhsId, depth + 1);
     }
     ""
@@ -2094,7 +2060,7 @@ collectSingleDefsBlock := fn(
             if prev == 0 and not isParam.has(s.strVal) {
                 mut singleDefExpr.set(s.strVal, s.exprId);
             }
-        } else if (s.kind == .FieldSet or s.kind == .IndexSet) and s.targetId >= 0 {
+        } else if s.kind == .FieldSet and s.targetId >= 0 {
             rn := rootLocalName(m, s.targetId, 0);
             if rn =!= "" {
                 mut writeCount.set(rn, writeCount.getOr(rn, 0) + 2);
@@ -3413,7 +3379,7 @@ collectConstGlobalDisqualifiersBlock := fn(
                 mut disqualified.add(s.strVal);
             }
         }
-        if (s.kind == .FieldSet or s.kind == .IndexSet) and s.targetId >= 0 and s.targetId < m.exprs.length {
+        if s.kind == .FieldSet and s.targetId >= 0 and s.targetId < m.exprs.length {
             te := m.exprs[s.targetId];
             if te.kind == .GlobalGet and constInitByName.has(te.strVal) {
                 mut disqualified.add(te.strVal);

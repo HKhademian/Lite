@@ -1238,6 +1238,33 @@ pub impl String as RawComparable {
     };
 };
 
+pub impl String as IndexGet<Range, String> {
+    get := fn(self: Self, key: Range): String #inline(.Always) { self.slice(key.start, key.end) };
+};
+
+pub impl String as IndexGet<InclusiveRange, String> {
+    get := fn(self: Self, key: InclusiveRange): String #inline(.Always) { self.slice(key.start, key.end + 1) };
+};
+
+pub impl String as IndexGet<RangeFrom, String> {
+    get := fn(self: Self, key: RangeFrom): String #inline(.Always) { self.slice(key.start, self.length) };
+};
+
+pub impl String as IndexGet<RangeTo, String> {
+    get := fn(self: Self, key: RangeTo): String #inline(.Always) { self.slice(0, key.end) };
+};
+
+pub impl String as IndexGet<RangeToInclusive, String> {
+    get := fn(self: Self, key: RangeToInclusive): String #inline(.Always) { self.slice(0, key.end + 1) };
+};
+
+pub impl String as IndexGet<RangeFull, String> {
+    get := fn(self: Self, key: RangeFull): String #inline(.Always) {
+        _ := key;
+        self
+    };
+};
+
 pub impl String as Cloneable {
     clone := fn(self: Self): Self #inline(.Always) { self };
 };
@@ -1251,9 +1278,10 @@ c := import "lite/intrinsic/containers";
 mem := import "lite/intrinsic/mem";
 prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
+{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
-{ Plus, Ordering, Equatable, Comparable, RawComparable, Cloneable, Defaultable, Scalar } := import "./ops";
+{ Plus, IndexGet, Ordering, Equatable, Comparable, RawComparable, Cloneable, Defaultable, Scalar } := import "./ops";
 sliceLib := import "./slice";
 { Byte } := import "./uint";
 { Unit } := import "./unit";

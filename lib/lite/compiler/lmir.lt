@@ -106,7 +106,6 @@ pub LmirExprKind := enum {
     IndirectCall;
     DynCall;
     FieldGet;
-    IndexGet;
     RecordInit;
     TupleInit;
     ArrayInit;
@@ -589,7 +588,6 @@ pub LmirStmtKind := enum {
     LocalDecl;
     LocalSet;
     FieldSet;
-    IndexSet;
     PtrStore;
     ExprEval;
     If;
@@ -987,7 +985,6 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
         }
         .FieldGet { formatExpr(m, e.lhsId) + "." + e.strVal }
         .PtrDerefMut { "*mut(" + formatExpr(m, e.lhsId) + ")" }
-        .IndexGet { formatExpr(m, e.lhsId) + "[" + formatExpr(m, e.rhsId) + "]" }
         .RecordInit { e.strVal + " { ... }" }
         .TupleInit { "(tuple)" }
         .ArrayInit { "[array]" }
@@ -1409,7 +1406,6 @@ lmirExprKindToTag := fn(k: LmirExprKind): Int {
         .IndirectCall { 11 }
         .DynCall { 12 }
         .FieldGet { 13 }
-        .IndexGet { 14 }
         .RecordInit { 15 }
         .TupleInit { 16 }
         .ArrayInit { 17 }
@@ -1443,7 +1439,6 @@ tagToLmirExprKind := fn(tag: Int): TagLmirExprKind {
     if tag == 11 { return TagLmirExprKind { ok = true, kind = .IndirectCall }; }
     if tag == 12 { return TagLmirExprKind { ok = true, kind = .DynCall }; }
     if tag == 13 { return TagLmirExprKind { ok = true, kind = .FieldGet }; }
-    if tag == 14 { return TagLmirExprKind { ok = true, kind = .IndexGet }; }
     if tag == 15 { return TagLmirExprKind { ok = true, kind = .RecordInit }; }
     if tag == 16 { return TagLmirExprKind { ok = true, kind = .TupleInit }; }
     if tag == 17 { return TagLmirExprKind { ok = true, kind = .ArrayInit }; }
@@ -1495,7 +1490,6 @@ lmirStmtKindToTag := fn(k: LmirStmtKind): Int {
         .LocalDecl { 0 }
         .LocalSet { 1 }
         .FieldSet { 2 }
-        .IndexSet { 3 }
         .PtrStore { 4 }
         .ExprEval { 5 }
         .If { 6 }
@@ -1518,7 +1512,6 @@ tagToLmirStmtKind := fn(tag: Int): TagLmirStmtKind {
     if tag == 0 { return TagLmirStmtKind { ok = true, kind = .LocalDecl }; }
     if tag == 1 { return TagLmirStmtKind { ok = true, kind = .LocalSet }; }
     if tag == 2 { return TagLmirStmtKind { ok = true, kind = .FieldSet }; }
-    if tag == 3 { return TagLmirStmtKind { ok = true, kind = .IndexSet }; }
     if tag == 4 { return TagLmirStmtKind { ok = true, kind = .PtrStore }; }
     if tag == 5 { return TagLmirStmtKind { ok = true, kind = .ExprEval }; }
     if tag == 6 { return TagLmirStmtKind { ok = true, kind = .If }; }

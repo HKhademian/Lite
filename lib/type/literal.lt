@@ -25,6 +25,21 @@ pub MapLiteral := alias<K: Type, V: Type> FromRawMapLiteral<K, V>;
 /** Public canonical range literal protocol alias (for `$preload.lt` `default` bindings). */
 pub RangeLiteral := alias<T: Type> FromRawRangeLiteral<T>;
 
+/** Public canonical inclusive range literal protocol alias (`a..=b`). */
+pub InclusiveRangeLiteral := alias<T: Type> FromRawInclusiveRangeLiteral<T>;
+
+/** Public canonical lower-bounded open range literal protocol alias (`a..`). */
+pub RangeFromLiteral := alias<T: Type> FromRawRangeFromLiteral<T>;
+
+/** Public canonical upper-bounded half-open range literal protocol alias (`..b`). */
+pub RangeToLiteral := alias<T: Type> FromRawRangeToLiteral<T>;
+
+/** Public canonical upper-bounded inclusive range literal protocol alias (`..=b`). */
+pub RangeToInclusiveLiteral := alias<T: Type> FromRawRangeToInclusiveLiteral<T>;
+
+/** Public canonical full unbounded range literal protocol alias (`..`). */
+pub RangeFullLiteral := alias FromRawRangeFullLiteral;
+
 /** Safe double-staged boolean literal contract for user types (non-`pub` hook, zero raw payloads). */
 pub FromBoolLiteral := interface {
     fromBool: fn(comptime raw: Bool): Self;
@@ -63,6 +78,31 @@ pub FromMapLiteral := interface<K: Type, V: Type> {
 /** Safe double-staged range literal contract for user types (non-`pub` hook). */
 pub FromRangeLiteral := interface<T: Type> {
     fromRange: fn(start: T, end: T): Self;
+};
+
+/** Safe double-staged inclusive range literal contract (`a..=b`) for user types. */
+pub FromInclusiveRangeLiteral := interface<T: Type> {
+    fromInclusiveRange: fn(start: T, end: T): Self;
+};
+
+/** Safe double-staged lower-bounded range literal contract (`a..`) for user types. */
+pub FromRangeFromLiteral := interface<T: Type> {
+    fromRangeFrom: fn(start: T): Self;
+};
+
+/** Safe double-staged upper-bounded range literal contract (`..b`) for user types. */
+pub FromRangeToLiteral := interface<T: Type> {
+    fromRangeTo: fn(end: T): Self;
+};
+
+/** Safe double-staged upper-bounded inclusive range literal contract (`..=b`) for user types. */
+pub FromRangeToInclusiveLiteral := interface<T: Type> {
+    fromRangeToInclusive: fn(end: T): Self;
+};
+
+/** Safe double-staged full range literal contract (`..`) for user types. */
+pub FromRangeFullLiteral := interface {
+    fromRangeFull: fn(): Self;
 };
 
 /* Private interface-to-interface bridges connecting safe `From*Literal` to raw compiler protocols. */
@@ -167,15 +207,50 @@ impl Range as FromRawRangeLiteral<Int> {
     };
 };
 
+impl InclusiveRange as FromRawInclusiveRangeLiteral<Int> {
+    fromRawInclusiveRange := fn(start: Int, end: Int): Self #inline(.Always) {
+        InclusiveRange { start = start, end = end }
+    };
+};
+
+impl RangeFrom as FromRawRangeFromLiteral<Int> {
+    fromRawRangeFrom := fn(start: Int): Self #inline(.Always) {
+        RangeFrom { start = start }
+    };
+};
+
+impl RangeTo as FromRawRangeToLiteral<Int> {
+    fromRawRangeTo := fn(end: Int): Self #inline(.Always) {
+        RangeTo { end = end }
+    };
+};
+
+impl RangeToInclusive as FromRawRangeToInclusiveLiteral<Int> {
+    fromRawRangeToInclusive := fn(end: Int): Self #inline(.Always) {
+        RangeToInclusive { end = end }
+    };
+};
+
+impl RangeFull as FromRawRangeFullLiteral {
+    fromRawRangeFull := fn(): Self #inline(.Always) {
+        RangeFull {}
+    };
+};
+
 { RawArray } := import "lite/intrinsic/containers";
 {
     FromRawArrayLiteral,
     FromRawBoolLiteral,
     FromRawFloatingLiteral,
+    FromRawInclusiveRangeLiteral,
     FromRawIntegerLiteral,
     FromRawListLiteral,
     FromRawMapLiteral,
+    FromRawRangeFromLiteral,
+    FromRawRangeFullLiteral,
     FromRawRangeLiteral,
+    FromRawRangeToInclusiveLiteral,
+    FromRawRangeToLiteral,
     FromRawStringLiteral,
     RawBoolLiteral,
     RawFloatLiteral,
@@ -187,7 +262,7 @@ impl Range as FromRawRangeLiteral<Int> {
 { Array } := import "./array";
 { Bool } := import "./bool";
 { Float, Floating } := import "./float";
-{ Range } := import "./indexable";
+{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
 { Map } := import "./map";

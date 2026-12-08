@@ -890,7 +890,10 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
             ml := lvmMemLayoutForType(m, e.typeId);
             isInline := lvmIsInlineBytesType(fCtx, e.typeId);
             if not (ml.isComposite and isInline) {
-                mut op := makeOp(.MemLoad); op.intArg = ml.width; op.intArg2 = ml.kindTag; mut ops.pushBack(op);
+                mut op := makeOp(.MemLoad);
+                op.intArg = ml.width;
+                op.intArg2 = if e.kind == .PtrDerefMut and ml.kindTag == 5 { 6 } else { ml.kindTag };
+                mut ops.pushBack(op);
             }
         }
         .ArrayInit {

@@ -1211,7 +1211,7 @@ scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touche
             scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1);
             if e.rhsId >= 0 { scanExprLive(m, e.rhsId, mut acc, mut touched, mut addedWr, depth + 1); }
         }
-        .Binary or .IndexGet {
+        .Binary {
             scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1);
             scanExprLive(m, e.rhsId, mut acc, mut touched, mut addedWr, depth + 1);
         }
@@ -1277,7 +1277,7 @@ scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touc
                 if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
                 if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
             }
-            .IndexSet or .PtrStore {
+            .PtrStore {
                 if s.targetId >= 0 { scanExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
                 if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
                 if s.exprId >= 0 { scanExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
@@ -2126,18 +2126,6 @@ emitAddrOfIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmit
             emitI32Const(mut code, off);
             emitOp(mut code, .I32Add);
         }
-        return true;
-    }
-    if ae.kind == .IndexGet and ae.lhsId >= 0 and ae.rhsId >= 0 {
-        emitExpr(ctx, m, mut st, mut code, ae.lhsId);
-        emitExpr(ctx, m, mut st, mut code, ae.rhsId);
-        if primaryValType(m, ae.rhsId) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-        elSz := wasmFrame.typeMemSizeAlign(m, ae.typeId).size;
-        if elSz > 1 {
-            emitI32Const(mut code, elSz);
-            emitOp(mut code, .I32Mul);
-        }
-        emitOp(mut code, .I32Add);
         return true;
     }
     if ae.kind == .IntrinsicCall and ae.intrinsicOp == .PtrLoad and ae.argCount >= 1 {
@@ -4202,31 +4190,6 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             emitWasmFieldGetExpr(ctx, m, mut st, mut code, e);
             return;
         }
-        .IndexGet {
-            if wasmTypes.isZeroSizedType(m, e.typeId) { return; }
-            if e.lhsId < 0 or wasmTypes.isZeroSizedType(m, m.exprs[e.lhsId].typeId) {
-                if wasmTypes.isValueMemType(m, e.typeId) {
-                    emitI32Const(mut code, ctx.staticBase);
-                } else {
-                    zVts := valTypesForLmirType(m, e.typeId);
-                    loop zVts as vt { emitWasmZeroVal(mut code, vt); }
-                }
-                return;
-            }
-            emitExpr(ctx, m, mut st, mut code, e.lhsId);
-            emitExpr(ctx, m, mut st, mut code, e.rhsId);
-            if primaryValType(m, e.rhsId) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-            elSz := wasmFrame.typeMemSizeAlign(m, e.typeId).size;
-            if elSz > 1 {
-                emitI32Const(mut code, elSz);
-                emitOp(mut code, .I32Mul);
-            }
-            emitOp(mut code, .I32Add);
-            if not wasmTypes.isValueMemType(m, e.typeId) {
-                emitMemLoadVal(m, st, mut code, e.typeId, 0);
-            }
-            return;
-        }
         .PtrLoad {
             if wasmTypes.isValueMemType(m, e.typeId) and st.framePlan.exprTempOffset.has(exprId) {
                 d := destFrame(st, st.framePlan.exprTempOffset[exprId]);
@@ -4573,32 +4536,6 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
             }
             .FieldSet {
                 emitWasmFieldSetStmt(ctx, m, mut st, mut code, s);
-            }
-            .IndexSet {
-                if s.targetId >= 0 and s.condId >= 0 and s.exprId >= 0 {
-                    elTy := m.exprs[s.exprId].typeId;
-                    tgtTy := m.exprs[s.targetId].typeId;
-                    if not wasmTypes.isZeroSizedType(m, elTy) and not wasmTypes.isZeroSizedType(m, tgtTy) {
-                        elSz := wasmFrame.typeMemSizeAlign(m, elTy).size;
-                        emitExpr(ctx, m, mut st, mut code, s.targetId);
-                        emitExpr(ctx, m, mut st, mut code, s.condId);
-                        if primaryValType(m, s.condId) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-                        if elSz > 1 {
-                            emitI32Const(mut code, elSz);
-                            emitOp(mut code, .I32Mul);
-                        }
-                        emitOp(mut code, .I32Add);
-                        if wasmTypes.isValueMemType(m, elTy) {
-                            emitExpr(ctx, m, mut st, mut code, s.exprId);
-                            emitCopyBytes(st, mut code, elSz);
-                        } else {
-                            tmpPtr := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseLocalId;
-                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPtr);
-                            emitExpr(ctx, m, mut st, mut code, s.exprId);
-                            emitStoreValAtPtrLocal(m, st, mut code, tmpPtr, elTy, 0);
-                        }
-                    }
-                }
             }
             .PtrStore {
                 if s.targetId >= 0 and s.exprId >= 0 {

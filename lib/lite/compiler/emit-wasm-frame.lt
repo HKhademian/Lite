@@ -52,13 +52,13 @@ pub typeMemSizeAlign := fn(m: lmir.LmirModule, typeId: Int): (size: Int, align: 
     (size = repr.byteSize, align = al)
 };
 
-/** Unwraps `.FieldGet` / `.IndexGet` projections to find the root lvalue expression ID. */
+/** Unwraps `.FieldGet` projections to find the root lvalue expression ID. */
 pub unwrapLvalueRoot := fn(m: lmir.LmirModule, exprId: Int): Int {
     var cur := exprId;
     var depth := 0;
     loop cur >= 0 and cur < m.exprs.length and depth < 64 {
         e := m.exprs[cur];
-        if (e.kind == .FieldGet or e.kind == .IndexGet) and e.lhsId >= 0 {
+        if e.kind == .FieldGet and e.lhsId >= 0 {
             cur = e.lhsId;
             depth += 1;
         } else {
@@ -165,7 +165,7 @@ scanBlockWrittenParams := fn(m: lmir.LmirModule, blockId: Int, nonMutParams: Map
         s := m.stmts[blk.stmtStart + si];
         if s.kind == .LocalSet and s.strVal =!= "" and nonMutParams.has(s.strVal) {
             mut written.set(s.strVal, true);
-        } else if (s.kind == .FieldSet or s.kind == .IndexSet) and s.targetId >= 0 {
+        } else if s.kind == .FieldSet and s.targetId >= 0 {
             rootId := unwrapLvalueRoot(m, s.targetId);
             if rootId >= 0 and rootId < m.exprs.length {
                 re := m.exprs[rootId];
@@ -373,7 +373,7 @@ scanFrameBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc
                 if s.targetId >= 0 { scanFrameExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
                 if s.exprId >= 0 { scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
             }
-            .IndexSet or .PtrStore {
+            .PtrStore {
                 if s.targetId >= 0 { scanFrameExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
                 if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
                 if s.exprId >= 0 { scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
@@ -512,7 +512,7 @@ isDirectMemLvalue := fn(m: lmir.LmirModule, exprId: Int): Bool {
 
 exprNeedsOwnTemp := fn(m: lmir.LmirModule, e: lmir.LmirExpr): (need: Bool, size: Int, align: Int) {
     if wasmTypes.isValueMemType(m, e.typeId) {
-        if e.kind == .LocalGet or e.kind == .GlobalGet or e.kind == .FieldGet or e.kind == .IndexGet or e.kind == .PtrDerefMut {
+        if e.kind == .LocalGet or e.kind == .GlobalGet or e.kind == .FieldGet or e.kind == .PtrDerefMut {
             return (need = false, size = 0, align = 1);
         }
         sa := typeMemSizeAlign(m, e.typeId);
@@ -645,12 +645,6 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
             .FieldSet or .PtrStore {
                 var c := base;
                 if s.targetId >= 0 { c = planExprTempWithDest(m, s.targetId, c, false, mut acc, 0); }
-                if s.exprId >= 0 { _ := planExprTempWithDest(m, s.exprId, c, false, mut acc, 0); }
-            }
-            .IndexSet {
-                var c := base;
-                if s.targetId >= 0 { c = planExprTempWithDest(m, s.targetId, c, false, mut acc, 0); }
-                if s.condId >= 0 { c = planExprTempWithDest(m, s.condId, c, false, mut acc, 0); }
                 if s.exprId >= 0 { _ := planExprTempWithDest(m, s.exprId, c, false, mut acc, 0); }
             }
             _ {

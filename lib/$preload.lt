@@ -8,6 +8,11 @@ pub default Array<T, N> as ArrayLiteral<T, N>;
 pub default List<T> as ListLiteral<T>;
 pub default Map<K, V> as MapLiteral<K, V>;
 pub default Range as RangeLiteral<Int>;
+pub default InclusiveRange as InclusiveRangeLiteral<Int>;
+pub default RangeFrom as RangeFromLiteral<Int>;
+pub default RangeTo as RangeToLiteral<Int>;
+pub default RangeToInclusive as RangeToInclusiveLiteral<Int>;
+pub default RangeFull as RangeFullLiteral;
 
 pub default Array<T, N> as ArraySugar<T, N>;
 pub default Slice<T> as SliceSugar<T>;

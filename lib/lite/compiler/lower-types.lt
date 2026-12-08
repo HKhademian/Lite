@@ -71,15 +71,6 @@ pub CoroFrameMeta := record {
     pub hasSuspend: Bool;
 };
 
-/** Deferred container write-back entry pushed when lowering mutable `[idx]` places (`List`/`Slice`/`Map`/runtime `[T; N]`). */
-pub PlaceWriteback := record {
-    pub containerExpr: Int;
-    pub keyExpr: Int;
-    pub tmpName: String;
-    pub containerTy: Int;
-    pub elemTy: Int;
-};
-
 /** Flat state threaded through lowering. */
 pub LowerCtx := record {
     pub target: TargetProfile;
@@ -105,13 +96,9 @@ pub LowerCtx := record {
     pub propSetCountByBase: Map<String, Int>;
     pub propAstModByBase: Map<String, String>;
     pub propAstFieldIdxByBase: Map<String, Int>;
-    pub indexModifyAstModByKey: Map<String, String>;
-    pub indexModifyAstExprByKey: Map<String, Int>;
     pub inlineSubstExprByName: Map<String, Int>;
     pub wantPropPlaceExpr: Bool;
     pub wantNextCallRecvPlace: Bool;
-    pub enablePlaceWritebacks: Bool;
-    pub placeWritebacks: List<PlaceWriteback>;
     pub paramNameToAstTy: Map<String, Int>;
     pub fnRetTypes: Map<String, Int>;
     pub fnRetIsMut: Set<String> = [];
@@ -1171,7 +1158,7 @@ pub registerOrPickIndexImplFnName := fn(
     fieldName: String,
 ): String {
     baseFn := targetName + "$" + ifaceName + "." + fieldName;
-    if ifaceName =!= "IndexGet" and ifaceName =!= "IndexSet" and ifaceName =!= "IndexModify" {
+    if ifaceName =!= "IndexGet" and ifaceName =!= "IndexGetMut" and ifaceName =!= "IndexSet" and ifaceName =!= "IndexModify" {
         return baseFn;
     }
     var kLmirTy := -1;
@@ -1260,7 +1247,7 @@ pub bindIndexImplFnName := fn(
     ifaceTnId: Int,
     chosenFn: String,
 ): Unit {
-    if (ifaceName =!= "IndexGet" and ifaceName =!= "IndexSet" and ifaceName =!= "IndexModify") or chosenFn == "" { return; }
+    if (ifaceName =!= "IndexGet" and ifaceName =!= "IndexGetMut" and ifaceName =!= "IndexSet" and ifaceName =!= "IndexModify") or chosenFn == "" { return; }
     var kLmirTy := -1;
     if ifaceTnId >= 0 and ifaceTnId < m.types.length {
         ifTn := m.types[ifaceTnId];
@@ -1382,6 +1369,25 @@ pub genImplParamsSatisfyConstraints := fn(mod: lmir.LmirModule, ctx: LowerCtx, s
     true
 };
 
+/** Returns true for range-keyed `IndexGet` or `IndexGetMut` generic impls that should be lowered lazily on demand. */
+pub isLazyRangeSliceImplDecl := fn(im: ast.ModuleAst, idcl: ast.DeclNode): Bool {
+    if idcl.initExprId < 0 or idcl.initExprId >= im.types.length { return false; }
+    ifTn := im.types[idcl.initExprId];
+    if ifTn.kind =!= .Generic or ifTn.targetId < 0 or ifTn.targetId >= im.types.length { return false; }
+    iNm := im.types[ifTn.targetId].name;
+    if iNm == "IndexGetMut" { return true; }
+    if iNm == "IndexGet" and ifTn.childCount >= 1 {
+        kId := im.childIds[ifTn.childStart];
+        if kId >= 0 and kId < im.types.length and im.types[kId].kind == .Name {
+            kNm := im.types[kId].name;
+            if kNm == "Range" or kNm == "InclusiveRange" or kNm == "RangeFrom" or kNm == "RangeTo" or kNm == "RangeToInclusive" or kNm == "RangeFull" {
+                return true;
+            }
+        }
+    }
+    false
+};
+
 pub resolveIndexImplFn := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, ifaceName: String, keyTy: Int): String {
     if recvTy < 0 or recvTy >= mod.types.length { return ""; }
     tNm := mod.types[recvTy].name;
@@ -1393,109 +1399,24 @@ pub resolveIndexImplFn := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, i
     }
     defKey := tNm + "#" + ifaceName + "#*";
     if ctx.indexImplFnByTargetKey.has(defKey) {
-        return ctx.indexImplFnByTargetKey[defKey];
+        defFn := ctx.indexImplFnByTargetKey[defKey];
+        if keyTy < 0 { return defFn; }
+        if mod.fnIdxByName.has(defFn) {
+            df := mod.fns[mod.fnIdxByName[defFn]];
+            if df.paramCount >= 2 and mod.childIds[df.paramStart + 1] == keyTy { return defFn; }
+        }
     }
-    mNm := if ifaceName == "IndexGet" { "get" } else if ifaceName == "IndexSet" { "set" } else { "modify" };
+    mNm := if ifaceName == "IndexGet" { "get" } else if ifaceName == "IndexGetMut" { "getMut" } else if ifaceName == "IndexSet" { "set" } else { "modify" };
     direct := tNm + "$" + ifaceName + "." + mNm;
-    if mod.fnIdxByName.has(direct) or ctx.fnRetTypes.has(direct) {
+    if mod.fnIdxByName.has(direct) {
+        df2 := mod.fns[mod.fnIdxByName[direct]];
+        if keyTy < 0 or (df2.paramCount >= 2 and mod.childIds[df2.paramStart + 1] == keyTy) {
+            return direct;
+        }
+    } else if keyTy < 0 and ctx.fnRetTypes.has(direct) {
         return direct;
     }
     ""
-};
-
-pub registerIndexModifyAst := fn(
-    ctx: mut LowerCtx,
-    targetName: String,
-    canonTarget: String,
-    keyLmirTy: Int,
-    srcModPath: String,
-    srcExprId: Int,
-): Unit {
-    if srcExprId < 0 or srcModPath == "" { return; }
-    if keyLmirTy >= 0 {
-        kKey := targetName + "#IndexModify#" + keyLmirTy.toText();
-        mut ctx.indexModifyAstModByKey.set(kKey, srcModPath);
-        mut ctx.indexModifyAstExprByKey.set(kKey, srcExprId);
-    }
-    defKey := targetName + "#IndexModify#*";
-    if not ctx.indexModifyAstModByKey.has(defKey) {
-        mut ctx.indexModifyAstModByKey.set(defKey, srcModPath);
-        mut ctx.indexModifyAstExprByKey.set(defKey, srcExprId);
-    }
-    if canonTarget =!= "" and canonTarget =!= targetName {
-        if keyLmirTy >= 0 {
-            cKey := canonTarget + "#IndexModify#" + keyLmirTy.toText();
-            mut ctx.indexModifyAstModByKey.set(cKey, srcModPath);
-            mut ctx.indexModifyAstExprByKey.set(cKey, srcExprId);
-        }
-        cDef := canonTarget + "#IndexModify#*";
-        if not ctx.indexModifyAstModByKey.has(cDef) {
-            mut ctx.indexModifyAstModByKey.set(cDef, srcModPath);
-            mut ctx.indexModifyAstExprByKey.set(cDef, srcExprId);
-        }
-    }
-};
-
-pub lookupIndexModifyAst := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, keyTy: Int): (found: Bool, modPath: String, exprId: Int) {
-    if recvTy < 0 or recvTy >= mod.types.length { return (found = false, modPath = "", exprId = -1); }
-    tNm := mod.types[recvTy].name;
-    if keyTy >= 0 {
-        kKey := tNm + "#IndexModify#" + keyTy.toText();
-        if ctx.indexModifyAstModByKey.has(kKey) and ctx.indexModifyAstExprByKey.has(kKey) {
-            return (found = true, modPath = ctx.indexModifyAstModByKey[kKey], exprId = ctx.indexModifyAstExprByKey[kKey]);
-        }
-    }
-    defKey := tNm + "#IndexModify#*";
-    if ctx.indexModifyAstModByKey.has(defKey) and ctx.indexModifyAstExprByKey.has(defKey) {
-        return (found = true, modPath = ctx.indexModifyAstModByKey[defKey], exprId = ctx.indexModifyAstExprByKey[defKey]);
-    }
-    (found = false, modPath = "", exprId = -1)
-};
-
-pub flushPlaceWritebacks := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, mark: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
-    loop ctx.placeWritebacks.length > mark {
-        wb := mut ctx.placeWritebacks.popBack();
-        mut lgV := lmir.makeExpr(.LocalGet, wb.elemTy);
-        lgV.strVal = wb.tmpName;
-        valExpr := lmir.pushExpr(mut mod, lgV);
-        if wb.containerTy >= 0 and wb.containerTy < mod.types.length and mod.types[wb.containerTy].kind == .Record {
-            wbKeyTy := if wb.keyExpr >= 0 and wb.keyExpr < mod.exprs.length { mod.exprs[wb.keyExpr].typeId } else { -1 };
-            setFn0 := resolveIndexImplFn(ctx, mod, wb.containerTy, "IndexSet", wbKeyTy);
-            hasSetFn0 := setFn0 =!= "" and (mod.fnIdxByName.has(setFn0) or ctx.fnRetTypes.has(setFn0));
-            setFn := if hasSetFn0 { setFn0 } else { resolveMethodFnName(ctx, mod, ctx.currentModulePath, wb.containerTy, "set") };
-            if hasSetFn0 or mod.fnIdxByName.has(setFn) or ctx.fnRetTypes.has(setFn) {
-                wbArgs := lmir.pushChildren(mut mod, [wb.containerExpr, wb.keyExpr, valExpr]);
-                mut ceWb := lmir.makeExpr(.DirectCall, 0);
-                ceWb.strVal = setFn;
-                ceWb.argStart = wbArgs.start;
-                ceWb.argCount = wbArgs.count;
-                mut ev := lmir.makeStmt(.ExprEval); ev.exprId = lmir.pushExpr(mut mod, ceWb); mut outStmts.pushBack(ev);
-            }
-            if typeHasDrop(mod, ctx, wb.elemTy, 0) {
-                emitDropStmtForLocal(mut mod, mut ctx, wb.tmpName, mut outStmts);
-            }
-        } else if wb.containerTy >= 0 and wb.containerTy < mod.types.length and mod.types[wb.containerTy].kind == .Array and mod.types[wb.containerTy].fieldCount > 0 {
-            aTd := mod.types[wb.containerTy];
-            var curElse := -1;
-            var fi := aTd.fieldCount - 1;
-            loop fi >= 0 {
-                mut fsA := lmir.makeStmt(.FieldSet);
-                fsA.strVal = "_" + fi.toText();
-                fsA.targetId = wb.containerExpr;
-                fsA.exprId = valExpr;
-                tB := lmir.pushBlock(mut mod, [fsA], -1);
-                mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = fi;
-                cond := emitPrimitiveCompare(mut mod, wb.keyExpr, "==", lmir.pushExpr(mut mod, ic));
-                mut ifS := lmir.makeStmt(.If); ifS.condId = cond; ifS.thenBlockId = tB; ifS.elseBlockId = curElse;
-                curElse = lmir.pushBlock(mut mod, [ifS], -1);
-                fi = fi - 1;
-            }
-            if curElse >= 0 {
-                mut bS := lmir.makeStmt(.Block); bS.bodyBlockId = curElse; mut outStmts.pushBack(bS);
-            }
-        }
-    }
-    _d := depth;
 };
 
 /** Recursively unifies an AST parameter type `astTyId` against a concrete lowered LMIR type `actualTy`
@@ -3531,7 +3452,11 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 ifi += 1;
                 continue;
             }
-            isCanonIdxG := canonK == intrinsics.KEY_SUGAR_INDEX_GET or canonK == intrinsics.KEY_SUGAR_INDEX_SET or canonK == intrinsics.KEY_SUGAR_INDEX_MODIFY;
+            if isLazyRangeSliceImplDecl(im, idcl) {
+                ifi += 1;
+                continue;
+            }
+            isCanonIdxG := canonK == intrinsics.KEY_SUGAR_INDEX_GET or canonK == intrinsics.KEY_SUGAR_INDEX_SET or canonK == intrinsics.KEY_SUGAR_INDEX_MODIFY or ifaceName == "IndexGetMut";
             implFnName := if isCanonIdxG {
                 registerOrPickIndexImplFnName(mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, idcl.initExprId, iFld.name)
             } else if isSugarOpCanonKey(canonK) {
@@ -3539,24 +3464,20 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             } else {
                 specName + "$" + ifaceName + "." + iFld.name
             };
-            if canonK == intrinsics.KEY_SUGAR_INDEX_MODIFY and iFld.name == "modify" and srcExprId >= 0 {
-                var kModTyG := -1;
-                if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
-                    ifTnG := im.types[idcl.initExprId];
-                    if ifTnG.kind == .Generic and ifTnG.childCount >= 1 {
-                        kModTyG = lowerTypeNode(mut mod, mut ctx, sess, im, impModPath, im.childIds[ifTnG.childStart]);
-                    }
-                }
-                registerIndexModifyAst(mut ctx, specName, "", kModTyG, srcModPath, srcExprId);
-            }
             mut ctx.implMethodByTargetMethod.set(specName + "." + iFld.name, implFnName);
             var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
+            var mRetIsMutG := false;
             if srcExprId >= 0 {
                 srcMod := if srcModPath == impModPath { im } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
                 fnE := srcMod.exprs[srcExprId];
                 if (fnE.kind == .FnLit or fnE.kind == .Lambda) and fnE.typeId >= 0 {
                     mRetTy = lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.typeId);
+                    mRetIsMutG = astTypeIsMut(srcMod, fnE.typeId);
                 }
+            }
+            if mRetIsMutG {
+                mRetTy = ensureRawPtrTypeId(mut mod, ctx, mRetTy);
+                mut ctx.fnRetIsMut.add(implFnName);
             }
             if not ctx.fnRetTypes.has(implFnName) {
                 mut ctx.fnRetTypes.set(implFnName, mRetTy);
@@ -5118,7 +5039,7 @@ pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetT
     }
     srcK := mod.exprs[srcExprId].kind;
     srcIsOwnedTemp := srcK == .LocalGet and mod.exprs[srcExprId].strVal.startsWith("$") and not mod.exprs[srcExprId].strVal.startsWith("$anfp_") and not (findLowerLocal(ctx, mod.exprs[srcExprId].strVal).found and findLowerLocal(ctx, mod.exprs[srcExprId].strVal).local.needsDrop);
-    isPlace := (srcK == .LocalGet and not srcIsOwnedTemp) or srcK == .GlobalGet or srcK == .FieldGet or srcK == .IndexGet;
+    isPlace := (srcK == .LocalGet and not srcIsOwnedTemp) or srcK == .GlobalGet or srcK == .FieldGet or srcK == .PtrDerefMut;
     tTd := mod.types[targetTy];
     if isPlace and tTd.name =!= "" and ctx.copyTypes.has(tTd.name) {
         copyFn := tTd.name + "$Copy.copy";
@@ -6767,7 +6688,7 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
             }
             true
         }
-        .IndirectCall or .DynCall or .IndexGet or .PtrLoad or .PtrDerefMut { true }
+        .IndirectCall or .DynCall or .PtrLoad or .PtrDerefMut { true }
         .IntrinsicCall {
             op := e.intrinsicOp;
             if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
@@ -6830,7 +6751,7 @@ pub hoistAnfTemp := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprId: Int,
         locInfo := findLowerLocal(ctx, e.strVal);
         if locInfo.found and not locInfo.local.isMut { return exprId; }
     }
-    isSrcPlace := (e.kind == .LocalGet and (not e.strVal.startsWith("$") or e.strVal.startsWith("$anfp_"))) or e.kind == .GlobalGet or e.kind == .FieldGet or e.kind == .IndexGet;
+    isSrcPlace := (e.kind == .LocalGet and (not e.strVal.startsWith("$") or e.strVal.startsWith("$anfp_"))) or e.kind == .GlobalGet or e.kind == .FieldGet or e.kind == .PtrDerefMut;
     tmpNm := (if isSrcPlace { "$anfp_" } else { "$anf_" }) + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
     mut ctx.curFnLocals.pushBack(LowerLocal {

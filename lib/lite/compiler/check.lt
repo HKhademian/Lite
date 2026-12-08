@@ -1979,7 +1979,7 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                                 mut sess.implDeclIdx.set(uKey, sess.implDeclList.length);
                             }
                             mut sess.implDeclList.pushBack(ImplDeclEntry { modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm, isPub = d.isPub });
-                            if iNm == "IndexGet" or iNm == "IndexSet" or iNm == "IndexModify" {
+                            if iNm == "IndexGet" or iNm == "IndexGetMut" or iNm == "IndexSet" or iNm == "IndexModify" {
                                 mut sess.indexImplDecls.pushBack(IndexImplDeclRef { modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm, isPub = d.isPub });
                             }
                         }
@@ -1994,7 +1994,7 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                             mut sess.implDeclIdx.set(pairKey, sess.implDeclList.length);
                         }
                         mut sess.implDeclList.pushBack(ImplDeclEntry { modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm, isPub = d.isPub });
-                        if iNm == "IndexGet" or iNm == "IndexSet" or iNm == "IndexModify" {
+                        if iNm == "IndexGet" or iNm == "IndexGetMut" or iNm == "IndexSet" or iNm == "IndexModify" {
                             mut sess.indexImplDecls.pushBack(IndexImplDeclRef { modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm, isPub = d.isPub });
                         }
                     }
@@ -15343,24 +15343,31 @@ checkMutPlaceChain := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
         if cur.kind == ast.ExprKind.Index {
             recvTyI := checkExpr(mut sess, m, modPath, cur.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
             if sess.hasError { return false; }
-            isRangeSliceI := cur.rhsId >= 0 and cur.rhsId < m.exprs.length and m.exprs[cur.rhsId].kind == .Range;
-            keyTyI := checkExpr(mut sess, m, modPath, cur.rhsId, TY_UNKNOWN, -1, [], mut locals, 0);
+            isRngKeyI := cur.rhsId >= 0 and cur.rhsId < m.exprs.length and m.exprs[cur.rhsId].kind == .Range;
+            keyHintI := if isRngKeyI { TY_UNKNOWN } else {
+                hResI := resolveIndexImpl(mut sess, modPath, recvTyI, TY_UNKNOWN, "IndexModify");
+                if hResI.found { hResI.keyTy } else { TY_UNKNOWN }
+            };
+            keyTyI := checkExpr(mut sess, m, modPath, cur.rhsId, keyHintI, -1, [], mut locals, 0);
             if sess.hasError { return false; }
-            if not isRangeSliceI and recvTyI >= 0 and recvTyI < sess.types.length {
+            if recvTyI >= 0 and recvTyI < sess.types.length {
                 rTdI := sess.types[recvTyI];
-                if rTdI.kind == .Record or rTdI.kind == .Distinct or rTdI.kind == .Enum {
+                if rTdI.kind =!= .Any and rTdI.kind =!= .Unknown and rTdI.kind =!= .Error and rTdI.kind =!= .TypeParam {
                     if isVarGrant {
                         setError(mut sess, modPath, loc.line, loc.column, "cannot grant var location access to indexed element of " + formatType(sess, recvTyI));
                         return false;
                     }
                     modResI := resolveIndexImpl(mut sess, modPath, recvTyI, keyTyI, "IndexModify");
                     if not modResI.found {
-                        if fromMutGrant {
-                            setError(mut sess, modPath, loc.line, loc.column, "cannot grant mut location access to indexed element of " + formatType(sess, recvTyI) + " without IndexModify");
-                        } else {
-                            setError(mut sess, modPath, loc.line, loc.column, "cannot mutate through indexed element of " + formatType(sess, recvTyI) + " in place without IndexModify");
+                        getMutOk := fromMutGrant and resolveIndexImpl(mut sess, modPath, recvTyI, keyTyI, "IndexGetMut").found;
+                        if not getMutOk {
+                            if fromMutGrant {
+                                setError(mut sess, modPath, loc.line, loc.column, "cannot grant mut location access to indexed element of " + formatType(sess, recvTyI) + " without IndexModify");
+                            } else {
+                                setError(mut sess, modPath, loc.line, loc.column, "cannot mutate through indexed element of " + formatType(sess, recvTyI) + " in place without IndexModify");
+                            }
+                            return false;
                         }
-                        return false;
                     }
                 }
             }
@@ -15385,7 +15392,7 @@ resolveIndexImpl := fn(
         return (found = false, hasAny = false, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1);
     }
     rTd := sess.types[recvTy];
-    wantCanonIdxKey := if wantKind == "IndexGet" { intrinsics.KEY_SUGAR_INDEX_GET } else if wantKind == "IndexSet" { intrinsics.KEY_SUGAR_INDEX_SET } else { intrinsics.KEY_SUGAR_INDEX_MODIFY };
+    wantCanonIdxKey := if wantKind == "IndexGet" { intrinsics.KEY_SUGAR_INDEX_GET } else if wantKind == "IndexGetMut" { "" } else if wantKind == "IndexSet" { intrinsics.KEY_SUGAR_INDEX_SET } else { intrinsics.KEY_SUGAR_INDEX_MODIFY };
     if rTd.kind == .Interface and rTd.intrinsicKey == wantCanonIdxKey and rTd.childCount >= 2 {
         ik := sess.tyChildren[rTd.childStart];
         iv := sess.tyChildren[rTd.childStart + 1];
@@ -15416,15 +15423,18 @@ resolveIndexImpl := fn(
         }
         return (found = true, hasAny = true, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1);
     }
+    rTargetNm := if rTd.kind == .Array { "Array" } else if rTd.kind == .List { "List" } else if rTd.kind == .Slice { "Slice" } else if rTd.kind == .Map { "Map" } else { rTd.name };
     var hasAny := false;
     var ii := 0;
     loop ii < sess.indexImplDecls.length {
         entry := sess.indexImplDecls[ii];
-        if entry.targetName == rTd.name and entry.ifaceName == wantKind {
-            eCanonIdx := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
-            if eCanonIdx =!= wantCanonIdxKey {
-                ii += 1;
-                continue;
+        if entry.targetName == rTargetNm and entry.ifaceName == wantKind {
+            if wantCanonIdxKey =!= "" {
+                eCanonIdx := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
+                if eCanonIdx =!= wantCanonIdxKey {
+                    ii += 1;
+                    continue;
+                }
             }
             if not entry.isPub and not canAccessModulePrivate(sess, curModPath, entry.modPath) {
                 ii += 1;
@@ -15445,16 +15455,19 @@ resolveIndexImpl := fn(
                             var pi := 0;
                             loop pi < id.paramCount {
                                 pNm := im.params[id.paramStart + pi].name;
+                                var argTy := TY_UNKNOWN;
                                 if pi < rTd.childCount {
-                                    argTy := sess.tyChildren[rTd.childStart + pi];
-                                    if argTy >= 0 and argTy =!= TY_UNKNOWN {
-                                        mut savedNms.pushBack(pNm);
-                                        mut savedHad.pushBack(hasLocalAliasType(sess, pNm));
-                                        mut savedVals.pushBack(getLocalAliasType(sess, pNm));
-                                        setLocalAliasType(mut sess, pNm, argTy);
-                                    } else {
-                                        mut implTParams.pushBack(pNm);
-                                    }
+                                    argTy = sess.tyChildren[rTd.childStart + pi];
+                                } else if rTd.kind == .Array or rTd.kind == .List or rTd.kind == .Slice {
+                                    if pi == 0 { argTy = rTd.elemTy; }
+                                } else if rTd.kind == .Map {
+                                    if pi == 0 { argTy = rTd.keyTy; } else if pi == 1 { argTy = rTd.elemTy; }
+                                }
+                                if argTy >= 0 and argTy =!= TY_UNKNOWN {
+                                    mut savedNms.pushBack(pNm);
+                                    mut savedHad.pushBack(hasLocalAliasType(sess, pNm));
+                                    mut savedVals.pushBack(getLocalAliasType(sess, pNm));
+                                    setLocalAliasType(mut sess, pNm, argTy);
                                 } else {
                                     mut implTParams.pushBack(pNm);
                                 }
@@ -15723,33 +15736,13 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         if not checkMutPlaceChain(mut sess, m, modPath, e.lhsId, mut locals, loc, false, false) { return (ok = false, expectedTy = TY_ERROR); }
         idxRecvTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
         if sess.hasError { return (ok = false, expectedTy = TY_ERROR); }
-        idxKeyTy := checkExpr(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, -1, [], mut locals, 0);
+        setHint := resolveIndexImpl(mut sess, modPath, idxRecvTy, TY_UNKNOWN, "IndexSet");
+        idxKeyHint := if setHint.found { setHint.keyTy } else { TY_UNKNOWN };
+        idxKeyTy := checkExpr(mut sess, m, modPath, e.rhsId, idxKeyHint, -1, [], mut locals, 0);
         if sess.hasError { return (ok = false, expectedTy = TY_ERROR); }
         if idxRecvTy >= 0 and idxRecvTy < sess.types.length {
             irTd := sess.types[idxRecvTy];
-            if irTd.kind == .Array or irTd.kind == .List or irTd.kind == .Slice {
-                if idxKeyTy =!= TY_UNKNOWN and not isNumericInt(sess, idxKeyTy) {
-                    setError(mut sess, modPath, loc.line, loc.column, "index for " + formatType(sess, idxRecvTy) + " must be Int, got " + formatType(sess, idxKeyTy));
-                    return (ok = false, expectedTy = TY_ERROR);
-                }
-                if irTd.elemTy =!= TY_UNKNOWN and rhsTy =!= TY_UNKNOWN and not typesCompatible(sess, irTd.elemTy, rhsTy) {
-                    setError(mut sess, modPath, loc.line, loc.column, "cannot assign " + formatType(sess, rhsTy) + " to element of " + formatType(sess, idxRecvTy));
-                    return (ok = false, expectedTy = TY_ERROR);
-                }
-                return (ok = true, expectedTy = irTd.elemTy);
-            }
-            if irTd.kind == .Map {
-                if irTd.keyTy =!= TY_UNKNOWN and idxKeyTy =!= TY_UNKNOWN and not typesCompatible(sess, irTd.keyTy, idxKeyTy) {
-                    setError(mut sess, modPath, loc.line, loc.column, "map key type mismatch: expected " + formatType(sess, irTd.keyTy) + ", got " + formatType(sess, idxKeyTy));
-                    return (ok = false, expectedTy = TY_ERROR);
-                }
-                if irTd.elemTy =!= TY_UNKNOWN and rhsTy =!= TY_UNKNOWN and not typesCompatible(sess, irTd.elemTy, rhsTy) {
-                    setError(mut sess, modPath, loc.line, loc.column, "cannot assign " + formatType(sess, rhsTy) + " to map value of type " + formatType(sess, irTd.elemTy));
-                    return (ok = false, expectedTy = TY_ERROR);
-                }
-                return (ok = true, expectedTy = irTd.elemTy);
-            }
-            if irTd.kind == .Record or irTd.kind == .Distinct or irTd.kind == .Enum or irTd.kind == .Int or irTd.kind == .UInt or irTd.kind == .Float or irTd.kind == .Bool or irTd.kind == .String or irTd.kind == .Unit {
+            if irTd.kind =!= .Any and irTd.kind =!= .Unknown and irTd.kind =!= .Error and irTd.kind =!= .TypeParam {
                 setRes := resolveIndexImpl(mut sess, modPath, idxRecvTy, idxKeyTy, "IndexSet");
                 if not setRes.found {
                     setError(mut sess, modPath, loc.line, loc.column, if setRes.hasAny { "type " + formatType(sess, idxRecvTy) + " does not implement IndexSet for key " + formatType(sess, idxKeyTy) } else { "type " + formatType(sess, idxRecvTy) + " does not implement IndexSet for indexed assignment" });
@@ -15842,16 +15835,10 @@ inferAssignTargetExpTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
     if lhsE.kind == .Index {
         idxR := checkExpr(mut sess, m, modPath, lhsE.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
         if sess.hasError or idxR < 0 or idxR >= sess.types.length { return TY_UNKNOWN; }
-        uIdxR := unwrapBaseTy(sess, idxR);
-        irTd0 := sess.types[uIdxR];
-        lsI0 := isStdListRecordTy(sess, uIdxR);
-        slI0 := isStdSliceRecordTy(sess, uIdxR);
-        idxKExp := if irTd0.kind == .Array or irTd0.kind == .List or irTd0.kind == .Slice or lsI0.ok or slI0.ok { TY_INT } else if irTd0.kind == .Map { irTd0.keyTy } else { TY_UNKNOWN };
+        hintS := resolveIndexImpl(mut sess, modPath, idxR, TY_UNKNOWN, "IndexSet");
+        idxKExp := if hintS.found { hintS.keyTy } else { TY_UNKNOWN };
         idxK := checkExpr(mut sess, m, modPath, lhsE.rhsId, idxKExp, selfTyId, tParams, mut locals, depth);
         if sess.hasError { return TY_UNKNOWN; }
-        if lsI0.ok { return lsI0.elemTy; }
-        if slI0.ok { return slI0.elemTy; }
-        if irTd0.kind == .Array or irTd0.kind == .List or irTd0.kind == .Slice or irTd0.kind == .Map { return irTd0.elemTy; }
         sr0 := resolveIndexImpl(mut sess, modPath, idxR, idxK, "IndexSet");
         return if sr0.found { sr0.valTy } else { TY_UNKNOWN };
     }
@@ -21122,59 +21109,24 @@ checkResumableBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
     })
 };
 
-/** Checks a `.Index` expression (range slicing, built-in containers, `IndexGet`, and `IndexModify`). */
+/** Checks a `.Index` expression uniformly through `IndexGet` / `IndexModify` contracts. */
 checkIndexExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     recvTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
     if sess.hasError { return TY_ERROR; }
     isRngKey := e.rhsId >= 0 and e.rhsId < m.exprs.length and m.exprs[e.rhsId].kind == .Range;
-    if isRngKey {
-        rngE := m.exprs[e.rhsId];
-        if rngE.lhsId >= 0 { _rl := checkExpr(mut sess, m, modPath, rngE.lhsId, TY_INT, selfTyId, tParams, mut locals, depth); }
-        if rngE.rhsId >= 0 { _rr := checkExpr(mut sess, m, modPath, rngE.rhsId, TY_INT, selfTyId, tParams, mut locals, depth); }
-        if sess.hasError { return TY_ERROR; }
-        if recvTy >= 0 and recvTy < sess.types.length {
-            uRecvR := unwrapBaseTy(sess, recvTy);
-            rTdR := sess.types[uRecvR];
-            if rTdR.kind == .String { return TY_STRING; }
-            lsR := isStdListRecordTy(sess, uRecvR);
-            slR := isStdSliceRecordTy(sess, uRecvR);
-            if rTdR.kind == .Array { return instantiateStdSliceTy(mut sess, modPath, rTdR.elemTy, loc); }
-            if lsR.ok { return instantiateStdSliceTy(mut sess, modPath, lsR.elemTy, loc); }
-            if slR.ok { return instantiateStdSliceTy(mut sess, modPath, slR.elemTy, loc); }
+    idxKeyExp := if isRngKey {
+        TY_UNKNOWN
+    } else {
+        hintG := resolveIndexImpl(mut sess, modPath, recvTy, TY_UNKNOWN, "IndexGet");
+        if hintG.found { hintG.keyTy } else {
+            hintM := resolveIndexImpl(mut sess, modPath, recvTy, TY_UNKNOWN, "IndexModify");
+            if hintM.found { hintM.keyTy } else { TY_UNKNOWN }
         }
-        return expectedTy;
-    }
-    var idxKeyExp := TY_UNKNOWN;
-    if recvTy >= 0 and recvTy < sess.types.length {
-        uRk := unwrapBaseTy(sess, recvTy);
-        rkTd := sess.types[uRk];
-        if rkTd.kind == .Array or rkTd.kind == .List or rkTd.kind == .Slice or rkTd.kind == .String or isStdListRecordTy(sess, uRk).ok or isStdSliceRecordTy(sess, uRk).ok {
-            idxKeyExp = TY_INT;
-        } else if rkTd.kind == .Map {
-            idxKeyExp = rkTd.keyTy;
-        }
-    }
+    };
     keyTy := checkExpr(mut sess, m, modPath, e.rhsId, idxKeyExp, selfTyId, tParams, mut locals, depth);
     if sess.hasError { return TY_ERROR; }
     if recvTy >= 0 and recvTy < sess.types.length {
         rTd := sess.types[recvTy];
-        lsI := isStdListRecordTy(sess, recvTy);
-        slI := isStdSliceRecordTy(sess, recvTy);
-        if rTd.kind == .Array or rTd.kind == .List or rTd.kind == .Slice or lsI.ok or slI.ok {
-            if keyTy =!= TY_UNKNOWN and keyTy =!= TY_ANY and not isNumericInt(sess, keyTy) and not (keyTy >= 0 and keyTy < sess.types.length and sess.types[keyTy].kind == .TypeParam) {
-                setError(mut sess, modPath, loc.line, loc.column, "index for " + formatType(sess, recvTy) + " must be Int, got " + formatType(sess, keyTy));
-                return TY_ERROR;
-            }
-            elI := if lsI.ok { lsI.elemTy } else if slI.ok { slI.elemTy } else { rTd.elemTy };
-            return if elI =!= TY_UNKNOWN { elI } else { expectedTy };
-        }
-        if rTd.kind == .Map {
-            if rTd.keyTy =!= TY_UNKNOWN and keyTy =!= TY_UNKNOWN and not typesCompatible(sess, rTd.keyTy, keyTy) {
-                setError(mut sess, modPath, loc.line, loc.column, "map key type mismatch: expected " + formatType(sess, rTd.keyTy) + ", got " + formatType(sess, keyTy));
-                return TY_ERROR;
-            }
-            return if rTd.elemTy =!= TY_UNKNOWN { rTd.elemTy } else { expectedTy };
-        }
         if rTd.kind == .Interface or rTd.kind == .TypeParam {
             gResI := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexGet");
             if gResI.found { return if gResI.valTy =!= TY_UNKNOWN { gResI.valTy } else { expectedTy }; }
@@ -21182,7 +21134,7 @@ checkIndexExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             if mResI.found { return if mResI.valTy =!= TY_UNKNOWN { mResI.valTy } else { expectedTy }; }
             return expectedTy;
         }
-        if rTd.kind == .Record or rTd.kind == .Distinct or rTd.kind == .Enum or rTd.kind == .Int or rTd.kind == .UInt or rTd.kind == .Float or rTd.kind == .Bool or rTd.kind == .String or rTd.kind == .Unit {
+        if rTd.kind =!= .Any and rTd.kind =!= .Unknown and rTd.kind =!= .Error {
             gRes := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexGet");
             if gRes.found { return if gRes.valTy =!= TY_UNKNOWN { gRes.valTy } else { expectedTy }; }
             mRes := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexModify");
@@ -21368,16 +21320,39 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             return TY_BOOL;
         }
         .Range {
+            if e.rhsId < 0 and e.op == "..=" {
+                setError(mut sess, modPath, loc.line, loc.column, "expected end index after ..=");
+                return TY_ERROR;
+            }
             if e.lhsId >= 0 {
-                _ltR := checkExpr(mut sess, m, modPath, e.lhsId, TY_INT, selfTyId, tParams, mut locals, depth);
+                ltR := checkExpr(mut sess, m, modPath, e.lhsId, TY_INT, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                if ltR =!= TY_UNKNOWN and ltR =!= TY_ANY and not isNumericInt(sess, ltR) and not (ltR >= 0 and ltR < sess.types.length and sess.types[ltR].kind == .TypeParam) {
+                    elLoc := tokLoc(m, m.exprs[e.lhsId].tokenId);
+                    setError(mut sess, modPath, elLoc.line, elLoc.column, "slice start must be Int, got " + formatType(sess, ltR));
+                    return TY_ERROR;
+                }
             }
             if e.rhsId >= 0 {
-                _rtR := checkExpr(mut sess, m, modPath, e.rhsId, TY_INT, selfTyId, tParams, mut locals, depth);
+                rtR := checkExpr(mut sess, m, modPath, e.rhsId, TY_INT, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                if rtR =!= TY_UNKNOWN and rtR =!= TY_ANY and not isNumericInt(sess, rtR) and not (rtR >= 0 and rtR < sess.types.length and sess.types[rtR].kind == .TypeParam) {
+                    erLoc := tokLoc(m, m.exprs[e.rhsId].tokenId);
+                    setError(mut sess, modPath, erLoc.line, erLoc.column, "slice end must be Int, got " + formatType(sess, rtR));
+                    return TY_ERROR;
+                }
             }
             if expectedTy > 0 and expectedTy =!= TY_UNKNOWN and expectedTy =!= TY_ANY { return expectedTy; }
-            bIdxRg := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_RANGE);
+            rngLitKey := if e.lhsId >= 0 and e.rhsId >= 0 {
+                if e.op == "..=" { intrinsics.KEY_LIT_FROM_RAW_INCLUSIVE_RANGE } else { intrinsics.KEY_LIT_FROM_RAW_RANGE }
+            } else if e.lhsId >= 0 {
+                intrinsics.KEY_LIT_FROM_RAW_RANGE_FROM
+            } else if e.rhsId >= 0 {
+                if e.op == "..=" { intrinsics.KEY_LIT_FROM_RAW_RANGE_TO_INCLUSIVE } else { intrinsics.KEY_LIT_FROM_RAW_RANGE_TO }
+            } else {
+                intrinsics.KEY_LIT_FROM_RAW_RANGE_FULL
+            };
+            bIdxRg := lookupActiveDefaultBinding(sess, modPath, rngLitKey);
             if bIdxRg >= 0 {
                 defRg := instantiateDefaultBindingTy(mut sess, bIdxRg, []);
                 if defRg > 0 and defRg =!= TY_UNKNOWN { return defRg; }

@@ -19,6 +19,8 @@ pub {
     addrOf,
     ptrLoad,
     ptrStore,
+    ptrDerefMut,
+    distinctUnwrapMut,
     memCopy,
     memMove,
     memZero,

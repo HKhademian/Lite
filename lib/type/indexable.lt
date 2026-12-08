@@ -1,4 +1,4 @@
-/* Indexed access contracts (re-exported from `type/ops`) and half-open `Range`. */
+/* Indexed access contracts (re-exported from `type/ops`) and canonical integer range types. */
 
 /** Half-open integer index range `[start..end)` passed to `IndexGet<Range, R>` containers. */
 pub Range := record {
@@ -6,11 +6,58 @@ pub Range := record {
     pub end: Int;
 };
 
+/** Inclusive integer index range `[start..=end]` passed to `IndexGet<InclusiveRange, R>` containers. */
+pub InclusiveRange := record {
+    pub start: Int;
+    pub end: Int;
+};
+
+/** Lower-bounded open integer range `[start..)` passed to `IndexGet<RangeFrom, R>` containers. */
+pub RangeFrom := record {
+    pub start: Int;
+};
+
+/** Upper-bounded half-open integer range `[..end)` passed to `IndexGet<RangeTo, R>` containers. */
+pub RangeTo := record {
+    pub end: Int;
+};
+
+/** Upper-bounded inclusive integer range `[..=end]` passed to `IndexGet<RangeToInclusive, R>` containers. */
+pub RangeToInclusive := record {
+    pub end: Int;
+};
+
+/** Unbounded full range `..` passed to `IndexGet<RangeFull, R>` containers. */
+pub RangeFull := record {};
+
 pub impl Range as Formattable {
     toText := fn(self: Self): String { self.start.toText() + ".." + self.end.toText() };
 };
 
+pub impl InclusiveRange as Formattable {
+    toText := fn(self: Self): String { self.start.toText() + "..=" + self.end.toText() };
+};
+
+pub impl RangeFrom as Formattable {
+    toText := fn(self: Self): String { self.start.toText() + ".." };
+};
+
+pub impl RangeTo as Formattable {
+    toText := fn(self: Self): String { ".." + self.end.toText() };
+};
+
+pub impl RangeToInclusive as Formattable {
+    toText := fn(self: Self): String { "..=" + self.end.toText() };
+};
+
+pub impl RangeFull as Formattable {
+    toText := fn(self: Self): String {
+        _ := self;
+        ".."
+    };
+};
+
 { Formattable } := import "./formattable";
 { Int } := import "./int";
-pub { IndexGet, IndexSet, IndexModify } := import "./ops";
+pub { IndexGet, IndexGetMut, IndexSet, IndexModify } := import "./ops";
 { String } := import "./string";

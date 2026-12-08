@@ -571,9 +571,44 @@ pub impl<K: Type, V: Type> Map<K, V> as IndexGet<K, V> {
     get := fn(self: Self, key: K): V #inline(.Always) { self.at(key) };
 };
 
+/** Returns a mutable raw pointer to the stored value slot for `key` (detaching CoW if shared), faulting when absent. */
+pub Map<K, V>.rawMutValuePtr := fn(entries: mut Self, key: K): RawPtr<V> {
+    if not mem.ptrEq<MapHeader<K, V>>(entries.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+        hChk := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+        if hChk.rc > 1 {
+            entries.hdr = mapDetachHeader<K, V>(entries.hdr);
+        }
+        h := mem.ptrLoad<MapHeader<K, V>>(entries.hdr);
+        if h.count > 0 {
+            mask := h.bCap - 1;
+            var slot := key.hash64().bitAnd(mask);
+            loop true {
+                bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
+                if bVal == 0 { break; }
+                if bVal > 0 {
+                    idx := bVal - 1;
+                    if mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, idx)) == key {
+                        return mem.ptrOffset<V>(h.vals, idx);
+                    }
+                }
+                slot = (slot + 1).bitAnd(mask);
+            }
+        }
+    }
+    mapTrap<K>("BoundPanic: map key not found");
+    mem.ptrNull<V>()
+};
+
 /** Keyed write conformance for `Map<K, V>`. */
 pub impl<K: Type, V: Type> Map<K, V> as IndexSet<K, V> {
     set := fn(self: mut Self, key: K, value: V): Unit #inline(.Always) { mut self.set(key, value); };
+};
+
+/** Keyed in-place mutable slot conformance for `Map<K, V>`. */
+pub impl<K: Type, V: Type> Map<K, V> as IndexModify<K, V> {
+    modify := fn(self: mut Self, key: K): mut V #inline(.Always) {
+        mem.ptrDerefMut<V>(mut self.rawMutValuePtr(key))
+    };
 };
 
 /** Value-duplication conformance for `Map<K, V>`. */
@@ -600,7 +635,7 @@ prim := import "lite/intrinsic/primitives";
 { Formattable } := import "./formattable";
 { Int } := import "./int";
 { List } := import "./list";
-{ Copy, Drop, IndexGet, IndexSet, Cloneable, Defaultable } := import "./ops";
+{ Copy, Drop, IndexGet, IndexSet, IndexModify, Cloneable, Defaultable } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";
 { Byte } := import "./uint";

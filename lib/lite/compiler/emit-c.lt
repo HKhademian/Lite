@@ -1311,7 +1311,9 @@ C11Emitter.emitCallExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: 
                     }
                 } else if ae.kind == .GlobalGet {
                     mut args.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
-                } else if (ae.kind == .FieldGet or ae.kind == .IndexGet) and cExprIsAddressableLvalue(m, ae.lhsId) {
+                } else if ae.kind == .PtrDerefMut {
+                    mut args.pushBack("((" + cTypeName(m, pTy) + " *)(" + em.emitExprWithCtx(fnIdx, ae.lhsId, true, false, canHoist, mut stCtx) + "))");
+                } else if ae.kind == .FieldGet and cExprIsAddressableLvalue(m, ae.lhsId) {
                     if cTypeName(m, ae.typeId) == cTypeName(m, pTy) and not (isMutPtr and cExprRootIsConstPtrParam(m, fnIdx, aId)) {
                         mut args.pushBack("(&" + em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx) + ")");
                     } else {
@@ -1350,7 +1352,9 @@ C11Emitter.emitCallExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: 
                 else { mut argStrs.pushBack("(&" + cLocalIdent(ae.strVal) + ")"); }
             } else if ae.kind == .GlobalGet {
                 mut argStrs.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
-            } else if (ae.kind == .FieldGet or ae.kind == .IndexGet) and cExprIsAddressableLvalue(m, ae.lhsId) {
+            } else if ae.kind == .PtrDerefMut {
+                mut argStrs.pushBack("((" + cTypeName(m, aTy) + " *)(" + em.emitExprWithCtx(fnIdx, ae.lhsId, true, false, canHoist, mut stCtx) + "))");
+            } else if ae.kind == .FieldGet and cExprIsAddressableLvalue(m, ae.lhsId) {
                 mut argStrs.pushBack("(&" + em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx) + ")");
             } else {
                 argS := em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx);

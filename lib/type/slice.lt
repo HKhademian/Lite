@@ -151,7 +151,66 @@ pub impl<T: Type> Slice<T> as IndexSet<Int, T> {
 };
 
 pub impl<T: Type> Slice<T> as IndexModify<Int, T> {
-    modify := fn(self: mut Self, key: Int): mut T #inline(.Always) { mut self[key] };
+    modify := fn(self: mut Self, key: Int): mut T #inline(.Always) {
+        if key < 0 or key >= self.len {
+            sliceTrap<T>("BoundPanic: slice index outside its extent");
+        }
+        mem.ptrDerefMut<T>(mem.ptrOffset<T>(self.ptr, key))
+    };
+};
+
+pub impl<T: Type> Slice<T> as IndexGet<Range, Slice<T>> {
+    get := fn(self: Self, key: Range): Slice<T> #inline(.Always) { self.subslice(key.start, key.end) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGetMut<Range, Slice<T>> {
+    getMut := fn(self: mut Self, key: Range): Slice<T> #inline(.Always) { self.subslice(key.start, key.end) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGet<InclusiveRange, Slice<T>> {
+    get := fn(self: Self, key: InclusiveRange): Slice<T> #inline(.Always) { self.subslice(key.start, key.end + 1) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGetMut<InclusiveRange, Slice<T>> {
+    getMut := fn(self: mut Self, key: InclusiveRange): Slice<T> #inline(.Always) { self.subslice(key.start, key.end + 1) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGet<RangeFrom, Slice<T>> {
+    get := fn(self: Self, key: RangeFrom): Slice<T> #inline(.Always) { self.subslice(key.start, self.len) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGetMut<RangeFrom, Slice<T>> {
+    getMut := fn(self: mut Self, key: RangeFrom): Slice<T> #inline(.Always) { self.subslice(key.start, self.len) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGet<RangeTo, Slice<T>> {
+    get := fn(self: Self, key: RangeTo): Slice<T> #inline(.Always) { self.subslice(0, key.end) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGetMut<RangeTo, Slice<T>> {
+    getMut := fn(self: mut Self, key: RangeTo): Slice<T> #inline(.Always) { self.subslice(0, key.end) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGet<RangeToInclusive, Slice<T>> {
+    get := fn(self: Self, key: RangeToInclusive): Slice<T> #inline(.Always) { self.subslice(0, key.end + 1) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGetMut<RangeToInclusive, Slice<T>> {
+    getMut := fn(self: mut Self, key: RangeToInclusive): Slice<T> #inline(.Always) { self.subslice(0, key.end + 1) };
+};
+
+pub impl<T: Type> Slice<T> as IndexGet<RangeFull, Slice<T>> {
+    get := fn(self: Self, key: RangeFull): Slice<T> #inline(.Always) {
+        _ := key;
+        self
+    };
+};
+
+pub impl<T: Type> Slice<T> as IndexGetMut<RangeFull, Slice<T>> {
+    getMut := fn(self: mut Self, key: RangeFull): Slice<T> #inline(.Always) {
+        _ := key;
+        self
+    };
 };
 
 pub impl<T: Type<Formattable>> Slice<T> as Formattable {
@@ -163,9 +222,10 @@ prim := import "lite/intrinsic/primitives";
 { RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
+{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
-{ IndexGet, IndexSet, IndexModify } := import "./ops";
+{ IndexGet, IndexGetMut, IndexSet, IndexModify } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";
 { Unit } := import "./unit";

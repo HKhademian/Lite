@@ -13,7 +13,9 @@ ccProbe := host.probeCc();
 /* 1. Dual-target parity (TS, C11, C11 --sanitize ASan/UBSan): List/Array/Slice sub-slicing, mut, splitAt, String.bytes, toList, loop */
 parityProg := [
     "io := import \"core/io\";",
+    "{ Formattable } := import \"type/formattable\";",
     "Pair := record { x: Int; label: String };",
+    "impl Pair as Formattable { toText := fn(self: Self): String { \"Pair { x = \" + self.x.toText() + \", label = \" + self.label + \" }\" }; };",
     "sumSlice := fn(s: Slice<Int>): Int {",
     "    var total := 0;",
     "    loop s as v { total += v; }",

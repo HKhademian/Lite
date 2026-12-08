@@ -940,12 +940,12 @@ makeStepDoneExpr := fn(mod: mut lmir.LmirModule, stepTyId: Int, yTy: Int, rTy: I
     lmir.pushExpr(mut mod, ri)
 };
 
-/** Finds the root local variable name targeted by a chained `FieldGet`/`IndexGet`/`LocalGet` place expression. */
+/** Finds the root local variable name targeted by a chained `FieldGet`/`PtrDerefMut`/`LocalGet` place expression. */
 coroExprRootLocal := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): String {
     if exprId < 0 or exprId >= mod.exprs.length or depth > 16 { return ""; }
     e := mod.exprs[exprId];
     if e.kind == .LocalGet { return e.strVal; }
-    if (e.kind == .FieldGet or e.kind == .IndexGet or e.kind == .AddrOf) and e.lhsId >= 0 {
+    if (e.kind == .FieldGet or e.kind == .PtrDerefMut or e.kind == .AddrOf) and e.lhsId >= 0 {
         return coroExprRootLocal(mod, e.lhsId, depth + 1);
     }
     ""
