@@ -1,0 +1,28 @@
+/** Transparent `#inline(.Required)` helpers, dense enum `match` dispatch (`switch` / `br_table` / `JumpTable`),
+    and direct fixed-size `[T; N]` array indexing across C11, Direct `.wasm`, and LiteVM. */
+
+Op := enum {
+    Add;
+    Sub;
+    Mul;
+    Double;
+};
+
+applyPair := fn(op: Op, a: Int, b: Int): Int #inline(.Required) {
+    match op {
+        .Add { a + b }
+        .Sub { a - b }
+        .Mul { a * b }
+        .Double { (a + b) * 2 }
+    }
+};
+
+mut vals: [Int; 4] = [3, 5, 7, 11];
+vals[1] = applyPair(.Add, vals[0], vals[1]);
+vals[2] = applyPair(.Mul, vals[2], 2);
+out := applyPair(.Double, vals[1], vals[2]) - applyPair(.Sub, vals[3], vals[0]);
+
+io.outputLine(vals[0], vals[1], vals[2], vals[3], out);
+
+io := import "core/io";
+{ Int } := import "type/int";

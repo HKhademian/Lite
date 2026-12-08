@@ -441,6 +441,16 @@ Selected and implemented **2026-12-03** across `LiteCheck`, `LiteMIR`, C11, Dire
 - **Unified LIFO scope cleanup:** `Drop.drop`, first-class `defer { ... }` / `defer expr;`, and `finally` share one lexical LIFO cleanup stack, compiled inline with zero heap closure allocation on normal exit, early `return`, `break`, `continue`, `!` error propagation, and cooperative panic unwinding.
 - **Overlapping POD storage and linear memory:** `record #overlap` (see [Records](lite://doc/records#overlapping-layout-records-record-overlap)) pairs with `RawPtr<T>` and `memCopy`/`memMove`/`memZero`/`memCmp` over real little-endian linear byte memory in C11, Direct `.wasm`, and `LiteVM` (with bounds-checked, null-guarded `LvmState.mem` and full `LTBC` bytecode serialization).
 
+## Universal codegen compactness, `#inline(.Required)`, and exact ICF
+
+Implemented across `LiteMIR`, C11, Direct `.wasm`, and `LiteVM`:
+
+- **Explicit inline tiers (`#inline(.Required)` vs `#inline(.Always)` / `#inline(.Hint)` / `#inline(.Never)`):** Reserve `#inline(.Required)` for semantically mandatory inlining (such as transparent suspending helpers that forward `yield`/`.await`, or address-taking SSO/array-slice helpers whose pointers bind to the caller frame). General `#inline(.Hint)` / `#inline(.Always)` helpers remain subject to fanout and caller-size budgets in `LiteMIR` so hot call sites optimize without exponential code-size blowup.
+- **Native multi-way dispatch (`Switch`):** Dense and sparse scalar/enum `match` expressions lower to `LmirStmtKind.Switch`, emitting native `switch` statements in C11, `br_table` in Direct `.wasm`, and `JumpTable` in `LiteVM`.
+- **Direct `[T; N]` fixed-array storage:** Fixed-size arrays emit flat `_data[N]` inline storage and direct indexed loads/stores (with uniform out-of-bounds traps) instead of per-element scalar fields.
+- **Shared non-generic container cores & unused generic-axis pruning:** `List<T>`, `Map<K, V>`, and `Set<T>` factor out type-erased allocation, refcounting, growth, and bucket-probing cores while monomorphization prunes unused generic parameters.
+- **Two-layer exact ICF & compact backend emission:** Structural identical-code folding runs on `LiteMIR` and again on encoded Direct `.wasm` bodies (paired with shared suffix-DAG WASM unwind landing pads, memarg offset folding, lazy scratch locals, RLE local declarations, and fixed-point `noPanic` dead unwind-check elision). See the runnable example [inline-and-switch-optimization.lts](lite://repo/language/examples/inline-and-switch-optimization.lts).
+
 ## Related concepts and references
 
 - [Loops](lite://doc/loops), Loop accumulator, and [Tags](lite://doc/tags-and-contexts).

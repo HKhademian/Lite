@@ -132,6 +132,13 @@ See [Unions, Fallibles & Errors](lite://handbook/unions-fallibles-and-errors), [
   [`core/sync`](lite://module/core/sync), [`core/cancel`](lite://module/core/cancel),
   and [`core/host-io`](lite://module/core/host-io).
 
+- Inline policies, switch dispatch & fixed-array storage: mark semantically
+  transparent helpers with `#inline(.Required)`, rely on native `switch` /
+  `br_table` / `JumpTable` dispatch for scalar and enum `match`, and index
+  direct inline `[T; N]` arrays in
+  [inline-and-switch-optimization.lts](lite://repo/language/examples/inline-and-switch-optimization.lts);
+  continue with [memory and performance](lite://doc/memory-and-performance).
+
 Each example has a corresponding manifest under
 [artifact verifications](lite://repo/language/verifications/artifacts/examples). Cases preserve
 input, output, diagnostics and status; an unsupported case remains visible.

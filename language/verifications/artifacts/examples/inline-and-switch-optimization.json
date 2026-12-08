@@ -1,0 +1,22 @@
+{
+  "id": "example.inline-and-switch-optimization",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/inline-and-switch-optimization.lts",
+    "hash": "sha256:c07809441bed7aa4d166692987c17984650a9487684d9434b80f0360782a8965"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Transparent #inline(.Required) helpers, dense enum match dispatch (C11 switch, Direct .wasm br_table, LiteVM JumpTable), and direct fixed-size [T; N] array indexing.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "3 8 14 11 36\n",
+        "hash": "sha256:af253d8135ee10ed2ce7c9d3f81b4e572ecfcfc6224d6ca7557c850072394493"
+      },
+      "exitCode": 0
+    }
+  ]
+}

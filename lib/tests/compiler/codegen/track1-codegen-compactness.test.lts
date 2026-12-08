@@ -1,0 +1,192 @@
+/* Stage 26A.7 Track 1 comprehensive 3-backend parity & codegen compactness audit:
+   - 26A.0: Flat C11 `else if` chains and zero redundant `((void)0);` statements.
+   - 26A.1: Native C11 `switch`, Direct `.wasm` `br_table` (`0x0e`), and LiteVM `JumpTable`.
+   - 26A.2: Direct `[T; N]` `_data[N]` fixed-array layout (zero `._0` scalar fields) and OOB trap parity.
+   - 26A.3-26A.4: `#inline(.Required)` transparent HOF inlining (with `yield`), fanout-capped inlining, and `signedRawCmp` folding.
+   - 26A.5: Unused generic-axis pruning (`idTag<Int, String>` vs `idTag<Int, Bool>`) and shared non-generic `rawList`/`rawMap`/`rawSet` cores.
+   - 26A.6: Two-layer exact ICF folding across LMIR & Direct `.wasm` with zero semantic divergence across C11, `.wasm`, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+cc := ccProbe.cc;
+
+track1Src := [
+    "io := import \"core/io\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "{ Map } := import \"type/map\";",
+    "{ Set } := import \"type/set\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    "",
+    "Kind := enum { A; B; C; D; E; };",
+    "",
+    "classify := fn(x: Int): Int #inline(.Never) {",
+    "    var res := 99;",
+    "    if x < 0 { res = -1; }",
+    "    else if x == 0 { res = 0; }",
+    "    else if x == 1 { res = 10; }",
+    "    else if x == 2 { res = 20; }",
+    "    res",
+    "};",
+    "",
+    "dispatchKind := fn(k: Kind): Int {",
+    "    match k {",
+    "        .A { 1 }",
+    "        .B { 2 }",
+    "        .C { 3 }",
+    "        .D { 4 }",
+    "        .E { 5 }",
+    "    }",
+    "};",
+    "",
+    "emitTwice := fn(x: Int, body: fn(Int): Unit): Unit #inline(.Required) {",
+    "    body(x);",
+    "    body(x + 1);",
+    "};",
+    "",
+    "genPair := fn(base: Int): Gen<Int> {",
+    "    emitTwice(base, fn(v: Int): Unit { yield v * 10; });",
+    "};",
+    "",
+    "idTag := fn<T: Type, Unused: Type>(x: T): T #inline(.Never) { x };",
+    "",
+    "/* Two distinct identical helper pairs (same signature & body) for Layer 1/2 ICF folding. */",
+    "icfPairA := fn(n: Int): Int #inline(.Never) { (n * 3) + 7 };",
+    "icfPairB := fn(n: Int): Int #inline(.Never) { (n * 3) + 7 };",
+    "",
+    "main := fn(): Unit {",
+    "    mut arr: [Int; 4] = [2, 4, 6, 8];",
+    "    arr[2] = arr[1] + 5;",
+    "    var gSum := 0;",
+    "    loop genPair(3) as v { gSum += v; }",
+    "    t1 := idTag<Int, String>(11);",
+    "    t2 := idTag<Int, Bool>(22);",
+    "    mut ints: List<Int> = [1, 2];",
+    "    mut ints.pushBack(3);",
+    "    mut strs: List<String> = [\"hi\"];",
+    "    mut strs.pushBack(\"ok\");",
+    "    mut scores: Map<String, Int> = [];",
+    "    mut scores.set(\"a\", 7);",
+    "    mut seen: Set<Int> = [];",
+    "    mut seen.add(9);",
+    "    icfSum := icfPairA(4) + icfPairB(5);",
+    "    io.outputLine(",
+    "        classify(-2), classify(0), classify(2), classify(9),",
+    "        dispatchKind(.A), dispatchKind(.E),",
+    "        arr[0], arr[2], arr[3],",
+    "        gSum, t1 + t2,",
+    "        ints.length, strs.length, scores.getOr(\"a\", 0), seen.has(9),",
+    "        icfSum,",
+    "    );",
+    "};",
+    "main();",
+    ""
+].join("\n");
+
+expected := "-1 0 20 99 1 5 2 9 8 70 33 3 2 7 true 41\n";
+
+/* 1. 3-backend execution parity: C11 (-Wall -Wextra -Werror), Direct .wasm, LiteVM */
+rC := host.compileCheckRunC(root, cComp, cc, track1Src, "track1_compact.lts", "");
+test.checkInt("track1 C11 status: " + rC.stderr, 0, rC.status);
+test.checkText("track1 C11 stdout", expected, rC.stdout);
+
+rW := host.compileCheckRunWasm(root, track1Src, "track1_compact.lts");
+test.checkInt("track1 Direct .wasm status: " + rW.stderr, 0, rW.status);
+test.checkText("track1 Direct .wasm stdout", expected, rW.stdout);
+
+rL := host.compileCheckRunLvm(root, track1Src, "track1_compact.lts");
+test.checkInt("track1 LiteVM status: " + rL.stderr, 0, rL.status);
+test.checkText("track1 LiteVM stdout", expected, rL.stdout);
+
+/* 2. Direct [T; N] out-of-bounds trap parity across all 3 backends */
+oobSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "mut xs: [Int; 3] = [1, 2, 3];",
+    "var idx := 3;",
+    "io.outputLine(xs[idx]);",
+    ""
+].join("\n");
+oobC := host.compileCheckRunC(root, cComp, cc, oobSrc, "track1_oob.lts", "");
+test.check("track1 [T; N] OOB traps on C11", oobC.status =!= 0);
+oobW := host.compileCheckRunWasm(root, oobSrc, "track1_oob.lts");
+test.check("track1 [T; N] OOB traps on Direct .wasm", oobW.status =!= 0);
+oobL := host.compileCheckRunLvm(root, oobSrc, "track1_oob.lts");
+test.check("track1 [T; N] OOB traps on LiteVM", oobL.status =!= 0);
+
+/* 3. Structural LMIR, C11, Direct .wasm, and LiteVM codegen compactness assertions */
+vp := path.join(root, "__test_track1_compactness.lts");
+var mut sess := check.newCheckSession(root);
+check.setVirtualFile(mut sess, vp, track1Src);
+lm := lower.lowerProject(mut sess, vp, lower.native64Profile(), true);
+test.check("lower track1 ok: " + lm.error, lm.ok);
+valRes := validate.validateLmir(lm);
+test.check("validate track1 LMIR ok: " + valRes.errors.join("; "), valRes.ok);
+
+/* 26A.5: Unused generic axis pruning (`idTag<Int, String>` & `idTag<Int, Bool>` share 1 specialization) */
+var idTagFnCount := 0;
+var rawListGrowCount := 0;
+var rawMapAllocCount := 0;
+var rawSetAllocCount := 0;
+var signedRawCmpCount := 0;
+loop lm.fns as f {
+    if f.name.contains("idTag$g$") { idTagFnCount += 1; }
+    if f.name.endsWith("rawListEnsureUniqueGrow") { rawListGrowCount += 1; }
+    if f.name.endsWith("rawMapAllocHeader") { rawMapAllocCount += 1; }
+    if f.name.endsWith("rawSetAllocHeader") { rawSetAllocCount += 1; }
+    if f.name.contains("signedRawCmp") { signedRawCmpCount += 1; }
+}
+test.checkInt("unused generic axis pruned to 1 idTag specialization", 1, idTagFnCount);
+test.check("single shared rawListEnsureUniqueGrow core", rawListGrowCount <= 1);
+test.check("single shared rawMapAllocHeader core", rawMapAllocCount <= 1);
+test.check("single shared rawSetAllocHeader core", rawSetAllocCount <= 1);
+test.checkInt("signedRawCmp fully folded away", 0, signedRawCmpCount);
+
+/* 26A.0 + 26A.1 + 26A.2: C11 flat `else if`, zero `((void)0);`, native `switch`, direct `_data[4]` */
+cOut := emitC.emitC(lm, false);
+test.check("emitC track1 ok: " + cOut.error, cOut.ok);
+test.check("C11 emits flat else if", cOut.code.contains("} else if ("));
+test.check("C11 omits redundant ((void)0); statements", not cOut.code.contains("\n ((void)0);") and not cOut.code.contains("\n  ((void)0);"));
+test.check("C11 emits native switch", cOut.code.contains("switch ((int64_t)("));
+test.check("C11 emits direct _data[4] array layout", cOut.code.contains("_data[4];"));
+test.check("C11 emits zero scalar ._0 array fields", not cOut.code.contains("._0"));
+
+/* 26A.1 + 26A.6: Direct `.wasm` emits br_table (`0x0e`) and Layer 2 ICF folds identical bodies */
+var mut sessW := check.newCheckSession(root);
+check.setVirtualFile(mut sessW, vp, track1Src);
+lmW := lower.lowerProject(mut sessW, vp, lower.wasm32Profile(), true);
+test.check("lower track1 wasm32 ok: " + lmW.error, lmW.ok);
+var mut emPre := emitWasm.newWasmEmitter();
+mut emPre.prepare(lmW);
+var mut emW := emitWasm.newWasmEmitter();
+wRes := mut emW.emit(lmW);
+test.check("emitWasm track1 ok: " + wRes.error, wRes.ok);
+test.check("Direct .wasm emits br_table (0x0e)", wRes.bytes.contains(14));
+/* Verify Layer 2 WASM ICF folded identical internal defs (`List<Int>`/`List<String>` cores, `icfPairA`/`icfPairB`, etc.) */
+test.check("Layer 2 WASM ICF folded >= 1 identical internal fn", emW.defs.length < emPre.defs.length);
+
+/* 26A.1: LiteVM emits JumpTable */
+prog := lvm.compileLmirToLvm(lm);
+test.check("lvm compile track1 ok: " + prog.error, prog.ok);
+test.check("LiteVM emits JumpTable", lvm.dumpLvm(prog).contains("JumpTable "));
+
+test.done("track1-codegen-compactness");
+
+path := import "core/path";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ String } := import "type/string";
