@@ -179,6 +179,24 @@ pub impl<T: Type> SetIter<T> as Drop {
     drop := fn(self: mut Self): Unit { mut self.release(); };
 };
 
+pub impl<T: Type> SetIter<T> as IntrRawIterator<T> {
+    rawNext := fn(self: mut Self): (hasMore: RawBool, value: T) #inline(.Always) {
+        if mem.ptrEq<SetHeader<T>>(self.hdr, mem.ptrNull<SetHeader<T>>()) {
+            return (hasMore = cast<RawBool>(false), value = zeroInit<T>());
+        }
+        h := mem.ptrLoad<SetHeader<T>>(self.hdr);
+        loop self.idx < h.iLen {
+            i := self.idx;
+            self.idx = i + 1;
+            if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+                v := mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(h.items, i)));
+                return (hasMore = cast<RawBool>(true), value = v);
+            }
+        }
+        (hasMore = cast<RawBool>(false), value = zeroInit<T>())
+    };
+};
+
 /** Hash set container `Set<T>` preserving insertion order with CoW value semantics. */
 pub Set := record<T: Type> {
     hdr: RawPtr<SetHeader<T>>;
@@ -455,11 +473,13 @@ pub impl<T: Type<Formattable>> Set<T> as Formattable {
 
 alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
-{ RawPtr } := import "lite/intrinsic/primitives";
+{ RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
+{ RawBool, RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";
 { List } := import "./list";
+{ zeroInit } := import "./meta";
 { Copy, Drop, Cloneable, Defaultable } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";

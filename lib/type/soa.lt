@@ -464,19 +464,33 @@ SoA<R> as IndexSet<Int, R> {
 /** Iterator conformance for `SoAIter<R>`. */
 pub impl<R: Type<Record | Tuple | Array>>
 SoAIter<R> as Iterator<R> {
-    next := fn(self: mut Self): Option<R> { mut self.next() };
+    next := fn(self: mut Self): Option<R> #inline(.Always) { mut self.next() };
+};
+
+/** Raw iterator conformance for `SoAIter<R>`. */
+pub impl<R: Type<Record | Tuple | Array>>
+SoAIter<R> as IntrRawIterator<R> {
+    rawNext := fn(self: mut Self): (hasMore: RawBool, value: R) #inline(.Always) {
+        if self.index >= self.items.len {
+            return (hasMore = cast<RawBool>(false), value = zeroInit<R>());
+        }
+        row := self.items.uncheckedGet(self.index);
+        self.index += 1;
+        (hasMore = cast<RawBool>(true), value = row)
+    };
 };
 
 /** Iterable conformance for `SoA<R>` (`loop swarm as row`). */
 pub impl<R: Type<Record | Tuple | Array>>
 SoA<R> as Iterable<R, SoAIter<R>> {
-    iter := fn(self: Self): SoAIter<R> { self.iter() };
+    iter := fn(self: Self): SoAIter<R> #inline(.Always) { self.iter() };
 };
 
 alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
+{ RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
 prim := import "lite/intrinsic/primitives";
-{ RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
+{ RawBool, RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
 { Array } := import "./array";
 { Bool } := import "./bool";
 { Int } := import "./int";

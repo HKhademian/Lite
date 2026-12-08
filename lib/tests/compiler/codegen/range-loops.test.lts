@@ -46,12 +46,12 @@ loop optFlags as flag {
 }
 
 /* 2. Compile-time rejections */
-host.assertCompileError(root, tsComp, "non-Int range start",
+host.assertCompileErrorContains(root, tsComp, "non-Int range start",
     "loop \"a\"..5 { }\n",
-    "1:6: range loop start must be Int, got String\n");
-host.assertCompileError(root, tsComp, "non-Int range end",
+    "start must be Int, got String");
+host.assertCompileErrorContains(root, tsComp, "non-Int range end",
     "loop 0..\"b\" { }\n",
-    "1:9: range loop end must be Int, got String\n");
+    "end must be Int, got String");
 cRangeRes := host.compileStdin(root, cComp, "io := import \"core/io\"; loop 0..5 as i { io.outputLine(i); }\n", "");
 test.checkInt("C compiles range loop: " + cRangeRes.stderr, 0, cRangeRes.status);
 

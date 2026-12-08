@@ -201,6 +201,25 @@ pub impl<K: Type, V: Type> MapIter<K, V> as Drop {
     drop := fn(self: mut Self): Unit { mut self.release(); };
 };
 
+pub impl<K: Type, V: Type> MapIter<K, V> as IntrRawIterator<MapEntry<K, V>> {
+    rawNext := fn(self: mut Self): (hasMore: RawBool, value: MapEntry<K, V>) #inline(.Always) {
+        if mem.ptrEq<MapHeader<K, V>>(self.hdr, mem.ptrNull<MapHeader<K, V>>()) {
+            return (hasMore = cast<RawBool>(false), value = zeroInit<MapEntry<K, V>>());
+        }
+        h := mem.ptrLoad<MapHeader<K, V>>(self.hdr);
+        loop self.idx < h.iLen {
+            i := self.idx;
+            self.idx = i + 1;
+            if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
+                k := mem.copyValue<K>(mem.ptrLoad<K>(mem.ptrOffset<K>(h.keys, i)));
+                v := mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(h.vals, i)));
+                return (hasMore = cast<RawBool>(true), value = MapEntry<K, V> { key = k, value = v });
+            }
+        }
+        (hasMore = cast<RawBool>(false), value = zeroInit<MapEntry<K, V>>())
+    };
+};
+
 /** Hash map container `Map<K, V>` preserving insertion order with CoW value semantics. */
 pub Map := record<K: Type, V: Type> {
     hdr: RawPtr<MapHeader<K, V>>;
@@ -629,12 +648,14 @@ pub impl<K: Type<Formattable>, V: Type<Formattable>> Map<K, V> as Formattable {
 
 alloc := import "core/internal/alloc";
 mem := import "core/internal/mem";
+{ RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
 prim := import "lite/intrinsic/primitives";
-{ RawPtr, Never } := import "lite/intrinsic/primitives";
+{ RawBool, RawPtr, Never } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Int } := import "./int";
 { List } := import "./list";
+{ zeroInit } := import "./meta";
 { Copy, Drop, IndexGet, IndexSet, IndexModify, Cloneable, Defaultable } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";

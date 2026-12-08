@@ -2181,6 +2181,11 @@ lowerBodylessImplMethodField := fn(
     }
     if implCanon == intrinsics.KEY_SUGAR_INDEX_GET or implCanon == intrinsics.KEY_SUGAR_INDEX_SET or implCanon == intrinsics.KEY_SUGAR_INDEX_MODIFY or ifaceName == "IndexGetMut" {
         lowerTypes.bindIndexImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, d.initExprId, existingTmFn);
+    } else if lowerTypes.isSugarIterCanonKey(implCanon) {
+        mut ctx.iterImplFnByKey.set(targetName + "#" + implCanon, existingTmFn);
+        if canonTarget =!= "" and canonTarget =!= targetName {
+            mut ctx.iterImplFnByKey.set(canonTarget + "#" + implCanon, existingTmFn);
+        }
     } else if lowerTypes.isSugarOpCanonKey(implCanon) {
         lowerTypes.bindOpImplFnName(mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, implCanon, d.initExprId, existingTmFn);
     }
@@ -2318,6 +2323,12 @@ lowerImplForConcreteTarget := fn(
             emitViaDelegationMethod(mut mod, mut ctx, sess, modPath, iFldM, iFldMod, iFld, targetTy, targetName, canonTarget, ifaceName, d.viaPath, viaFieldTy, implFnName, registerOnly);
             ifi += 1;
             continue;
+        }
+        if lowerTypes.isSugarIterCanonKey(implCanon) {
+            mut ctx.iterImplFnByKey.set(targetName + "#" + implCanon, implFnName);
+            if canonTarget =!= "" and canonTarget =!= targetName {
+                mut ctx.iterImplFnByKey.set(canonTarget + "#" + implCanon, implFnName);
+            }
         }
         mut ctx.implMethodByTargetMethod.set(targetName + "." + iFld.name, implFnName);
         if canonTarget =!= "" and canonTarget =!= targetName {
@@ -2477,7 +2488,7 @@ pub lowerGenImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                 im := check.getModule(sess, impModPath);
                 if impDeclId >= 0 and impDeclId < im.decls.length {
                     idcl := im.decls[impDeclId];
-                    if not lowerTypes.isLazyRangeSliceImplDecl(im, idcl) {
+                    if not lowerTypes.isLazyRangeSliceImplDecl(im, idcl) and not lowerTypes.isLazyIterImplDecl(sess, impModPath, impDeclId) {
                         mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
                         if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
                             lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, rId, specName, mRes.tpMap, mRes.cpMap, false);
@@ -3490,6 +3501,109 @@ pub ensureIndexImplForType := fn(
     lowerTypes.resolveIndexImplFn(ctx, mod, targetTy, ifaceName, keyTy)
 };
 
+/** On-demand lowering of canonical `Iterable`, `Iterator`, or `RawIterator` (including blanket `Iterator<T> -> RawIterator<T>`) for concrete `targetTy`. */
+pub ensureIterImplForType := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    targetTy: Int,
+    canonKey: String,
+): String {
+    if targetTy < 0 or targetTy >= mod.types.length or canonKey == "" { return ""; }
+    td := mod.types[targetTy];
+    targetName := td.name;
+    existing := ctx.iterImplFnByKey.getOr(targetName + "#" + canonKey, "");
+    if existing =!= "" and mod.fnIdxByName.has(existing) { return existing; }
+    tyKey := targetTy.toText();
+    if td.kind == .Array and not ctx.genInstBaseByTyKey.has(tyKey) {
+        arrModG := ctx.genRecModByKey.getOr("Array", "");
+        mut ctx.genInstBaseByTyKey.set(tyKey, arrModG + "#Array");
+        mut ctx.genInstSigByTyKey.set(tyKey, td.elemTypeId.toText() + "," + td.arrayLen.toText());
+        mut ctx.genInstIsConstByTyKey.set(tyKey, "0,1");
+        if arrModG =!= "" { mut ctx.typeModByTypeIdKey.set(tyKey, arrModG); }
+    }
+    if ctx.genInstBaseByTyKey.has(tyKey) {
+        baseKey := ctx.genInstBaseByTyKey[tyKey];
+        hp := baseKey.indexOf("#", 0);
+        baseModPath := if hp >= 0 { baseKey.slice(0, hp) } else { "" };
+        baseRecName := if hp >= 0 { baseKey.slice(hp + 1, baseKey.length) } else { baseKey };
+        argVals := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey.getOr(tyKey, ""));
+        argIsConst := lowerTypes.parseCommaInts(ctx.genInstIsConstByTyKey.getOr(tyKey, ""));
+        var gi := 0;
+        loop gi < ctx.genImplBasePool.length {
+            if ctx.genImplBasePool[gi] == baseRecName {
+                impModPath := ctx.genImplModPool[gi];
+                if baseModPath =!= "" and impModPath =!= baseModPath {
+                    if ctx.genRecDeclByKey.has(impModPath + "#" + baseRecName) or (ctx.modImportSymMod.has(impModPath + "#" + baseRecName) and ctx.modImportSymMod[impModPath + "#" + baseRecName] =!= baseModPath) {
+                        gi += 1;
+                        continue;
+                    }
+                }
+                impDeclId := ctx.genImplDeclPool[gi];
+                if sess.canonicalImplDeclKeys.getOr(impModPath + "#" + impDeclId.toText(), "") == canonKey and sess.moduleIdxByPath.has(impModPath) {
+                    im := check.getModule(sess, impModPath);
+                    if impDeclId >= 0 and impDeclId < im.decls.length {
+                        idcl := im.decls[impDeclId];
+                        mRes := lowerTypes.matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+                        if mRes.ok and lowerTypes.genImplParamsSatisfyConstraints(mod, ctx, sess, im, idcl, mRes.tpMap) {
+                            lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, impModPath, impDeclId, targetTy, targetName, mRes.tpMap, mRes.cpMap, false);
+                            foundG := ctx.iterImplFnByKey.getOr(targetName + "#" + canonKey, "");
+                            if foundG =!= "" and mod.fnIdxByName.has(foundG) { return foundG; }
+                        }
+                    }
+                }
+            }
+            gi += 1;
+        }
+    }
+    emptyTP: Map<String, Int> = [];
+    emptyCP: Map<String, Int> = [];
+    var di := 0;
+    loop di < sess.implDeclList.length {
+        ie := sess.implDeclList[di];
+        if ie.targetName == targetName and sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == canonKey and sess.moduleIdxByPath.has(ie.modPath) {
+            im := check.getModule(sess, ie.modPath);
+            if ie.declId >= 0 and ie.declId < im.decls.length {
+                idcl := im.decls[ie.declId];
+                if idcl.paramCount == 0 {
+                    lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, ie.modPath, ie.declId, targetTy, targetName, emptyTP, emptyCP, false);
+                    foundC := ctx.iterImplFnByKey.getOr(targetName + "#" + canonKey, "");
+                    if foundC =!= "" and mod.fnIdxByName.has(foundC) { return foundC; }
+                }
+            }
+        }
+        di += 1;
+    }
+    if canonKey == intrinsics.KEY_SUGAR_RAW_ITERATOR {
+        iterNextFn := ensureIterImplForType(mut mod, mut ctx, sess, targetTy, intrinsics.KEY_SUGAR_ITERATOR);
+        if iterNextFn =!= "" {
+            optRetTy := ctx.fnRetTypes.getOr(iterNextFn, -1);
+            elemTy := if optRetTy >= 0 and optRetTy < mod.types.length and mod.types[optRetTy].kind == .Option { mod.types[optRetTy].elemTypeId } else { -1 };
+            if elemTy >= 0 {
+                var bi := 0;
+                loop bi < sess.implDeclList.length {
+                    be := sess.implDeclList[bi];
+                    if be.targetName == "Iterator" and sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "") == intrinsics.KEY_SUGAR_RAW_ITERATOR and sess.moduleIdxByPath.has(be.modPath) {
+                        bm := check.getModule(sess, be.modPath);
+                        if be.declId >= 0 and be.declId < bm.decls.length {
+                            bd := bm.decls[be.declId];
+                            mut bridgeTP: Map<String, Int> = [];
+                            if bd.paramCount >= 1 {
+                                mut bridgeTP.set(bm.params[bd.paramStart].name, elemTy);
+                            }
+                            lowerImplForConcreteTarget(mut mod, mut ctx, sess, bm, be.modPath, be.declId, targetTy, targetName, bridgeTP, emptyCP, false);
+                            foundB := ctx.iterImplFnByKey.getOr(targetName + "#" + canonKey, "");
+                            if foundB =!= "" and mod.fnIdxByName.has(foundB) { return foundB; }
+                        }
+                    }
+                    bi += 1;
+                }
+            }
+        }
+    }
+    ctx.iterImplFnByKey.getOr(targetName + "#" + canonKey, "")
+};
+
 /** Finds an interface-owned `TypeMember` declaration matching `methodName` across interfaces reachable from `selfTyId`. */
 findInterfaceTypeMemberDecl := fn(mod: lmir.LmirModule, ctx: lowerTypes.LowerCtx, sess: check.CheckSession, selfTyId: Int, methodName: String): (found: Bool, ifaceMod: String, declId: Int) {
     ifaces := lowerTypes.collectLmirReachableInterfaces(mod, ctx, sess, selfTyId);
@@ -4301,6 +4415,7 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         aliasNameByModTypeKey = [],
         implMethodByTargetMethod = [],
         indexImplFnByTargetKey = [],
+        iterImplFnByKey = [],
         opImplFnByKey = [],
         implAssocTypes = [],
         curExpectedUnionTy = -1,

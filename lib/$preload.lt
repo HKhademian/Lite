@@ -26,6 +26,7 @@ pub import "type/collection";
 pub import "type/error";
 pub import "type/formattable";
 pub import "type/indexable";
+pub import "type/iterable";
 pub import "type/lifecycle";
 pub import "type/literal";
 pub {

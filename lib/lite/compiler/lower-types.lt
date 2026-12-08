@@ -221,6 +221,7 @@ pub LowerCtx := record {
     pub aliasNameByModTypeKey: Map<String, String>;
     pub implMethodByTargetMethod: Map<String, String>;
     pub indexImplFnByTargetKey: Map<String, String>;
+    pub iterImplFnByKey: Map<String, String>;
     pub opImplFnByKey: Map<String, String>;
     pub implAssocTypes: Map<String, Int>;
     pub curExpectedUnionTy: Int;
@@ -1367,6 +1368,16 @@ pub genImplParamsSatisfyConstraints := fn(mod: lmir.LmirModule, ctx: LowerCtx, s
         pi += 1;
     }
     true
+};
+
+/** True when `canonKey` is one of the 3 canonical iteration sugar contracts (`Iterable`, `Iterator`, `RawIterator`). */
+pub isSugarIterCanonKey := fn(canonKey: String): Bool {
+    canonKey == intrinsics.KEY_SUGAR_ITERABLE or canonKey == intrinsics.KEY_SUGAR_ITERATOR or canonKey == intrinsics.KEY_SUGAR_RAW_ITERATOR
+};
+
+/** True when generic impl `(impModPath, impDeclId)` is a lazy iteration contract (`Iterable`/`Iterator`/`RawIterator`). */
+pub isLazyIterImplDecl := fn(sess: check.CheckSession, impModPath: String, impDeclId: Int): Bool {
+    isSugarIterCanonKey(sess.canonicalImplDeclKeys.getOr(impModPath + "#" + impDeclId.toText(), ""))
 };
 
 /** Returns true for range-keyed `IndexGet` or `IndexGetMut` generic impls that should be lowered lazily on demand. */
@@ -3452,7 +3463,7 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
                 ifi += 1;
                 continue;
             }
-            if isLazyRangeSliceImplDecl(im, idcl) {
+            if isLazyRangeSliceImplDecl(im, idcl) or isSugarIterCanonKey(canonK) {
                 ifi += 1;
                 continue;
             }

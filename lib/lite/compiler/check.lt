@@ -511,6 +511,7 @@ pub CheckSession := record {
     pub declIntrinsicKeyByKey: Map<String, String> = [];
     pub canonicalImplKinds: Set<String> = [];
     pub canonicalImplDeclKeys: Map<String, String> = [];
+    pub loopIsIterable: Set<String> = [];
     pub opImplPool: List<OpImplRef> = [];
     pub opImplHeadByKey: Map<String, Int> = [];
     pub resolvedOpImplByExpr: Map<String, String> = [];
@@ -1462,6 +1463,8 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.declIntrinsicKeyByKey = emptyDeclIntrKey;
     sess.canonicalImplKinds = emptyCanonImplKinds;
     sess.canonicalImplDeclKeys = emptyCanonImplDecls;
+    emptyLoopIter: Set<String> = [];
+    sess.loopIsIterable = emptyLoopIter;
     sess.opImplPool = emptyOpImplPool;
     sess.opImplHeadByKey = emptyOpImplHead;
     sess.resolvedOpImplByExpr = emptyResolvedOpImpl;
@@ -11987,70 +11990,70 @@ pub resolveResumableContract := fn(
     (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "")
 };
 
-/** Resolves the element type `T` for a type implementing `Iterator<T>` or `Iterable<T, I>`. */
+/** Resolves the element type `T` for a type implementing canonical `Iterable<T, I>`, `Iterator<T>`, or `RawIterator<T>`. */
 resolveIterableOrIteratorElemTy := fn(sess: mut CheckSession, seqTy: Int): Int {
     if seqTy < 0 or seqTy >= sess.types.length { return TY_UNKNOWN; }
     sTd := sess.types[seqTy];
-    if sTd.name == "" { return TY_UNKNOWN; }
-    candIfaces: List<String> = ["Iterable", "Iterator"];
-    loop candIfaces as ifaceNm {
-        pKey := sTd.name + "::" + ifaceNm;
-        if sess.implDeclIdx.has(pKey) {
-            entry := sess.implDeclList[sess.implDeclIdx[pKey]];
-            wantIterCanon := if ifaceNm == "Iterable" { intrinsics.KEY_SUGAR_ITERABLE } else { intrinsics.KEY_SUGAR_ITERATOR };
-            entryCanon := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
-            if entryCanon =!= wantIterCanon { continue; }
-            if sess.moduleIdxByPath.has(entry.modPath) {
-                im := getModule(sess, entry.modPath);
-                if entry.declId >= 0 and entry.declId < im.decls.length {
-                    idcl := im.decls[entry.declId];
-                    mut savedNms: List<String> = [];
-                    mut savedHad: List<Bool> = [];
-                    mut savedVals: List<Int> = [];
-                    if idcl.typeId >= 0 and idcl.typeId < im.types.length and sTd.childCount > 0 {
-                        tNodeI := im.types[idcl.typeId];
-                        if tNodeI.kind == .Generic {
-                            var ibi := 0;
-                            loop ibi < tNodeI.childCount and ibi < sTd.childCount {
-                                tpAst := im.types[im.childIds[tNodeI.childStart + ibi]];
-                                if tpAst.kind == .Name and tpAst.name =!= "" {
-                                    argTyI := sess.tyChildren[sTd.childStart + ibi];
-                                    if argTyI >= 0 and argTyI =!= TY_UNKNOWN {
-                                        mut savedNms.pushBack(tpAst.name);
-                                        mut savedHad.pushBack(hasLocalAliasType(sess, tpAst.name));
-                                        mut savedVals.pushBack(getLocalAliasType(sess, tpAst.name));
-                                        setLocalAliasType(mut sess, tpAst.name, argTyI);
-                                    }
+    targetNm := if sTd.kind == .Array { "Array" } else if sTd.kind == .List { "List" } else if sTd.kind == .Slice { "Slice" } else if sTd.kind == .Set { "Set" } else if sTd.kind == .Map { "Map" } else { sTd.name };
+    if targetNm == "" { return TY_UNKNOWN; }
+    candKeys: List<String> = [intrinsics.KEY_SUGAR_ITERABLE, intrinsics.KEY_SUGAR_ITERATOR, intrinsics.KEY_SUGAR_RAW_ITERATOR];
+    loop candKeys as wantIterCanon {
+        var ei := 0;
+        loop ei < sess.implDeclList.length {
+            entry := sess.implDeclList[ei];
+            if entry.targetName == targetNm and sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "") == wantIterCanon {
+                if sess.moduleIdxByPath.has(entry.modPath) {
+                    im := getModule(sess, entry.modPath);
+                    if entry.declId >= 0 and entry.declId < im.decls.length {
+                        idcl := im.decls[entry.declId];
+                        mut savedNms: List<String> = [];
+                        mut savedHad: List<Bool> = [];
+                        mut savedVals: List<Int> = [];
+                        mut implTps: List<String> = [];
+                        var pi := 0;
+                        loop pi < idcl.paramCount {
+                            tp := im.params[idcl.paramStart + pi];
+                            if tp.isTypeParam and tp.name =!= "" {
+                                var argTyI := TY_UNKNOWN;
+                                if pi < sTd.childCount {
+                                    argTyI = sess.tyChildren[sTd.childStart + pi];
+                                } else if sTd.kind == .Array or sTd.kind == .List or sTd.kind == .Slice or sTd.kind == .Set {
+                                    if pi == 0 { argTyI = sTd.elemTy; }
+                                } else if sTd.kind == .Map {
+                                    if pi == 0 { argTyI = sTd.keyTy; } else if pi == 1 { argTyI = sTd.elemTy; }
                                 }
-                                ibi += 1;
+                                if argTyI >= 0 and argTyI =!= TY_UNKNOWN {
+                                    mut savedNms.pushBack(tp.name);
+                                    mut savedHad.pushBack(hasLocalAliasType(sess, tp.name));
+                                    mut savedVals.pushBack(getLocalAliasType(sess, tp.name));
+                                    setLocalAliasType(mut sess, tp.name, argTyI);
+                                } else {
+                                    mut implTps.pushBack(tp.name);
+                                }
+                            }
+                            pi += 1;
+                        }
+                        var outEl := TY_UNKNOWN;
+                        if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
+                            itn := im.types[idcl.initExprId];
+                            if itn.kind == .Generic and itn.childCount >= 1 {
+                                outEl = resolveAstTypeIn(mut sess, im, entry.modPath, im.childIds[itn.childStart], seqTy, implTps);
                             }
                         }
-                    }
-                    mut implTps: List<String> = [];
-                    var tpi := 0;
-                    loop tpi < idcl.paramCount {
-                        tp := im.params[idcl.paramStart + tpi];
-                        if tp.isTypeParam and tp.name =!= "" and not savedNms.contains(tp.name) {
-                            mut implTps.pushBack(tp.name);
+                        var iri := savedNms.length - 1;
+                        loop iri >= 0 {
+                            setLocalAliasType(mut sess, savedNms[iri], if savedHad[iri] { savedVals[iri] } else { -1 });
+                            iri -= 1;
                         }
-                        tpi += 1;
+                        if outEl =!= TY_UNKNOWN { return outEl; }
                     }
-                    var outEl := TY_UNKNOWN;
-                    if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
-                        itn := im.types[idcl.initExprId];
-                        if itn.kind == .Generic and itn.childCount >= 1 {
-                            outEl = resolveAstTypeIn(mut sess, im, entry.modPath, im.childIds[itn.childStart], seqTy, implTps);
-                        }
-                    }
-                    var iri := savedNms.length - 1;
-                    loop iri >= 0 {
-                        setLocalAliasType(mut sess, savedNms[iri], if savedHad[iri] { savedVals[iri] } else { -1 });
-                        iri -= 1;
-                    }
-                    if outEl =!= TY_UNKNOWN { return outEl; }
                 }
             }
+            ei += 1;
         }
+    }
+    if sTd.kind == .Distinct and sTd.elemTy >= 0 and sTd.elemTy =!= seqTy {
+        return resolveIterableOrIteratorElemTy(mut sess, sTd.elemTy);
     }
     TY_UNKNOWN
 };
@@ -17119,22 +17122,27 @@ checkFieldUnionRead := fn(sess: mut CheckSession, modPath: String, rTd: TyDesc, 
     makeNormalizedUnionTy(mut sess, altFTys)
 };
 
-/** Rejects access to a member that only exists on a private `impl` outside its defining module, and reports whether a visible `impl` supplies `memberName`. */
-checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, rTd: TyDesc, memberName: String, loc: (line: Int, column: Int)): (ok: Bool, foundPubImpl: Bool) {
+/** Rejects access to a member that only exists on a private `impl` outside its defining module, and reports whether a visible `impl` supplies `memberName` (plus its resolved `Fn` type when available). */
+checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, recvTy: Int, rTd: TyDesc, memberName: String, loc: (line: Int, column: Int)): (ok: Bool, foundPubImpl: Bool, implFnTy: Int) {
+    targetNm := if rTd.kind == .Array { "Array" } else if rTd.kind == .List { "List" } else if rTd.kind == .Slice { "Slice" } else if rTd.kind == .Set { "Set" } else if rTd.kind == .Map { "Map" } else { rTd.name };
     var pii := 0;
     var foundPubImplMem := false;
+    var foundImplFnTy := TY_UNKNOWN;
     var privImplIface := "";
     loop pii < sess.implDeclList.length {
         ieP := sess.implDeclList[pii];
-        if ieP.targetName == rTd.name and sess.moduleIdxByPath.has(ieP.modPath) {
+        if ieP.targetName == targetNm and sess.moduleIdxByPath.has(ieP.modPath) {
             imP := getModule(sess, ieP.modPath);
             if ieP.declId >= 0 and ieP.declId < imP.decls.length {
                 idP := imP.decls[ieP.declId];
                 var hasMemInImpl := false;
+                var memExprId := -1;
                 var ifiP := 0;
                 loop ifiP < idP.fieldCount {
-                    if imP.fields[idP.fieldStart + ifiP].name == memberName {
+                    fldP := imP.fields[idP.fieldStart + ifiP];
+                    if fldP.name == memberName {
                         hasMemInImpl = true;
+                        memExprId = fldP.defaultExprId;
                         break;
                     }
                     ifiP += 1;
@@ -17159,6 +17167,47 @@ checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, rTd: 
                 if hasMemInImpl {
                     if ieP.isPub or canAccessModulePrivate(sess, modPath, ieP.modPath) {
                         foundPubImplMem = true;
+                        if foundImplFnTy == TY_UNKNOWN and memExprId >= 0 and memExprId < imP.exprs.length {
+                            fnEP := imP.exprs[memExprId];
+                            if (fnEP.kind == .FnLit or fnEP.kind == .Lambda) and fnEP.typeId >= 0 {
+                                mut svNms: List<String> = [];
+                                mut svHad: List<Bool> = [];
+                                mut svVals: List<Int> = [];
+                                mut implTps: List<String> = [];
+                                var piP := 0;
+                                loop piP < idP.paramCount {
+                                    tpP := imP.params[idP.paramStart + piP];
+                                    if tpP.isTypeParam and tpP.name =!= "" {
+                                        var argTyP := TY_UNKNOWN;
+                                        if piP < rTd.childCount {
+                                            argTyP = sess.tyChildren[rTd.childStart + piP];
+                                        } else if rTd.kind == .Array or rTd.kind == .List or rTd.kind == .Slice or rTd.kind == .Set {
+                                            if piP == 0 { argTyP = rTd.elemTy; }
+                                        } else if rTd.kind == .Map {
+                                            if piP == 0 { argTyP = rTd.keyTy; } else if piP == 1 { argTyP = rTd.elemTy; }
+                                        }
+                                        if argTyP >= 0 and argTyP =!= TY_UNKNOWN {
+                                            mut svNms.pushBack(tpP.name);
+                                            mut svHad.pushBack(hasLocalAliasType(sess, tpP.name));
+                                            mut svVals.pushBack(getLocalAliasType(sess, tpP.name));
+                                            setLocalAliasType(mut sess, tpP.name, argTyP);
+                                        } else {
+                                            mut implTps.pushBack(tpP.name);
+                                        }
+                                    }
+                                    piP += 1;
+                                }
+                                retTyP := resolveAstTypeIn(mut sess, imP, ieP.modPath, fnEP.typeId, recvTy, implTps);
+                                var riP := svNms.length - 1;
+                                loop riP >= 0 {
+                                    setLocalAliasType(mut sess, svNms[riP], if svHad[riP] { svVals[riP] } else { -1 });
+                                    riP -= 1;
+                                }
+                                if retTyP > 0 and retTyP =!= TY_UNKNOWN {
+                                    foundImplFnTy = pushTy(mut sess, TyDesc { kind = .Fn, name = memberName, modulePath = ieP.modPath, declId = ieP.declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = retTyP, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                                }
+                            }
+                        }
                     } else if privImplIface == "" {
                         privImplIface = ieP.ifaceName;
                     }
@@ -17169,9 +17218,9 @@ checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, rTd: 
     }
     if not foundPubImplMem and privImplIface =!= "" {
         setError(mut sess, modPath, loc.line, loc.column, "cannot access member '" + memberName + "' from private impl " + rTd.name + " as " + privImplIface + " outside its defining module (use 'pub impl' to export it)");
-        return (ok = false, foundPubImpl = false);
+        return (ok = false, foundPubImpl = false, implFnTy = TY_ERROR);
     }
-    (ok = true, foundPubImpl = foundPubImplMem)
+    (ok = true, foundPubImpl = foundPubImplMem, implFnTy = foundImplFnTy)
 };
 
 /** Checks promoted record/tuple fields and promoted enum variants from named embedded spreads. */
@@ -17735,9 +17784,10 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         if promAcc.handled { return promAcc.tyId; }
         if not checkNamedEmbedMethodRejection(mut sess, modPath, unwrapBaseTy(sess, recvTy), rTd, e.text, loc) { return TY_ERROR; }
     }
-    if not isGenericTypeRecv and rTd.name =!= "" {
-        implAcc := checkFieldPrivateImplAccess(mut sess, modPath, rTd, e.text, loc);
+    if not isGenericTypeRecv and (rTd.name =!= "" or rTd.kind == .Array or rTd.kind == .List or rTd.kind == .Slice or rTd.kind == .Set or rTd.kind == .Map) {
+        implAcc := checkFieldPrivateImplAccess(mut sess, modPath, recvTy, rTd, e.text, loc);
         if not implAcc.ok { return TY_ERROR; }
+        if implAcc.implFnTy =!= TY_UNKNOWN { return implAcc.implFnTy; }
         if not implAcc.foundPubImpl and (rTd.kind == .Record or rTd.kind == .Distinct) and rTd.modulePath =!= "" {
             isBuiltInMem := e.text == "await" or e.text == "yieldAll" or e.text == "resume" or e.text == "hash" or e.text == "cmp" or e.text == "eq" or e.text == "clone" or e.text == "copy" or e.text == "drop" or e.text == "iter" or e.text == "next";
             if not isBuiltInMem {
@@ -19346,33 +19396,14 @@ checkIfExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exp
     tTy
 };
 
-/** Derives loop `.item` element type for built-in containers (`List`/`Slice`/`Array`/`Set`/`Map`/`Option`). */
-loopContainerItemTy := fn(sess: CheckSession, seqTy: Int): Int {
-    if seqTy < 0 or seqTy >= sess.types.length { return TY_UNKNOWN; }
-    sTd := sess.types[seqTy];
-    lsSeq := isStdListRecordTy(sess, seqTy);
-    if lsSeq.ok { return lsSeq.elemTy; }
-    slSeq := isStdSliceRecordTy(sess, seqTy);
-    if slSeq.ok { return slSeq.elemTy; }
-    if sTd.kind == .List or sTd.kind == .Slice or sTd.kind == .Array or sTd.kind == .Set { return sTd.elemTy; }
-    if sTd.kind == .Map { return sTd.keyTy; }
-    if sTd.kind == .Option { return sTd.elemTy; }
-    TY_UNKNOWN
-};
-
-/** Derives loop `.item` element type from any iterable (built-in containers, `Iterable`/`Iterator`, or `Range`). */
+/** Derives loop `.item` element type uniformly from canonical `Iterable`, `Iterator`, or `RawIterator`. */
 loopIterableItemTy := fn(sess: mut CheckSession, seqTy: Int): Int {
-    cTy := loopContainerItemTy(sess, seqTy);
-    if cTy =!= TY_UNKNOWN { return cTy; }
     if seqTy < 0 or seqTy >= sess.types.length { return TY_UNKNOWN; }
-    itTy := resolveIterableOrIteratorElemTy(mut sess, seqTy);
-    if itTy =!= TY_UNKNOWN { return itTy; }
-    if sess.types[seqTy].name == "Range" { return TY_INT; }
-    TY_UNKNOWN
+    resolveIterableOrIteratorElemTy(mut sess, seqTy)
 };
 
 /** Checks a `.Loop` expression (iterable, resumable/Flow, condition, or infinite loop with optional `then`). */
-checkLoopExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+checkLoopExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     prevLoopDepth := sess.curLoopDepth;
     prevLoopItemTy := sess.curLoopItemTy;
     prevLoopMod := sess.curLoopMod;
@@ -19391,40 +19422,34 @@ checkLoopExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                     itemTy = seqTy;
                     loopIsComptimeField = true;
                 } else {
-                    itBase := loopContainerItemTy(sess, seqTy);
-                    if itBase =!= TY_UNKNOWN {
-                        itemTy = itBase;
-                    } else {
-                        rc := resolveResumableContract(mut sess, seqTy, "loop");
-                        if rc.ok {
-                            loopCoroRet = rc.rTy;
-                            if rc.isFlow {
-                                if not sess.coroActive {
-                                    setError(mut sess, modPath, loc.line, loc.column, "iterating an async Flow requires an enclosing resumable (Task/Flow/Coro) or a local driver");
-                                    return TY_ERROR;
-                                }
-                                if sess.coroInDropOrFinally {
-                                    setError(mut sess, modPath, loc.line, loc.column, "cannot iterate async Flow inside Drop.drop or finally block");
-                                    return TY_ERROR;
-                                }
-                                sess.coroSuspendEpoch += 1;
-                                itemTy = rc.yTy;
-                                if rc.yTy >= 0 and rc.yTy < sess.types.length and sess.types[rc.yTy].kind == .Union and sess.types[rc.yTy].childCount == 2 {
-                                    c0 := sess.tyChildren[sess.types[rc.yTy].childStart];
-                                    c1 := sess.tyChildren[sess.types[rc.yTy].childStart + 1];
-                                    if isTaskWaitTy(sess, c1) { itemTy = c0; }
-                                    else if isTaskWaitTy(sess, c0) { itemTy = c1; }
-                                }
-                            } else {
-                                itemTy = rc.yTy;
-                            }
-                        } else {
-                            itemTy = resolveIterableOrIteratorElemTy(mut sess, seqTy);
-                            if itemTy == TY_UNKNOWN and sTd.name == "Range" { itemTy = TY_INT; }
-                            if itemTy == TY_UNKNOWN and (sTd.kind == .Record or sTd.kind == .Enum or sTd.kind == .Int or sTd.kind == .Float or sTd.kind == .Bool or sTd.kind == .Unit or sTd.kind == .Tuple or sTd.kind == .Fn) and sTd.name =!= "Range" and sTd.name =!= "Map" and sTd.name =!= "Set" {
-                                setError(mut sess, modPath, loc.line, loc.column, "type '" + formatType(sess, seqTy) + "' is not iterable (does not implement canonical Iterable or Iterator)");
+                    rc := resolveResumableContract(mut sess, seqTy, "loop");
+                    if rc.ok {
+                        loopCoroRet = rc.rTy;
+                        if rc.isFlow {
+                            if not sess.coroActive {
+                                setError(mut sess, modPath, loc.line, loc.column, "iterating an async Flow requires an enclosing resumable (Task/Flow/Coro) or a local driver");
                                 return TY_ERROR;
                             }
+                            if sess.coroInDropOrFinally {
+                                setError(mut sess, modPath, loc.line, loc.column, "cannot iterate async Flow inside Drop.drop or finally block");
+                                return TY_ERROR;
+                            }
+                            sess.coroSuspendEpoch += 1;
+                            itemTy = rc.yTy;
+                            if rc.yTy >= 0 and rc.yTy < sess.types.length and sess.types[rc.yTy].kind == .Union and sess.types[rc.yTy].childCount == 2 {
+                                c0 := sess.tyChildren[sess.types[rc.yTy].childStart];
+                                c1 := sess.tyChildren[sess.types[rc.yTy].childStart + 1];
+                                if isTaskWaitTy(sess, c1) { itemTy = c0; }
+                                else if isTaskWaitTy(sess, c0) { itemTy = c1; }
+                            }
+                        } else {
+                            itemTy = rc.yTy;
+                        }
+                    } else {
+                        itemTy = resolveIterableOrIteratorElemTy(mut sess, seqTy);
+                        if itemTy == TY_UNKNOWN and (sTd.kind == .Record or sTd.kind == .Enum or sTd.kind == .Int or sTd.kind == .Float or sTd.kind == .Bool or sTd.kind == .Unit or sTd.kind == .Tuple or sTd.kind == .Fn) {
+                            setError(mut sess, modPath, loc.line, loc.column, "type '" + formatType(sess, seqTy) + "' is not iterable (does not implement canonical Iterable or Iterator)");
+                            return TY_ERROR;
                         }
                     }
                 }
@@ -19476,6 +19501,9 @@ checkLoopExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                 return TY_ERROR;
             }
             cItemTy := loopIterableItemTy(mut sess, cTy);
+            if cItemTy =!= TY_UNKNOWN {
+                mut sess.loopIsIterable.add(modPath + "#" + exprId.toText());
+            }
             cOk := cTy == TY_BOOL or cTy == TY_UNKNOWN or cTy == TY_ANY or cItemTy =!= TY_UNKNOWN;
             if not cOk {
                 sess.curLoopDepth = prevLoopDepth;
@@ -21352,7 +21380,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             } else {
                 intrinsics.KEY_LIT_FROM_RAW_RANGE_FULL
             };
-            bIdxRg := lookupActiveDefaultBinding(sess, modPath, rngLitKey);
+            var bIdxRg := lookupActiveDefaultBinding(sess, modPath, rngLitKey);
+            if bIdxRg < 0 and sess.preloadPath =!= "" {
+                bIdxRg = sess.defaultBindingIdxByKey.getOr(sess.preloadPath + "|" + rngLitKey, -1);
+            }
             if bIdxRg >= 0 {
                 defRg := instantiateDefaultBindingTy(mut sess, bIdxRg, []);
                 if defRg > 0 and defRg =!= TY_UNKNOWN { return defRg; }
@@ -21372,7 +21403,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         .Call { return checkCallExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .Block { return checkBlockExpr(mut sess, m, modPath, e, expectedTy, selfTyId, tParams, mut locals, depth); }
         .If { return checkIfExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
-        .Loop { return checkLoopExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
+        .Loop { return checkLoopExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .Match { return checkMatchExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .FnLit or .Lambda { return checkFnLitExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }
         .RecordLit { return checkRecordLitExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals, depth); }

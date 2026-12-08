@@ -131,6 +131,7 @@ pub KEY_SUGAR_COMPARABLE: String := idKey(id.IntrinsicId.Sugar.Comparable);
 pub KEY_SUGAR_RAW_COMPARABLE: String := idKey(id.IntrinsicId.Sugar.RawComparable);
 pub KEY_SUGAR_ITERATOR: String := idKey(id.IntrinsicId.Sugar.Iterator);
 pub KEY_SUGAR_ITERABLE: String := idKey(id.IntrinsicId.Sugar.Iterable);
+pub KEY_SUGAR_RAW_ITERATOR: String := idKey(id.IntrinsicId.Sugar.RawIterator);
 pub KEY_SUGAR_AWAITABLE: String := idKey(id.IntrinsicId.Sugar.Awaitable);
 pub KEY_SUGAR_YIELDABLE: String := idKey(id.IntrinsicId.Sugar.Yieldable);
 pub KEY_SUGAR_FORMATTABLE: String := idKey(id.IntrinsicId.Sugar.Formattable);

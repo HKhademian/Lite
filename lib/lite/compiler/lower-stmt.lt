@@ -1254,10 +1254,8 @@ lowerStmtAssign := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         lgL.strVal = if isGlobAsgn { ctx.loopItemListName.slice(3, ctx.loopItemListName.length) } else { ctx.loopItemListName };
         lRef := lmir.pushExpr(mut mod, lgL);
         iRef := lowerTypes.emitLoopItemIndexExpr(mut mod, ctx);
-        var getFnI := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, colTy, "uncheckedGet");
-        if getFnI == "" { getFnI = resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, colTy, "at"); }
-        var setFnI := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, colTy, "uncheckedSet");
-        if setFnI == "" { setFnI = resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, colTy, "setAt"); }
+        getFnI := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, colTy, "IndexGet", 2);
+        setFnI := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, colTy, "IndexSet", 2);
         elTy := if getFnI =!= "" and ctx.fnRetTypes.has(getFnI) { ctx.fnRetTypes[getFnI] } else if colTy >= 0 and colTy < mod.types.length and mod.types[colTy].elemTypeId >= 0 { mod.types[colTy].elemTypeId } else { mod.exprs[rhsE].typeId };
         var valExpr := rhsE;
         if s.kind == .CompoundAssign and s.op.length >= 2 and getFnI =!= "" {

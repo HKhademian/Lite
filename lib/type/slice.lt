@@ -138,8 +138,19 @@ pub SliceIter<T>.next := fn(it: mut Self): Option<T> {
 };
 
 /** Returns a forward iterator over `values`. */
-pub Slice<T>.iter := fn(values: Self): SliceIter<T> {
+pub Slice<T>.iter := fn(values: Self): SliceIter<T> #inline(.Always) {
     SliceIter<T> { ptr = values.ptr, len = values.len, index = 0 }
+};
+
+pub impl<T: Type> SliceIter<T> as IntrRawIterator<T> {
+    rawNext := fn(self: mut Self): (hasMore: RawBool, value: T) #inline(.Always) {
+        if self.index >= self.len {
+            return (hasMore = cast<RawBool>(false), value = zeroInit<T>());
+        }
+        v := mem.copyValue<T>(mem.ptrLoad<T>(mem.ptrOffset<T>(self.ptr, self.index)));
+        self.index = self.index + 1;
+        (hasMore = cast<RawBool>(true), value = v)
+    };
 };
 
 pub impl<T: Type> Slice<T> as IndexGet<Int, T> {
@@ -218,13 +229,15 @@ pub impl<T: Type<Formattable>> Slice<T> as Formattable {
 };
 
 mem := import "core/internal/mem";
+{ RawIterator as IntrRawIterator } := import "lite/intrinsic/iter";
 prim := import "lite/intrinsic/primitives";
-{ RawPtr } := import "lite/intrinsic/primitives";
+{ RawBool, RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
+{ zeroInit } := import "./meta";
 { IndexGet, IndexGetMut, IndexSet, IndexModify } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";

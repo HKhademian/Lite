@@ -1354,7 +1354,8 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .Not {
             a := popStack(mut vm);
-            mut vm.stack.pushBack(valBool(not a.boolVal));
+            truthy := if a.kind == .Bool { a.boolVal } else { a.intVal =!= 0 };
+            mut vm.stack.pushBack(valBool(not truthy));
             vm.pc += 1;
         }
         .Eq {
@@ -1426,7 +1427,8 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .JumpIfFalse {
             cond := popStack(mut vm);
-            if not cond.boolVal { vm.pc = op.intArg; } else { vm.pc += 1; }
+            truthy := if cond.kind == .Bool { cond.boolVal } else { cond.intVal =!= 0 };
+            if not truthy { vm.pc = op.intArg; } else { vm.pc += 1; }
         }
         .JumpIfPanic {
             if vm.panicking { vm.pc = op.intArg; } else { vm.pc += 1; }

@@ -1592,6 +1592,13 @@ tryLowerStringArrayOptionDynMethod := fn(
     initCalleeName: String, argIds: mut List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int, calleeName: String) {
     var calleeName := initCalleeName;
+    if rtId >= 0 and rtId < mod.types.length and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
+        iterCanonC := if mNm == "iter" { intrinsics.KEY_SUGAR_ITERABLE } else if mNm == "next" { intrinsics.KEY_SUGAR_ITERATOR } else if mNm == "rawNext" { intrinsics.KEY_SUGAR_RAW_ITERATOR } else { "" };
+        if iterCanonC =!= "" {
+            ensuredIt := lowerDecl.ensureIterImplForType(mut mod, mut ctx, sess, rtId, iterCanonC);
+            if ensuredIt =!= "" { calleeName = ensuredIt; }
+        }
+    }
     if rtId >= 0 and rtId < mod.types.length and mod.types[rtId].kind == .Array and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
         if mNm =!= "" and mod.types[rtId].elemTypeId >= 0 {
             listTyA := lowerTypes.ensureStdListRecordTy(mut mod, mut ctx, sess, mod.types[rtId].elemTypeId);
