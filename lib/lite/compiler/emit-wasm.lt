@@ -934,28 +934,74 @@ WasmEmitter.registerWasmImports := fn(ctx: mut Self, m: lmir.LmirModule): (nextW
         }
         fi += 1;
     }
-    var needFloat64ToTextImp := false;
-    var needFloat32ToTextImp := false;
-    var eiF := 0;
-    loop eiF < m.exprs.length {
-        exF := m.exprs[eiF];
-        if exF.kind == .IntrinsicCall {
-            if exF.intrinsicOp == .Float64ToText { needFloat64ToTextImp = true; }
-            else if exF.intrinsicOp == .Float32ToText { needFloat32ToTextImp = true; }
-        }
-        eiF += 1;
-    }
-    if needFloat64ToTextImp {
+    fToTextOps := scanLiveFloatToTextOps(m);
+    if fToTextOps.need64 {
         f64Sig := mut ctx.internSig([.F64], [.I32, .I32]);
         mut ctx.imports.pushBack(WasmImportEntry { modName = "lite_host", fieldName = "float_to_text", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = f64Sig, wasmFnId = nextWasmId });
         ctx.rtIds.float64ToTextFn = nextWasmId; nextWasmId += 1;
     }
-    if needFloat32ToTextImp {
+    if fToTextOps.need32 {
         f32Sig := mut ctx.internSig([.F32], [.I32, .I32]);
         mut ctx.imports.pushBack(WasmImportEntry { modName = "lite_host", fieldName = "float32_to_text", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = f32Sig, wasmFnId = nextWasmId });
         ctx.rtIds.float32ToTextFn = nextWasmId; nextWasmId += 1;
     }
     (nextWasmId = nextWasmId, nativeHostLmirIds = nativeHostLmirIds, nativeHostFldNames = nativeHostFldNames, wasiHostLmirIds = wasiHostLmirIds, wasiHostFldNames = wasiHostFldNames, importThunkLmirIds = importThunkLmirIds, importThunkRawIds = importThunkRawIds)
+};
+
+/** Scans only live functions in `m.fns` to detect whether `Float64ToText` or `Float32ToText` host imports are needed. */
+scanLiveFloatToTextOps := fn(m: lmir.LmirModule): (need64: Bool, need32: Bool) {
+    var need64 := false;
+    var need32 := false;
+    mut blkWork: List<Int> = [];
+    mut exprWork: List<Int> = [];
+    var fi := 0;
+    loop fi < m.fns.length {
+        f := m.fns[fi];
+        if not f.isExtern and not f.isIntrinsic {
+            if f.bodyBlockId >= 0 { mut blkWork.pushBack(f.bodyBlockId); }
+            if f.cleanupBlockId >= 0 { mut blkWork.pushBack(f.cleanupBlockId); }
+        }
+        fi += 1;
+    }
+    var bi := 0;
+    loop bi < blkWork.length {
+        bId := blkWork[bi];
+        bi += 1;
+        if bId < 0 or bId >= m.blocks.length { continue; }
+        blk := m.blocks[bId];
+        var si := 0;
+        loop si < blk.stmtCount {
+            st := m.stmts[blk.stmtStart + si];
+            if st.exprId >= 0 { mut exprWork.pushBack(st.exprId); }
+            if st.condId >= 0 { mut exprWork.pushBack(st.condId); }
+            if st.targetId >= 0 { mut exprWork.pushBack(st.targetId); }
+            if st.thenBlockId >= 0 { mut blkWork.pushBack(st.thenBlockId); }
+            if st.elseBlockId >= 0 { mut blkWork.pushBack(st.elseBlockId); }
+            if st.bodyBlockId >= 0 { mut blkWork.pushBack(st.bodyBlockId); }
+            si += 1;
+        }
+        if blk.resultExprId >= 0 { mut exprWork.pushBack(blk.resultExprId); }
+    }
+    var ei := 0;
+    loop ei < exprWork.length {
+        eId := exprWork[ei];
+        ei += 1;
+        if eId < 0 or eId >= m.exprs.length { continue; }
+        ex := m.exprs[eId];
+        if ex.kind == .IntrinsicCall {
+            if ex.intrinsicOp == .Float64ToText { need64 = true; }
+            else if ex.intrinsicOp == .Float32ToText { need32 = true; }
+            if need64 and need32 { break; }
+        }
+        if ex.lhsId >= 0 { mut exprWork.pushBack(ex.lhsId); }
+        if ex.rhsId >= 0 { mut exprWork.pushBack(ex.rhsId); }
+        var ai := 0;
+        loop ai < ex.argCount {
+            mut exprWork.pushBack(m.childIds[ex.argStart + ai]);
+            ai += 1;
+        }
+    }
+    (need64 = need64, need32 = need32)
 };
 
 /** Registers allocator, WASI adapters, SSO/UTF-8 helpers, and native `lite_host` WASM defs. */

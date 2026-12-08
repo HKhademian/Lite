@@ -577,8 +577,8 @@ pub String.isValidUtf8 := fn(bytes: List<Int>): Bool {
 /* --- Unicode 16.0.0 XID identifier classification tables --- */
 
 var xidTablesReady := false;
-mut xidStartRanges: List<Int> = [];
-mut xidContExtraRanges: List<Int> = [];
+mut xidStartRanges: List<Int> = List<Int>.create();
+mut xidContExtraRanges: List<Int> = List<Int>.create();
 
 hexNibble := fn(b: Int): Int {
     if b >= 48 and b <= 57 { return b - 48; }
