@@ -14362,7 +14362,7 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
             fMod := entI.srcMod;
             fM := if fMod == modPath { m } else { getModule(sess, fMod) };
             mut mNames.pushBack(entI.name);
-            mTy := if entI.resolvedTy =!= TY_UNKNOWN { entI.resolvedTy } else { resolveAstTypeIn(mut sess, fM, fMod, fld.typeId, ifaceTyId, tParams) };
+            mTy := if entI.resolvedTy =!= TY_UNKNOWN { entI.resolvedTy } else { resolveIfaceFieldSigTy(mut sess, fM, fMod, fld, ifaceTyId, tParams) };
             if sess.hasError { return TY_ERROR; }
             mut mTys.pushBack(mTy);
             if fld.isProperty {
@@ -14412,7 +14412,7 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
             }
             mut mNames.pushBack(fld.name);
             isAssocFld := fld.typeId >= 0 and fld.typeId < m.types.length and (m.types[fld.typeId].name == "Type" or (m.types[fld.typeId].kind == .Generic and m.types[fld.typeId].targetId >= 0 and m.types[m.types[fld.typeId].targetId].name == "Type"));
-            mTy := if isAssocFld { TY_ANY } else { resolveAstTypeIn(mut sess, m, modPath, fld.typeId, ifaceTyId, tParams) };
+            mTy := if isAssocFld { TY_ANY } else { resolveIfaceFieldSigTy(mut sess, m, modPath, fld, ifaceTyId, tParams) };
             mut mTys.pushBack(mTy);
             if fld.isProperty {
                 iSetValTys := resolvePropertySetValTys(mut sess, m, modPath, fld, ifaceTyId, fld.name, mTy, tParams);
@@ -18721,6 +18721,54 @@ checkTypeBaseFieldAccess := fn(
     (handled = false, tyId = TY_UNKNOWN)
 };
 
+/** Resolves an interface field's semantic type, inferring `.Fn` signatures for default methods (`m := fn(...): R { ... }`). */
+resolveIfaceFieldSigTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, fld: ast.FieldNode, ifaceTyId: Int, tParams: List<String>): Int {
+    if fld.typeId >= 0 {
+        return resolveAstTypeIn(mut sess, m, modPath, fld.typeId, ifaceTyId, tParams);
+    }
+    if fld.defaultExprId >= 0 and fld.defaultExprId < m.exprs.length {
+        de := m.exprs[fld.defaultExprId];
+        if de.kind == .FnLit or de.kind == .Lambda {
+            mut pTys: List<Int> = [];
+            mut pNames: List<String> = [];
+            var pi := 0;
+            loop pi < de.paramCount {
+                prm := m.params[de.paramStart + pi];
+                if not prm.isTypeParam {
+                    mut pNames.pushBack(prm.name);
+                    mut pTys.pushBack(if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, ifaceTyId, tParams) } else { TY_UNKNOWN });
+                }
+                pi += 1;
+            }
+            retT := if de.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, de.typeId, ifaceTyId, tParams) } else { TY_UNKNOWN };
+            pSp := pushTyChildren(mut sess, pTys);
+            fSp := pushTyFields(mut sess, pNames, pTys);
+            return pushTy(mut sess, TyDesc {
+                kind = .Fn, name = "fn", modulePath = modPath, declId = -1,
+                elemTy = ifaceTyId, keyTy = TY_UNKNOWN, retTy = retT,
+                childStart = pSp.start, childCount = pSp.count,
+                fieldNamesStart = fSp.namesStart, fieldTypesStart = fSp.typesStart, fieldCount = fSp.count
+            });
+        }
+    }
+    TY_UNKNOWN
+};
+
+/** Parses a non-negative ASCII decimal tuple positional field index (`"0"`, `"1"`, ...), returning `-1` if not purely digits. */
+parseTuplePosIndex := fn(s: String): Int {
+    if s.length == 0 { return -1; }
+    digits := "0123456789";
+    var acc := 0;
+    var i := 0;
+    loop i < s.length {
+        d := digits.indexOf(s.at(i), 0);
+        if d < 0 { return -1; }
+        acc = acc * 10 + d;
+        i += 1;
+    }
+    acc
+};
+
 /** Records a resolved member's Meta intrinsic key and evaluates Meta property result types (rejecting `.value` on payload enums). */
 recordFieldMetaPropIntrinsic := fn(sess: mut CheckSession, modPath: String, exprId: Int, recvTy: Int, rTd: TyDesc, memKind: TypeMemberKind, declMod: ModulePath, declId: Int, loc: (line: Int, column: Int)): (handled: Bool, tyId: Int) {
     if declId < 0 { return (handled = false, tyId = TY_UNKNOWN); }
@@ -18819,6 +18867,12 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         return checkFieldUnionRead(mut sess, modPath, rTd, e.text, loc);
     }
     if not isGenericTypeRecv and (rTd.kind == .Record or rTd.kind == .Tuple) {
+        if rTd.kind == .Tuple {
+            tupIdx := parseTuplePosIndex(e.text);
+            if tupIdx >= 0 and tupIdx < rTd.fieldCount {
+                return sess.tyFieldTypes[rTd.fieldTypesStart + tupIdx];
+            }
+        }
         var fiRec := 0;
         loop fiRec < rTd.fieldCount {
             if sess.tyFieldNames[rTd.fieldNamesStart + fiRec] == e.text {

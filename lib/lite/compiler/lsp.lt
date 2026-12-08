@@ -2126,7 +2126,7 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
             fi = fi + 1;
         }
     }
-    if not isTypeRecv {
+    if not isTypeRecv or td.kind == .Enum {
         collectPromotedTypeMemberCompletions(sess, currentModulePath, typeId, td, prefix, mut out, mut seen);
     }
 

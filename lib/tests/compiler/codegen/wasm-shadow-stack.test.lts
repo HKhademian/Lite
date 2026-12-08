@@ -64,9 +64,9 @@ tOverlap := lmir.pushType(mut mod, mkTy(.Record, "Bits", 64, 8, 8, true), "u_ove
 tCoro := lmir.pushType(mut mod, mkTy(.Record, "CoroFrame$gen", 256, 32, 8, false), "u_coro");
 tTuple := lmir.pushType(mut mod, mkTy(.Tuple, "Tuple", 192, 24, 8, false), "u_tuple");
 tArray := lmir.pushType(mut mod, mkTy(.Array, "Arr", 256, 32, 8, false), "u_arr");
-tOpt := lmir.pushType(mut mod, mkTy(.Option, "Opt", 128, 16, 8, false), "u_opt");
+tOpt := lmir.pushType(mut mod, mkTy(.Record, "Opt", 128, 16, 8, false), "u_opt");
 tUnion := lmir.pushType(mut mod, mkTy(.Union, "Uni", 192, 24, 8, false), "u_union");
-tFall := lmir.pushType(mut mod, mkTy(.Fallible, "Fall", 192, 24, 8, false), "u_fall");
+tFall := lmir.pushType(mut mod, mkTy(.Record, "Fall", 192, 24, 8, false), "u_fall");
 
 test.check("Unit is ZeroSized", wasmTypes.classifyLmirType(mod, tUnit).kind == .ZeroSized);
 test.check("Never is ZeroSized", wasmTypes.classifyLmirType(mod, tNever).kind == .ZeroSized);
