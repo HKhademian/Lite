@@ -1656,6 +1656,110 @@ lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     (itemCond = itemCond, itemSawAny = itemSawAny)
 };
 
+tryExtractSwitchConstInt := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): (ok: Bool, val: Int) {
+    if depth > 8 or exprId < 0 or exprId >= mod.exprs.length { return (ok = false, val = 0); }
+    e := mod.exprs[exprId];
+    match e.kind {
+        .IntConst or .EnumInit { (ok = true, val = e.intVal) }
+        .BoolConst { (ok = true, val = if e.boolVal { 1 } else { 0 }) }
+        .Cast { tryExtractSwitchConstInt(mod, e.lhsId, depth + 1) }
+        .DirectCall {
+            if e.argCount == 1 and (e.strVal.endsWith("$Neg.neg") or e.strVal.endsWith(".neg")) {
+                sub := tryExtractSwitchConstInt(mod, mod.childIds[e.argStart], depth + 1);
+                if sub.ok and sub.val > -9223372036854775807 { return (ok = true, val = 0 - sub.val); }
+            }
+            (ok = false, val = 0)
+        }
+        _ { (ok = false, val = 0) }
+    }
+};
+
+isSwitchSubjExpr := fn(mod: lmir.LmirModule, exprId: Int, subjLocalName: String, depth: Int): Bool {
+    if depth > 4 or exprId < 0 or exprId >= mod.exprs.length { return false; }
+    e := mod.exprs[exprId];
+    if e.kind == .LocalGet { return e.strVal == subjLocalName; }
+    if e.kind == .Cast { return isSwitchSubjExpr(mod, e.lhsId, subjLocalName, depth + 1); }
+    false
+};
+
+extractSwitchArmCaseVals := fn(mod: lmir.LmirModule, condId: Int, subjLocalName: String, outVals: mut List<Int>, depth: Int): Bool {
+    if depth > 64 or condId < 0 or condId >= mod.exprs.length { return false; }
+    e := mod.exprs[condId];
+    if e.kind == .Binary and e.binaryOp == .Or {
+        return extractSwitchArmCaseVals(mod, e.lhsId, subjLocalName, mut outVals, depth + 1) and
+            extractSwitchArmCaseVals(mod, e.rhsId, subjLocalName, mut outVals, depth + 1);
+    }
+    if e.kind == .IntrinsicCall and e.intrinsicOp == .IntEq and e.argCount == 2 {
+        a0 := mod.childIds[e.argStart];
+        a1 := mod.childIds[e.argStart + 1];
+        if isSwitchSubjExpr(mod, a0, subjLocalName, 0) {
+            cv := tryExtractSwitchConstInt(mod, a1, 0);
+            if cv.ok {
+                mut outVals.pushBack(cv.val);
+                return true;
+            }
+        }
+        if isSwitchSubjExpr(mod, a1, subjLocalName, 0) {
+            cv := tryExtractSwitchConstInt(mod, a0, 0);
+            if cv.ok {
+                mut outVals.pushBack(cv.val);
+                return true;
+            }
+        }
+    }
+    false
+};
+
+tryBuildMatchSwitchStmt := fn(
+    mod: mut lmir.LmirModule,
+    hasSubj: Bool,
+    subjExpr: Int,
+    subjTy: Int,
+    subjLocalName: String,
+    armConds: List<Int>,
+    armBlks: List<Int>,
+    armHasWild: List<Bool>,
+    armPreBlks: List<Int>,
+): (ok: Bool, stmt: lmir.LmirStmt) {
+    emptySw := lmir.makeStmt(.Nop);
+    if not hasSubj or subjExpr < 0 or armBlks.length < 3 { return (ok = false, stmt = emptySw); }
+    if subjTy < 0 or subjTy >= mod.types.length { return (ok = false, stmt = emptySw); }
+    sk := mod.types[subjTy].kind;
+    if sk =!= .Enum and sk =!= .SignedBits and sk =!= .UnsignedBits and sk =!= .Bool {
+        return (ok = false, stmt = emptySw);
+    }
+    mut cases: List<lmir.LmirSwitchCase> = [];
+    mut seenVals: Set<Int> = [];
+    var defBlk := -1;
+    var i := 0;
+    loop i < armBlks.length {
+        if armPreBlks[i] >= 0 { return (ok = false, stmt = emptySw); }
+        if armHasWild[i] {
+            defBlk = armBlks[i];
+            break;
+        }
+        mut armVals: List<Int> = [];
+        if not extractSwitchArmCaseVals(mod, armConds[i], subjLocalName, mut armVals, 0) or armVals.length == 0 {
+            return (ok = false, stmt = emptySw);
+        }
+        loop armVals as cv {
+            if not seenVals.has(cv) {
+                mut seenVals.add(cv);
+                mut cases.pushBack(lmir.LmirSwitchCase { caseVal = cv, blockId = armBlks[i] });
+            }
+        }
+        i += 1;
+    }
+    if cases.length < 2 { return (ok = false, stmt = emptySw); }
+    span := lmir.pushSwitchCases(mut mod, cases);
+    mut sw := lmir.makeStmt(.Switch);
+    sw.condId = subjExpr;
+    sw.caseStart = span.start;
+    sw.caseCount = span.count;
+    sw.elseBlockId = defBlk;
+    (ok = true, stmt = sw)
+};
+
 lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     e := m.exprs[exprId];
     ctBrKey := modPath + "#" + exprId.toText();
@@ -1798,39 +1902,44 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         declM.strVal = tmpName;
         mut outStmts.pushBack(declM);
     }
-    var curElseBlk := -1;
-    var ri := armBlks.length - 1;
-    loop ri >= 0 {
-        if armHasWild[ri] {
-            if armPreBlks[ri] >= 0 {
-                mut preS := lmir.makeStmt(.Block);
-                preS.bodyBlockId = armPreBlks[ri];
-                mut bodyS := lmir.makeStmt(.Block);
-                bodyS.bodyBlockId = armBlks[ri];
-                curElseBlk = lmir.pushBlock(mut mod, [preS, bodyS], -1);
+    swTry := tryBuildMatchSwitchStmt(mut mod, hasSubj, subj, subjTy, subjLocalName, armConds, armBlks, armHasWild, armPreBlks);
+    if swTry.ok {
+        mut outStmts.pushBack(swTry.stmt);
+    } else {
+        var curElseBlk := -1;
+        var ri := armBlks.length - 1;
+        loop ri >= 0 {
+            if armHasWild[ri] {
+                if armPreBlks[ri] >= 0 {
+                    mut preS := lmir.makeStmt(.Block);
+                    preS.bodyBlockId = armPreBlks[ri];
+                    mut bodyS := lmir.makeStmt(.Block);
+                    bodyS.bodyBlockId = armBlks[ri];
+                    curElseBlk = lmir.pushBlock(mut mod, [preS, bodyS], -1);
+                } else {
+                    curElseBlk = armBlks[ri];
+                }
             } else {
-                curElseBlk = armBlks[ri];
+                mut ifArm := lmir.makeStmt(.If);
+                ifArm.condId = armConds[ri];
+                ifArm.thenBlockId = armBlks[ri];
+                ifArm.elseBlockId = curElseBlk;
+                if armPreBlks[ri] >= 0 {
+                    mut preS := lmir.makeStmt(.Block);
+                    preS.bodyBlockId = armPreBlks[ri];
+                    curElseBlk = lmir.pushBlock(mut mod, [preS, ifArm], -1);
+                } else {
+                    curElseBlk = lmir.pushBlock(mut mod, [ifArm], -1);
+                }
             }
-        } else {
-            mut ifArm := lmir.makeStmt(.If);
-            ifArm.condId = armConds[ri];
-            ifArm.thenBlockId = armBlks[ri];
-            ifArm.elseBlockId = curElseBlk;
-            if armPreBlks[ri] >= 0 {
-                mut preS := lmir.makeStmt(.Block);
-                preS.bodyBlockId = armPreBlks[ri];
-                curElseBlk = lmir.pushBlock(mut mod, [preS, ifArm], -1);
-            } else {
-                curElseBlk = lmir.pushBlock(mut mod, [ifArm], -1);
-            }
+            ri = ri - 1;
         }
-        ri = ri - 1;
-    }
-    if curElseBlk >= 0 {
-        if curElseBlk < mod.blocks.length and mod.blocks[curElseBlk].stmtCount > 0 {
-            mut blkW := lmir.makeStmt(.Block);
-            blkW.bodyBlockId = curElseBlk;
-            mut outStmts.pushBack(blkW);
+        if curElseBlk >= 0 {
+            if curElseBlk < mod.blocks.length and mod.blocks[curElseBlk].stmtCount > 0 {
+                mut blkW := lmir.makeStmt(.Block);
+                blkW.bodyBlockId = curElseBlk;
+                mut outStmts.pushBack(blkW);
+            }
         }
     }
     if resTy =!= 0 {

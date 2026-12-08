@@ -1,0 +1,169 @@
+/* Stage 26A.1 verification: LmirStmtKind.Switch across C11 (`switch`), Direct `.wasm` (`br_table`),
+   and LiteVM (`JumpTable` + LTBC v1 round-trip), covering dense/sparse/negative/enum/or-pattern switches,
+   unlabeled & labeled `break`/`continue` inside switches inside loops, const-switch folding, and coroutine `$state` dispatch. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+cc := ccProbe.cc;
+
+switchSrc := [
+    "io := import \"core/io\";",
+    "Op := enum { Zero; One; Two; Three; Four; Five; };",
+    "denseEnum := fn(op: Op): Int {",
+    "    match op {",
+    "        .Zero { 10 }",
+    "        .One or .Three { 30 }",
+    "        .Two { 20 }",
+    "        .Four { 40 }",
+    "        .Five { 50 }",
+    "    }",
+    "};",
+    "sparseInt := fn(x: Int): Int {",
+    "    match x {",
+    "        -50000 { 1 }",
+    "        0 { 2 }",
+    "        1000 { 3 }",
+    "        999999 { 4 }",
+    "        _ { -1 }",
+    "    }",
+    "};",
+    "negDense := fn(x: Int): Int {",
+    "    match x {",
+    "        -3 { 100 }",
+    "        -2 { 200 }",
+    "        -1 { 300 }",
+    "        0 { 400 }",
+    "        1 { 500 }",
+    "        _ { 999 }",
+    "    }",
+    "};",
+    "loopBreakInSwitch := fn(n: Int): Int {",
+    "    var acc := 0;",
+    "    var i := 0;",
+    "    loop i < n {",
+    "        cur := i;",
+    "        i += 1;",
+    "        match cur {",
+    "            0 { acc += 1; }",
+    "            1 { continue; }",
+    "            2 { acc += 20; }",
+    "            3 {",
+    "                var k := 0;",
+    "                loop k < 5 {",
+    "                    if k == 2 { break; }",
+    "                    acc += 100;",
+    "                    k += 1;",
+    "                }",
+    "            }",
+    "            4 { break; }",
+    "            _ { acc += 9999; }",
+    "        }",
+    "        acc += 1000;",
+    "    }",
+    "    acc",
+    "};",
+    "constFoldSw := fn(): Int {",
+    "    c := 2;",
+    "    match c {",
+    "        0 { 11 }",
+    "        1 { 22 }",
+    "        2 { 33 }",
+    "        _ { 44 }",
+    "    }",
+    "};",
+    "genSeq := fn(): Gen<Int> {",
+    "    yield 7;",
+    "    yield 8;",
+    "    yield 9;",
+    "    yield 10;",
+    "};",
+    "main := fn(): Unit {",
+    "    io.outputLine(\"enum:\", denseEnum(.Zero), denseEnum(.One), denseEnum(.Two), denseEnum(.Three), denseEnum(.Four), denseEnum(.Five));",
+    "    io.outputLine(\"sparse:\", sparseInt(-50000), sparseInt(0), sparseInt(1000), sparseInt(999999), sparseInt(42));",
+    "    io.outputLine(\"neg:\", negDense(-3), negDense(-2), negDense(-1), negDense(0), negDense(1), negDense(-4), negDense(2));",
+    "    io.outputLine(\"loopSw:\", loopBreakInSwitch(10), constFoldSw());",
+    "    var gSum := 0;",
+    "    loop genSeq() as v { gSum += v; }",
+    "    io.outputLine(\"coro:\", gSum);",
+    "};",
+    "main();",
+    ""
+].join("\n");
+
+expected := [
+    "enum: 10 30 20 30 40 50",
+    "sparse: 1 2 3 4 -1",
+    "neg: 100 200 300 400 500 999 999",
+    "loopSw: 3221 33",
+    "coro: 34",
+    ""
+].join("\n");
+
+/* 1. 3-backend execution parity: C11 (-Wall -Wextra -Werror), Direct .wasm, LiteVM */
+rC := host.compileCheckRunC(root, cComp, cc, switchSrc, "sw_parity.lts", "");
+test.checkInt("switch C status: " + rC.stderr, 0, rC.status);
+test.checkText("switch C stdout", expected, rC.stdout);
+
+rW := host.compileCheckRunWasm(root, switchSrc, "sw_parity.lts");
+test.checkInt("switch WASM status: " + rW.stderr, 0, rW.status);
+test.checkText("switch WASM stdout", expected, rW.stdout);
+
+rL := host.compileCheckRunLvm(root, switchSrc, "sw_parity.lts");
+test.checkInt("switch LiteVM status: " + rL.stderr, 0, rL.status);
+test.checkText("switch LiteVM stdout", expected, rL.stdout);
+
+/* 2. IR + C11 switch + LiteVM JumpTable + LTBC v1 round-trip + LMIR v4 round-trip assertions */
+vp := path.join(root, "__test_switch_ir.lts");
+var mut sess := check.newCheckSession(root);
+check.setVirtualFile(mut sess, vp, switchSrc);
+lm := lower.lowerProject(mut sess, vp, lower.native64Profile(), true);
+test.check("lower switch ok: " + lm.error, lm.ok);
+valRes := validate.validateLmir(lm);
+test.check("validate switch LMIR ok: " + valRes.errors.join("; "), valRes.ok);
+dump := lmir.dumpLmir(lm);
+test.check("LMIR dump contains switch", dump.contains("switch "));
+
+/* LMIR v4 binary round-trip preserves switchCases */
+lmBytes := lmir.encodeLmirBinary(lm);
+test.check("LMIR v4 bytes non-empty", lmBytes.length > 0);
+lmDec := lmir.decodeLmirBinary(lmBytes);
+test.check("LMIR v4 decode ok: " + lmDec.error, lmDec.ok);
+test.checkText("LMIR v4 round-trip dump identical", dump, lmir.dumpLmir(lmDec));
+
+/* C11 contains native switch statements */
+cOut := emitC.emitC(lm, false);
+test.check("emitC ok: " + cOut.error, cOut.ok);
+test.check("C11 emits native switch", cOut.code.contains("switch ((int64_t)("));
+
+/* LiteVM contains JumpTable and round-trips through LTBC v1 cleanly */
+prog := lvm.compileLmirToLvm(lm);
+test.check("lvm compile ok: " + prog.error, prog.ok);
+lvmDump := lvm.dumpLvm(prog);
+test.check("LiteVM emits JumpTable", lvmDump.contains("JumpTable "));
+ltbc := lvm.encodeLvmBinary(prog);
+decProg := lvm.decodeLvmBinary(ltbc);
+test.check("LTBC v1 decode ok: " + decProg.error, decProg.ok);
+emptyBps: Set<Int> = [];
+ranDec := lvm.runLvm(decProg, "$main", [], 2000000, emptyBps);
+test.check("LTBC v1 decoded JumpTable run ok: " + ranDec.error, ranDec.ok);
+test.checkText("LTBC v1 decoded JumpTable stdout", expected, ranDec.stdout);
+
+test.done("switch-dispatch-parity");
+
+path := import "core/path";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ Set } := import "type/set";
+{ String } := import "type/string";

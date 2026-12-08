@@ -23,9 +23,13 @@ pub dumpLvm := fn(prog: LvmProgram): String {
         mut b.append(pc.toText());
         mut b.append(": ");
         mut b.append(op.kind.name);
-        if op.intArg =!= 0 or op.kind == .PushInt or op.kind == .LoadLocal or op.kind == .StoreLocal or op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .Call or op.kind == .AllocRecord or op.kind == .GetField or op.kind == .SetField {
+        if op.intArg =!= 0 or op.kind == .PushInt or op.kind == .LoadLocal or op.kind == .StoreLocal or op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .JumpTable or op.kind == .Call or op.kind == .AllocRecord or op.kind == .GetField or op.kind == .SetField {
             mut b.append(" ");
             mut b.append(op.intArg.toText());
+            if op.kind == .JumpTable {
+                mut b.append(" ");
+                mut b.append(op.intArg2.toText());
+            }
         }
         if op.strArg =!= "" {
             mut b.append(" \"");
@@ -165,6 +169,7 @@ opKindToTag := fn(k: LvmOpKind): Int {
         .StrSubView { 68 }
         .Float64ToText { 69 }
         .Float32ToText { 70 }
+        .JumpTable { 71 }
     }
 };
 
@@ -240,6 +245,7 @@ tagToOpKind := fn(tag: Int): TagOpKind {
     if tag == 68 { return TagOpKind { ok = true, kind = .StrSubView }; }
     if tag == 69 { return TagOpKind { ok = true, kind = .Float64ToText }; }
     if tag == 70 { return TagOpKind { ok = true, kind = .Float32ToText }; }
+    if tag == 71 { return TagOpKind { ok = true, kind = .JumpTable }; }
     TagOpKind { ok = false, kind = .Nop }
 };
 
@@ -572,6 +578,10 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         if op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .JumpIfPanic {
             if op.intArg < 0 or op.intArg > opCount {
                 return emptyBadProgram("ltbc: jump target out of range at pc " + pi.toText() + ": " + op.intArg.toText());
+            }
+        } else if op.kind == .JumpTable {
+            if op.intArg2 < 0 or pi + 1 + op.intArg2 >= opCount {
+                return emptyBadProgram("ltbc: jump table span out of range at pc " + pi.toText());
             }
         }
         pi += 1;

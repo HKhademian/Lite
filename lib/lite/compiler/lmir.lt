@@ -603,6 +603,13 @@ pub LmirStmtKind := enum {
     PanicTrap;
     RecoverBlock;
     Nop;
+    Switch;
+};
+
+/** One constant scalar/enum dispatch arm inside an `LmirStmtKind.Switch` statement. */
+pub LmirSwitchCase := record {
+    pub caseVal: Int;
+    pub blockId: LmirBlockId;
 };
 
 /** Typed structured LMIR statement node. */
@@ -616,6 +623,8 @@ pub LmirStmt := record {
     pub elseBlockId: LmirBlockId;
     pub bodyBlockId: LmirBlockId;
     pub cleanupBlockId: LmirBlockId;
+    pub caseStart: Int = 0;
+    pub caseCount: Int = 0;
     pub intVal: Int;
     pub strVal: String;
 };
@@ -720,6 +729,7 @@ pub LmirModule := record {
     pub childIds: List<Int>;
     pub exprs: List<LmirExpr>;
     pub stmts: List<LmirStmt>;
+    pub switchCases: List<LmirSwitchCase>;
     pub blocks: List<LmirBlock>;
     pub locals: List<LmirLocal>;
     pub fns: List<LmirFn>;
@@ -760,6 +770,8 @@ pub makeStmt := fn(kind: LmirStmtKind): LmirStmt {
         elseBlockId = NO_LMIR_BLOCK_ID,
         bodyBlockId = NO_LMIR_BLOCK_ID,
         cleanupBlockId = NO_LMIR_BLOCK_ID,
+        caseStart = 0,
+        caseCount = 0,
         intVal = 0,
         strVal = ""
     }
@@ -773,6 +785,7 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
     emptyChildren: List<Int> = [];
     emptyExprs: List<LmirExpr> = [];
     emptyStmts: List<LmirStmt> = [];
+    emptySwitchCases: List<LmirSwitchCase> = [];
     emptyBlocks: List<LmirBlock> = [];
     emptyLocals: List<LmirLocal> = [];
     emptyFns: List<LmirFn> = [];
@@ -802,6 +815,7 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
         childIds = emptyChildren,
         exprs = emptyExprs,
         stmts = emptyStmts,
+        switchCases = emptySwitchCases,
         blocks = emptyBlocks,
         locals = emptyLocals,
         fns = emptyFns,
@@ -913,6 +927,13 @@ pub makeUnaryExpr := fn(m: mut LmirModule, op: LmirUnaryOp, typeId: LmirTypeId, 
     ue.op = op.symbol();
     ue.rhsId = rhsId;
     pushExpr(mut m, ue)
+};
+
+/** Appends switch-case span into `m.switchCases` and returns `(start, count)`. */
+pub pushSwitchCases := fn(m: mut LmirModule, cases: List<LmirSwitchCase>): (start: Int, count: Int) {
+    start := m.switchCases.length;
+    loop cases as c { mut m.switchCases.pushBack(c); }
+    (start = start, count = cases.length)
 };
 
 /** Appends an `LmirStmt` list and returns a new `LmirBlockId`. */
@@ -1136,6 +1157,33 @@ appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent
                 mut b.append(indent);
                 mut b.append("}\n");
             }
+            .Switch {
+                mut b.append(indent);
+                mut b.append("switch ");
+                mut b.append(formatExpr(m, s.condId));
+                mut b.append(" {\n");
+                var ci := 0;
+                loop ci < s.caseCount {
+                    sc := m.switchCases[s.caseStart + ci];
+                    mut b.append(indent);
+                    mut b.append("  case ");
+                    mut b.append(sc.caseVal.toText());
+                    mut b.append(": {\n");
+                    appendBlockDump(mut b, m, sc.blockId, indent + "    ");
+                    mut b.append(indent);
+                    mut b.append("  }\n");
+                    ci += 1;
+                }
+                if s.elseBlockId >= 0 {
+                    mut b.append(indent);
+                    mut b.append("  default: {\n");
+                    appendBlockDump(mut b, m, s.elseBlockId, indent + "    ");
+                    mut b.append(indent);
+                    mut b.append("  }\n");
+                }
+                mut b.append(indent);
+                mut b.append("}\n");
+            }
             _ {
                 mut b.append(indent);
                 mut b.append(s.kind.name);
@@ -1308,7 +1356,7 @@ pub LMIR_MAGIC_0 := 76;  /* 'L' */
 pub LMIR_MAGIC_1 := 77;  /* 'M' */
 pub LMIR_MAGIC_2 := 73;  /* 'I' */
 pub LMIR_MAGIC_3 := 82;  /* 'R' */
-pub LMIR_VERSION := 3;
+pub LMIR_VERSION := 4;
 
 TagLmirTypeKind := record {
     ok: Bool;
@@ -1505,6 +1553,7 @@ lmirStmtKindToTag := fn(k: LmirStmtKind): Int {
         .PanicTrap { 16 }
         .RecoverBlock { 17 }
         .Nop { 18 }
+        .Switch { 19 }
     }
 };
 
@@ -1527,6 +1576,7 @@ tagToLmirStmtKind := fn(tag: Int): TagLmirStmtKind {
     if tag == 16 { return TagLmirStmtKind { ok = true, kind = .PanicTrap }; }
     if tag == 17 { return TagLmirStmtKind { ok = true, kind = .RecoverBlock }; }
     if tag == 18 { return TagLmirStmtKind { ok = true, kind = .Nop }; }
+    if tag == 19 { return TagLmirStmtKind { ok = true, kind = .Switch }; }
     TagLmirStmtKind { ok = false, kind = .Nop }
 };
 
@@ -1571,6 +1621,7 @@ emptyBadLmirModule := fn(err: String): LmirModule {
     emptyChilds: List<Int> = [];
     emptyExprs: List<LmirExpr> = [];
     emptyStmts: List<LmirStmt> = [];
+    emptySwitchCases: List<LmirSwitchCase> = [];
     emptyBlocks: List<LmirBlock> = [];
     emptyLocals: List<LmirLocal> = [];
     emptyFns: List<LmirFn> = [];
@@ -1581,6 +1632,7 @@ emptyBadLmirModule := fn(err: String): LmirModule {
         targetPtrBits = 64, targetWordBits = 64, targetSimdBits = 128,
         types = emptyTypes, typeIdxByKey = emptyTypeMap, fields = emptyFields,
         childIds = emptyChilds, exprs = emptyExprs, stmts = emptyStmts,
+        switchCases = emptySwitchCases,
         blocks = emptyBlocks, locals = emptyLocals, fns = emptyFns,
         fnIdxByName = emptyFnMap, globals = emptyGlobals,
         optStats = LmirOptStats { constFolded = 0, copyDropElided = 0, zeroInitElided = 0, dceRemoved = 0, wrappersInlined = 0, devirtualized = 0 }
@@ -1727,6 +1779,8 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         bin.writeSvarint(mut w, st.elseBlockId);
         bin.writeSvarint(mut w, st.bodyBlockId);
         bin.writeSvarint(mut w, st.cleanupBlockId);
+        bin.writeUvarint(mut w, st.caseStart);
+        bin.writeUvarint(mut w, st.caseCount);
         bin.writeSvarint(mut w, st.intVal);
         bin.writeUvarint(mut w, bin.internString(mut sp, st.strVal));
     }
@@ -1792,6 +1846,13 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         if g.isPub { gf = gf.bitOr(2); }
         if g.isIntrinsic { gf = gf.bitOr(4); }
         bin.writeByte(mut w, gf);
+    }
+
+    /* Section 13: Switch Cases Arena */
+    bin.writeUvarint(mut w, m.switchCases.length);
+    loop m.switchCases as sc {
+        bin.writeSvarint(mut w, sc.caseVal);
+        bin.writeSvarint(mut w, sc.blockId);
     }
 
     bin.wrapFrame(LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, 0, w.bytes)
@@ -1911,13 +1972,15 @@ decodeLmirStmts := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int
         sElse := bin.readSvarint(mut r);
         sBody := bin.readSvarint(mut r);
         sClean := bin.readSvarint(mut r);
+        sCaseStart := bin.readUvarint(mut r);
+        sCaseCount := bin.readUvarint(mut r);
         sInt := bin.readSvarint(mut r);
         sStr := bin.readPoolString(mut r, strPool);
         if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, stmts = stmts); }
         mut stmts.pushBack(LmirStmt {
             kind = skRes.kind, label = sLabel, targetId = sTarget, exprId = sExpr, condId = sCond,
             thenBlockId = sThen, elseBlockId = sElse, bodyBlockId = sBody, cleanupBlockId = sClean,
-            intVal = sInt, strVal = sStr
+            caseStart = sCaseStart, caseCount = sCaseCount, intVal = sInt, strVal = sStr
         });
         si += 1;
     }
@@ -2095,6 +2158,18 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         gi += 1;
     }
 
+    scCount := bin.readCheckedCount(mut r, "switchCases count", maxItems);
+    if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+    mut switchCases: List<LmirSwitchCase> = [];
+    var sci := 0;
+    loop sci < scCount {
+        scVal := bin.readSvarint(mut r);
+        scBlk := bin.readSvarint(mut r);
+        if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
+        mut switchCases.pushBack(LmirSwitchCase { caseVal = scVal, blockId = scBlk });
+        sci += 1;
+    }
+
     if not bin.readerAtEnd(r) {
         return emptyBadLmirModule("lmir: trailing bytes at offset " + r.pos.toText());
     }
@@ -2103,7 +2178,7 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         ok = true, error = "", entryPath = entryPath, targetOs = targetOs, targetArch = targetArch,
         targetPtrBits = targetPtrBits, targetWordBits = targetWordBits, targetSimdBits = targetSimdBits,
         types = tyDec.types, typeIdxByKey = typeIdxByKey, fields = fields, childIds = childIds,
-        exprs = exDec.exprs, stmts = stDec.stmts, blocks = blocks, locals = locals,
+        exprs = exDec.exprs, stmts = stDec.stmts, switchCases = switchCases, blocks = blocks, locals = locals,
         fns = fnDec.fns, fnIdxByName = fnDec.fnIdxByName, globals = globals,
         optStats = LmirOptStats {
             constFolded = constFolded, copyDropElided = copyDropElided, zeroInitElided = zeroInitElided,

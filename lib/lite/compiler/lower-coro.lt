@@ -1025,6 +1025,13 @@ collectCoroBlockLocalRW := fn(
         if s.elseBlockId >= 0 { collectCoroBlockLocalRW(mod, s.elseBlockId, mut reads, mut writes, depth + 1); }
         if s.bodyBlockId >= 0 { collectCoroBlockLocalRW(mod, s.bodyBlockId, mut reads, mut writes, depth + 1); }
         if s.cleanupBlockId >= 0 { collectCoroBlockLocalRW(mod, s.cleanupBlockId, mut reads, mut writes, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                collectCoroBlockLocalRW(mod, mod.switchCases[s.caseStart + sci].blockId, mut reads, mut writes, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
     if blk.resultExprId >= 0 { collectCoroExprLocalRW(mod, blk.resultExprId, mut reads, mut writes, depth + 1); }
@@ -1051,6 +1058,13 @@ collectCoroStmtsLocalRW := fn(
         if s.elseBlockId >= 0 { collectCoroBlockLocalRW(mod, s.elseBlockId, mut reads, mut writes, 0); }
         if s.bodyBlockId >= 0 { collectCoroBlockLocalRW(mod, s.bodyBlockId, mut reads, mut writes, 0); }
         if s.cleanupBlockId >= 0 { collectCoroBlockLocalRW(mod, s.cleanupBlockId, mut reads, mut writes, 0); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                collectCoroBlockLocalRW(mod, mod.switchCases[s.caseStart + sci].blockId, mut reads, mut writes, 0);
+                sci += 1;
+            }
+        }
     }
 };
 
@@ -2119,6 +2133,61 @@ lowerCoroStmt := fn(
 
 /** Finalizes the frame `Record` type layout, synthesizes `impl Frame as Drop`, emits the flat
     structured `resume(self: mut Frame, input: In): Step` function, and registers `CoroFrameMeta`. */
+buildCoroStateDispatchBlock := fn(
+    mod: mut lmir.LmirModule,
+    ctx: lowerTypes.LowerCtx,
+    cb: CoroStateBuilder,
+    u32Ty: Int,
+): Int {
+    doneZero := makeStepDoneExpr(mut mod, cb.stepTyId, cb.yTy, cb.rTy, lowerTypes.zeroExprForLmirType(mut mod, storageTyId(cb.rTy)));
+    mut retDone := lmir.makeStmt(.Return); retDone.exprId = doneZero;
+    defaultDoneBlk := lmir.pushBlock(mut mod, [retDone], -1);
+    if cb.states.length >= 4 {
+        mut swCases: List<lmir.LmirSwitchCase> = [];
+        var stIdx := 1;
+        loop stIdx < cb.states.length {
+            mut armStmts: List<lmir.LmirStmt> = [];
+            if cb.stateNeedsReload[stIdx] {
+                reloads := buildReloadStmts(mut mod, ctx, cb, cb.states[stIdx]);
+                loop reloads as rs { mut armStmts.pushBack(rs); }
+            }
+            loop cb.states[stIdx] as st { mut armStmts.pushBack(st); }
+            armBlk := lmir.pushBlock(mut mod, armStmts, -1);
+            mut swCases.pushBack(lmir.LmirSwitchCase { caseVal = stIdx, blockId = armBlk });
+            stIdx += 1;
+        }
+        swSpan := lmir.pushSwitchCases(mut mod, swCases);
+        mut swSt := lmir.makeStmt(.Switch);
+        swSt.condId = emitSelfFieldGet(mut mod, cb.frameTyId, "$state", u32Ty);
+        swSt.caseStart = swSpan.start;
+        swSt.caseCount = swSpan.count;
+        swSt.elseBlockId = defaultDoneBlk;
+        return lmir.pushBlock(mut mod, [swSt], -1);
+    }
+    var curElseBlk := defaultDoneBlk;
+    var stIdx := cb.states.length - 1;
+    loop stIdx >= 1 {
+        mut armStmts: List<lmir.LmirStmt> = [];
+        if cb.stateNeedsReload[stIdx] {
+            reloads := buildReloadStmts(mut mod, ctx, cb, cb.states[stIdx]);
+            loop reloads as rs { mut armStmts.pushBack(rs); }
+        }
+        loop cb.states[stIdx] as st { mut armStmts.pushBack(st); }
+        armBlk := lmir.pushBlock(mut mod, armStmts, -1);
+
+        fgSt := emitSelfFieldGet(mut mod, cb.frameTyId, "$state", u32Ty);
+        mut stC := lmir.makeExpr(.IntConst, u32Ty); stC.intVal = stIdx;
+        condSt := lowerTypes.emitPrimitiveCompare(mut mod, fgSt, "==", lmir.pushExpr(mut mod, stC));
+        mut ifArm := lmir.makeStmt(.If);
+        ifArm.condId = condSt;
+        ifArm.thenBlockId = armBlk;
+        ifArm.elseBlockId = curElseBlk;
+        curElseBlk = lmir.pushBlock(mut mod, [ifArm], -1);
+        stIdx -= 1;
+    }
+    curElseBlk
+};
+
 finalizeCoroFrameAndFns := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
@@ -2218,35 +2287,12 @@ finalizeCoroFrameAndFns := fn(
         loop cb.states[1] as s1 { mut fastStmts.pushBack(s1); }
         resumeBodyBlk = lmir.pushBlock(mut mod, fastStmts, -1);
     } else {
-        /* Flat single structured `loop { if self.$state == 1 { ... } else if self.$state == 2 { ... } else { return Done(0); } }` */
-        doneZero := makeStepDoneExpr(mut mod, cb.stepTyId, cb.yTy, cb.rTy, lowerTypes.zeroExprForLmirType(mut mod, storageTyId(cb.rTy)));
-        mut retDone := lmir.makeStmt(.Return); retDone.exprId = doneZero;
-        var curElseBlk := lmir.pushBlock(mut mod, [retDone], -1);
-
-        var stIdx := cb.states.length - 1;
-        loop stIdx >= 1 {
-            mut armStmts: List<lmir.LmirStmt> = [];
-            if cb.stateNeedsReload[stIdx] {
-                reloads := buildReloadStmts(mut mod, ctx, cb, cb.states[stIdx]);
-                loop reloads as rs { mut armStmts.pushBack(rs); }
-            }
-            loop cb.states[stIdx] as st { mut armStmts.pushBack(st); }
-            armBlk := lmir.pushBlock(mut mod, armStmts, -1);
-
-            fgSt := emitSelfFieldGet(mut mod, cb.frameTyId, "$state", u32Ty);
-            mut stC := lmir.makeExpr(.IntConst, u32Ty); stC.intVal = stIdx;
-            condSt := lowerTypes.emitPrimitiveCompare(mut mod, fgSt, "==", lmir.pushExpr(mut mod, stC));
-            mut ifArm := lmir.makeStmt(.If);
-            ifArm.condId = condSt;
-            ifArm.thenBlockId = armBlk;
-            ifArm.elseBlockId = curElseBlk;
-            curElseBlk = lmir.pushBlock(mut mod, [ifArm], -1);
-            stIdx -= 1;
-        }
+        /* Flat single structured `loop { switch self.$state { ... } }` (or `if/else` for < 3 states) */
+        loopBodyBlk := buildCoroStateDispatchBlock(mut mod, ctx, cb, u32Ty);
         mut bTrue := lmir.makeExpr(.BoolConst, 1); bTrue.boolVal = true;
         mut loopS := lmir.makeStmt(.Loop);
         loopS.condId = lmir.pushExpr(mut mod, bTrue);
-        loopS.bodyBlockId = curElseBlk;
+        loopS.bodyBlockId = loopBodyBlk;
         mut retEnd := lmir.makeStmt(.Return);
         retEnd.exprId = makeStepDoneExpr(mut mod, cb.stepTyId, cb.yTy, cb.rTy, lowerTypes.zeroExprForLmirType(mut mod, storageTyId(cb.rTy)));
         resumeBodyBlk = lmir.pushBlock(mut mod, [loopS, retEnd], -1);

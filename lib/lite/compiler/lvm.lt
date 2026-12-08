@@ -1067,6 +1067,159 @@ compilePanicOrRecoverToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops
     }
 };
 
+/** Emits balanced binary-search dispatch for sparse `.Switch` in LiteVM. */
+compileSwitchSparseRecToLvm := fn(
+    ops: mut List<LvmOp>,
+    scrSlot: Int,
+    sVals: List<Int>,
+    sArmIdx: List<Int>,
+    lo: Int,
+    hi: Int,
+    armPatchOpIdxs: mut List<Int>,
+    armPatchArmIdxs: mut List<Int>,
+    defPatchOpIdxs: mut List<Int>,
+): Unit {
+    if lo > hi {
+        jDef := ops.length; mut ops.pushBack(makeOp(.Jump));
+        mut defPatchOpIdxs.pushBack(jDef);
+        return;
+    }
+    if lo == hi {
+        mut ld := makeOp(.LoadLocal); ld.intArg = scrSlot; mut ops.pushBack(ld);
+        mut p := makeOp(.PushInt); p.intArg = sVals[lo]; mut ops.pushBack(p);
+        mut ops.pushBack(makeOp(.Eq));
+        jf := ops.length; mut ops.pushBack(makeOp(.JumpIfFalse));
+        mut defPatchOpIdxs.pushBack(jf);
+        ja := ops.length; mut ops.pushBack(makeOp(.Jump));
+        mut armPatchOpIdxs.pushBack(ja);
+        mut armPatchArmIdxs.pushBack(sArmIdx[lo]);
+        return;
+    }
+    mid := lo + (hi - lo) / 2;
+    mut ld := makeOp(.LoadLocal); ld.intArg = scrSlot; mut ops.pushBack(ld);
+    mut p := makeOp(.PushInt); p.intArg = sVals[mid]; mut ops.pushBack(p);
+    mut ops.pushBack(makeOp(.Le));
+    jf := ops.length; mut ops.pushBack(makeOp(.JumpIfFalse));
+    compileSwitchSparseRecToLvm(mut ops, scrSlot, sVals, sArmIdx, lo, mid, mut armPatchOpIdxs, mut armPatchArmIdxs, mut defPatchOpIdxs);
+    rightPc := ops.length;
+    var mut jfOp := ops[jf]; jfOp.intArg = rightPc; mut ops.setAt(jf, jfOp);
+    compileSwitchSparseRecToLvm(mut ops, scrSlot, sVals, sArmIdx, mid + 1, hi, mut armPatchOpIdxs, mut armPatchArmIdxs, mut defPatchOpIdxs);
+};
+
+/** Compiles LMIR `.Switch` to dense `JumpTable` (or sparse binary search) in LiteVM. */
+compileSwitchToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut List<LvmOp>, s: lmir.LmirStmt): Unit {
+    if s.caseCount <= 0 {
+        if s.condId >= 0 {
+            compileExprToLvm(m, fCtx, mut ops, s.condId);
+            mut ops.pushBack(makeOp(.Pop));
+        }
+        if s.elseBlockId >= 0 { compileBlockToLvm(m, mut fCtx, mut ops, s.elseBlockId); }
+        return;
+    }
+    var minVal := m.switchCases[s.caseStart].caseVal;
+    var maxVal := minVal;
+    mut armBlks: List<Int> = [];
+    mut armIdxByBlk: Map<Int, Int> = [];
+    mut armByVal: Map<Int, Int> = [];
+    var sci := 0;
+    loop sci < s.caseCount {
+        sc := m.switchCases[s.caseStart + sci];
+        if sc.caseVal < minVal { minVal = sc.caseVal; }
+        if sc.caseVal > maxVal { maxVal = sc.caseVal; }
+        if not armIdxByBlk.has(sc.blockId) {
+            mut armIdxByBlk.set(sc.blockId, armBlks.length);
+            mut armBlks.pushBack(sc.blockId);
+        }
+        mut armByVal.set(sc.caseVal, armIdxByBlk[sc.blockId]);
+        sci += 1;
+    }
+    isDense := minVal >= -1000000000 and maxVal <= 1000000000 and (maxVal - minVal) < 256 and (maxVal - minVal + 1) <= 4 * s.caseCount;
+    mut armPatchOpIdxs: List<Int> = [];
+    mut armPatchArmIdxs: List<Int> = [];
+    mut defPatchOpIdxs: List<Int> = [];
+    compileExprToLvm(m, fCtx, mut ops, s.condId);
+    if isDense {
+        span := maxVal - minVal + 1;
+        mut jt := makeOp(.JumpTable);
+        jt.intArg = minVal;
+        jt.intArg2 = span;
+        mut ops.pushBack(jt);
+        var ti := 0;
+        loop ti < span {
+            slotPc := ops.length; mut ops.pushBack(makeOp(.Jump));
+            v := minVal + ti;
+            if armByVal.has(v) {
+                mut armPatchOpIdxs.pushBack(slotPc);
+                mut armPatchArmIdxs.pushBack(armByVal[v]);
+            } else {
+                mut defPatchOpIdxs.pushBack(slotPc);
+            }
+            ti += 1;
+        }
+        defSlotPc := ops.length; mut ops.pushBack(makeOp(.Jump));
+        mut defPatchOpIdxs.pushBack(defSlotPc);
+    } else {
+        mut stOp := makeOp(.StoreLocal); stOp.intArg = fCtx.memTmpSlot1; mut ops.pushBack(stOp);
+        mut sVals: List<Int> = [];
+        mut sArmIdx: List<Int> = [];
+        var si2 := 0;
+        loop si2 < s.caseCount {
+            sc := m.switchCases[s.caseStart + si2];
+            mut sVals.pushBack(sc.caseVal);
+            mut sArmIdx.pushBack(armIdxByBlk[sc.blockId]);
+            si2 += 1;
+        }
+        var a := 1;
+        loop a < sVals.length {
+            kv := sVals[a];
+            ka := sArmIdx[a];
+            var j := a - 1;
+            loop j >= 0 and sVals[j] > kv {
+                mut sVals.setAt(j + 1, sVals[j]);
+                mut sArmIdx.setAt(j + 1, sArmIdx[j]);
+                j -= 1;
+            }
+            mut sVals.setAt(j + 1, kv);
+            mut sArmIdx.setAt(j + 1, ka);
+            a += 1;
+        }
+        compileSwitchSparseRecToLvm(mut ops, fCtx.memTmpSlot1, sVals, sArmIdx, 0, sVals.length - 1, mut armPatchOpIdxs, mut armPatchArmIdxs, mut defPatchOpIdxs);
+    }
+    mut armStartPcs: List<Int> = [];
+    mut endJumpPcs: List<Int> = [];
+    var ai := 0;
+    loop ai < armBlks.length {
+        mut armStartPcs.pushBack(ops.length);
+        compileBlockToLvm(m, mut fCtx, mut ops, armBlks[ai]);
+        jEnd := ops.length; mut ops.pushBack(makeOp(.Jump));
+        mut endJumpPcs.pushBack(jEnd);
+        ai += 1;
+    }
+    defStartPc := ops.length;
+    if s.elseBlockId >= 0 {
+        compileBlockToLvm(m, mut fCtx, mut ops, s.elseBlockId);
+    }
+    endPc := ops.length;
+    var pi := 0;
+    loop pi < armPatchOpIdxs.length {
+        idx := armPatchOpIdxs[pi];
+        var mut opP := ops[idx];
+        opP.intArg = armStartPcs[armPatchArmIdxs[pi]];
+        mut ops.setAt(idx, opP);
+        pi += 1;
+    }
+    loop defPatchOpIdxs as dIdx {
+        var mut opD := ops[dIdx];
+        opD.intArg = defStartPc;
+        mut ops.setAt(dIdx, opD);
+    }
+    loop endJumpPcs as eIdx {
+        var mut opE := ops[eIdx];
+        opE.intArg = endPc;
+        mut ops.setAt(eIdx, opE);
+    }
+};
+
 compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut List<LvmOp>, blkId: Int): Unit {
     if blkId < 0 or blkId >= m.blocks.length { return; }
     blk := m.blocks[blkId];
@@ -1148,6 +1301,7 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                     var mut jfOp := ops[jFalsePc]; jfOp.intArg = afterThen; mut ops.setAt(jFalsePc, jfOp);
                 }
             }
+            .Switch { compileSwitchToLvm(m, mut fCtx, mut ops, s); }
             .Loop {
                 loopDepth := fCtx.loopHeadPcs.length;
                 headPc := ops.length;

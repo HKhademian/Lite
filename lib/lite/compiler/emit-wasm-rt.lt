@@ -83,6 +83,7 @@ pub WasmOpcode := enum {
     End;
     Br;
     BrIf;
+    BrTable;
     Return;
     Call;
     CallIndirect;
@@ -221,6 +222,7 @@ pub WasmOpcode.byte := fn(op: Self): Int {
         .End { 11 }            /* 0x0B */
         .Br { 12 }             /* 0x0C */
         .BrIf { 13 }           /* 0x0D */
+        .BrTable { 14 }        /* 0x0E */
         .Return { 15 }         /* 0x0F */
         .Call { 16 }           /* 0x10 */
         .CallIndirect { 17 }   /* 0x11 */

@@ -53,6 +53,14 @@ blockCrossesSuspend := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
         if s.thenBlockId >= 0 and blockCrossesSuspend(m, s.thenBlockId, depth + 1) { return true; }
         if s.elseBlockId >= 0 and blockCrossesSuspend(m, s.elseBlockId, depth + 1) { return true; }
         if s.bodyBlockId >= 0 and blockCrossesSuspend(m, s.bodyBlockId, depth + 1) { return true; }
+        if s.kind == .Switch and spanValid(s.caseStart, s.caseCount, m.switchCases.length) {
+            var sci := 0;
+            loop sci < s.caseCount {
+                sc := m.switchCases[s.caseStart + sci];
+                if sc.blockId >= 0 and blockCrossesSuspend(m, sc.blockId, depth + 1) { return true; }
+                sci += 1;
+            }
+        }
         si += 1;
     }
     false
@@ -159,6 +167,42 @@ validateBlock := fn(
                     validateBlock(m, s.bodyBlockId, stmtLoc + ".cleanup", 0, mut visitedBlocks, mut errors);
                 }
             }
+            .Switch {
+                if s.condId < 0 {
+                    addError(mut errors, stmtLoc + ": Switch missing condId");
+                } else {
+                    cTy := m.exprs[s.condId].typeId;
+                    if cTy >= 0 and cTy < m.types.length {
+                        ck := m.types[cTy].kind;
+                        if ck =!= .Enum and ck =!= .SignedBits and ck =!= .UnsignedBits and ck =!= .Bool {
+                            addError(mut errors, stmtLoc + ": Switch condId must be scalar or enum");
+                        }
+                    }
+                }
+                if not spanValid(s.caseStart, s.caseCount, m.switchCases.length) {
+                    addError(mut errors, stmtLoc + ": Switch invalid case span");
+                } else {
+                    mut seenVals: Set<Int> = [];
+                    mut seenBlks: Set<Int> = [];
+                    var sci := 0;
+                    loop sci < s.caseCount {
+                        sc := m.switchCases[s.caseStart + sci];
+                        if seenVals.has(sc.caseVal) {
+                            addError(mut errors, stmtLoc + ": Switch duplicate caseVal " + sc.caseVal.toText());
+                        } else {
+                            mut seenVals.add(sc.caseVal);
+                        }
+                        if not seenBlks.has(sc.blockId) {
+                            mut seenBlks.add(sc.blockId);
+                            validateBlock(m, sc.blockId, stmtLoc + ".case", loopDepth, mut visitedBlocks, mut errors);
+                        }
+                        sci += 1;
+                    }
+                }
+                if s.elseBlockId >= 0 {
+                    validateBlock(m, s.elseBlockId, stmtLoc + ".default", loopDepth, mut visitedBlocks, mut errors);
+                }
+            }
             .Break or .Continue {
                 if loopDepth <= 0 {
                     addError(mut errors, stmtLoc + ": unstructured control flow outside Loop");
@@ -208,9 +252,18 @@ markLiveBlock := fn(m: lmir.LmirModule, blockId: Int, liveBlocks: mut List<Bool>
         if s.exprId >= 0 { markLiveExpr(m, s.exprId, mut liveExprs, 0); }
         if s.targetId >= 0 { markLiveExpr(m, s.targetId, mut liveExprs, 0); }
         if s.condId >= 0 { markLiveExpr(m, s.condId, mut liveExprs, 0); }
+        if s.thenBlockId >= 0 { markLiveBlock(m, s.thenBlockId, mut liveBlocks, mut liveExprs, depth + 1); }
         if s.bodyBlockId >= 0 { markLiveBlock(m, s.bodyBlockId, mut liveBlocks, mut liveExprs, depth + 1); }
         if s.elseBlockId >= 0 { markLiveBlock(m, s.elseBlockId, mut liveBlocks, mut liveExprs, depth + 1); }
         if s.cleanupBlockId >= 0 { markLiveBlock(m, s.cleanupBlockId, mut liveBlocks, mut liveExprs, depth + 1); }
+        if s.kind == .Switch and spanValid(s.caseStart, s.caseCount, m.switchCases.length) {
+            var sci := 0;
+            loop sci < s.caseCount {
+                sc := m.switchCases[s.caseStart + sci];
+                if sc.blockId >= 0 { markLiveBlock(m, sc.blockId, mut liveBlocks, mut liveExprs, depth + 1); }
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };

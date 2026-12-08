@@ -978,6 +978,13 @@ scanLiveFloatToTextOps := fn(m: lmir.LmirModule): (need64: Bool, need32: Bool) {
             if st.thenBlockId >= 0 { mut blkWork.pushBack(st.thenBlockId); }
             if st.elseBlockId >= 0 { mut blkWork.pushBack(st.elseBlockId); }
             if st.bodyBlockId >= 0 { mut blkWork.pushBack(st.bodyBlockId); }
+            if st.kind == .Switch {
+                var sci := 0;
+                loop sci < st.caseCount {
+                    mut blkWork.pushBack(m.switchCases[st.caseStart + sci].blockId);
+                    sci += 1;
+                }
+            }
             si += 1;
         }
         if blk.resultExprId >= 0 { mut exprWork.pushBack(blk.resultExprId); }
@@ -1343,6 +1350,21 @@ scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touc
                     mut brWr: List<String> = [];
                     scanBlockLive(m, s.thenBlockId, mut acc, mut touched, mut brWr, depth + 1);
                     undoWrittenKeys(mut acc, brWr);
+                }
+                if s.elseBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanBlockLive(m, s.elseBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoWrittenKeys(mut acc, brWr);
+                }
+            }
+            .Switch {
+                if s.condId >= 0 { scanExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                var sci := 0;
+                loop sci < s.caseCount {
+                    mut brWr: List<String> = [];
+                    scanBlockLive(m, m.switchCases[s.caseStart + sci].blockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoWrittenKeys(mut acc, brWr);
+                    sci += 1;
                 }
                 if s.elseBlockId >= 0 {
                     mut brWr: List<String> = [];
@@ -4568,6 +4590,185 @@ emitWasmPanicOrRecoverStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut W
     };
 };
 
+/** Emits balanced binary-search dispatch for sparse `.Switch` statements inside `$exit`/`$def` blocks. */
+emitWasmSwitchSparseRec := fn(
+    ctx: WasmEmitter,
+    m: lmir.LmirModule,
+    st: mut WasmEmitFnState,
+    code: mut List<Int>,
+    scrLocal: Int,
+    sortedVals: List<Int>,
+    sortedBlks: List<Int>,
+    lo: Int,
+    hi: Int,
+    exitDepth: Int,
+    defDepth: Int,
+): Unit {
+    if lo > hi {
+        emitOp(mut code, .Br);
+        pushU32Leb(mut code, st.ctrlDepth - defDepth - 1);
+        return;
+    }
+    if lo == hi {
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, scrLocal);
+        emitI64Const(mut code, sortedVals[lo]);
+        emitOp(mut code, .I64Eq);
+        emitOp(mut code, .If); mut code.pushBack(WasmValType.Void.byte());
+        st.ctrlDepth += 1;
+        emitBlockStmts(ctx, m, mut st, mut code, sortedBlks[lo]);
+        emitOp(mut code, .Br); pushU32Leb(mut code, st.ctrlDepth - exitDepth - 1);
+        emitOp(mut code, .Else);
+        emitOp(mut code, .Br); pushU32Leb(mut code, st.ctrlDepth - defDepth - 1);
+        st.ctrlDepth -= 1;
+        emitOp(mut code, .End);
+        return;
+    }
+    mid := lo + (hi - lo) / 2;
+    emitOp(mut code, .LocalGet); pushU32Leb(mut code, scrLocal);
+    emitI64Const(mut code, sortedVals[mid]);
+    emitOp(mut code, .I64LeS);
+    emitOp(mut code, .If); mut code.pushBack(WasmValType.Void.byte());
+    st.ctrlDepth += 1;
+    emitWasmSwitchSparseRec(ctx, m, mut st, mut code, scrLocal, sortedVals, sortedBlks, lo, mid, exitDepth, defDepth);
+    emitOp(mut code, .Else);
+    emitWasmSwitchSparseRec(ctx, m, mut st, mut code, scrLocal, sortedVals, sortedBlks, mid + 1, hi, exitDepth, defDepth);
+    st.ctrlDepth -= 1;
+    emitOp(mut code, .End);
+};
+
+/** Emits WASM `.Switch` via dense `br_table` (`0x0E`) or sparse binary search, maintaining exact `st.ctrlDepth`. */
+emitWasmSwitchStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt): Unit {
+    condTy := if s.condId >= 0 and s.condId < m.exprs.length { m.exprs[s.condId].typeId } else { 2 };
+    condVts := valTypesForLmirType(m, condTy);
+    if s.caseCount <= 0 {
+        if s.condId >= 0 {
+            emitExpr(ctx, m, mut st, mut code, s.condId);
+            var di := 0;
+            loop di < condVts.length {
+                emitOp(mut code, .Drop);
+                di += 1;
+            }
+        }
+        if s.elseBlockId >= 0 { emitBlockStmts(ctx, m, mut st, mut code, s.elseBlockId); }
+        return;
+    }
+    scrLocal := st.slots[st.slotIdxByName["$__tmp_i64"]].baseLocalId;
+    emitExpr(ctx, m, mut st, mut code, s.condId);
+    if condVts.length > 0 and condVts[0] == .I32 {
+        isSigned32 := condTy >= 0 and condTy < m.types.length and m.types[condTy].kind == .SignedBits;
+        emitOp(mut code, if isSigned32 { .I64ExtendI32S } else { .I64ExtendI32U });
+    }
+    emitOp(mut code, .LocalSet); pushU32Leb(mut code, scrLocal);
+
+    var minVal := m.switchCases[s.caseStart].caseVal;
+    var maxVal := minVal;
+    mut armBlks: List<Int> = [];
+    mut armIdxByBlk: Map<Int, Int> = [];
+    mut blkByVal: Map<Int, Int> = [];
+    var sci := 0;
+    loop sci < s.caseCount {
+        sc := m.switchCases[s.caseStart + sci];
+        if sc.caseVal < minVal { minVal = sc.caseVal; }
+        if sc.caseVal > maxVal { maxVal = sc.caseVal; }
+        if not armIdxByBlk.has(sc.blockId) {
+            mut armIdxByBlk.set(sc.blockId, armBlks.length);
+            mut armBlks.pushBack(sc.blockId);
+        }
+        mut blkByVal.set(sc.caseVal, armIdxByBlk[sc.blockId]);
+        sci += 1;
+    }
+    k := armBlks.length;
+    isDense := minVal >= -1000000000 and maxVal <= 1000000000 and (maxVal - minVal) < 256 and (maxVal - minVal + 1) <= 4 * s.caseCount;
+    if isDense {
+        span := maxVal - minVal + 1;
+        /* Open $exit, $def, then K arm blocks ($arm_{k-1} .. $arm_0) */
+        var bi := 0;
+        loop bi < k + 2 {
+            emitOp(mut code, .Block); mut code.pushBack(WasmValType.Void.byte());
+            bi += 1;
+        }
+        st.ctrlDepth += k + 2;
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, scrLocal);
+        emitI64Const(mut code, minVal);
+        emitOp(mut code, .I64LtS);
+        emitOp(mut code, .BrIf); pushU32Leb(mut code, k);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, scrLocal);
+        emitI64Const(mut code, maxVal);
+        emitOp(mut code, .I64GtS);
+        emitOp(mut code, .BrIf); pushU32Leb(mut code, k);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, scrLocal);
+        if minVal =!= 0 {
+            emitI64Const(mut code, minVal);
+            emitOp(mut code, .I64Sub);
+        }
+        emitOp(mut code, .I32WrapI64);
+        emitOp(mut code, .BrTable);
+        pushU32Leb(mut code, span);
+        var ti := 0;
+        loop ti < span {
+            v := minVal + ti;
+            tgt := if blkByVal.has(v) { blkByVal[v] } else { k };
+            pushU32Leb(mut code, tgt);
+            ti += 1;
+        }
+        pushU32Leb(mut code, k); /* default target -> $def */
+        var ai := 0;
+        loop ai < k {
+            st.ctrlDepth -= 1;
+            emitOp(mut code, .End);
+            emitBlockStmts(ctx, m, mut st, mut code, armBlks[ai]);
+            emitOp(mut code, .Br); pushU32Leb(mut code, k - ai);
+            ai += 1;
+        }
+        st.ctrlDepth -= 1;
+        emitOp(mut code, .End); /* end $def */
+        if s.elseBlockId >= 0 {
+            emitBlockStmts(ctx, m, mut st, mut code, s.elseBlockId);
+        }
+        st.ctrlDepth -= 1;
+        emitOp(mut code, .End); /* end $exit */
+        return;
+    }
+    /* Sparse switch: sort cases ascending and emit binary search wrapped in $exit / $def */
+    mut sVals: List<Int> = [];
+    mut sBlks: List<Int> = [];
+    var si2 := 0;
+    loop si2 < s.caseCount {
+        sc := m.switchCases[s.caseStart + si2];
+        mut sVals.pushBack(sc.caseVal);
+        mut sBlks.pushBack(sc.blockId);
+        si2 += 1;
+    }
+    var a := 1;
+    loop a < sVals.length {
+        kv := sVals[a];
+        kb := sBlks[a];
+        var j := a - 1;
+        loop j >= 0 and sVals[j] > kv {
+            mut sVals.setAt(j + 1, sVals[j]);
+            mut sBlks.setAt(j + 1, sBlks[j]);
+            j -= 1;
+        }
+        mut sVals.setAt(j + 1, kv);
+        mut sBlks.setAt(j + 1, kb);
+        a += 1;
+    }
+    exitDepth := st.ctrlDepth;
+    emitOp(mut code, .Block); mut code.pushBack(WasmValType.Void.byte());
+    st.ctrlDepth += 1;
+    defDepth := st.ctrlDepth;
+    emitOp(mut code, .Block); mut code.pushBack(WasmValType.Void.byte());
+    st.ctrlDepth += 1;
+    emitWasmSwitchSparseRec(ctx, m, mut st, mut code, scrLocal, sVals, sBlks, 0, sVals.length - 1, exitDepth, defDepth);
+    st.ctrlDepth -= 1;
+    emitOp(mut code, .End);
+    if s.elseBlockId >= 0 {
+        emitBlockStmts(ctx, m, mut st, mut code, s.elseBlockId);
+    }
+    st.ctrlDepth -= 1;
+    emitOp(mut code, .End);
+};
+
 /** Emits statements inside an LMIR `LmirBlock`. */
 emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, blkId: Int): Unit {
     if blkId < 0 or blkId >= m.blocks.length { return; }
@@ -4623,6 +4824,9 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 }
                 st.ctrlDepth -= 1;
                 emitOp(mut code, .End); /* 0x0B end */
+            }
+            .Switch {
+                emitWasmSwitchStmt(ctx, m, mut st, mut code, s);
             }
             .Loop {
                 emitOp(mut code, .Block); /* outer block for `break` */

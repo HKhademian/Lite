@@ -121,6 +121,13 @@ scanBlockAddrTaken := fn(m: lmir.LmirModule, blockId: Int, localSet: mut Map<Str
         if s.elseBlockId >= 0 { scanBlockAddrTaken(m, s.elseBlockId, mut localSet, mut globalSet, depth + 1); }
         if s.bodyBlockId >= 0 { scanBlockAddrTaken(m, s.bodyBlockId, mut localSet, mut globalSet, depth + 1); }
         if s.cleanupBlockId >= 0 { scanBlockAddrTaken(m, s.cleanupBlockId, mut localSet, mut globalSet, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                scanBlockAddrTaken(m, m.switchCases[s.caseStart + sci].blockId, mut localSet, mut globalSet, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
     if blk.resultExprId >= 0 {
@@ -178,6 +185,13 @@ scanBlockWrittenParams := fn(m: lmir.LmirModule, blockId: Int, nonMutParams: Map
         if s.elseBlockId >= 0 { scanBlockWrittenParams(m, s.elseBlockId, nonMutParams, mut written, depth + 1); }
         if s.bodyBlockId >= 0 { scanBlockWrittenParams(m, s.bodyBlockId, nonMutParams, mut written, depth + 1); }
         if s.cleanupBlockId >= 0 { scanBlockWrittenParams(m, s.cleanupBlockId, nonMutParams, mut written, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                scanBlockWrittenParams(m, m.switchCases[s.caseStart + sci].blockId, nonMutParams, mut written, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -248,6 +262,13 @@ scanBlockSroaOvf := fn(m: lmir.LmirModule, blockId: Int, cands: Map<String, Bool
         if s.elseBlockId >= 0 { scanBlockSroaOvf(m, s.elseBlockId, cands, mut disq, depth + 1); }
         if s.bodyBlockId >= 0 { scanBlockSroaOvf(m, s.bodyBlockId, cands, mut disq, depth + 1); }
         if s.cleanupBlockId >= 0 { scanBlockSroaOvf(m, s.cleanupBlockId, cands, mut disq, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                scanBlockSroaOvf(m, m.switchCases[s.caseStart + sci].blockId, cands, mut disq, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
     if blk.resultExprId >= 0 {
@@ -393,6 +414,21 @@ scanFrameBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc
                     mut brWr: List<String> = [];
                     scanFrameBlockLive(m, s.thenBlockId, mut acc, mut touched, mut brWr, depth + 1);
                     undoFrameWritten(mut acc, brWr);
+                }
+                if s.elseBlockId >= 0 {
+                    mut brWr: List<String> = [];
+                    scanFrameBlockLive(m, s.elseBlockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoFrameWritten(mut acc, brWr);
+                }
+            }
+            .Switch {
+                if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
+                var sci := 0;
+                loop sci < s.caseCount {
+                    mut brWr: List<String> = [];
+                    scanFrameBlockLive(m, m.switchCases[s.caseStart + sci].blockId, mut acc, mut touched, mut brWr, depth + 1);
+                    undoFrameWritten(mut acc, brWr);
+                    sci += 1;
                 }
                 if s.elseBlockId >= 0 {
                     mut brWr: List<String> = [];
@@ -658,6 +694,13 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
         if s.elseBlockId >= 0 { planBlockTemps(m, s.elseBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
         if s.bodyBlockId >= 0 { planBlockTemps(m, s.bodyBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
         if s.cleanupBlockId >= 0 { planBlockTemps(m, s.cleanupBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                planBlockTemps(m, m.switchCases[s.caseStart + sci].blockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
     if blk.resultExprId >= 0 {

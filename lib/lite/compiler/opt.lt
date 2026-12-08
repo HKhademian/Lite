@@ -232,8 +232,16 @@ collectDirectCallsBlock := fn(m: lmir.LmirModule, bId: Int, out: mut Set<String>
         if st.exprId >= 0 { collectDirectCallsExpr(m, st.exprId, mut out, 0); }
         if st.targetId >= 0 { collectDirectCallsExpr(m, st.targetId, mut out, 0); }
         if st.condId >= 0 { collectDirectCallsExpr(m, st.condId, mut out, 0); }
+        if st.thenBlockId >= 0 { collectDirectCallsBlock(m, st.thenBlockId, mut out, depth + 1); }
         if st.bodyBlockId >= 0 { collectDirectCallsBlock(m, st.bodyBlockId, mut out, depth + 1); }
         if st.elseBlockId >= 0 { collectDirectCallsBlock(m, st.elseBlockId, mut out, depth + 1); }
+        if st.kind == .Switch {
+            var sci := 0;
+            loop sci < st.caseCount {
+                collectDirectCallsBlock(m, m.switchCases[st.caseStart + sci].blockId, mut out, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -1004,6 +1012,32 @@ inlineStmtsInBlock := fn(
             si += 1;
             continue;
         }
+        if st.kind == .Switch {
+            mut preCondS: List<lmir.LmirStmt> = [];
+            if st.condId >= 0 {
+                if hoistGetterCallsInExpr(mut m, callerFnName, getterFnIdx, st.condId, callerUwCln, mut preCondS, mut addedLocals, mut inlCounter, 0) {
+                    blkChanged = true;
+                }
+                if tryInlineTopMutCall(mut m, callerFnName, mutGetterFnIdx, st.condId, callerUwCln, mut preCondS, mut addedLocals, mut inlCounter) {
+                    blkChanged = true;
+                }
+            }
+            loop preCondS as ps { mut newStmts.pushBack(ps); }
+            mut seenSwB: Set<Int> = [];
+            var sci := 0;
+            loop sci < st.caseCount {
+                armB := m.switchCases[st.caseStart + sci].blockId;
+                if not seenSwB.has(armB) {
+                    mut seenSwB.add(armB);
+                    if inlineStmtsInBlock(mut m, callerFnName, voidFnIdx, getterFnIdx, mutGetterFnIdx, armB, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
+                }
+                sci += 1;
+            }
+            if st.elseBlockId >= 0 and inlineStmtsInBlock(mut m, callerFnName, voidFnIdx, getterFnIdx, mutGetterFnIdx, st.elseBlockId, mut addedLocals, mut inlCounter, depth + 1) { blkChanged = true; }
+            mut newStmts.pushBack(st);
+            si += 1;
+            continue;
+        }
         if st.kind == .Loop {
             var mut loopSt := st;
             if loopSt.condId >= 0 {
@@ -1364,6 +1398,56 @@ analyzeDefInitBlock := fn(
                     }
                 }
             }
+            .Switch {
+                var anyNonTerm := false;
+                var mut commonInit: Set<String> = [];
+                var firstNonTerm := true;
+                mut seenSwDef: Set<Int> = [];
+                var sci := 0;
+                loop sci < s.caseCount {
+                    armB := m.switchCases[s.caseStart + sci].blockId;
+                    if not seenSwDef.has(armB) {
+                        mut seenSwDef.add(armB);
+                        mut armInit := cloneStrSet(knownInit);
+                        armTerm := analyzeDefInitBlock(m, armB, uninitLocals, mut armInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                        if not armTerm {
+                            anyNonTerm = true;
+                            if firstNonTerm {
+                                commonInit = armInit;
+                                firstNonTerm = false;
+                            } else {
+                                mut nextCommon: Set<String> = [];
+                                loop commonInit as k {
+                                    if armInit.has(k) { mut nextCommon.add(k); }
+                                }
+                                commonInit = nextCommon;
+                            }
+                        }
+                    }
+                    sci += 1;
+                }
+                if s.elseBlockId >= 0 {
+                    mut defInit := cloneStrSet(knownInit);
+                    defTerm := analyzeDefInitBlock(m, s.elseBlockId, uninitLocals, mut defInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                    if not defTerm {
+                        anyNonTerm = true;
+                        if firstNonTerm {
+                            commonInit = defInit;
+                            firstNonTerm = false;
+                        } else {
+                            mut nextCommon: Set<String> = [];
+                            loop commonInit as k {
+                                if defInit.has(k) { mut nextCommon.add(k); }
+                            }
+                            commonInit = nextCommon;
+                        }
+                    }
+                    if not anyNonTerm { terminated = true; }
+                    else {
+                        loop commonInit as k { mut knownInit.add(k); }
+                    }
+                }
+            }
             .Loop {
                 if s.bodyBlockId >= 0 {
                     mut bodyInit := cloneStrSet(knownInit);
@@ -1419,6 +1503,13 @@ elideSyntheticZeroInitDecls := fn(m: mut lmir.LmirModule, blkId: Int, elidedLoca
         if s.elseBlockId >= 0 { elideSyntheticZeroInitDecls(mut m, s.elseBlockId, elidedLocals, depth + 1); }
         if s.bodyBlockId >= 0 { elideSyntheticZeroInitDecls(mut m, s.bodyBlockId, elidedLocals, depth + 1); }
         if s.cleanupBlockId >= 0 { elideSyntheticZeroInitDecls(mut m, s.cleanupBlockId, elidedLocals, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                elideSyntheticZeroInitDecls(mut m, m.switchCases[s.caseStart + sci].blockId, elidedLocals, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -1449,6 +1540,13 @@ scanAliveGuardsBlock := fn(
         if s.elseBlockId >= 0 { scanAliveGuardsBlock(m, s.elseBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
         if s.bodyBlockId >= 0 { scanAliveGuardsBlock(m, s.bodyBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
         if s.cleanupBlockId >= 0 { scanAliveGuardsBlock(m, s.cleanupBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                scanAliveGuardsBlock(m, m.switchCases[s.caseStart + sci].blockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -1497,6 +1595,18 @@ rewriteStaticAliveGuardsBlock := fn(
         if s.elseBlockId >= 0 { rewriteStaticAliveGuardsBlock(mut m, s.elseBlockId, alwaysTrue, alwaysFalse, depth + 1); }
         if s.bodyBlockId >= 0 { rewriteStaticAliveGuardsBlock(mut m, s.bodyBlockId, alwaysTrue, alwaysFalse, depth + 1); }
         if s.cleanupBlockId >= 0 { rewriteStaticAliveGuardsBlock(mut m, s.cleanupBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwAg: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwAg.has(armB) {
+                    mut seenSwAg.add(armB);
+                    rewriteStaticAliveGuardsBlock(mut m, armB, alwaysTrue, alwaysFalse, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -1610,6 +1720,14 @@ stmtMentionsLocal := fn(m: lmir.LmirModule, s: lmir.LmirStmt, localName: String,
     if s.targetId >= 0 and exprMentionsLocal(m, s.targetId, localName, 0) { return true; }
     if s.exprId >= 0 and exprMentionsLocal(m, s.exprId, localName, 0) { return true; }
     if s.condId >= 0 and exprMentionsLocal(m, s.condId, localName, 0) { return true; }
+    if s.kind == .Switch {
+        var sci := 0;
+        loop sci < s.caseCount {
+            if blockMentionsLocal(m, m.switchCases[s.caseStart + sci].blockId, localName, depth + 1) { return true; }
+            sci += 1;
+        }
+        if s.elseBlockId >= 0 and blockMentionsLocal(m, s.elseBlockId, localName, depth + 1) { return true; }
+    }
     false
 };
 
@@ -1704,6 +1822,14 @@ blockMayPanic := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
                 if s.thenBlockId >= 0 and blockMayPanic(m, s.thenBlockId, depth + 1) { return true; }
                 if s.elseBlockId >= 0 and blockMayPanic(m, s.elseBlockId, depth + 1) { return true; }
             }
+            .Switch {
+                var sci := 0;
+                loop sci < s.caseCount {
+                    if blockMayPanic(m, m.switchCases[s.caseStart + sci].blockId, depth + 1) { return true; }
+                    sci += 1;
+                }
+                if s.elseBlockId >= 0 and blockMayPanic(m, s.elseBlockId, depth + 1) { return true; }
+            }
             .Loop or .Block {
                 if s.bodyBlockId >= 0 and blockMayPanic(m, s.bodyBlockId, depth + 1) { return true; }
             }
@@ -1750,6 +1876,13 @@ blockMaySuspend := fn(m: lmir.LmirModule, blockId: Int, depth: Int): Bool {
         if s.thenBlockId >= 0 and blockMaySuspend(m, s.thenBlockId, depth + 1) { return true; }
         if s.elseBlockId >= 0 and blockMaySuspend(m, s.elseBlockId, depth + 1) { return true; }
         if s.bodyBlockId >= 0 and blockMaySuspend(m, s.bodyBlockId, depth + 1) { return true; }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                if blockMaySuspend(m, m.switchCases[s.caseStart + sci].blockId, depth + 1) { return true; }
+                sci += 1;
+            }
+        }
         si += 1;
     }
     false
@@ -1765,6 +1898,13 @@ blockContainsContinue := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
         if s.thenBlockId >= 0 and blockContainsContinue(m, s.thenBlockId, depth + 1) { return true; }
         if s.elseBlockId >= 0 and blockContainsContinue(m, s.elseBlockId, depth + 1) { return true; }
         if s.bodyBlockId >= 0 and s.kind =!= .Loop and blockContainsContinue(m, s.bodyBlockId, depth + 1) { return true; }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                if blockContainsContinue(m, m.switchCases[s.caseStart + sci].blockId, depth + 1) { return true; }
+                sci += 1;
+            }
+        }
         si += 1;
     }
     false
@@ -1955,6 +2095,18 @@ blockEffectRank := fn(m: lmir.LmirModule, blkId: Int, mutParamNames: Set<String>
                     if r > best { best = r; }
                 }
             }
+            .Switch {
+                var sci := 0;
+                loop sci < s.caseCount {
+                    r := blockEffectRank(m, m.switchCases[s.caseStart + sci].blockId, mutParamNames, allLocalNames, depth + 1);
+                    if r > best { best = r; }
+                    sci += 1;
+                }
+                if s.elseBlockId >= 0 {
+                    r := blockEffectRank(m, s.elseBlockId, mutParamNames, allLocalNames, depth + 1);
+                    if r > best { best = r; }
+                }
+            }
             .Loop or .Block {
                 if s.bodyBlockId >= 0 {
                     r := blockEffectRank(m, s.bodyBlockId, mutParamNames, allLocalNames, depth + 1);
@@ -2070,6 +2222,18 @@ collectSingleDefsBlock := fn(
         if s.elseBlockId >= 0 { collectSingleDefsBlock(m, s.elseBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
         if s.bodyBlockId >= 0 { collectSingleDefsBlock(m, s.bodyBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
         if s.cleanupBlockId >= 0 { collectSingleDefsBlock(m, s.cleanupBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwSd: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwSd.has(armB) {
+                    mut seenSwSd.add(armB);
+                    collectSingleDefsBlock(m, armB, isParam, mut writeCount, mut singleDefExpr, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -2279,6 +2443,18 @@ devirtBlockInFn := fn(
         if s.elseBlockId >= 0 { devirtBlockInFn(mut m, writeCount, singleDefExpr, s.elseBlockId, depth + 1); }
         if s.bodyBlockId >= 0 { devirtBlockInFn(mut m, writeCount, singleDefExpr, s.bodyBlockId, depth + 1); }
         if s.cleanupBlockId >= 0 { devirtBlockInFn(mut m, writeCount, singleDefExpr, s.cleanupBlockId, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwDv: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwDv.has(armB) {
+                    mut seenSwDv.add(armB);
+                    devirtBlockInFn(mut m, writeCount, singleDefExpr, armB, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -2469,6 +2645,18 @@ collectOvfFoldBlock := fn(
         if s.elseBlockId >= 0 { collectOvfFoldBlock(m, s.elseBlockId, mut ovfValByLocal, mut ovfFlagByLocal, mut ovfDeclStmtIdx, mut disq, depth + 1); }
         if s.bodyBlockId >= 0 { collectOvfFoldBlock(m, s.bodyBlockId, mut ovfValByLocal, mut ovfFlagByLocal, mut ovfDeclStmtIdx, mut disq, depth + 1); }
         if s.cleanupBlockId >= 0 { collectOvfFoldBlock(m, s.cleanupBlockId, mut ovfValByLocal, mut ovfFlagByLocal, mut ovfDeclStmtIdx, mut disq, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwOf: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwOf.has(armB) {
+                    mut seenSwOf.add(armB);
+                    collectOvfFoldBlock(m, armB, mut ovfValByLocal, mut ovfFlagByLocal, mut ovfDeclStmtIdx, mut disq, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -2539,6 +2727,18 @@ rewriteOvfFieldGetBlock := fn(
         if s.elseBlockId >= 0 { rewriteOvfFieldGetBlock(mut m, s.elseBlockId, ovfValByLocal, ovfFlagByLocal, disq, mut nonFoldedRead, depth + 1); }
         if s.bodyBlockId >= 0 { rewriteOvfFieldGetBlock(mut m, s.bodyBlockId, ovfValByLocal, ovfFlagByLocal, disq, mut nonFoldedRead, depth + 1); }
         if s.cleanupBlockId >= 0 { rewriteOvfFieldGetBlock(mut m, s.cleanupBlockId, ovfValByLocal, ovfFlagByLocal, disq, mut nonFoldedRead, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwRo: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwRo.has(armB) {
+                    mut seenSwRo.add(armB);
+                    rewriteOvfFieldGetBlock(mut m, armB, ovfValByLocal, ovfFlagByLocal, disq, mut nonFoldedRead, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -2583,6 +2783,18 @@ collectConstIntLocalsBlock := fn(m: lmir.LmirModule, blkId: Int, vals: mut Map<S
         if s.elseBlockId >= 0 { collectConstIntLocalsBlock(m, s.elseBlockId, mut vals, mut tys, mut disq, depth + 1); }
         if s.bodyBlockId >= 0 { collectConstIntLocalsBlock(m, s.bodyBlockId, mut vals, mut tys, mut disq, depth + 1); }
         if s.cleanupBlockId >= 0 { collectConstIntLocalsBlock(m, s.cleanupBlockId, mut vals, mut tys, mut disq, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwCi: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwCi.has(armB) {
+                    mut seenSwCi.add(armB);
+                    collectConstIntLocalsBlock(m, armB, mut vals, mut tys, mut disq, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -2622,6 +2834,18 @@ replaceConstIntLocalBlock := fn(m: mut lmir.LmirModule, blkId: Int, vals: Map<St
         if s.elseBlockId >= 0 { replaceConstIntLocalBlock(mut m, s.elseBlockId, vals, tys, disq, depth + 1); }
         if s.bodyBlockId >= 0 { replaceConstIntLocalBlock(mut m, s.bodyBlockId, vals, tys, disq, depth + 1); }
         if s.cleanupBlockId >= 0 { replaceConstIntLocalBlock(mut m, s.cleanupBlockId, vals, tys, disq, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwRc: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwRc.has(armB) {
+                    mut seenSwRc.add(armB);
+                    replaceConstIntLocalBlock(mut m, armB, vals, tys, disq, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -2980,10 +3204,50 @@ foldConstBranchesBlock := fn(m: mut lmir.LmirModule, blkId: Int, depth: Int): Un
             si += 1;
             continue;
         }
+        if s.kind == .Switch and s.condId >= 0 and s.condId < m.exprs.length {
+            ce := m.exprs[s.condId];
+            if ce.kind == .IntConst or ce.kind == .EnumInit or ce.kind == .BoolConst {
+                cv := if ce.kind == .BoolConst { if ce.boolVal { 1 } else { 0 } } else { ce.intVal };
+                var targetBlk := s.elseBlockId;
+                var sci := 0;
+                loop sci < s.caseCount {
+                    sc := m.switchCases[s.caseStart + sci];
+                    if sc.caseVal == cv {
+                        targetBlk = sc.blockId;
+                        break;
+                    }
+                    sci += 1;
+                }
+                if targetBlk >= 0 {
+                    mut bs := lmir.makeStmt(.Block);
+                    bs.bodyBlockId = targetBlk;
+                    mut m.stmts.setAt(idx, bs);
+                    m.optStats.dceRemoved += 1;
+                    foldConstBranchesBlock(mut m, targetBlk, depth + 1);
+                } else {
+                    mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
+                    m.optStats.dceRemoved += 1;
+                }
+                si += 1;
+                continue;
+            }
+        }
         if s.thenBlockId >= 0 { foldConstBranchesBlock(mut m, s.thenBlockId, depth + 1); }
         if s.elseBlockId >= 0 { foldConstBranchesBlock(mut m, s.elseBlockId, depth + 1); }
         if s.bodyBlockId >= 0 { foldConstBranchesBlock(mut m, s.bodyBlockId, depth + 1); }
         if s.cleanupBlockId >= 0 { foldConstBranchesBlock(mut m, s.cleanupBlockId, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwFb: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwFb.has(armB) {
+                    mut seenSwFb.add(armB);
+                    foldConstBranchesBlock(mut m, armB, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         if s.kind == .Block and blockIsAllNop(m, s.bodyBlockId) {
             mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
         }
@@ -3031,6 +3295,13 @@ collectAllReadsBlock := fn(m: lmir.LmirModule, blkId: Int, readSet: mut Set<Stri
         if s.elseBlockId >= 0 { collectAllReadsBlock(m, s.elseBlockId, mut readSet, depth + 1); }
         if s.bodyBlockId >= 0 { collectAllReadsBlock(m, s.bodyBlockId, mut readSet, depth + 1); }
         if s.cleanupBlockId >= 0 { collectAllReadsBlock(m, s.cleanupBlockId, mut readSet, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                collectAllReadsBlock(m, m.switchCases[s.caseStart + sci].blockId, mut readSet, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -3079,6 +3350,18 @@ removeDeadDynTempsBlock := fn(m: mut lmir.LmirModule, blkId: Int, readSet: Set<S
         if s.elseBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.elseBlockId, readSet, depth + 1); }
         if s.bodyBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.bodyBlockId, readSet, depth + 1); }
         if s.cleanupBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.cleanupBlockId, readSet, depth + 1); }
+        if s.kind == .Switch {
+            mut seenSwRd: Set<Int> = [];
+            var sci := 0;
+            loop sci < s.caseCount {
+                armB := m.switchCases[s.caseStart + sci].blockId;
+                if not seenSwRd.has(armB) {
+                    mut seenSwRd.add(armB);
+                    removed += removeDeadDynTempsBlock(mut m, armB, readSet, depth + 1);
+                }
+                sci += 1;
+            }
+        }
         si += 1;
     }
     removed
@@ -3218,6 +3501,17 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
                     mut visitedBlks.add(s.cleanupBlockId);
                     mut blkWork.pushBack(s.cleanupBlockId);
                 }
+                if s.kind == .Switch {
+                    var sci := 0;
+                    loop sci < s.caseCount {
+                        armB := m.switchCases[s.caseStart + sci].blockId;
+                        if armB >= 0 and not visitedBlks.has(armB) {
+                            mut visitedBlks.add(armB);
+                            mut blkWork.pushBack(armB);
+                        }
+                        sci += 1;
+                    }
+                }
                 si += 1;
             }
             if blk.resultExprId >= 0 { mut exprWork.pushBack(blk.resultExprId); }
@@ -3336,6 +3630,14 @@ blockMayExitEarly := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
             if blockMayExitEarly(m, s.thenBlockId, depth + 1) { return true; }
             if s.elseBlockId >= 0 and blockMayExitEarly(m, s.elseBlockId, depth + 1) { return true; }
         }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                if blockMayExitEarly(m, m.switchCases[s.caseStart + sci].blockId, depth + 1) { return true; }
+                sci += 1;
+            }
+            if s.elseBlockId >= 0 and blockMayExitEarly(m, s.elseBlockId, depth + 1) { return true; }
+        }
         si += 1;
     }
     false
@@ -3389,6 +3691,13 @@ collectConstGlobalDisqualifiersBlock := fn(
         if s.elseBlockId >= 0 { collectConstGlobalDisqualifiersBlock(m, s.elseBlockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, depth + 1); }
         if s.bodyBlockId >= 0 { collectConstGlobalDisqualifiersBlock(m, s.bodyBlockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, depth + 1); }
         if s.cleanupBlockId >= 0 { collectConstGlobalDisqualifiersBlock(m, s.cleanupBlockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                collectConstGlobalDisqualifiersBlock(m, m.switchCases[s.caseStart + sci].blockId, fnLocals, constInitByName, initStmtIdxByName, mut disqualified, depth + 1);
+                sci += 1;
+            }
+        }
         si += 1;
     }
 };
@@ -3602,7 +3911,7 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
                         }
                         break;
                     }
-                    if sj.kind == .Return or sj.kind == .Break or sj.kind == .Continue or sj.kind == .PanicTrap or sj.kind == .UnwindCheck or sj.kind == .Loop or sj.kind == .RecoverBlock {
+                    if sj.kind == .Return or sj.kind == .Break or sj.kind == .Continue or sj.kind == .PanicTrap or sj.kind == .UnwindCheck or sj.kind == .Loop or sj.kind == .RecoverBlock or sj.kind == .Switch {
                         break;
                     }
                     if stmtMentionsLocal(m, sj, copyTarget, 0) {
@@ -3687,6 +3996,13 @@ blockMayPanicOpt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
         if s.elseBlockId >= 0 and blockMayPanicOpt(m, s.elseBlockId, depth + 1) { return true; }
         if s.bodyBlockId >= 0 and blockMayPanicOpt(m, s.bodyBlockId, depth + 1) { return true; }
         if s.cleanupBlockId >= 0 and blockMayPanicOpt(m, s.cleanupBlockId, depth + 1) { return true; }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                if blockMayPanicOpt(m, m.switchCases[s.caseStart + sci].blockId, depth + 1) { return true; }
+                sci += 1;
+            }
+        }
         si += 1;
     }
     false

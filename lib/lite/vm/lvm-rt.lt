@@ -1430,6 +1430,17 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             truthy := if cond.kind == .Bool { cond.boolVal } else { cond.intVal =!= 0 };
             if not truthy { vm.pc = op.intArg; } else { vm.pc += 1; }
         }
+        .JumpTable {
+            sv := popStack(mut vm);
+            v := if sv.kind == .Bool { if sv.boolVal { 1 } else { 0 } } else { sv.intVal };
+            minV := op.intArg;
+            span := op.intArg2;
+            if span > 0 and v >= minV and v <= minV + span - 1 {
+                vm.pc = vm.pc + 1 + (v - minV);
+            } else {
+                vm.pc = vm.pc + 1 + span;
+            }
+        }
         .JumpIfPanic {
             if vm.panicking { vm.pc = op.intArg; } else { vm.pc += 1; }
         }

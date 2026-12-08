@@ -644,6 +644,17 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
                     mut visitedBlks.add(s.cleanupBlockId);
                     mut blkWork.pushBack(s.cleanupBlockId);
                 }
+                if s.kind == .Switch {
+                    var sci := 0;
+                    loop sci < s.caseCount {
+                        armB := m.switchCases[s.caseStart + sci].blockId;
+                        if armB >= 0 and not visitedBlks.has(armB) {
+                            mut visitedBlks.add(armB);
+                            mut blkWork.pushBack(armB);
+                        }
+                        sci += 1;
+                    }
+                }
                 si += 1;
             }
             if blk.resultExprId >= 0 { mut exprWork.pushBack(blk.resultExprId); }
@@ -1575,6 +1586,14 @@ cBlockHasUnwindOrPanic := fn(m: lmir.LmirModule, blkId: Int): Bool {
                 if s.thenBlockId >= 0 and cBlockHasUnwindOrPanic(m, s.thenBlockId) { return true; }
                 if s.elseBlockId >= 0 and cBlockHasUnwindOrPanic(m, s.elseBlockId) { return true; }
             }
+            .Switch {
+                var sci := 0;
+                loop sci < s.caseCount {
+                    if cBlockHasUnwindOrPanic(m, m.switchCases[s.caseStart + sci].blockId) { return true; }
+                    sci += 1;
+                }
+                if s.elseBlockId >= 0 and cBlockHasUnwindOrPanic(m, s.elseBlockId) { return true; }
+            }
             .RecoverBlock {
                 if s.elseBlockId >= 0 and cBlockHasUnwindOrPanic(m, s.elseBlockId) { return true; }
             }
@@ -1684,14 +1703,67 @@ scanBlockLocalRefs := fn(m: lmir.LmirModule, fnIdx: Int, blkId: Int, readLocs: m
             if s.thenBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, s.thenBlockId, mut readLocs, mut writtenLocs, depth + 1); }
             if s.elseBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, s.elseBlockId, mut readLocs, mut writtenLocs, depth + 1); }
             if s.cleanupBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, s.cleanupBlockId, mut readLocs, mut writtenLocs, depth + 1); }
+            if s.kind == .Switch {
+                mut seenSwRef: Set<Int> = [];
+                var sci := 0;
+                loop sci < s.caseCount {
+                    armB := m.switchCases[s.caseStart + sci].blockId;
+                    if not seenSwRef.has(armB) {
+                        mut seenSwRef.add(armB);
+                        scanBlockLocalRefs(m, fnIdx, armB, mut readLocs, mut writtenLocs, depth + 1);
+                    }
+                    sci += 1;
+                }
+            }
         }
         i += 1;
     }
 };
 
+cBlockHasSwitchUnlabeledBreak := fn(m: lmir.LmirModule, blkId: Int, inSwitch: Bool, depth: Int): Bool {
+    if depth > 64 or blkId < 0 or blkId >= m.blocks.length { return false; }
+    blk := m.blocks[blkId];
+    var i := 0;
+    loop i < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + i];
+        match s.kind {
+            .Break {
+                if inSwitch and s.label == "" { return true; }
+            }
+            .Block or .RecoverBlock {
+                if s.bodyBlockId >= 0 and cBlockHasSwitchUnlabeledBreak(m, s.bodyBlockId, inSwitch, depth + 1) { return true; }
+                if s.elseBlockId >= 0 and cBlockHasSwitchUnlabeledBreak(m, s.elseBlockId, inSwitch, depth + 1) { return true; }
+            }
+            .If {
+                if s.thenBlockId >= 0 and cBlockHasSwitchUnlabeledBreak(m, s.thenBlockId, inSwitch, depth + 1) { return true; }
+                if s.elseBlockId >= 0 and cBlockHasSwitchUnlabeledBreak(m, s.elseBlockId, inSwitch, depth + 1) { return true; }
+            }
+            .Switch {
+                var sci := 0;
+                loop sci < s.caseCount {
+                    if cBlockHasSwitchUnlabeledBreak(m, m.switchCases[s.caseStart + sci].blockId, true, depth + 1) { return true; }
+                    sci += 1;
+                }
+                if s.elseBlockId >= 0 and cBlockHasSwitchUnlabeledBreak(m, s.elseBlockId, true, depth + 1) { return true; }
+            }
+            _ { }
+        }
+        i += 1;
+    }
+    false
+};
+
+cSwitchCaseLit := fn(v: Int): String {
+    if v == -9223372036854775807 - 1 { return "(-9223372036854775807LL - 1LL)"; }
+    if v < 0 { return "(" + v.toText() + "LL)"; }
+    v.toText() + "LL"
+};
+
 CTmpCounter := record {
     next: Int;
     hasFnExitGoto: Bool;
+    inSwitchDepth: Int;
+    loopBreakLbl: String;
     uwLabelByKey: Map<String, String>;
     uwPadOrder: List<String>;
     uwPadCode: Map<String, String>;
@@ -1704,6 +1776,8 @@ C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.
     mut tmpId := CTmpCounter {
         next = 0,
         hasFnExitGoto = false,
+        inSwitchDepth = 0,
+        loopBreakLbl = "",
         uwLabelByKey = emptyUwMap,
         uwPadOrder = emptyUwOrder,
         uwPadCode = emptyUwCode
@@ -1796,7 +1870,7 @@ C11Emitter.emitUnwindCheckStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mu
         mut subEmptyO: List<String> = [];
         mut subEmptyC: Map<String, String> = [];
         mut subTmp := CTmpCounter {
-            next = 0, hasFnExitGoto = false,
+            next = 0, hasFnExitGoto = false, inSwitchDepth = 0, loopBreakLbl = "",
             uwLabelByKey = subEmptyM, uwPadOrder = subEmptyO, uwPadCode = subEmptyC
         };
         em.emitStmtRec(fnIdx, retTypeId, mut sb, uBlk.stmtStart + uj, "  ", -1, mut subTmp);
@@ -1935,6 +2009,71 @@ C11Emitter.emitIfStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Text
     mut b.append(indent); mut b.append("}\n");
 };
 
+/** Emits C11 native `switch` statement, grouping cases that target the same arm block. */
+C11Emitter.emitSwitchStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, s: lmir.LmirStmt, indent: String, recoverLabel: Int, tmpId: mut CTmpCounter): Unit {
+    m := em.m;
+    caseInd := cNextIndent(indent);
+    bodyInd := cNextIndent(caseInd);
+    mut preB: tb.TextBuilder;
+    mut postB: tb.TextBuilder;
+    mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
+    condS := em.emitExprWithCtx(fnIdx, s.condId, false, false, true, mut stCtx);
+    preS := stCtx.pre.build();
+    postS := stCtx.post.build();
+    if preS =!= "" or postS =!= "" {
+        cNm := "lt_sw_" + stCtx.tmpCounter.toText();
+        stCtx.tmpCounter += 1;
+        tmpId.next = stCtx.tmpCounter;
+        mut b.append(preS);
+        mut b.append(indent); mut b.append("int64_t "); mut b.append(cNm); mut b.append(" = (int64_t)("); mut b.append(condS); mut b.append(");\n");
+        mut b.append(postS);
+        mut b.append(indent); mut b.append("switch ("); mut b.append(cNm); mut b.append(") {\n");
+    } else {
+        tmpId.next = stCtx.tmpCounter;
+        mut b.append(indent); mut b.append("switch ((int64_t)("); mut b.append(condS); mut b.append(")) {\n");
+    }
+    mut blkOrder: List<Int> = [];
+    mut valsByBlk: Map<Int, List<Int>> = [];
+    var sci := 0;
+    loop sci < s.caseCount {
+        sc := m.switchCases[s.caseStart + sci];
+        if not valsByBlk.has(sc.blockId) {
+            mut blkOrder.pushBack(sc.blockId);
+            mut emptyV: List<Int> = [];
+            mut valsByBlk.set(sc.blockId, emptyV);
+        }
+        mut vl := valsByBlk[sc.blockId];
+        mut vl.pushBack(sc.caseVal);
+        mut valsByBlk.set(sc.blockId, vl);
+        sci += 1;
+    }
+    tmpId.inSwitchDepth += 1;
+    loop blkOrder as armBlk {
+        vals := valsByBlk[armBlk];
+        var vi := 0;
+        loop vi < vals.length {
+            mut b.append(caseInd);
+            mut b.append("case ");
+            mut b.append(cSwitchCaseLit(vals[vi]));
+            mut b.append(":\n");
+            vi += 1;
+        }
+        if cBlockHasNonNopStmt(m, armBlk, 0) {
+            em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, armBlk, bodyInd, recoverLabel, mut tmpId);
+        }
+        mut b.append(bodyInd); mut b.append("break;\n");
+    }
+    if s.elseBlockId >= 0 and cBlockHasNonNopStmt(m, s.elseBlockId, 0) {
+        mut b.append(caseInd); mut b.append("default:\n");
+        em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.elseBlockId, bodyInd, recoverLabel, mut tmpId);
+        mut b.append(bodyInd); mut b.append("break;\n");
+    } else {
+        mut b.append(caseInd); mut b.append("default: break;\n");
+    }
+    tmpId.inSwitchDepth -= 1;
+    mut b.append(indent); mut b.append("}\n");
+};
+
 C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, stmtIdx: Int, indent: String, recoverLabel: Int, tmpId: mut CTmpCounter): Unit {
     m := em.m;
     s := m.stmts[stmtIdx];
@@ -2035,9 +2174,20 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
             }
         }
         .If { em.emitIfStmt(fnIdx, retTypeId, mut b, stmtIdx, indent, recoverLabel, mut tmpId); }
+        .Switch { em.emitSwitchStmt(fnIdx, retTypeId, mut b, s, indent, recoverLabel, mut tmpId); }
         .Loop {
             hasLbl := s.label =!= "";
             lblSfx := if hasLbl { sanitizeIdent(s.label) } else { "" };
+            needSwBrk := not hasLbl and cBlockHasSwitchUnlabeledBreak(m, s.bodyBlockId, false, 0);
+            prevSwDepth := tmpId.inSwitchDepth;
+            prevBrkLbl := tmpId.loopBreakLbl;
+            tmpId.inSwitchDepth = 0;
+            swBrkLbl := if needSwBrk {
+                l := "lt_lbrk_" + tmpId.next.toText();
+                tmpId.next += 1;
+                l
+            } else { "" };
+            tmpId.loopBreakLbl = if hasLbl { "lt_brk_" + lblSfx } else { swBrkLbl };
             innerInd := cNextIndent(indent);
             mut b.append(indent); mut b.append("for (;;) {\n");
             if hasLbl {
@@ -2067,10 +2217,14 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                 }
             }
             em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, innerInd, recoverLabel, mut tmpId);
+            tmpId.inSwitchDepth = prevSwDepth;
+            tmpId.loopBreakLbl = prevBrkLbl;
             mut b.append(indent); mut b.append("}\n");
             if hasLbl {
                 mut b.append(indent); mut b.append("if (0) { goto lt_cont_"); mut b.append(lblSfx); mut b.append("; goto lt_brk_"); mut b.append(lblSfx); mut b.append("; }\n");
                 mut b.append(indent); mut b.append("lt_brk_"); mut b.append(lblSfx); mut b.append(": ;\n");
+            } else if swBrkLbl =!= "" {
+                mut b.append(indent); mut b.append(swBrkLbl); mut b.append(": ;\n");
             }
         }
         .Break {
@@ -2078,6 +2232,10 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
             if s.label =!= "" {
                 mut b.append("goto lt_brk_");
                 mut b.append(sanitizeIdent(s.label));
+                mut b.append(";\n");
+            } else if tmpId.inSwitchDepth > 0 and tmpId.loopBreakLbl =!= "" {
+                mut b.append("goto ");
+                mut b.append(tmpId.loopBreakLbl);
                 mut b.append(";\n");
             }
             else { mut b.append("break;\n"); }
@@ -3241,6 +3399,24 @@ collectEnumNameLeaves := fn(m: lmir.LmirModule, blkId: Int, out: mut List<String
     }
     if s.kind == .If and s.thenBlockId >= 0 and s.elseBlockId >= 0 {
         return collectEnumNameLeaves(m, s.thenBlockId, mut out, depth + 1) and collectEnumNameLeaves(m, s.elseBlockId, mut out, depth + 1);
+    }
+    if s.kind == .Switch and s.caseCount > 0 {
+        mut byTag: Map<Int, String> = [];
+        var sci := 0;
+        loop sci < s.caseCount {
+            sc := m.switchCases[s.caseStart + sci];
+            mut leaf: List<String> = [];
+            if not collectEnumNameLeaves(m, sc.blockId, mut leaf, depth + 1) or leaf.length =!= 1 { return false; }
+            mut byTag.set(sc.caseVal, leaf[0]);
+            sci += 1;
+        }
+        var ti := 0;
+        loop ti < s.caseCount {
+            if not byTag.has(ti) { return false; }
+            mut out.pushBack(byTag[ti]);
+            ti += 1;
+        }
+        return true;
     }
     false
 };
