@@ -948,23 +948,17 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
         tn.fieldCount = fSpan.count;
         return ast.pushType(mut p.m, tn);
     }
-    if tok.isKw("fn") {
-        _fn := mut p.advance();
-        tpSpan := mut p.parseTypeParamList();
-        pSpan := if p.peek().isSym("(") { mut p.parseParamList(true) } else { emptySpan() };
-        _ctxSpan := mut p.parseFnContextClause();
-        var retId := -1;
-        if p.peek().isSym(":") {
-            _c := mut p.advance();
-            retId = mut p.parseTypeExpr();
+    if (tok.isName("async") or tok.isName("gen") or tok.isName("flow") or tok.isName("sync")) and p.peekAt(1).isKw("fn") {
+        if tok.isName("sync") {
+            mut p.failTok(tok, "plain 'fn' type is already synchronous; remove 'sync'");
+            _sk := mut p.advance();
+            return mut p.parseFnTypeNode(tokenId, "");
         }
-        mut tn := makeType(.Fn, tokenId);
-        tn.paramStart = pSpan.start;
-        tn.paramCount = pSpan.count;
-        tn.targetId = retId;
-        tn.childStart = tpSpan.start;
-        tn.childCount = tpSpan.count;
-        return ast.pushType(mut p.m, tn);
+        _pk := mut p.advance();
+        return mut p.parseFnTypeNode(tokenId, tok.text);
+    }
+    if tok.isKw("fn") {
+        return mut p.parseFnTypeNode(tokenId, "");
     }
     if tok.isKw("record") {
         _rk := mut p.advance();
@@ -1532,6 +1526,7 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                     fnLit.rhsId = blkId;
                     fnLit.childStart = fnTyNode.childStart;
                     fnLit.childCount = fnTyNode.childCount;
+                    fnLit.op = fnTyNode.name;
                     defId = ast.pushExpr(mut p.m, fnLit);
                 }
                 mut members.pushBack(ast.FieldNode {
@@ -1906,9 +1901,15 @@ Parser.isBraceEndedExpr := fn(p: Self, exprId: Int): Bool {
     if e.kind == ast.ExprKind.Block or e.kind == ast.ExprKind.If or e.kind == ast.ExprKind.Match or
         e.kind == ast.ExprKind.Loop or e.kind == ast.ExprKind.RecordLit or e.kind == ast.ExprKind.Comptime or
         e.kind == ast.ExprKind.PropertyExpr or e.kind == ast.ExprKind.MacroTag or
-        e.kind == ast.ExprKind.ModuleLit or e.kind == ast.ExprKind.ResumableBlock or (e.kind == ast.ExprKind.Try and e.op == "try_block") {
+        e.kind == ast.ExprKind.ModuleLit or (e.kind == ast.ExprKind.Try and e.op == "try_block") {
         if e.kind == ast.ExprKind.MacroTag and e.rhsId < 0 { return false; }
         return true;
+    }
+    if e.kind == ast.ExprKind.ResumableBlock {
+        return p.isBraceEndedExpr(e.rhsId);
+    }
+    if e.kind == ast.ExprKind.Await and e.op == "sync" {
+        return p.isBraceEndedExpr(e.lhsId);
     }
     if e.kind == ast.ExprKind.FnLit or e.kind == ast.ExprKind.Lambda {
         return e.rhsId >= 0;
@@ -2328,6 +2329,7 @@ Parser.parseExpr := fn(p: mut Self, minPrec: Int, allowBraceLit: Bool): Int {
                     mut awE := makeExpr(.Await, tokenId);
                     awE.lhsId = leftId;
                     awE.text = fTok.text;
+                    awE.op = "await";
                     awE.endTokenId = p.tokenId - 1;
                     leftId = ast.pushExpr(mut p.m, awE);
                     grouped = false;
@@ -2793,6 +2795,146 @@ Parser.parseComptimeOrModAtom := fn(p: mut Self, tok: lexer.Token, tokenId: Int,
     -1
 };
 
+/** Parses a callable function type `[async|gen|flow] fn [<T>] [(params)] [context(...)] [: Ret]`. */
+Parser.parseFnTypeNode := fn(p: mut Self, tokenId: Int, prefixOp: String): Int {
+    _fn := mut p.advance();
+    tpSpan := mut p.parseTypeParamList();
+    pSpan := if p.peek().isSym("(") { mut p.parseParamList(true) } else { emptySpan() };
+    _ctxSpan := mut p.parseFnContextClause();
+    var retId := -1;
+    if p.peek().isSym(":") {
+        _c := mut p.advance();
+        retId = mut p.parseTypeExpr();
+    }
+    mut tn := makeType(.Fn, tokenId);
+    tn.name = prefixOp;
+    tn.paramStart = pSpan.start;
+    tn.paramCount = pSpan.count;
+    tn.targetId = retId;
+    tn.childStart = tpSpan.start;
+    tn.childCount = tpSpan.count;
+    ast.pushType(mut p.m, tn)
+};
+
+/** True when contextual `async` / `sync` / `gen` / `flow` starts a resumable prefix expression rather than an identifier. */
+Parser.isResumablePrefixExprStart := fn(p: Self, tok: lexer.Token, allowBraceLit: Bool): Bool {
+    if not (tok.isName("async") or tok.isName("sync") or tok.isName("gen") or tok.isName("flow")) {
+        return false;
+    }
+    nxt := p.peekAt(1);
+    if nxt.kind == lexer.TokenKind.EOF { return false; }
+    if nxt.isSym(":=") or nxt.isSym("=") or nxt.isSym(":") or nxt.isSym(",") or
+        nxt.isSym(")") or nxt.isSym("]") or nxt.isSym("}") or nxt.isSym(";") or
+        nxt.isSym(".") or nxt.isSym("!") or nxt.isSym("?") {
+        return false;
+    }
+    if compoundAssignOp(nxt) =!= "" or binaryPrec(nxt) > 0 { return false; }
+    if nxt.isKw("else") or nxt.isKw("then") or nxt.isKw("finally") or nxt.isKw("as") { return false; }
+    if not allowBraceLit and nxt.isSym("{") { return false; }
+    true
+};
+
+/** Parses `[caps](params) [: Ret] [#attrs] { body }` with optional `prefixOp` (`async`/`gen`/`flow`). */
+Parser.parseCapturedLambdaExpr := fn(p: mut Self, tokenId: Int, prefixOp: String): Int {
+    capSpan := mut p.parseCaptureList();
+    pSpan := mut p.parseParamList(false);
+    _ctxSpan := mut p.parseFnContextClause();
+    var retId := -1;
+    if p.peek().isSym(":") {
+        _c := mut p.advance();
+        retId = mut p.parseTypeExpr();
+    }
+    _attrs := mut p.parseAttrs();
+    bodyId := mut p.parseBlockExpr();
+    mut ce := makeExpr(.Lambda, tokenId);
+    ce.op = prefixOp;
+    ce.paramStart = pSpan.start;
+    ce.paramCount = pSpan.count;
+    ce.typeId = retId;
+    ce.rhsId = bodyId;
+    ce.capStart = capSpan.start;
+    ce.capCount = capSpan.count;
+    ce.hasExplicitCaps = true;
+    ce.endTokenId = p.tokenId - 1;
+    ast.pushExpr(mut p.m, ce)
+};
+
+/** Parses contextual `async` / `sync` / `gen` / `flow` prefix expressions (`fn`, lambda, `sync <expr>`, or `ResumableBlock`). */
+Parser.parseResumablePrefixAtom := fn(p: mut Self, tok: lexer.Token, tokenId: Int, allowBraceLit: Bool): Int {
+    nxt := p.peekAt(1);
+    if nxt.isKw("fn") {
+        if tok.isName("sync") {
+            mut p.failTok(tok, "plain 'fn' is already synchronous; remove 'sync'");
+            _sk := mut p.advance();
+            return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+        }
+        _pk := mut p.advance();
+        fnId := mut p.parseFnExpr();
+        mut fnNode := p.m.exprs[fnId];
+        fnNode.op = tok.text;
+        fnNode.tokenId = tokenId;
+        mut p.m.exprs.setAt(fnId, fnNode);
+        return fnId;
+    }
+    if allowBraceLit and nxt.isSym("(") and p.looksLikeLambda(tokenId + 1) {
+        if tok.isName("sync") {
+            mut p.failTok(tok, "plain lambdas are already synchronous; remove 'sync'");
+            _sk := mut p.advance();
+            return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+        }
+        _pk := mut p.advance();
+        lamId := mut p.parseParenOrLambdaExpr(p.tokenId, true);
+        mut lamNode := p.m.exprs[lamId];
+        lamNode.op = tok.text;
+        lamNode.tokenId = tokenId;
+        mut p.m.exprs.setAt(lamId, lamNode);
+        return lamId;
+    }
+    if allowBraceLit and nxt.isSym("[") and nxt.matchTokenId >= 0 and
+        nxt.matchTokenId + 1 < p.m.tokens.length and
+        p.m.tokens[nxt.matchTokenId + 1].isSym("(") and p.looksLikeLambda(nxt.matchTokenId + 1) {
+        if tok.isName("sync") {
+            mut p.failTok(tok, "plain lambdas are already synchronous; remove 'sync'");
+            _sk := mut p.advance();
+            return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+        }
+        _pk := mut p.advance();
+        return mut p.parseCapturedLambdaExpr(tokenId, tok.text);
+    }
+    if tok.isName("sync") {
+        _sk := mut p.advance();
+        opndId := mut p.parseExpr(31, allowBraceLit);
+        wasBareBlock := opndId >= 0 and opndId < p.m.exprs.length and
+            p.m.exprs[opndId].kind == ast.ExprKind.Block and not p.m.exprs[opndId].flag;
+        if not wasBareBlock and p.peek().isKw("else") {
+            mut p.failTok(p.peek(), "ambiguous 'else' after 'sync <expr>'; write '(sync <expr>) else { ... }' or 'sync (<expr> else { ... })'");
+            return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+        }
+        mut awE := makeExpr(.Await, tokenId);
+        awE.lhsId = opndId;
+        awE.text = "sync";
+        awE.op = "sync";
+        awE.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, awE);
+    }
+    _rkKw := mut p.advance();
+    var rbId := -1;
+    if p.peek().isSym("{") and not p.looksLikeObjectLit(p.tokenId) {
+        rbId = mut p.parseBlockExpr();
+    } else {
+        rbId = mut p.parseExpr(2, allowBraceLit);
+        if p.peek().isKw("else") {
+            mut p.failTok(p.peek(), "ambiguous 'else' after '" + tok.text + " <expr>'; group explicitly as '(" + tok.text + " <expr>) else { ... }' or '" + tok.text + " (<expr> else { ... })'");
+            return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+        }
+    }
+    mut rbE := makeExpr(.ResumableBlock, tokenId);
+    rbE.op = tok.text;
+    rbE.rhsId = rbId;
+    rbE.endTokenId = p.tokenId - 1;
+    ast.pushExpr(mut p.m, rbE)
+};
+
 Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
     if p.hasError { return ast.pushExpr(mut p.m, makeExpr(.Error, p.tokenId)); }
     tokenId := p.tokenId;
@@ -2901,14 +3043,14 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
         yE.endTokenId = p.tokenId - 1;
         return ast.pushExpr(mut p.m, yE);
     }
-    if (tok.isName("gen") or tok.isName("task")) and p.peekAt(1).isSym("{") {
-        _rkKw := mut p.advance();
-        rbId := mut p.parseBlockExpr();
-        mut rbE := makeExpr(.ResumableBlock, tokenId);
-        rbE.op = tok.text;
-        rbE.rhsId = rbId;
-        rbE.endTokenId = p.tokenId - 1;
-        return ast.pushExpr(mut p.m, rbE);
+    if p.isResumablePrefixExprStart(tok, allowBraceLit) {
+        return mut p.parseResumablePrefixAtom(tok, tokenId, allowBraceLit);
+    }
+    if allowBraceLit and tok.isName("task") and p.peekAt(1).isSym("{") and not p.looksLikeObjectLit(tokenId + 1) {
+        mut p.failTok(tok, "task { ... } was retired in favor of async { ... }");
+        _tk := mut p.advance();
+        _blk := mut p.parseBlockExpr();
+        return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
     }
     if tok.isKw("comptime") or tok.isKw("import") or tok.isName("module") or tok.isName("distinct") {
         cmId := mut p.parseComptimeOrModAtom(tok, tokenId, allowBraceLit);
@@ -2970,26 +3112,7 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
     if tok.isSym("[") {
         if allowBraceLit and tok.matchTokenId >= 0 and tok.matchTokenId + 1 < p.m.tokens.length and
             p.m.tokens[tok.matchTokenId + 1].isSym("(") and p.looksLikeLambda(tok.matchTokenId + 1) {
-            capSpan := mut p.parseCaptureList();
-            pSpan := mut p.parseParamList(false);
-            _ctxSpan := mut p.parseFnContextClause();
-            var retId := -1;
-            if p.peek().isSym(":") {
-                _c := mut p.advance();
-                retId = mut p.parseTypeExpr();
-            }
-            _attrs := mut p.parseAttrs();
-            bodyId := mut p.parseBlockExpr();
-            mut ce := makeExpr(.Lambda, tokenId);
-            ce.paramStart = pSpan.start;
-            ce.paramCount = pSpan.count;
-            ce.typeId = retId;
-            ce.rhsId = bodyId;
-            ce.capStart = capSpan.start;
-            ce.capCount = capSpan.count;
-            ce.hasExplicitCaps = true;
-            ce.endTokenId = p.tokenId - 1;
-            return ast.pushExpr(mut p.m, ce);
+            return mut p.parseCapturedLambdaExpr(tokenId, "");
         }
         return mut p.parseBracketLitExpr(tokenId);
     }
