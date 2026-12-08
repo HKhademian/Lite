@@ -1,6 +1,6 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **In Discussion — Pillar 1 Locked & Reported (`245f445b`); Phases 0–3 Working Draft & Notes (NOT locked)**.
+Status: **In Discussion — Pillar 1 (`245f445b`) & Phase 1.25 Locked (2026-12-08); Phases 1.5–3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
 
 ## Standing North Star & Repo Ground Truth (2026-12-08)
 
@@ -47,9 +47,29 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
 - **Ambient `context(...)`:** Dynamic swapping of execution/runtime policies (`alloc`, `exec`, `io`, `clock`, `cancel`) across call trees without viral generics.
 
 ### Phase 1 — Single-Thread Cooperative Concurrency *(4.9% — `Coro`: `Gen`, `Task`, `Flow`)*
-- `Gen`, `Task`, `Flow`, `.await`, `.yieldAll`, `join`, `race`, `Drop` cancellation.
+- `Gen`, `Task`, `Flow`, `sync`/`async`, `.await`, `.yieldAll`, `Drop` cancellation.
 - Pure-Lite `Executor` (`lib/core/executor.lt`, ~200 LOC, 0 KB if unused); browsers/games can also drive `task.resume(...)` directly from `requestAnimationFrame`.
-- **JS `Promise` Integration:** Submit/Park (`lib/core/host-io.lt`) + ~25-line JS trampoline maps Lite `async fn -> Promise<R>`, `flow fn -> AsyncIterable<T>`, and `Drop` cancellation → `AbortController.abort()` (0 Asyncify, 0 JSPI required).
+- **JS `Promise` Integration:** Submit/Park (`lib/core/host-io.lt`) + ~25-line JS trampoline maps Lite `async fn -> Promise<R>`, `flow fn -> AsyncIterable<T>`, and `Drop` cancellation → `AbortController.abort()` (0 Asyncify, 0 JSPI required; tracked in [Topic 030](./030-cross-platform-host-bridges-and-unified-async-abstraction.md)).
+
+---
+
+## Phase 1.25 — Everyday Single-Thread Concurrent `Task` Ergonomics (**LOCKED — Owner Accepted 2026-12-08**)
+
+1. **Unified `sync <expr>` ≡ `<expr>.await` & Container `Syncable` (Amended in [Topic 023](./023-task-fn-and-gen-fn-prefix-sugar.md) ahead of Wave 15.5):**
+   - One semantic operation everywhere (`Syncable`/`Awaitable`): cooperatively suspends inside `async`/`flow`/`gen`, drives locally via a hidden `#intrinsic` runner hook in plain sync `fn` (**no public `runSync`**).
+   - Precedence: `sync` binds below `.`/`()`/`[]` and above `!`/`?` and binary ops (`u := sync obj.fetchUser(id)!;`). Postfix `<expr>.await` is 1-line sugar for `sync (<expr>)` for smooth chaining (`fetchUser(id).await!.loadPosts().await!`).
+   - Pure-Lite `Syncable` conformance on task containers: tuples `(Task<A>, Task<B>, ...)`, named tuples `(u: Task<User>, p: Task<Posts>)`, fixed arrays `[Task<T>; N]`, `List<Task<T>>`, and user records implementing `Syncable<Resolved>` resolve concurrently (`sync (ta, tb)` / `(ta, tb).await` → stack-unboxed, 0 heap allocs on fixed tuples/arrays; `(sync ta, sync tb)` remains sequential).
+2. **`Task.*` Combinators & Everyday Cooperative Helpers (`lib/core/task.lt`):**
+   - **Wait-all / settled:** `sync (a, b)` / `sync tasks` / `Task.allSettled(...)` — waits for all branches, never short-circuits.
+   - **Fail-fast:** `Task.tryAll(a, b)` / `Task.tryAll(tasks)` — takes `Task<T ! E>`s, immediately **drops & cancels** remaining siblings on first `Err`, returns `(A, B) ! E` / `List<T> ! E` (0 heap allocs on fixed arities).
+   - **First `Ok` wins:** `Task.anyOk(tasks)` (and fixed-arity) — first `Ok(v)` wins & immediately drops/cancels the rest; returns `Err(List<E>)` only if every branch fails.
+   - **First completion wins:** `Task.race(a, b): Task<Either<A, B>>` (`.Left(a) | .Right(b)` — preserves winner identity even when `A == B`) and `Task.raceAny(tasks): Task<(index: Int, value: T)>`, immediately dropping/cancelling losers.
+   - **Deadline & cooperative helpers:** `Task.timeout(duration, task): Task<T ! TimeoutError>` (auto-cancels `task` on expiry), `Task.sleep(duration)`, `Task.yieldNow()`, `Task.nextFrame()` — all real `async fn`s driven via ambient `context` (clock / I/O driver).
+3. **Uniform `context(waker)` Plumbing & Hard Ban on Leaking Global Runtime Tables:**
+   - Retire all raw `PollOut` / `TaskStepFn` callback adapters in `lib/core/task.lt` & `lib/core/executor.lt`. Drivers (`Task.*`, `TaskGroup`, `SingleThreadExecutor`, and later Phase 2 `ThreadPoolExecutor`) bind the active `Waker` in ambient `context` before `task.resume(...)` so every combinator and executor operates directly on real `Task<R>`.
+   - **Hard ban on append-only global slot tables:** Delete `wakeHubs` (`core/coro.lt`), `execSlots` (`core/executor.lt`), `cancelNodes` (`core/cancel.lt`), and `hostDrivers` (`core/host-io.lt`), replacing each with self-contained refcounted handles freed deterministically on `Drop` (with weak/generational `Waker` safety and parent-child detach on `CancelScope` `Drop`).
+4. **Structured `TaskGroup`:**
+   - Dynamic fan-out defaults to structured concurrency (`TaskGroup`) — all spawned child tasks are guaranteed awaited or dropped/cancelled on scope exit. Detached background tasks require an explicit `Scope` / `Executor` handle rather than an unowned global `spawn(...)`.
 
 ### Phase 1.5 — Single-Thread Coordination Across `.await` *(Bridge)*
 - Needed: `TaskGroup` + `CancelScope`, `Channel<T>` (`Sender`/`Receiver` auto-close on `Drop`, uniting with [Topic 027](./027-abstract-channel-architecture-and-variants.md)), `Broadcast<T>`, `State<T>`, `AsyncSemaphore`, `AsyncMutex<T>`.

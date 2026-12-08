@@ -1,6 +1,6 @@
 # Topic 023 — `async` / `sync` / `gen` / `flow` Prefix Sugar & Concurrency Worlds Analysis
 
-Status: **Locked & Amended (2026-12-07)**.
+Status: **Locked & Amended (2026-12-08 — Amendment #2: Unified `sync <expr>` ≡ `<expr>.await`, Hidden `runSync`, Container `Syncable`)**.
 
 ## Origin & Motivation
 
@@ -29,7 +29,7 @@ All four resumable prefixes (**`async`**, **`sync`**, **`gen`**, **`flow`**) obe
 | Prefix | Function Form (`<p> fn(...)`) | Expression / Block Form (`<p> { ... }`, `<p> loop`, `<p> if`, `<p> match`, `<p> expr`) | `$preload.lt` Sugar Contract |
 |---|---|---|---|
 | **`async`** | `async fn(x: X): R { body }` ≡ `fn(x: X): TaskSugar<R> { async { body } }` *(omitted `: R` defaults to `Unit`; callable types & interface methods desugar identically to `fn(x: X): TaskSugar<R>`)* | Lazy `TaskSugar<R>` (`async { <expr> }`; retires `task { ... }`) | `pub default Task<R> as TaskSugar<R>;` *(already shipped)* |
-| **`sync`** | *(none — plain `fn` is implicitly sync)* | `sync <expr>` ≡ runs `async { <expr> }` to completion returning plain `R` (`runSync` when outer is sync; harmless transparent cooperative block when outer is already `async`/`flow` — zero deadlock!) | `runSync` / `TaskSugar` |
+| **`sync`** | *(none — plain `fn` is implicitly sync)* | `sync <expr>` / `sync { ... }` ≡ `<expr>.await` — resolves any `Syncable`/`Awaitable` (`Task<R>`, `(Task<A>, Task<B>)`, `[Task<T>; N]`, `List<Task<T>>`, `Gen`, `Flow`, `Coro`) to `R`: **cooperatively suspends** inside `async`/`flow`/`gen`, and **drives locally** via hidden `#intrinsic` runner in plain sync `fn` (zero public `runSync`!) | `Syncable`/`Awaitable` + hidden `#intrinsic` sync-runner hook |
 | **`gen`** | `gen fn(x: X): Y { body }` ≡ `fn(x: X): GenSugar<Y> { gen { body } }` *(omitted `: Y` defaults to `Unit`; `R = Unit`; returning non-`Unit` is a normal type-mismatch error pointing to `fn(x: X): Gen<Y, R>`)* | Lazy `GenSugar<Y>` (`gen { <expr> }`, e.g. `gen loop i < n { yield i; i += 1; }`, `gen if ...`, `gen match ...`) | `pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;` *(already shipped)* |
 | **`flow`** | `flow fn(x: X): Y { body }` ≡ `fn(x: X): FlowSugar<Y> { flow { body } }` *(omitted `: Y` defaults to `Unit`; `R = Unit`; returning non-`Unit` is a normal type-mismatch error pointing to `fn(x: X): Flow<Y, R>`)* | Lazy `FlowSugar<Y>` (`flow { <expr> }`, e.g. `flow loop ... { yield fetch().await; }`, `flow if ...`, `flow match ...`) | `pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;` *(new in `$preload.lt` + `lib/type/sugar.lt`)* |
 
@@ -41,29 +41,41 @@ All four resumable prefixes (**`async`**, **`sync`**, **`gen`**, **`flow`**) obe
    - Same for `gen fn(x: X): Y` ≡ `fn(x: X): GenSugar<Y>` and `flow fn(x: X): Y` ≡ `fn(x: X): FlowSugar<Y>`, while `Gen<Y, R>`, `Flow<Y, R>`, and `Coro<Y, In, R>` with non-`Unit` `R` or custom `In` remain explicit on the return type.
    - Composes transparently with `T!` / `T!E` (`ResultSugar`): `async fn(...): T!` ≡ `fn(...): TaskSugar<T!>`, `async fn(...): T!E` ≡ `fn(...): TaskSugar<T!E>`.
 
-2. **Explicit `.await` Always Required (Zero Hidden Waits):**
-   - `sync <expr>` opens a locally-driven async-capable context (`sync <expr>` ≡ `runSync(async { <expr> })` in sync code; transparent cooperative `{ <expr> }` inside `async`/`flow`). It **never** silently awaits a `Task<R>` without `.await`:
-     - `resp := sync fetch(url).await;` → runs `fetch(url)` and returns `Response`.
-     - `t: Task<Response> = sync fetch(url);` → returns the lazy `Task<Response>` without running it!
-   - **Platform note for `sync { ... }`:** On C11 / LiteVM / WASI, `sync { ... }` drives any async op (files, sockets, timers, `join`, `race`, channels) to completion on a local event loop. On Browser WASM (single-threaded JS main thread without JSPI/Worker), non-blocking / in-memory / `[no-suspend]` tasks complete immediately, while hitting a real browser-pending JS Promise reports a clear runtime error (browser entrypoints use `async fn main()`).
+2. **Unified `sync <expr>` ≡ `<expr>.await` (One Semantic Operation Everywhere, Zero Public `runSync` — Owner-Locked Amendment #2, 2026-12-08):**
+   - **`sync <expr>` and `<expr>.await` are 100% identical** (exact same AST/lowering node; `<expr>.await` is postfix chaining sugar for `sync (<expr>)`, zero duplicated semantics):
+     - **Inside `async` / `flow` / `gen` / `Coro`:** suspends cooperatively (inline stackless `Coro` state-machine delegation — zero thread blocking, zero deadlock).
+     - **Inside plain sync `fn`:** drives the `Task<R>` (or container `Syncable`) to completion on a local event loop via an internal `#intrinsic` runner hook — **no public `runSync(...)` function** exposed in the user API.
+   - **Zero hidden waits:** calling `fetch(url)` still returns a lazy `Task<Response>` (never runs until `sync fetch(url)` / `fetch(url).await` or passed into a combinator).
+   - **Precedence:** `sync` binds **below** `.` / `()` / `[]` and **above** `!` / `?` and binary ops:
+     - `u := sync obj.fetchUser(id)!;` parses cleanly as `(sync (obj.fetchUser(id)))!` (zero parens needed for the 99.9% `Task<T ! E>` case).
+     - `x := sync a + sync b;` parses cleanly as `(sync a) + (sync b)`.
+     - Rare `makeTask(): Task<User> ! Error` writes `sync (makeTask()!)`.
+     - Postfix chaining works identically in both sync and async code: `posts := fetchUser(id).await!.loadPosts().await!;`.
+     - Bare `sync op() else { ... }` still requires explicit grouping under Law 0 (`(sync op()) else { ... }`).
+   - **Container `Syncable` (Concurrent Fan-Out with Zero Compiler Magic):** Because `sync` / `.await` resolves through the pure-Lite `Syncable`/`Awaitable` contract, tuples `(Task<A>, Task<B>, ...)`, named tuples `(u: Task<User>, p: Task<Posts>)`, fixed arrays `[Task<T>; N]`, `List<Task<T>>`, and user records implementing `Syncable<Resolved>` resolve concurrently (`(a, b) := sync (ta, tb);` — stack-unboxed 0 heap allocs on fixed tuples/arrays; `(sync ta, sync tb)` remains sequential left-to-right).
+   - **Platform note for sync-context driving:** On C11 / LiteVM / WASI, `sync` in a plain sync `fn` drives any async op (files, sockets, timers, `join`, `race`, channels) to completion on a local event loop. On Browser WASM (single-threaded JS main thread without JSPI/Worker), non-blocking / in-memory / `[no-suspend]` tasks complete immediately, while hitting a real browser-pending JS Promise reports a clear runtime error (browser entrypoints use `async fn main()`).
 
-3. **Algebraic 2×2 Nesting Law (Zero Flattening, Zero Deadlock):**
-   - `async { E : T }` **always** has type **`Task<T>`** (adds one lazy layer, never flattens).
-   - `sync { E : T }` **always** has type **`T`** (discharges via `runSync` in sync code, transparent cooperative block inside `async`/`flow`).
+3. **Algebraic 2×2 Nesting Law (Exact Inverse Pair `async` ↔ `sync`, Zero Deadlock):**
+   - **`async <E : R>`** always produces **`Task<R>`** (adds one lazy layer, never flattens).
+   - **`sync <T : Task<R>>`** (≡ `<T>.await`) always resolves **`Task<R>` → `R`** (normal type error if `<T>` is not `Syncable`/`Awaitable`, e.g., `sync 42` or `sync (sync fetch(url))`).
    ```lite
-   // Given op(): R (or fetch().await: R):
-   x11 := sync  { sync  { op() } };   // x11 : R              (outer runSync drives inner cooperative block)
-   x12 := sync  { async { op() } };   // x12 : Task<R>        (outer returns the lazy Task<R>; write `.await` to run it)
-   x21 := async { sync  { op() } };   // x21 : Task<R>        (inner sync is a transparent cooperative block inside async)
-   x22 := async { async { op() } };   // x22 : Task<Task<R>>  (two lazy wrappers, zero silent flattening)
+   // Plain sync fn:
+   u := sync fetchUser(id)!;                     // drives locally -> User
+   (a, b) := sync (ta, tb);                      // runs ta & tb concurrently -> (A, B)
+   dash := sync async { u := sync f().await; ... }; // sync + async composes cleanly
+
+   // Inside async fn:
+   u := sync fetchUser(id)!;                     // suspends cooperatively -> User
+   posts := fetchUser(id).await!.loadPosts().await!; // postfix chaining (identical semantics)
+   t := async { sync fetchUser(id)! };           // t : Task<User ! Error> (lazy child task, no flattening)
    ```
 
 4. **Wave 15.5 Edge-Case Confirmations, Law 0 Grouping & Formatter Policy:**
-   - **No bare `return` inside `sync { ... }`:** Bare `return` directly inside `sync { ... }` is rejected in **both** sync and async contexts (*"use block tail value instead of 'return' inside sync { ... }, or put 'return' outside sync"*) so control flow never diverges between sync (`runSync(async { ... })`) and async (transparent cooperative block) call sites.
+   - **Uniform `sync` block = expression (`sync { ... }`):** Because `{ ... }` is an ordinary block expression evaluating to a `Syncable` (e.g. `sync { if cached { fetchCache() } else { fetchNet() } }`), `sync` has zero special block-only rules or bare-`return` divergence.
    - **Uniform omitted-type `Unit` default:** Omitting `: Y` on `gen fn()` / `flow fn()` defaults to `Unit` (`GenSugar<Unit>` / `FlowSugar<Unit>`, e.g., `gen fn() { yield; }`), matching `async fn()` defaulting `: R` to `Unit`.
    - **Targeted `task { ... }` migration diagnostic:** When `task { ... }` appears in expression position (not a record literal `task { a = 1 }` or `if task { ... }`), emit `"task { ... } was retired in favor of async { ... }"`.
    - **Law 0 (`else` grouping):** Exact same rule as `try` and `comptime` — bare `sync op() else { ... }` / `async op() else { ... }` / `gen op() else { ... }` / `flow op() else { ... }` are parse errors requiring explicit grouping (`(sync op()) else { ... }` vs `sync (op() else { ... })`).
-   - **Formatter:** Preserves whichever spelling the author wrote (`async fn` vs `fn(): Task<R>`, `gen loop` vs `gen { loop ... }`, matching `T!` vs `Result<T, Error>` and `T?` vs `Option<T>`).
+   - **Formatter:** Preserves whichever spelling the author wrote (`sync expr` vs `expr.await`, `async fn` vs `fn(): Task<R>`, `gen loop` vs `gen { loop ... }`, matching `T!` vs `Result<T, Error>` and `T?` vs `Option<T>`).
 
 ---
 
