@@ -15761,7 +15761,6 @@ static LT_UNUSED void lt_f39(lt_str lt_v_msg) {
   lt_v__d__w_110 = lt_v_msg;
   lt_panicking = 1;
   return (void)0;
-  0LL;
   return;
 }
 
@@ -94472,9 +94471,11 @@ static LT_UNUSED void lt_f1010(const lt_t_96 *lt_v_em, int64_t lt_v_fnIdx, int64
      v_c_14220 = lt_f125((&((lt_v_stCtx_d_s14217.pre).chunks)), LT_EMPTY_STR);
      if (lt_panicking) { lt_panicking = 0; goto lt_uw_19; }
      lt_f1932(lt_v_b, v_c_14220);
-     lt_f1932(lt_v_b, lt_v_indent);
-     lt_f1932(lt_v_b, lt_v_retS_d_s14219);
-     lt_f1932(lt_v_b, LT_STR_SSO(";\n", 2));
+     if ((!(lt_f137(lt_v_retS_d_s14219, LT_STR_SSO("0LL", 3)))) && (!(lt_f137(lt_v_retS_d_s14219, LT_STR_SSO("((void)0)", 9))))) {
+      lt_f1932(lt_v_b, lt_v_indent);
+      lt_f1932(lt_v_b, lt_v_retS_d_s14219);
+      lt_f1932(lt_v_b, LT_STR_SSO(";\n", 2));
+     }
      v_c_14221 = lt_f125((&((lt_v_stCtx_d_s14217.post).chunks)), LT_EMPTY_STR);
      if (lt_panicking) { lt_panicking = 0; goto lt_uw_19; }
      lt_f1932(lt_v_b, v_c_14221);
