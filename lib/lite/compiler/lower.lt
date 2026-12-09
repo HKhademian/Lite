@@ -401,7 +401,10 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = gpSpan.start, paramCount = gpSpan.count
                     }, "");
                 mut flds.pushBack(lmir.LmirField { name = fld.name + "$get", typeId = gFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
-                mut ctx.fnRetTypes.set(fullName + "." + fld.name + "$get", propTyI);
+                mut ctx.fnRetTypes.set(modKey + "." + fld.name + "$get", propTyI);
+                if modPath == ctx.normEntryPath or not ctx.fnRetTypes.has(fullName + "." + fld.name + "$get") {
+                    mut ctx.fnRetTypes.set(fullName + "." + fld.name + "$get", propTyI);
+                }
                 byteOff += ptrB / 8;
             }
             if fld.hasSet {
@@ -413,7 +416,10 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = spSpan.start, paramCount = spSpan.count
                     }, "");
                 mut flds.pushBack(lmir.LmirField { name = fld.name + "$set", typeId = sFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
-                mut ctx.fnRetTypes.set(fullName + "." + fld.name + "$set", 0);
+                mut ctx.fnRetTypes.set(modKey + "." + fld.name + "$set", 0);
+                if modPath == ctx.normEntryPath or not ctx.fnRetTypes.has(fullName + "." + fld.name + "$set") {
+                    mut ctx.fnRetTypes.set(fullName + "." + fld.name + "$set", 0);
+                }
                 byteOff += ptrB / 8;
             }
             fi += 1;
@@ -478,7 +484,10 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
             arrayLen = mMutMask, fieldStart = 0, fieldCount = 0, paramStart = mpSpan.start, paramCount = mpSpan.count
             }, "");
         mut flds.pushBack(lmir.LmirField { name = fld.name, typeId = mFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
-        mut ctx.fnRetTypes.set(fullName + "." + fld.name, mRetTy);
+        mut ctx.fnRetTypes.set(modKey + "." + fld.name, mRetTy);
+        if modPath == ctx.normEntryPath or not ctx.fnRetTypes.has(fullName + "." + fld.name) {
+            mut ctx.fnRetTypes.set(fullName + "." + fld.name, mRetTy);
+        }
         byteOff += ctx.target.ptrBits / 8;
         fi += 1;
     }
@@ -1401,8 +1410,8 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     isIntr := lowerTypes.getDeclAttr(sess, modPath, m, d, .Intrinsic).found;
     expAttr := lowerTypes.getDeclAttr(sess, modPath, m, d, .Export);
     extAttr := lowerTypes.getDeclAttr(sess, modPath, m, d, .Extern);
-    isLiteHostExtFn := extAttr.found and extAttr.argStr1 == "lite_host" and extAttr.argStr2 =!= "";
-    keepRaw := (expAttr.found and expAttr.argStr1 == "") or (extAttr.found and not isLiteHostExtFn);
+    isModExtFn := extAttr.found and extAttr.argStr1 =!= "" and extAttr.argStr2 =!= "";
+    keepRaw := (expAttr.found and expAttr.argStr1 == "") or (extAttr.found and not isModExtFn);
     fnName := lowerTypes.mangleSymbolForMod(ctx, modPath, rawOverFn, keepRaw);
     coroRetAst := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
     returnsResBlock := d.initExprId >= 0 and lowerCoro.bodyReturnsResumableBlock(m, d.initExprId);
@@ -2237,7 +2246,7 @@ emitViaDelegationMethod := fn(
     if viaCalleeFn == "" and viaTyName =!= "" {
         viaCalleeFn = viaTyName + "$" + ifaceName + "." + iFld.name;
     }
-    var mRetTy := ctx.fnRetTypes.getOr(viaCalleeFn, ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0));
+    var mRetTy := ctx.fnRetTypes.getOr(viaCalleeFn, ctx.fnRetTypes.getOr(iFldMod + "#" + ifaceName + "." + iFld.name, ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0)));
     var selfIsMut := false;
     mut extraParamTys: List<Int> = [];
     if iFld.typeId >= 0 and iFld.typeId < iFldM.types.length and iFldM.types[iFld.typeId].kind == .Fn {
@@ -2623,7 +2632,7 @@ lowerImplForConcreteTarget := fn(
         mut ctx.fnAstModByName.set(implFnName, srcModPath);
         mut ctx.fnAstExprIdByName.set(implFnName, srcExprId);
         srcMod := if srcModPath == modPath { m } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
-        var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
+        var mRetTy := ctx.fnRetTypes.getOr(iModPath + "#" + ifaceName + "." + iFld.name, ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0));
         isCoroImpl := lowerCoro.isResumableFnExpr(ctx, sess, srcMod, srcModPath, srcExprId, -1);
         if isCoroImpl {
             mRetTy = lowerCoro.preRegisterResumableFnExpr(mut mod, mut ctx, sess, srcMod, srcModPath, implFnName, srcExprId, -1);
@@ -2684,7 +2693,7 @@ lowerImplForConcreteTarget := fn(
                     mut coroExtraTys.pushBack(mod.childIds[coroFn.paramStart + cpi]);
                     cpi += 1;
                 }
-                ifaceCoroRet := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, coroFn.retTypeId);
+                ifaceCoroRet := ctx.fnRetTypes.getOr(iModPath + "#" + ifaceName + "." + iFld.name, ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, coroFn.retTypeId));
                 emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + targetName + "_" + ifaceName + "_" + iFld.name, targetTy, implFnName, ifaceCoroRet, coroExtraTys, false);
                 canonTrampC := if targetTy >= 0 and targetTy < mod.types.length { mod.types[targetTy].name } else { "" };
                 if canonTrampC =!= "" and canonTrampC =!= targetName {
@@ -6819,8 +6828,8 @@ computeReachableDecls := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, 
 
 isDeclExternOrIntrinsic := fn(sess: check.CheckSession, mp: String, m: ast.ModuleAst, d: ast.DeclNode): Bool {
     extAttr := lowerTypes.getDeclAttr(sess, mp, m, d, .Extern);
-    isLiteHost := extAttr.found and extAttr.argStr1 == "lite_host" and extAttr.argStr2 =!= "";
-    (extAttr.found and not isLiteHost) or lowerTypes.getDeclAttr(sess, mp, m, d, .Intrinsic).found
+    isModExt := extAttr.found and extAttr.argStr1 =!= "" and extAttr.argStr2 =!= "";
+    (extAttr.found and not isModExt) or lowerTypes.getDeclAttr(sess, mp, m, d, .Intrinsic).found
 };
 
 registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, normEntryPass1: String, reachableDecls: Set<String>): Unit {
@@ -7117,9 +7126,9 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         loop m.topDecls as dId {
             d := m.decls[dId];
             extDAttr := lowerTypes.getDeclAttr(sess, mp, m, d, .Extern);
-            isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and
+            isModExtDecl := extDAttr.found and extDAttr.argStr1 =!= "" and
                 extDAttr.argStr2 =!= "";
-            isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or
+            isExternOrIntrDecl := (extDAttr.found and not isModExtDecl) or
                 lowerTypes.getDeclAttr(sess, mp, m, d, .Intrinsic).found;
             if not isExternOrIntrDecl and d.kind == .Fn and d.ownerType == "" and
                 lowerTypes.declHasTypeParams(m, d) and d.name =!= "" {
@@ -7133,7 +7142,7 @@ preRegisterModuleDeclsPass15 := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
             if isExternOrIntrDecl and not isEntry { continue; }
             if not isEntry and not reachableDecls.has(mp + "#" + dId.toText()) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
-                preRegisterModuleFnOrTmDecl(mut mod, mut ctx, sess, m, mp, dId, d, extDAttr.found and not isLiteHostDecl);
+                preRegisterModuleFnOrTmDecl(mut mod, mut ctx, sess, m, mp, dId, d, extDAttr.found and not isModExtDecl);
             } else if d.kind == .Alias and d.name =!= "" {
                 aliasTgt := if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .Name { m.exprs[d.initExprId].text } else if d.typeId >= 0 and m.types[d.typeId].kind == .Name { m.types[d.typeId].name } else { "" };
                 if aliasTgt =!= "" {

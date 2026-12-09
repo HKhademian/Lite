@@ -18205,12 +18205,22 @@ checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     }
     if e.op == "mut" or e.op == "var" {
         /* Verify computed properties along `mut` place chain declare `modify`; always forbid `var` grant on properties. */
-        rhsE := m.exprs[e.rhsId];
-        placeToCheck := if rhsE.kind == ast.ExprKind.Call and rhsE.lhsId >= 0 and m.exprs[rhsE.lhsId].kind == ast.ExprKind.Field {
-            m.exprs[rhsE.lhsId].lhsId
-        } else {
-            e.rhsId
-        };
+        var placeToCheck := e.rhsId;
+        var scanId := e.rhsId;
+        var scanHops := 0;
+        loop scanHops < 32 and scanId >= 0 and scanId < m.exprs.length {
+            sc := m.exprs[scanId];
+            if sc.kind == ast.ExprKind.Call and sc.lhsId >= 0 and m.exprs[sc.lhsId].kind == ast.ExprKind.Field {
+                placeToCheck = m.exprs[sc.lhsId].lhsId;
+                break;
+            }
+            if sc.kind == ast.ExprKind.Field or sc.kind == ast.ExprKind.Index {
+                scanId = sc.lhsId;
+                scanHops += 1;
+                continue;
+            }
+            break;
+        }
         if not checkMutPlaceChain(mut sess, m, modPath, placeToCheck, mut locals, loc, e.op == "var", true) {
             return TY_ERROR;
         }
@@ -23867,6 +23877,20 @@ discoverPackageContextModules := fn(sess: mut CheckSession): Unit {
     }
 };
 
+/** Populates `effDepHashes` with current interface hashes for any previously-recorded lazy (`comptime`) dependencies of `normEntry`. */
+hydrateCachedLazyDepHashes := fn(sess: mut CheckSession, normEntry: String, effDepHashes: mut Map<String, String>): Unit {
+    if not sess.cacheSess.checkedIdByPath.has(normEntry) { return; }
+    prevEnt := sess.cacheSess.checkedList[sess.cacheSess.checkedIdByPath[normEntry]];
+    loop prevEnt.depPaths as dp {
+        if dp == "$target" or effDepHashes.has(dp) { continue; }
+        ld := ensureModuleLoaded(mut sess, dp);
+        if ld.ok {
+            dm := getModule(sess, ld.modPath);
+            mut effDepHashes.set(dp, cache.computeInterfaceHash(dm));
+        }
+    }
+};
+
 /** Typechecks `entryPath` using `mode` (`ActiveAll` or `DemandOnly`), leveraging all 3 cache layers. */
 pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMode): CheckResult {
     resetTransientState(mut sess);
@@ -23937,6 +23961,7 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         (if sess.exhaustiveComptime { "1" } else { "0" });
     mut effDepHashes := depRes.depHashes;
     mut effDepHashes.set("$target", targetCacheVal);
+    hydrateCachedLazyDepHashes(mut sess, normEntry, mut effDepHashes);
     artKey := cache.computeModuleArtifactKey(entryAst.sourceHash, effDepHashes);
 
     /* 2. Check Layer 2 early cutoff / Layer 3 cached check reuse! */

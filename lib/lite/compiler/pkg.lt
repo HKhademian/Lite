@@ -151,6 +151,18 @@ isValidLtiIdent := fn(raw: String): Bool {
     true
 };
 
+isValidLtiRecord := fn(m: lmir.LmirModule, td: lmir.LmirType): Bool {
+    var fi := 0;
+    loop fi < td.fieldCount {
+        fld := m.fields[td.fieldStart + fi];
+        if not isValidLtiIdent(fld.name) { return false; }
+        if fld.typeId >= 0 and fld.typeId < m.types.length and m.types[fld.typeId].kind == .Fn { return false; }
+        if not isValidLtiIdent(ltiTypeName(m, fld.typeId)) { return false; }
+        fi += 1;
+    }
+    true
+};
+
 /** Emits a `.lti` (Lite Interface) header describing public records, enums, and exported/extern APIs. */
 pub emitLtiHeader := fn(m: lmir.LmirModule): String {
     if not m.ok { return "/* ERROR: " + m.error + " */\n"; }
@@ -160,6 +172,7 @@ pub emitLtiHeader := fn(m: lmir.LmirModule): String {
     loop m.types as td {
         if not isValidLtiIdent(td.name) { continue; }
         if td.kind == .Record {
+            if not isValidLtiRecord(m, td) { continue; }
             mut b.append("pub ");
             mut b.append(td.name);
             mut b.append(" := record {\n");
@@ -175,6 +188,16 @@ pub emitLtiHeader := fn(m: lmir.LmirModule): String {
             }
             mut b.append("};\n");
         } else if td.kind == .Enum {
+            var allEnumOk := true;
+            var eci := 0;
+            loop eci < td.fieldCount {
+                if not isValidLtiIdent(m.fields[td.fieldStart + eci].name) {
+                    allEnumOk = false;
+                    break;
+                }
+                eci += 1;
+            }
+            if not allEnumOk { continue; }
             mut b.append("pub ");
             mut b.append(td.name);
             mut b.append(" := enum {\n");

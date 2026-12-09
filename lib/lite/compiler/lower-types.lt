@@ -4029,7 +4029,7 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             } else if fldIntrG == intrinsics.KEY_SUGAR_PANIC_FROM_MSG_FN or canonK == intrinsics.KEY_SUGAR_PANIC_TYPE {
                 mut ctx.panicFromMsgFnByTypeId.set(rId, implFnName);
             }
-            var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
+            var mRetTy := ctx.fnRetTypes.getOr(iModPath + "#" + ifaceName + "." + iFld.name, ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0));
             var mRetIsMutG := false;
             var isResumableImplG := false;
             if srcExprId >= 0 {
