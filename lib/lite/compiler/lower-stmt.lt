@@ -490,7 +490,9 @@ pub emitCleanupRangeAst := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
             i = i - 1;
             continue;
         }
-        if c.isDrop {
+        if c.isCtxRestore {
+            lowerTypes.emitCtxRestoreCleanup(mut mod, c, mut outStmts);
+        } else if c.isDrop {
             lowerTypes.emitDropStmtForLocal(mut mod, mut ctx, c.targetName, mut outStmts);
         } else if c.astBlockId >= 0 {
             savedClns := ctx.cleanupStack;
@@ -845,7 +847,9 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             mut outStmts.pushBack(fs);
             return;
         }
-        if ctx.modConstGlobalName.has(modPath + "#" + lhsNode.text) {
+        if ctx.ctxParamGlobalByName.has(lhsNode.text) {
+            targetNm = ctx.ctxParamGlobalByName[lhsNode.text];
+        } else if ctx.modConstGlobalName.has(modPath + "#" + lhsNode.text) {
             targetNm = ctx.modConstGlobalName[modPath + "#" + lhsNode.text];
         } else if lowerTypes.aliasGetGlobal(ctx, modPath + "#" + lhsNode.text) =!= "" {
             targetNm = lowerTypes.aliasGetGlobal(ctx, modPath + "#" + lhsNode.text);

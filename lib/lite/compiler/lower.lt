@@ -1444,6 +1444,26 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     registerLowerFnParamLocals(mut mod, mut ctx, sess, m, modPath, declId, d, mut paramIds);
 
     prevCtParamsFn := ctx.curFnComptimeParams;
+    prevCtxGlbFn := ctx.ctxParamGlobalByName;
+    prevCtxTyFn := ctx.ctxParamTypeByName;
+    mut nextCtxGlbFn: Map<String, String> = [];
+    mut nextCtxTyFn: Map<String, Int> = [];
+    if d.initExprId >= 0 and d.initExprId < m.exprs.length and (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) {
+        fnCtxE := m.exprs[d.initExprId];
+        var cpiCtx := 0;
+        loop cpiCtx < fnCtxE.ctxCount {
+            cPrm := m.params[fnCtxE.ctxStart + cpiCtx];
+            if cPrm.name =!= "" {
+                cPTy := if cPrm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, cPrm.typeId) } else { 2 };
+                cg := lowerTypes.resolveOrCreateContextParamGlobal(mut mod, mut ctx, modPath, cPrm.name, cPTy);
+                mut nextCtxGlbFn.set(cPrm.name, cg.symName);
+                mut nextCtxTyFn.set(cPrm.name, cg.typeId);
+            }
+            cpiCtx += 1;
+        }
+    }
+    ctx.ctxParamGlobalByName = nextCtxGlbFn;
+    ctx.ctxParamTypeByName = nextCtxTyFn;
     mut nextCtParamsFn: Set<String> = [];
     var cpi0 := 0;
     loop cpi0 < d.paramCount {
@@ -1533,6 +1553,8 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         }
     }
     ctx.curFnComptimeParams = prevCtParamsFn;
+    ctx.ctxParamGlobalByName = prevCtxGlbFn;
+    ctx.ctxParamTypeByName = prevCtxTyFn;
 
     mut lmirLocals: List<lmir.LmirLocal> = [];
     loop ctx.curFnLocals as loc {
@@ -6865,12 +6887,15 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
                     gName := lowerTypes.mangleSymbolForMod(ctx, mp, d.name, false);
                     _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
                         name = gName, typeId = cTy, initExprId = cExprId,
-                        isMut = d.isMut or d.isVar, isPub = d.isPub,
+                        isMut = d.isMut or d.isVar or d.kind == .Context, isPub = d.isPub,
                         isIntrinsic = lowerTypes.getDeclAttr(sess, mp, m, d, .Intrinsic).found
                     });
                     mut ctx.modConstGlobalName.set(mp + "#" + d.name, gName);
                     mut ctx.globalVarTypes.set(gName, cTy);
-                } else if reachableDecls.has(mp + "#" + dId.toText()) {
+                    if d.kind == .Context {
+                        lowerTypes.registerContextGlobalSlot(mut ctx, d.name, gName, cTy, mp);
+                    }
+                } else if d.kind == .Context or reachableDecls.has(mp + "#" + dId.toText()) {
                     if cTy == 6 and not d.isUninit and d.initExprId >= 0 {
                         infT := inferTopExprType(mut mod, ctx, m, mp, d.initExprId, 0);
                         if infT >= 1 and infT =!= 6 { cTy = infT; }
@@ -6889,11 +6914,14 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
                         gName := lowerTypes.mangleSymbolForMod(ctx, mp, d.name, false);
                         _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
                             name = gName, typeId = cTy, initExprId = -1,
-                            isMut = d.isMut or d.isVar, isPub = d.isPub,
+                            isMut = d.isMut or d.isVar or d.kind == .Context, isPub = d.isPub,
                             isIntrinsic = false
                         });
                         mut ctx.modConstGlobalName.set(mp + "#" + d.name, gName);
                         mut ctx.globalVarTypes.set(gName, cTy);
+                        if d.kind == .Context {
+                            lowerTypes.registerContextGlobalSlot(mut ctx, d.name, gName, cTy, mp);
+                        }
                         mut ctx.deferGlobalModPaths.pushBack(mp);
                         mut ctx.deferGlobalDeclIds.pushBack(dId);
                         mut ctx.deferGlobalNames.pushBack(gName);
@@ -7200,6 +7228,9 @@ preRegisterEntryGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
                 vtNotAny := vt >= 1 and vt < mod.types.length and mod.types[vt].kind =!= .Any;
                 if isScalarG15 or (vtNotAny and (not vtDrop or isRefByTopFn) and not (d.isUninit and d.initExprId < 0)) {
                     mut ctx.globalVarTypes.set(d.name, vt);
+                    if d.kind == .Context {
+                        lowerTypes.registerContextGlobalSlot(mut ctx, d.name, d.name, vt, normEntryPass1);
+                    }
                     _pg := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
                         name = d.name, typeId = vt, initExprId = -1,
                         isMut = true, isPub = d.isPub,
@@ -7356,6 +7387,10 @@ lowerDeferredModuleGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
             ctx.curExpectedLitTargetTy = savedDgLit;
             ctx.currentModulePath = savedCurMp;
         }
+        if dgInit >= 0 and dgTy >= 0 and dgTy < mod.types.length and mod.types[dgTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[dgTy].name) and mod.exprs[dgInit].typeId =!= dgTy {
+            ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[dgInit].typeId, mod.types[dgTy].name);
+            dgInit = lowerTypes.boxValueToInterface(mut mod, mut ctx, dgTy, dgInit, mut topStmts, 0);
+        }
         if dgInit >= 0 {
             mut dgs := lmir.makeStmt(.LocalSet); dgs.strVal = dgName; dgs.exprId = dgInit;
             mut topStmts.pushBack(dgs);
@@ -7463,6 +7498,9 @@ lowerEntryTopLevelValueDecl := fn(
     isCInit := gInit >= 0 and gInit < mod.exprs.length and mod.exprs[gInit].typeId == gTy and (isConstGlobalInitExpr(mod, gInit) or (d.kind == .Context and mod.exprs[gInit].kind == .StringConst));
     if (not d.isVar and isCInit) or isScalarGlobal or isPromotableGlobal {
         mut ctx.globalVarTypes.set(d.name, gTy);
+        if d.kind == .Context {
+            lowerTypes.registerContextGlobalSlot(mut ctx, d.name, d.name, gTy, normEntry);
+        }
         if preRegEntryGlobals.has(d.name) {
             var ugi := 0;
             loop ugi < mod.globals.length {

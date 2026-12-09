@@ -50,6 +50,8 @@ pub TypeNode := record {
     pub fieldCount: Int;
     pub attrStart: Int = 0;
     pub attrCount: Int = 0;
+    pub ctxStart: Int = 0;
+    pub ctxCount: Int = 0;
     pub tokenId: lexer.TokenId;
 };
 
@@ -118,6 +120,8 @@ pub ExprNode := record {
     pub capStart: Int = 0;
     pub capCount: Int = 0;
     pub hasExplicitCaps: Bool = false;
+    pub ctxStart: Int = 0;
+    pub ctxCount: Int = 0;
     pub tokenId: lexer.TokenId;
     pub endTokenId: lexer.TokenId;
 };

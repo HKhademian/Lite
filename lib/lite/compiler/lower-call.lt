@@ -239,6 +239,14 @@ pub lowerBoxedOrCapMethodRecv := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.Lo
         }
         return (found = true, recvArg = capExprR, calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, effCapTy, methodName));
     }
+    if ctx.ctxParamGlobalByName.has(rawBaseNm) {
+        cgNm := ctx.ctxParamGlobalByName[rawBaseNm];
+        cgTy := ctx.ctxParamTypeByName.getOr(rawBaseNm, ctx.globalVarTypes.getOr(cgNm, 2));
+        mut ggC := lmir.makeExpr(.GlobalGet, cgTy);
+        ggC.strVal = cgNm;
+        cgRef := lmir.pushExpr(mut mod, ggC);
+        return (found = true, recvArg = cgRef, calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, cgTy, methodName));
+    }
     (found = false, recvArg = -1, calleeName = "")
 };
 

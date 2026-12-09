@@ -43,6 +43,10 @@ pub CleanupEntry := record {
     pub targetName: String;
     pub exprId: Int;
     pub astBlockId: Int;
+    pub isCtxRestore: Bool = false;
+    pub ctxOldLocal: String = "";
+    pub ctxWriteBackTarget: String = "";
+    pub ctxTypeId: Int = -1;
 };
 
 /** Lowered local variable slot tracker for a function body. */
@@ -191,6 +195,12 @@ pub LowerCtx := record {
     pub fnParamMutMaskByName: Map<String, Int> = [];
     pub blanketIfaceLoweredKeys: Set<String> = [];
     pub dynCoroTypeIds: Set<Int> = [];
+    pub ctxGlobalSlotNames: List<String> = [];
+    pub ctxGlobalSymNames: List<String> = [];
+    pub ctxGlobalTypeIds: List<Int> = [];
+    pub ctxGlobalModPaths: List<String> = [];
+    pub ctxParamGlobalByName: Map<String, String> = [];
+    pub ctxParamTypeByName: Map<String, Int> = [];
     pub optionRawByTypeId: Map<Int, OptionRawFns> = [];
     pub sliceSugarTypeIds: Set<Int> = [];
     pub listLitTypeIds: Set<Int> = [];
@@ -7002,6 +7012,71 @@ pub mkHostOkPathErrTuple := fn(mod: mut lmir.LmirModule, okExpr: Int, txtExpr: I
     lmir.pushExpr(mut mod, ri)
 };
 
+/** Emits context write-back + outer slot restoration for one `isCtxRestore` `CleanupEntry`. */
+pub emitCtxRestoreCleanup := fn(mod: mut lmir.LmirModule, c: CleanupEntry, outStmts: mut List<lmir.LmirStmt>): Unit {
+    if c.ctxWriteBackTarget =!= "" and c.ctxTypeId >= 0 {
+        mut ggWB := lmir.makeExpr(.GlobalGet, c.ctxTypeId); ggWB.strVal = c.targetName;
+        mut setWB := lmir.makeStmt(.LocalSet); setWB.strVal = c.ctxWriteBackTarget; setWB.exprId = lmir.pushExpr(mut mod, ggWB);
+        mut outStmts.pushBack(setWB);
+    }
+    if c.ctxOldLocal =!= "" and c.ctxTypeId >= 0 {
+        mut lgOld := lmir.makeExpr(.LocalGet, c.ctxTypeId); lgOld.strVal = c.ctxOldLocal;
+        mut setOld := lmir.makeStmt(.LocalSet); setOld.strVal = c.targetName; setOld.exprId = lmir.pushExpr(mut mod, lgOld);
+        mut outStmts.pushBack(setOld);
+    }
+};
+
+/** Registers a lowered `DeclKind.Context` global slot in `LowerCtx` (deduplicated by `symName`). */
+pub registerContextGlobalSlot := fn(ctx: mut LowerCtx, slotName: String, symName: String, typeId: Int, modPath: String): Unit {
+    var i := 0;
+    loop i < ctx.ctxGlobalSymNames.length {
+        if ctx.ctxGlobalSymNames[i] == symName {
+            mut ctx.ctxGlobalTypeIds.setAt(i, typeId);
+            return;
+        }
+        i += 1;
+    }
+    mut ctx.ctxGlobalSlotNames.pushBack(slotName);
+    mut ctx.ctxGlobalSymNames.pushBack(symName);
+    mut ctx.ctxGlobalTypeIds.pushBack(typeId);
+    mut ctx.ctxGlobalModPaths.pushBack(modPath);
+};
+
+/** Resolves (or synthesizes) the backing LMIR global for a `context(name: T)` parameter inside `modPath`. */
+pub resolveOrCreateContextParamGlobal := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, modPath: String, slotName: String, paramTy: Int): (symName: String, typeId: Int) {
+    modDir := path.parentDir(modPath);
+    pkgCtxMod := if modDir =!= "" { path.normalize(path.join(modDir, "$context.lt")) } else { "" };
+    /* Priority: 1. same module, 2. same-dir `$context.lt`, 3. any registered `$context.lt`/global with slotName */
+    var bestIdx := -1;
+    var bestRank := 99;
+    var i := 0;
+    loop i < ctx.ctxGlobalSlotNames.length {
+        if ctx.ctxGlobalSlotNames[i] == slotName {
+            mpI := ctx.ctxGlobalModPaths[i];
+            rank := if mpI == modPath { 0 } else if pkgCtxMod =!= "" and mpI == pkgCtxMod { 1 } else if mpI.endsWith("/$context.lt") or mpI == "$context.lt" { 2 } else { 3 };
+            if rank < bestRank {
+                bestRank = rank;
+                bestIdx = i;
+            }
+        }
+        i += 1;
+    }
+    if bestIdx >= 0 {
+        return (symName = ctx.ctxGlobalSymNames[bestIdx], typeId = ctx.ctxGlobalTypeIds[bestIdx]);
+    }
+    synName := "$ctx_slot_" + slotName;
+    effTy := if paramTy >= 1 and paramTy =!= 6 { paramTy } else { 2 };
+    if not ctx.globalVarTypes.has(synName) {
+        _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
+            name = synName, typeId = effTy, initExprId = -1,
+            isMut = true, isPub = false, isIntrinsic = false
+        });
+        mut ctx.globalVarTypes.set(synName, effTy);
+    }
+    registerContextGlobalSlot(mut ctx, slotName, synName, effTy, "");
+    (symName = synName, typeId = effTy)
+};
+
 /** Emits LIFO cleanup statements for scopes >= `minDepth`. */
 pub emitCleanupRange := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, outStmts: mut List<lmir.LmirStmt>, minDepth: Int): Unit {
     var i := ctx.cleanupStack.length - 1;
@@ -7012,7 +7087,9 @@ pub emitCleanupRange := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, outStmts
             i = i - 1;
             continue;
         }
-        if c.isDrop {
+        if c.isCtxRestore {
+            emitCtxRestoreCleanup(mut mod, c, mut outStmts);
+        } else if c.isDrop {
             emitDropStmtForLocal(mut mod, mut ctx, c.targetName, mut outStmts);
         } else if c.exprId >= 0 {
             mut s := lmir.makeStmt(.DeferCleanup);
@@ -7038,7 +7115,9 @@ pub emitLoopExitCleanups := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, outS
     loop i >= 0 {
         c := ctx.cleanupStack[i];
         if c.isLoopBoundary { break; }
-        if c.isDrop {
+        if c.isCtxRestore {
+            emitCtxRestoreCleanup(mut mod, c, mut outStmts);
+        } else if c.isDrop {
             emitDropStmtForLocal(mut mod, mut ctx, c.targetName, mut outStmts);
         } else if c.exprId >= 0 {
             mut s := lmir.makeStmt(.DeferCleanup);
@@ -7874,6 +7953,7 @@ pub emitArrayElemPtrLoad := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, arrExprI
     lmir.makeIntrinsicCall(mut mod, .PtrLoad, elemTy, [elP])
 };
 
+path := import "core/path";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

@@ -386,6 +386,10 @@ pub CheckSession := record {
     pub packageRoots: Map<String, String>;
     pub preloadPath: String;
     pub stdlibPreloadPath: String;
+    pub contextModPaths: List<String> = [];
+    pub activeCtxNames: List<String> = [];
+    pub activeCtxTys: List<Int> = [];
+    pub activeCtxMuts: List<Bool> = [];
     pub virtualFiles: Map<String, String>;
     pub hasVirtualOnly: Bool;
     pub loadedAsts: List<ast.ModuleAst>;
@@ -8307,7 +8311,7 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             return parseComptimeIntText(e.text);
         }
         .Block {
-            if e.childCount == 1 {
+            if e.op == "" and e.childCount == 1 {
                 st := m.stmts[m.childIds[e.childStart]];
                 if st.kind == .Expr { return evalComptimeIntInMod(mut sess, m, modPath, st.rhsId, depth + 1); }
             }
@@ -9142,6 +9146,7 @@ evalComptimeValInMod := fn(
             return evalComptimeBinOp(e.op, lv, rv);
         }
         .Block {
+            if e.op == "context" { return evalComptimeValInMod(mut sess, m, modPath, e.rhsId, env, depth + 1); }
             mut subEnv := env;
             var lastVal := emptyComptimeVal();
             var si := 0;
@@ -10374,6 +10379,42 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
                 }
                 return (found = true, kind = SymbolKind.Decl, targetMod = preExp.ownerMod, targetDeclId = preExp.declId, cycle = false);
             }
+        }
+    }
+    if sess.contextModPaths.length > 0 {
+        modDirC := path.parentDir(modPath);
+        mut ctxCands: List<String> = [];
+        if modDirC =!= "" { mut ctxCands.pushBack(normalizeVirtualPath(path.join(modDirC, "$context.lt"))); }
+        if sess.projectRoot =!= "" {
+            rpC := normalizeVirtualPath(path.join(sess.projectRoot, "$context.lt"));
+            if not ctxCands.contains(rpC) { mut ctxCands.pushBack(rpC); }
+        }
+        if sess.stdlibRoot =!= "" {
+            spC := normalizeVirtualPath(path.join(sess.stdlibRoot, "$context.lt"));
+            if not ctxCands.contains(spC) { mut ctxCands.pushBack(spC); }
+        }
+        var cci := 0;
+        loop cci < ctxCands.length {
+            ctxP := ctxCands[cci];
+            if ctxP =!= modPath and sess.moduleIdxByPath.has(ctxP) {
+                pkCtx := "ctxmod#" + modPath + "#" + ctxP + "#" + symName;
+                if not vis.has(pkCtx) {
+                    mut vis.add(pkCtx);
+                    mut ctxEVis: Set<String> = [];
+                    ctxExp := lookupExportedDecl(mut sess, ctxP, symName, mut ctxEVis);
+                    _rmCtx := mut vis.remove(pkCtx);
+                    if ctxExp.found and sess.moduleIdxByPath.has(ctxExp.ownerMod) {
+                        cm := getModule(sess, ctxExp.ownerMod);
+                        if ctxExp.declId >= 0 and ctxExp.declId < cm.decls.length and cm.decls[ctxExp.declId].kind == ast.DeclKind.Context {
+                            if vis.size == 0 {
+                                _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, ctxExp.ownerMod, ctxExp.declId);
+                            }
+                            return (found = true, kind = SymbolKind.Decl, targetMod = ctxExp.ownerMod, targetDeclId = ctxExp.declId, cycle = false);
+                        }
+                    }
+                }
+            }
+            cci += 1;
         }
     }
     if vis.size == 0 {
@@ -17042,7 +17083,10 @@ bodyTailIsYieldExpr := fn(m: ast.ModuleAst, exprId: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length { return false; }
     bNodeY := m.exprs[exprId];
     if bNodeY.kind == .Yield or bNodeY.kind == .YieldAll { return true; }
-    if bNodeY.kind == .Block and bNodeY.childCount > 0 {
+    if bNodeY.kind == .Block and bNodeY.op == "context" {
+        return bodyTailIsYieldExpr(m, bNodeY.rhsId);
+    }
+    if bNodeY.kind == .Block and bNodeY.op == "" and bNodeY.childCount > 0 {
         lastStY := m.stmts[m.childIds[bNodeY.childStart + bNodeY.childCount - 1]];
         if lastStY.kind == .Expr and lastStY.rhsId >= 0 and lastStY.rhsId < m.exprs.length {
             lkY := m.exprs[lastStY.rhsId].kind;
@@ -20710,15 +20754,50 @@ preDeclareBlockSiblings := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
 /** Checks a `.Block` expression (including `context`, `if_then`, `with_finally`, and scoped comptime/local decls). */
 checkBlockExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     if e.op == "context" and e.rhsId >= 0 {
+        savedCtxLen := sess.activeCtxNames.length;
         var ci := 0;
         loop ci < e.childCount {
             argId := m.childIds[e.childStart + ci];
-            valId := if m.exprs[argId].kind == ast.ExprKind.Assign { m.exprs[argId].rhsId } else { argId };
-            _cty := checkExpr(mut sess, m, modPath, valId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
-            if sess.hasError { return TY_ERROR; }
+            argAst := m.exprs[argId];
+            valId := if argAst.kind == ast.ExprKind.Assign { argAst.rhsId } else { argId };
+            isMutOv := argAst.kind == ast.ExprKind.Assign and argAst.op == "mut";
+            if isMutOv and valId >= 0 and valId < m.exprs.length and m.exprs[valId].kind == ast.ExprKind.Name {
+                nmOv := m.exprs[valId].text;
+                locOv := lookupLocal(locals, nmOv);
+                if locOv.found and not locOv.binding.isMut and not locOv.binding.isVar {
+                    ovLoc := tokLoc(m, m.exprs[valId].tokenId);
+                    setError(mut sess, modPath, ovLoc.line, ovLoc.column, "cannot pass immutable binding '" + nmOv + "' as mutable context override (declare it 'mut' or 'var mut')");
+                    loop sess.activeCtxNames.length > savedCtxLen {
+                        _p1 := mut sess.activeCtxNames.popBack();
+                        _p2 := mut sess.activeCtxTys.popBack();
+                        _p3 := mut sess.activeCtxMuts.popBack();
+                    }
+                    return TY_ERROR;
+                }
+            }
+            cty := checkExpr(mut sess, m, modPath, valId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            if sess.hasError {
+                loop sess.activeCtxNames.length > savedCtxLen {
+                    _p1 := mut sess.activeCtxNames.popBack();
+                    _p2 := mut sess.activeCtxTys.popBack();
+                    _p3 := mut sess.activeCtxMuts.popBack();
+                }
+                return TY_ERROR;
+            }
+            if argAst.kind == ast.ExprKind.Assign and argAst.text =!= "" {
+                mut sess.activeCtxNames.pushBack(argAst.text);
+                mut sess.activeCtxTys.pushBack(cty);
+                mut sess.activeCtxMuts.pushBack(isMutOv);
+            }
             ci = ci + 1;
         }
-        return checkExpr(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
+        ctxBodyTy := checkExpr(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
+        loop sess.activeCtxNames.length > savedCtxLen {
+            _p1 := mut sess.activeCtxNames.popBack();
+            _p2 := mut sess.activeCtxTys.popBack();
+            _p3 := mut sess.activeCtxMuts.popBack();
+        }
+        return ctxBodyTy;
     }
     if (e.op == "if_then" or e.op == "with_finally") and e.lhsId >= 0 and e.rhsId >= 0 {
         prevLoopRes := sess.coroLoopResultTy;
@@ -21696,6 +21775,21 @@ popTypeParamBounds := fn(sess: mut CheckSession, savedLen: Int) {
 };
 
 /** Checks a `.FnLit` or `.Lambda` expression, handling expected fn type propagation and resumable context. */
+/** Binds `context(...)` clause parameters of a `FnLit` / `Lambda` into `locals`. */
+bindFnContextParamLocals := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, selfTyId: Int, fnTParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Unit {
+    var cpi := 0;
+    loop cpi < e.ctxCount {
+        cPrm := m.params[e.ctxStart + cpi];
+        if cPrm.name =!= "" {
+            cTy := if cPrm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, cPrm.typeId, selfTyId, fnTParams) } else { TY_ANY };
+            cLoc := tokLoc(m, cPrm.tokenId);
+            mut locals.pushBack(makeLocalBinding(cPrm.name, cTy, cPrm.isMut, cPrm.isMut, depth, cLoc.line, cLoc.column));
+        }
+        cpi += 1;
+    }
+};
+
+/** Checks a `FnLit` / `Lambda` expression (params, context clause, return type, capture rules, and body). */
 checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     savedLen := locals.length;
     if not bindClosureExplicitCaps(mut sess, m, modPath, exprId, e, mut locals, depth) {
@@ -21785,12 +21879,7 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
                 mut pNames.pushBack(prm.name);
                 if prm.name =!= "" {
                     pLoc := tokLoc(m, prm.tokenId);
-                    bodyLocalTy := if prm.isRest {
-                        restElTy := if prm.typeId >= 0 { pTy } else { TY_STRING };
-                        instantiateStdListTy(mut sess, modPath, restElTy, pLoc)
-                    } else {
-                        pTy
-                    };
+                    bodyLocalTy := if prm.isRest { instantiateStdListTy(mut sess, modPath, if prm.typeId >= 0 { pTy } else { TY_STRING }, pLoc) } else { pTy };
                     var pLocB := makeLocalBinding(prm.name, bodyLocalTy, pIsMut, prm.isVar, depth + 1, pLoc.line, pLoc.column);
                     pLocB.isComptime = prm.isComptime;
                     mut locals.pushBack(pLocB);
@@ -21800,6 +21889,7 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             pi = pi + 1;
         }
     }
+    bindFnContextParamLocals(mut sess, m, modPath, e, selfTyId, fnTParams, mut locals, depth + 1);
     isPrefixFn := e.op == "async" or e.op == "gen" or e.op == "flow";
     rawRetTy := if e.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, e.typeId, selfTyId, fnTParams) } else { TY_UNKNOWN };
     if sess.hasError {
@@ -23410,6 +23500,9 @@ drainPendingBodies := fn(sess: mut CheckSession) {
                     bpi += 1;
                 }
             }
+            if d.initExprId >= 0 and d.initExprId < pbMod.exprs.length and (pbMod.exprs[d.initExprId].kind == ast.ExprKind.FnLit or pbMod.exprs[d.initExprId].kind == ast.ExprKind.Lambda) {
+                bindFnContextParamLocals(mut sess, pbMod, pb.modPath, pbMod.exprs[d.initExprId], pb.selfTyId, tParams, mut emptyLocals, 0);
+            }
         }
         prevDropFin := sess.coroInDropOrFinally;
         prevFnTyPB := sess.currentFnTy;
@@ -23531,7 +23624,10 @@ collectExhaustiveModBranches := fn(
             return collectExhaustiveModBranches(mut sess, m, modPath, e.rhsId, mut outMods, depth + 1);
         }
         .Block {
-            if e.childCount > 0 {
+            if e.op == "context" {
+                return collectExhaustiveModBranches(mut sess, m, modPath, e.rhsId, mut outMods, depth + 1);
+            }
+            if e.op == "" and e.childCount > 0 {
                 lastSt := m.stmts[m.childIds[e.childStart + e.childCount - 1]];
                 if lastSt.kind == .Expr and lastSt.rhsId >= 0 {
                     return collectExhaustiveModBranches(mut sess, m, modPath, lastSt.rhsId, mut outMods, depth + 1);
@@ -23724,6 +23820,43 @@ checkActiveDepModules := fn(sess: mut CheckSession, normEntry: String, depHashes
     }
 };
 
+/** Auto-discovers `$context.lt` files in each loaded module's directory, `projectRoot`, and `stdlibRoot`. */
+discoverPackageContextModules := fn(sess: mut CheckSession): Unit {
+    mut seenCtxDirs: Set<String> = [];
+    mut candCtxPaths: List<String> = [];
+    var mi := 0;
+    loop mi < sess.modulePaths.length {
+        dDir := path.parentDir(sess.modulePaths[mi]);
+        if dDir =!= "" and not seenCtxDirs.has(dDir) {
+            mut seenCtxDirs.add(dDir);
+            mut candCtxPaths.pushBack(normalizeVirtualPath(path.join(dDir, "$context.lt")));
+        }
+        mi += 1;
+    }
+    if sess.projectRoot =!= "" and not seenCtxDirs.has(sess.projectRoot) {
+        mut seenCtxDirs.add(sess.projectRoot);
+        mut candCtxPaths.pushBack(normalizeVirtualPath(path.join(sess.projectRoot, "$context.lt")));
+    }
+    if sess.stdlibRoot =!= "" and not seenCtxDirs.has(sess.stdlibRoot) {
+        mut seenCtxDirs.add(sess.stdlibRoot);
+        mut candCtxPaths.pushBack(normalizeVirtualPath(path.join(sess.stdlibRoot, "$context.lt")));
+    }
+    var ci := 0;
+    loop ci < candCtxPaths.length {
+        ctxP := candCtxPaths[ci];
+        if readModuleSource(sess, ctxP).ok {
+            if not sess.contextModPaths.contains(ctxP) {
+                mut sess.contextModPaths.pushBack(ctxP);
+            }
+            if not sess.moduleIdxByPath.has(ctxP) {
+                _cd := collectDepGraph(mut sess, ctxP);
+                if sess.hasError { return; }
+            }
+        }
+        ci += 1;
+    }
+};
+
 /** Typechecks `entryPath` using `mode` (`ActiveAll` or `DemandOnly`), leveraging all 3 cache layers. */
 pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMode): CheckResult {
     resetTransientState(mut sess);
@@ -23771,6 +23904,19 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
                 desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
             };
         }
+    }
+
+    /* 1c. Auto-discover package & stdlib `$context.lt` modules for ambient lexical contexts */
+    discoverPackageContextModules(mut sess);
+    if sess.hasError {
+        return CheckResult {
+            ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
+            exitCode = 2, sourceHash = "", ifaceHash = "", artifactKey = "",
+            checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
+            astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
+            checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
+            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
+        };
     }
 
     entryAst := getModule(sess, normEntry);

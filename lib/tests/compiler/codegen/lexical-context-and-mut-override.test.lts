@@ -1,0 +1,201 @@
+/* Wave 16 Stage 18.0.D regression suite:
+   1. `$context.lt` auto-discovery & cross-module ambient defaults.
+   2. Canonical `context (name = mut expr) { ... }` and `=mut name` mutable overrides
+      with pointer-backed in-place interface mutation (0 heap alloc on C11/WASM).
+   3. Cleanup-stack restoration across normal exit, early `return`, and `!` error propagation.
+   4. Compile-time rejection of legacy `context (mut name = expr) { ... }` and immutable `mut` overrides. */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-stage18-0d-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runC11 := fn(name: String, mC: lmir.LmirModule, wantOut: String): Unit {
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    cc := proc.run(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+};
+
+runWasm := fn(name: String, entryPath: String, wantOut: String): Unit {
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+};
+
+/* Case 1: Multi-module `$context.lt` + `context (sink = mut buf)` + early return & `!` restoration */
+ctxModPath := path.join(wsDir, "$context.lt");
+ctxModSrc := "
+pub Sink := interface {
+pub put: fn(self: mut Self, s: String): Unit;
+};
+pub StdSink := record { pub tag: String = \"std\"; };
+pub impl StdSink as Sink {
+put := fn(self: mut Self, s: String): Unit {
+io.outputLine(self.tag + \":\" + s);
+};
+};
+pub context appTag := \"root\";
+pub context mut counter: Int = 10;
+pub context mut sink: Sink = StdSink {};
+io := import \"core/io\";
+";
+test.check("write $context.lt", fs.writeText(ctxModPath, ctxModSrc).ok);
+
+entrySrc := "
+BufSink := record {
+pub data: String = \"\";
+pub count: Int = 0;
+};
+impl BufSink as ctxMod.Sink {
+put := fn(self: mut Self, s: String): Unit {
+self.data = self.data + s + \";\";
+self.count = self.count + 1;
+};
+};
+
+emitMsg := fn(s: String) context(sink: mut ctxMod.Sink, appTag: String): Unit {
+sink.put(appTag + \"=\" + s);
+};
+
+bumpCounter := fn(d: Int) context(counter: mut Int): Int {
+counter = counter + d;
+counter
+};
+
+earlyRet := fn(b: mut BufSink): String {
+context (sink = mut b, appTag = \"early\") {
+emitMsg(\"inside\");
+return \"returned\";
+}
+};
+
+failInside := fn(b: mut BufSink): Unit ! Error {
+context (sink = mut b, appTag = \"err\") {
+emitMsg(\"before-err\");
+_ := (Result<Int, Error>.err(Error.new(\"Io\", \"boom\")))!;
+}
+()
+};
+
+emitMsg(\"a\");
+var mut buf := BufSink {};
+context (sink = mut buf, appTag = \"cap\") {
+emitMsg(\"x\");
+emitMsg(\"y\");
+}
+emitMsg(\"b\");
+r1 := earlyRet(mut buf);
+emitMsg(\"c\");
+resErr := failInside(mut buf);
+emitMsg(\"d\");
+
+runCounters := fn(): String {
+var mut localCnt := 50;
+n1 := context (counter = mut localCnt) {
+bumpCounter(4)
+};
+var mut counter := 100;
+n2 := context (=mut counter) {
+bumpCounter(7)
+};
+n3 := bumpCounter(1);
+n1.toText() + \",\" + localCnt.toText() + \",\" + n2.toText() + \",\" + counter.toText() + \",\" + n3.toText()
+};
+
+io.outputLine(\"buf:\" + buf.data + \"|\" + buf.count.toText() + \"|\" + r1 + \"|err=\" + (match resErr { .err(_) { \"yes\" } .ok(_) { \"no\" } }));
+io.outputLine(\"cnt:\" + runCounters());
+
+ctxMod := import \"./$context\";
+io := import \"core/io\";
+";
+
+entryPath := path.join(wsDir, "main_ctx.lts");
+test.check("write main_ctx.lts", fs.writeText(entryPath, entrySrc).ok);
+emptyPkgs: Map<String, String> = [];
+libDir := path.join(root, "lib");
+stdPreload := path.join(libDir, "$preload.lt");
+var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+chk := check.checkProject(mut sess, entryPath, .ActiveAll);
+test.check("main_ctx checks ok: " + chk.error, chk.ok);
+if chk.ok {
+    wantOut := [
+        "std:root=a",
+        "std:root=b",
+        "std:root=c",
+        "std:root=d",
+        "buf:cap=x;cap=y;early=inside;err=before-err;|4|returned|err=yes",
+        "cnt:54,54,107,107,11"
+    ].join("\n") + "\n";
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check("main_ctx lower native64 ok: " + mC.error, mC.ok);
+    runC11("main_ctx", mC, wantOut);
+    runWasm("main_ctx", entryPath, wantOut);
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check("main_ctx LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText("main_ctx LiteVM output", wantOut, vmRes.stdout);
+}
+
+/* Case 2: Reject legacy `context (mut x = v)` and immutable binding passed to `= mut` */
+badLegacy := check.checkSingleSource(root, "user/bad_legacy_ctx.lts", "
+    context mut x: Int = 1;
+    f := fn(): Unit {
+    var mut v := 2;
+    context (mut x = v) {}
+    };
+");
+test.check("reject legacy context (mut x = v): " + badLegacy.error, not badLegacy.ok and badLegacy.error.contains("name = mut expr"));
+
+badImm := check.checkSingleSource(root, "user/bad_imm_ctx.lts", "
+    context mut x: Int = 1;
+    f := fn(): Unit {
+    v := 2;
+    context (x = mut v) {}
+    };
+");
+test.check("reject immutable binding as mut context override: " + badImm.error, not badImm.ok and badImm.error.contains("immutable"));
+
+_ := fs.remove(wsDir);
+io.outputLine("stage18-0d: ALL PASSED");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

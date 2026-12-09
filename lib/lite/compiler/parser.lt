@@ -2155,7 +2155,7 @@ Parser.parseFnExpr := fn(p: mut Self): Int {
         }];
         pSpan = ast.pushParams(mut p.m, packList);
     }
-    _ctxSpan := mut p.parseFnContextClause();
+    ctxSpan := mut p.parseFnContextClause();
     var retId := -1;
     if p.peek().isSym(":") {
         _c := mut p.advance();
@@ -2178,6 +2178,8 @@ Parser.parseFnExpr := fn(p: mut Self): Int {
     node.capStart = capSpan.start;
     node.capCount = capSpan.count;
     node.hasExplicitCaps = hasCaps;
+    node.ctxStart = ctxSpan.start;
+    node.ctxCount = ctxSpan.count;
     node.endTokenId = p.tokenId - 1;
     ast.pushExpr(mut p.m, node)
 };
@@ -2216,6 +2218,65 @@ Parser.parseRecordLitFields := fn(p: mut Self): (start: Int, count: Int) {
     }
     _rb := mut p.expectSym("}");
     ast.pushChildren(mut p.m, itemIds)
+};
+
+/** Parses scoped `context (...) { ... }` override entries (`name = expr`, `name = mut expr`, `=name`, `=mut name`; rejects legacy `mut name = expr`). */
+Parser.parseScopedContextArgs := fn(p: mut Self): (start: Int, count: Int) {
+    _lp := mut p.expectSym("(");
+    mut argIds: List<Int> = [];
+    loop not p.atEnd() and not p.peek().isSym(")") {
+        tokenId := p.tokenId;
+        if p.peek().isKw("mut") and (p.peekAt(1).isSym("=") or (p.peekAt(1).isNameOrKw() and p.peekAt(2).isSym("="))) {
+            mut p.failTok(p.peek(), "legacy 'mut name = expr' context override syntax is retired; use 'name = mut expr' (or '=mut name')");
+            _m := mut p.advance();
+            break;
+        } else if p.peek().isSym("=") and p.peekAt(1).isKw("mut") and p.peekAt(2).isNameOrKw() {
+            /* Mutable shorthand `=mut foo` */
+            _eq := mut p.advance();
+            _mt := mut p.advance();
+            nm := mut p.advance();
+            mut e := makeExpr(.Assign, tokenId);
+            e.op = "mut";
+            e.text = nm.text;
+            mut valE := makeExpr(.Name, tokenId + 2);
+            valE.text = nm.text;
+            e.rhsId = ast.pushExpr(mut p.m, valE);
+            mut argIds.pushBack(ast.pushExpr(mut p.m, e));
+        } else if p.peek().isSym("=") and p.peekAt(1).isNameOrKw() {
+            /* Immutable shorthand `=foo` */
+            _eq := mut p.advance();
+            nm := mut p.advance();
+            mut e := makeExpr(.Assign, tokenId);
+            e.text = nm.text;
+            mut valE := makeExpr(.Name, tokenId + 1);
+            valE.text = nm.text;
+            e.rhsId = ast.pushExpr(mut p.m, valE);
+            mut argIds.pushBack(ast.pushExpr(mut p.m, e));
+        } else if p.peek().isNameOrKw() and p.peekAt(1).isSym("=") {
+            nm := mut p.advance();
+            _eq := mut p.advance();
+            var isMutOv := false;
+            if p.peek().isKw("mut") {
+                isMutOv = true;
+                _mt := mut p.advance();
+            }
+            rhs := mut p.parseExpr(0, true);
+            mut e := makeExpr(.Assign, tokenId);
+            if isMutOv { e.op = "mut"; }
+            e.text = nm.text;
+            e.rhsId = rhs;
+            mut argIds.pushBack(ast.pushExpr(mut p.m, e));
+        } else {
+            mut argIds.pushBack(mut p.parseExpr(0, true));
+        }
+        if p.peek().isSym(",") {
+            _c := mut p.advance();
+        } else {
+            break;
+        }
+    }
+    _rp := mut p.expectSym(")");
+    ast.pushChildren(mut p.m, argIds)
 };
 
 /** Parses call arguments inside `(...)`. */
@@ -2628,7 +2689,7 @@ Parser.parseBracketLitExpr := fn(p: mut Self, tokenId: Int): Int {
 Parser.parseParenOrLambdaExpr := fn(p: mut Self, tokenId: Int, allowBraceLit: Bool): Int {
     if allowBraceLit and p.looksLikeLambda(tokenId) {
         pSpan := mut p.parseParamList(false);
-        _ctxSpan := mut p.parseFnContextClause();
+        ctxSpan := mut p.parseFnContextClause();
         var retId := -1;
         if p.peek().isSym(":") {
             _c := mut p.advance();
@@ -2641,6 +2702,8 @@ Parser.parseParenOrLambdaExpr := fn(p: mut Self, tokenId: Int, allowBraceLit: Bo
         e.paramCount = pSpan.count;
         e.typeId = retId;
         e.rhsId = bodyId;
+        e.ctxStart = ctxSpan.start;
+        e.ctxCount = ctxSpan.count;
         e.endTokenId = p.tokenId - 1;
         return ast.pushExpr(mut p.m, e);
     }
@@ -2800,7 +2863,7 @@ Parser.parseFnTypeNode := fn(p: mut Self, tokenId: Int, prefixOp: String): Int {
     _fn := mut p.advance();
     tpSpan := mut p.parseTypeParamList();
     pSpan := if p.peek().isSym("(") { mut p.parseParamList(true) } else { emptySpan() };
-    _ctxSpan := mut p.parseFnContextClause();
+    ctxSpan := mut p.parseFnContextClause();
     var retId := -1;
     if p.peek().isSym(":") {
         _c := mut p.advance();
@@ -2813,6 +2876,8 @@ Parser.parseFnTypeNode := fn(p: mut Self, tokenId: Int, prefixOp: String): Int {
     tn.targetId = retId;
     tn.childStart = tpSpan.start;
     tn.childCount = tpSpan.count;
+    tn.ctxStart = ctxSpan.start;
+    tn.ctxCount = ctxSpan.count;
     ast.pushType(mut p.m, tn)
 };
 
@@ -2838,7 +2903,7 @@ Parser.isResumablePrefixExprStart := fn(p: Self, tok: lexer.Token, allowBraceLit
 Parser.parseCapturedLambdaExpr := fn(p: mut Self, tokenId: Int, prefixOp: String): Int {
     capSpan := mut p.parseCaptureList();
     pSpan := mut p.parseParamList(false);
-    _ctxSpan := mut p.parseFnContextClause();
+    ctxSpan := mut p.parseFnContextClause();
     var retId := -1;
     if p.peek().isSym(":") {
         _c := mut p.advance();
@@ -2855,6 +2920,8 @@ Parser.parseCapturedLambdaExpr := fn(p: mut Self, tokenId: Int, prefixOp: String
     ce.capStart = capSpan.start;
     ce.capCount = capSpan.count;
     ce.hasExplicitCaps = true;
+    ce.ctxStart = ctxSpan.start;
+    ce.ctxCount = ctxSpan.count;
     ce.endTokenId = p.tokenId - 1;
     ast.pushExpr(mut p.m, ce)
 };
@@ -3088,7 +3155,7 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
     }
     if p.looksLikeScopedContext(tokenId) {
         _ctx := mut p.advance();
-        args := mut p.parseCallArgs();
+        args := mut p.parseScopedContextArgs();
         bodyId := mut p.parseBlockExpr();
         mut e := makeExpr(.Block, tokenId);
         e.op = "context";
