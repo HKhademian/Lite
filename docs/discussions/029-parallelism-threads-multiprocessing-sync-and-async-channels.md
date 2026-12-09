@@ -1,6 +1,6 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **Locked (2026-12-09 — Pillar 1 + Phases 0–3 + Phase Z 23-Gem Cross-Language Audit Complete; Parked — Awaiting Owner Signal Before Planner Dispatch)**.
+Status: **Locked & Reported (2026-12-09 — Pillar 1 + Phases 0–3 + Phase Z 23-Gem Cross-Language Audit Complete; Handed Over to Planner)**.
 
 ## Standing North Star & Repo Ground Truth (2026-12-08)
 
@@ -211,4 +211,4 @@ All **23 zero-magic pure-Lite gems** audited across **Rust, Swift 6, Kotlin, Go,
 - **Phase 2.5:** `sync w.drain()` vs `w.terminate()`, `RestartPolicy.Bounded`, non-destructive `sync w.exited()` monitor (Erlang).
 - **Phase 3:** `Signal.shutdownScope()`, `envClear = true`, cross-process `FileLock`.
 
-*Status: Fully locked and parked — awaiting explicit Owner signal before dispatching to Planner.*
+*Status: Locked & Reported — handed over to Planner for staged wave planning (2026-12-09).*
