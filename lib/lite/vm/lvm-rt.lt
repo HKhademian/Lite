@@ -1149,50 +1149,6 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm.startsWith("sys_") {
         return callLvmSysHost(mut vm, extNm, args);
     }
-    if extNm == "write_line_int" and args.length >= 1 {
-        mut vm.stdoutChunks.pushBack(args[0].intVal.toText() + "\n");
-        return valUnit();
-    }
-    if extNm == "write_int" and args.length >= 1 {
-        mut vm.stdoutChunks.pushBack(args[0].intVal.toText());
-        return valUnit();
-    }
-    if extNm == "write_line_float" and args.length >= 1 {
-        mut vm.stdoutChunks.pushBack(args[0].floatVal.toText() + "\n");
-        return valUnit();
-    }
-    if extNm == "write_float" and args.length >= 1 {
-        mut vm.stdoutChunks.pushBack(args[0].floatVal.toText());
-        return valUnit();
-    }
-    if extNm == "write_line_bool" and args.length >= 1 {
-        mut vm.stdoutChunks.pushBack((if args[0].boolVal { "true" } else { "false" }) + "\n");
-        return valUnit();
-    }
-    if extNm == "write_bool" and args.length >= 1 {
-        mut vm.stdoutChunks.pushBack(if args[0].boolVal { "true" } else { "false" });
-        return valUnit();
-    }
-    if extNm == "write_line_str" and args.length >= 1 {
-        mut vm.stdoutChunks.pushBack(args[0].strVal + "\n");
-        return valUnit();
-    }
-    if extNm == "write_str" and args.length >= 1 {
-        mut vm.stdoutChunks.pushBack(args[0].strVal);
-        return valUnit();
-    }
-    if extNm == "error_line_str" and args.length >= 1 {
-        return valUnit();
-    }
-    if extNm == "io_exit" and args.length >= 1 {
-        code := args[0].intVal;
-        vm.halted = true;
-        if code =!= 0 { vm.error = "exit(" + code.toText() + ")"; }
-        return valUnit();
-    }
-    if extNm == "sha256_text" and args.length >= 1 {
-        return valString(crypto.sha256Text(args[0].strVal));
-    }
     if extNm == "crypto_random_fill" and args.length >= 2 {
         dst := args[0].intVal;
         cnt := args[1].intVal;
@@ -1208,9 +1164,6 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     }
     if extNm == "str_last_text" { return valString(vm.lastStrText); }
     if extNm == "str_last_err" { return valString(vm.lastStrErr); }
-    if extNm == "host_io_poll_wait" {
-        return valInt(0);
-    }
     if extNm == "rt_alloc_bytes" and args.length >= 1 {
         return valInt(lvmMemAlloc(mut vm, args[0].intVal));
     }

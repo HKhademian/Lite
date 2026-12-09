@@ -925,33 +925,6 @@ export async function runCompilerWasm(wasmSource, host) {
       return writeBytesToDst(te.encode(a[i]), dstPtr, cap);
     },
     sys_exit(code) { throw new WasmExit(Number(code)); },
-    write_line_int(v) { outChunks.push(te.encode(String(v) + "\n")); },
-    write_int(v) { outChunks.push(te.encode(String(v))); },
-    write_line_float(v) { outChunks.push(te.encode(String(v) + "\n")); },
-    write_float(v) { outChunks.push(te.encode(String(v))); },
-    write_line_bool(v) { outChunks.push(te.encode((v ? "true" : "false") + "\n")); },
-    write_bool(v) { outChunks.push(te.encode(v ? "true" : "false")); },
-    write_line_str(p, l) { outChunks.push(te.encode(readStr(p, l) + "\n")); },
-    write_str(p, l) { outChunks.push(new Uint8Array(u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0)))); },
-    error_line_str(p, l) { errChunks.push(te.encode(readStr(p, l) + "\n")); },
-    read_all() { return allocString(drainStdin()); },
-    read_line() {
-      if (!stdinLines) stdinLines = drainStdin().split(/\r?\n/);
-      return allocString(stdinLineIdx < stdinLines.length ? stdinLines[stdinLineIdx++] : "");
-    },
-    io_args() {
-      const a = Array.isArray(host.args) ? host.args.slice(1).map((x) => String(x)) : [];
-      return usesNativeLists ? allocLinearListStr(a) : allocHandle(a.map(mkStrRef));
-    },
-    io_arg_count() {
-      const a = Array.isArray(host.args) ? host.args.slice(1) : [];
-      return BigInt(a.length);
-    },
-    io_arg_at(idx) {
-      const a = Array.isArray(host.args) ? host.args.slice(1).map((x) => String(x)) : [];
-      const i = Number(idx);
-      return allocString(i >= 0 && i < a.length ? a[i] : "");
-    },
     crypto_random_bytes(count) {
       const n = Math.max(0, Number(count));
       const arr = new Array(n);
@@ -964,7 +937,6 @@ export async function runCompilerWasm(wasmSource, host) {
       const base = dstPtr >>> 0;
       for (let i = 0; i < n; i++) memU8[base + i] = Math.floor(Math.random() * 256) & 0xff;
     },
-    io_exit(code) { throw new WasmExit(Number(code)); },
     time_monotonic_ns() {
       return typeof process !== "undefined" && process.hrtime && typeof process.hrtime.bigint === "function"
         ? process.hrtime.bigint()
@@ -1029,95 +1001,6 @@ export async function runCompilerWasm(wasmSource, host) {
     },
     float_pow(a, b) {
       return Math.pow(Number(a), Number(b));
-    },
-    fs_kind(p, l) {
-      const k = host.fsKind ? host.fsKind(readStr(p, l)) : 0;
-      return allocConstString(k === 1 ? "file" : k === 2 ? "dir" : k === 3 ? "other" : "none");
-    },
-    fs_read_text_ok(p, l) {
-      const pathStr = readStr(p, l);
-      const bytes = host.fsReadBytes ? host.fsReadBytes(pathStr) : null;
-      if (!bytes) { lastFsBytes = null; lastFsErr = "read failed: " + pathStr; return 0; }
-      lastFsBytes = bytes;
-      lastFsErr = "";
-      return 1;
-    },
-    fs_read_bytes(p, l) {
-      const bytes = host.fsReadBytes ? host.fsReadBytes(readStr(p, l)) : null;
-      const arr = bytes ? Array.from(bytes) : [];
-      return usesNativeLists ? allocLinearListI64(arr) : allocHandle(arr);
-    },
-    fs_read_bytes_len(p, l) {
-      const bytes = host.fsReadBytes ? host.fsReadBytes(readStr(p, l)) : null;
-      lastFsBytes = bytes || null;
-      return BigInt(bytes ? bytes.length : 0);
-    },
-    fs_last_bytes_copy(dstPtr, maxLen) {
-      if (!lastFsBytes || Number(maxLen) <= 0) return 0n;
-      const n = Math.min(Number(maxLen), lastFsBytes.length);
-      u8().set(lastFsBytes.subarray(0, n), dstPtr >>> 0);
-      return BigInt(n);
-    },
-    fs_last_text() {
-      if (!lastFsBytes || lastFsBytes.length === 0) return [0, 0];
-      if (!mem || typeof allocFn !== "function") return [0, 0];
-      const ptr = Number(allocFn(lastFsBytes.length)) >>> 0;
-      u8().set(lastFsBytes, ptr);
-      return [ptr, lastFsBytes.length | 0];
-    },
-    fs_last_err() { return allocString(lastFsErr); },
-    fs_make_dir_ok(p, l) {
-      const ok = host.fsMkdir ? host.fsMkdir(readStr(p, l)) === 0 : false;
-      lastFsErr = ok ? "" : "mkdir failed";
-      return ok ? 1 : 0;
-    },
-    fs_write_text_ok(p, l, tp, tl) {
-      const pathStr = readStr(p, l);
-      const raw = new Uint8Array(u8().subarray(tp >>> 0, (tp >>> 0) + (tl >>> 0)));
-      const res = host.fsWriteBytes ? host.fsWriteBytes(pathStr, raw) : { ok: false, err: "unsupported" };
-      lastFsErr = res.ok ? "" : (res.err || "write failed");
-      return res.ok ? 1 : 0;
-    },
-    fs_write_bytes_ok(p, l, listHandle) {
-      const pathStr = readStr(p, l);
-      const arr = usesNativeLists ? readLinearListI64(listHandle) : getHandle(listHandle, []);
-      const bytes = new Uint8Array(arr.length);
-      for (let i = 0; i < arr.length; i++) bytes[i] = Number(arr[i]) & 0xff;
-      const res = host.fsWriteBytes ? host.fsWriteBytes(pathStr, bytes) : { ok: false, err: "unsupported" };
-      lastFsErr = res.ok ? "" : (res.err || "write failed");
-      return res.ok ? 1 : 0;
-    },
-    fs_write_bytes_ptr_ok(p, l, srcPtr, count) {
-      const pathStr = readStr(p, l);
-      const n = Math.max(0, Number(count));
-      const bytes = new Uint8Array(u8().subarray(srcPtr >>> 0, (srcPtr >>> 0) + n));
-      const res = host.fsWriteBytes ? host.fsWriteBytes(pathStr, bytes) : { ok: false, err: "unsupported" };
-      lastFsErr = res.ok ? "" : (res.err || "write failed");
-      return res.ok ? 1 : 0;
-    },
-    fs_copy_ok(sp, sl, dp, dl) {
-      const res = host.fsCopy ? host.fsCopy(readStr(sp, sl), readStr(dp, dl)) : { ok: false, err: "unsupported" };
-      lastFsErr = res.ok ? "" : (res.err || "copy failed");
-      return res.ok ? 1 : 0;
-    },
-    fs_remove_ok(p, l) {
-      const ok = host.fsRemove ? host.fsRemove(readStr(p, l)) === 0 : false;
-      lastFsErr = ok ? "" : "remove failed";
-      return ok ? 1 : 0;
-    },
-    fs_list_dir(p, l) {
-      const txt = host.fsListDir ? host.fsListDir(readStr(p, l)) : null;
-      const arr = txt ? txt.split("\n") : [];
-      return usesNativeLists ? allocLinearListStr(arr) : allocHandle(arr.map(mkStrRef));
-    },
-    fs_list_dir_count(p, l) {
-      const txt = host.fsListDir ? host.fsListDir(readStr(p, l)) : null;
-      lastDirItems = txt ? txt.split("\n") : [];
-      return BigInt(lastDirItems.length);
-    },
-    fs_list_dir_at(idx) {
-      const i = Number(idx);
-      return allocString(i >= 0 && i < lastDirItems.length ? lastDirItems[i] : "");
     },
     str_eq(p1, l1, p2, l2) {
       const n1 = l1 >>> 0, n2 = l2 >>> 0;
@@ -1438,25 +1321,6 @@ export async function runCompilerWasm(wasmSource, host) {
       for (let i = 0; i < a.length; i++) u[i] = Number(a[i]) & 0xff;
       return allocString(new TextDecoder("utf-8", { fatal: false }).decode(u));
     },
-    io_flush_stream() { return 1; },
-    io_write_stream(h, p, l) {
-      const b = u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0));
-      const copy = new Uint8Array(b);
-      if (Number(h) === 2) errChunks.push(copy);
-      else outChunks.push(copy);
-      return 1;
-    },
-    io_reader_ok() { return 1; },
-    io_reader_at_eof() { return 1; },
-    io_reader_from_ptr() { return 10n; },
-    io_reader_read() { return usesNativeLists ? allocLinearListI64([]) : allocHandle([]); },
-    io_reader_read_ptr() { return 0n; },
-    io_writer_len() { return 0n; },
-    io_writer_copy() { return 0n; },
-    io_writer_write_ptr() { return 1; },
-    io_reader_read_line_ok() { return 0; },
-    io_reader_last_line() { return [0, 0]; },
-    io_reader_last_err() { return [0, 0]; },
     set_str_size(h) { const s = getHandle(h, null); return BigInt(s ? s.size : 0); },
     set_str_clear(h) { const s = getHandle(h, null); if (s) s.clear(); },
     set_str_keys(h) { const s = getHandle(h, null); return allocHandle(s ? Array.from(s.values(), mkStrRef) : []); },

@@ -6465,9 +6465,11 @@ enqueueReachSym := fn(
     if sess.preloadPath =!= "" and sess.preloadPath =!= mp {
         enqueueReachSymInMod(ctx, idx, mut reachable, mut workMods, mut workDecls, sess.preloadPath, symName);
     }
-    loop sess.contextModPaths as cmp {
-        if cmp =!= mp {
-            enqueueReachSymInMod(ctx, idx, mut reachable, mut workMods, mut workDecls, cmp, symName);
+    if sess.contextSymNames.has(symName) {
+        loop sess.contextModPaths as cmp {
+            if cmp =!= mp {
+                enqueueReachSymInMod(ctx, idx, mut reachable, mut workMods, mut workDecls, cmp, symName);
+            }
         }
     }
 };

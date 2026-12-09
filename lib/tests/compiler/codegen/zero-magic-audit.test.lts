@@ -383,6 +383,49 @@ loop compEntries as ent {
     }
 }
 
+/* 15. Wave 16 (Topic 018) permanent zero-Host-FFI public IO & legacy lite_host retirement guards. */
+purePublicIoMods: List<String> = [
+    "core/closer.lt",
+    "core/stream.lt",
+    "core/buf.lt",
+    "core/reader.lt",
+    "core/writer.lt",
+    "core/text-builder.lt",
+    "core/stdio.lt",
+    "core/io.lt",
+    "core/file.lt",
+    "core/net.lt",
+    "core/host-io.lt"
+];
+loop purePublicIoMods as modRel {
+    ioModRd := fs.readText(path.join(libRoot, modRel));
+    test.check(modRel + " exists and has zero #extern", (match ioModRd { .ok(_) { true } .err(_) { false } }) and not (ioModRd else { "" }).contains("#extern"));
+}
+libManifestRd := fs.readText(path.join(libRoot, "lite.lt"));
+test.check("lib/lite.lt tightens .ExternFfi without core/** wildcard", (match libManifestRd { .ok(_) { true } .err(_) { false } }) and not (libManifestRd else { "" }).contains("grant(.ExternFfi, [\"core/**\""));
+bannedLegacyHostIo: List<String> = [
+    "fs_read_text_ok",
+    "fs_write_text_ok",
+    "fs_list_dir_count",
+    "io_reader_from_text",
+    "io_writer_buffer",
+    "write_line_str",
+    "error_line_str",
+    "host_io_poll_wait"
+];
+hostRtFiles: List<String> = [
+    "lite/compiler/emit-c.lt",
+    "lite/compiler/emit-wasm.lt",
+    "lite/compiler/emit-wasm-rt.lt",
+    "lite/vm/lvm-rt.lt"
+];
+loop hostRtFiles as rtRel {
+    rtRd := fs.readText(path.join(libRoot, rtRel));
+    loop bannedLegacyHostIo as leg {
+        test.check(rtRel + " purged legacy lite_host " + leg, (match rtRd { .ok(_) { true } .err(_) { false } }) and not (rtRd else { "" }).contains(leg));
+    }
+}
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";

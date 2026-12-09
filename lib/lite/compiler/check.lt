@@ -387,6 +387,7 @@ pub CheckSession := record {
     pub preloadPath: String;
     pub stdlibPreloadPath: String;
     pub contextModPaths: List<String> = [];
+    pub contextSymNames: Set<String> = [];
     pub activeCtxNames: List<String> = [];
     pub activeCtxTys: List<Int> = [];
     pub activeCtxMuts: List<Bool> = [];
@@ -10382,7 +10383,7 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
             }
         }
     }
-    if sess.contextModPaths.length > 0 {
+    if sess.contextModPaths.length > 0 and sess.contextSymNames.has(symName) {
         modDirC := path.parentDir(modPath);
         mut ctxCands: List<String> = [];
         if modDirC =!= "" { mut ctxCands.pushBack(normalizeVirtualPath(path.join(modDirC, "$context.lt"))); }
@@ -23852,6 +23853,14 @@ discoverPackageContextModules := fn(sess: mut CheckSession): Unit {
             if not sess.moduleIdxByPath.has(ctxP) {
                 _cd := collectDepGraph(mut sess, ctxP);
                 if sess.hasError { return; }
+            }
+            if sess.moduleIdxByPath.has(ctxP) {
+                cmCtx := getModule(sess, ctxP);
+                loop cmCtx.decls as cdItem {
+                    if cdItem.isPub and cdItem.kind == ast.DeclKind.Context and cdItem.name =!= "" {
+                        mut sess.contextSymNames.add(cdItem.name);
+                    }
+                }
             }
         }
         ci += 1;

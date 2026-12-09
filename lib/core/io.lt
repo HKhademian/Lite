@@ -6,11 +6,6 @@ BYTE_CR: Byte := 13;
 ARG_BUF_CAP := 4096;
 
 writePrompt := fn(prompt: String) context(defaultOut: mut SyncWriter): Unit {
-    if false {
-        _ := stdio.Stdin {};
-        _ := stdio.Stdout {};
-        _ := stdio.Stderr {};
-    }
     if prompt =!= "" {
         _ := writeTextSync(mut defaultOut, prompt);
     }
@@ -130,7 +125,6 @@ pub exit := fn(status: Int): Unit {
 };
 
 hio := import "core/internal/host-io/select";
-stdio := import "core/stdio";
 {
     SyncReader,
     SyncWriter,

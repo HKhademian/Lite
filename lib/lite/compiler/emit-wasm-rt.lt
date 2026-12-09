@@ -945,17 +945,11 @@ pub encodeRtMemCmp := fn(): List<Int> {
 pub isNativeRtHostFn := fn(fldNm: String): Bool {
     fldNm == "rt_alloc_bytes" or fldNm == "rt_calloc_bytes" or
         fldNm == "rt_realloc_bytes" or fldNm == "rt_free_bytes" or
-        fldNm == "rt_arena_reset" or fldNm == "rt_arena_used_bytes" or
-        fldNm == "host_io_poll_wait"
+        fldNm == "rt_arena_reset" or fldNm == "rt_arena_used_bytes"
 };
 
 /** Dispatches encoding for any native in-WASM `lite_host.<fldNm>` runtime function. */
 pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
-    if fldNm == "host_io_poll_wait" {
-        mut bPoll: List<Int> = [];
-        wI64(mut bPoll, 0);
-        return finishBody(0, 0, bPoll);
-    }
     if fldNm == "rt_alloc_bytes" {
         mut b: List<Int> = [];
         /* Param 0: n(i64) -> i32 */
@@ -1064,63 +1058,6 @@ pub encodeCabiRealloc := fn(ids: WasmRtIds): List<Int> {
     finishBody(2, 0, b)
 };
 
-/** Encodes `wasi_snapshot_preview1` string writer (`fd_write` on fd 1=stdout or 2=stderr, optional trailing `\\n`). */
-pub encodeWasiWriteStr := fn(fd: Int, addNewline: Bool, fdWriteFn: Int, ids: WasmRtIds): List<Int> {
-    mut b: List<Int> = [];
-    /* Params: 0=w0(i64), 1=w1(i64). Locals (i32): 2=ptr, 3=len */
-    wLGet(mut b, 0);
-    wLGet(mut b, 1);
-    wCall(mut b, ids.strToSliceFn);
-    wLSet(mut b, 3);
-    wLSet(mut b, 2);
-    /* iov[0] at scratch 160: { buf=ptr, buf_len=len } */
-    wI32(mut b, 0); wLGet(mut b, 2); wStore32(mut b, 160);
-    wI32(mut b, 0); wLGet(mut b, 3); wStore32(mut b, 164);
-    if addNewline {
-        /* newline byte at 176, iov[1] at 168: { buf=176, buf_len=1 } */
-        wI32(mut b, 0); wI32(mut b, 10); wStore8(mut b, 176);
-        wI32(mut b, 0); wI32(mut b, 176); wStore32(mut b, 168);
-        wI32(mut b, 0); wI32(mut b, 1); wStore32(mut b, 172);
-        wI32(mut b, fd); wI32(mut b, 160); wI32(mut b, 2); wI32(mut b, 180);
-    } else {
-        wI32(mut b, fd); wI32(mut b, 160); wI32(mut b, 1); wI32(mut b, 180);
-    }
-    wCall(mut b, fdWriteFn);
-    wOp(mut b, WasmOpcode.Drop);
-    finishBody(2, 0, b)
-};
-
-/** Encodes `wasi_snapshot_preview1` `proc_exit(code: i64)`. */
-pub encodeWasiExit := fn(procExitFn: Int): List<Int> {
-    mut b: List<Int> = [];
-    wLGet(mut b, 0);
-    wOp(mut b, WasmOpcode.I32WrapI64);
-    wCall(mut b, procExitFn);
-    finishBody(0, 0, b)
-};
-
-/** Encodes `wasi_snapshot_preview1` panic (`fd_write` to stderr + `proc_exit(1)`). */
-pub encodeWasiPanic := fn(fdWriteFn: Int, procExitFn: Int, ids: WasmRtIds): List<Int> {
-    mut b: List<Int> = [];
-    /* Params: 0=w0(i64), 1=w1(i64). Locals (i32): 2=ptr, 3=len */
-    wLGet(mut b, 0);
-    wLGet(mut b, 1);
-    wCall(mut b, ids.strToSliceFn);
-    wLSet(mut b, 3);
-    wLSet(mut b, 2);
-    wI32(mut b, 0); wLGet(mut b, 2); wStore32(mut b, 160);
-    wI32(mut b, 0); wLGet(mut b, 3); wStore32(mut b, 164);
-    wI32(mut b, 0); wI32(mut b, 10); wStore8(mut b, 176);
-    wI32(mut b, 0); wI32(mut b, 176); wStore32(mut b, 168);
-    wI32(mut b, 0); wI32(mut b, 1); wStore32(mut b, 172);
-    wI32(mut b, 2); wI32(mut b, 160); wI32(mut b, 2); wI32(mut b, 180);
-    wCall(mut b, fdWriteFn);
-    wOp(mut b, WasmOpcode.Drop);
-    wI32(mut b, 1);
-    wCall(mut b, procExitFn);
-    finishBody(2, 0, b)
-};
-
 /** Encodes `wasi_snapshot_preview1` `clock_time_get(clockId, 1, &out) -> i64`. */
 pub encodeWasiClockNs := fn(clockId: Int, clockFn: Int): List<Int> {
     mut b: List<Int> = [];
@@ -1132,101 +1069,6 @@ pub encodeWasiClockNs := fn(clockId: Int, clockFn: Int): List<Int> {
     wI32(mut b, 0);
     wLoad64(mut b, 184);
     finishBody(0, 0, b)
-};
-
-/** Encodes `wasi_snapshot_preview1` `fd_read` line reader from fd 0 -> SSO `(i64, i64)`. */
-pub encodeWasiReadLine := fn(fdReadFn: Int, ids: WasmRtIds): List<Int> {
-    mut b: List<Int> = [];
-    /* Params: none. Locals (i32): 0=buf, 1=cap, 2=len, 3=ch, 4=newBuf */
-    wI32(mut b, 256); wLSet(mut b, 1);
-    wLGet(mut b, 1); wCall(mut b, ids.allocFn); wLSet(mut b, 0);
-    wI32(mut b, 0); wLSet(mut b, 2);
-    wBlock(mut b, WasmValType.Void);
-    wLoop(mut b, WasmValType.Void);
-    /* iov[0] at 160 = { buf = 176 (1-byte scratch), len = 1 }, nread at 180 */
-    wI32(mut b, 0); wI32(mut b, 176); wStore32(mut b, 160);
-    wI32(mut b, 0); wI32(mut b, 1); wStore32(mut b, 164);
-    wI32(mut b, 0); wI32(mut b, 160); wI32(mut b, 1); wI32(mut b, 180);
-    wCall(mut b, fdReadFn);
-    /* Break on error != 0 or nread == 0 */
-    wI32(mut b, 0); wOp(mut b, WasmOpcode.I32Ne); wBrIf(mut b, 1);
-    wI32(mut b, 0); wLoad32(mut b, 180); wOp(mut b, WasmOpcode.I32Eqz); wBrIf(mut b, 1);
-    wI32(mut b, 0); wLoad8U(mut b, 176); wLSet(mut b, 3);
-    /* Break on '\n' (10) */
-    wLGet(mut b, 3); wI32(mut b, 10); wOp(mut b, WasmOpcode.I32Eq); wBrIf(mut b, 1);
-    /* Grow buf if len >= cap */
-    wLGet(mut b, 2); wLGet(mut b, 1); wOp(mut b, WasmOpcode.I32GeU);
-    wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 1); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Shl); wLSet(mut b, 1);
-    wLGet(mut b, 1); wCall(mut b, ids.allocFn); wLSet(mut b, 4);
-    wLGet(mut b, 4); wLGet(mut b, 0); wLGet(mut b, 2); wMemCopy(mut b);
-    wLGet(mut b, 4); wLSet(mut b, 0);
-    wOp(mut b, WasmOpcode.End);
-    /* Store byte */
-    wLGet(mut b, 0); wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32Add);
-    wLGet(mut b, 3); wStore8(mut b, 0);
-    wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 2);
-    wBr(mut b, 0);
-    wOp(mut b, WasmOpcode.End);
-    wOp(mut b, WasmOpcode.End);
-    /* Trim trailing '\r' (13) if present */
-    wLGet(mut b, 2); wI32(mut b, 0); wOp(mut b, WasmOpcode.I32GtS);
-    wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 0); wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Sub); wOp(mut b, WasmOpcode.I32Add);
-    wLoad8U(mut b, 0); wI32(mut b, 13); wOp(mut b, WasmOpcode.I32Eq);
-    wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Sub); wLSet(mut b, 2);
-    wOp(mut b, WasmOpcode.End);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 0); wLGet(mut b, 2); wCall(mut b, ids.strFromSliceFn);
-    finishBody(5, 0, b)
-};
-
-/** Encodes `wasi_snapshot_preview1` `args_sizes_get` -> argument count excluding `argv[0]` (`i64`). */
-pub encodeWasiArgCount := fn(argsSizesFn: Int): List<Int> {
-    mut b: List<Int> = [];
-    /* Params: none. Locals (i32): 0=argc */
-    wI32(mut b, 160); wI32(mut b, 164); wCall(mut b, argsSizesFn); wOp(mut b, WasmOpcode.Drop);
-    wI32(mut b, 0); wLoad32(mut b, 160); wLSet(mut b, 0);
-    wLGet(mut b, 0); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32LeS);
-    wIf(mut b, WasmValType.Void);
-    wI64(mut b, 0); wOp(mut b, WasmOpcode.Return);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 0); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Sub); wOp(mut b, WasmOpcode.I64ExtendI32S);
-    finishBody(1, 0, b)
-};
-
-/** Encodes `wasi_snapshot_preview1` `args_sizes_get` + `args_get` -> `argv[idx + 1]` as SSO `String` (`(i64, i64)`). */
-pub encodeWasiArgAt := fn(argsSizesFn: Int, argsGetFn: Int, ids: WasmRtIds): List<Int> {
-    mut b: List<Int> = [];
-    /* Param 0 (i64): idx.
-       Locals (i32): 1=argc, 2=bufSize, 3=idx, 4=argv, 5=buf, 6=sPtr, 7=sLen */
-    wI32(mut b, 160); wI32(mut b, 164); wCall(mut b, argsSizesFn); wOp(mut b, WasmOpcode.Drop);
-    wI32(mut b, 0); wLoad32(mut b, 160); wLSet(mut b, 1);
-    wI32(mut b, 0); wLoad32(mut b, 164); wLSet(mut b, 2);
-    wLGet(mut b, 0); wOp(mut b, WasmOpcode.I32WrapI64); wLSet(mut b, 3);
-    /* Bounds check: idx < 0 || idx + 1 >= argc -> empty string */
-    wLGet(mut b, 3); wI32(mut b, 0); wOp(mut b, WasmOpcode.I32LtS);
-    wLGet(mut b, 3); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLGet(mut b, 1); wOp(mut b, WasmOpcode.I32GeS);
-    wOp(mut b, WasmOpcode.I32Or);
-    wIf(mut b, WasmValType.Void);
-    wI64(mut b, 0); wI64(mut b, 0); wOp(mut b, WasmOpcode.Return);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 1); wI32(mut b, 4); wOp(mut b, WasmOpcode.I32Mul); wCall(mut b, ids.allocFn); wLSet(mut b, 4);
-    wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wCall(mut b, ids.allocFn); wLSet(mut b, 5);
-    wLGet(mut b, 4); wLGet(mut b, 5); wCall(mut b, argsGetFn); wOp(mut b, WasmOpcode.Drop);
-    wLGet(mut b, 4); wLGet(mut b, 3); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wI32(mut b, 4); wOp(mut b, WasmOpcode.I32Mul); wOp(mut b, WasmOpcode.I32Add);
-    wLoad32(mut b, 0); wLSet(mut b, 6);
-    wI32(mut b, 0); wLSet(mut b, 7);
-    wBlock(mut b, WasmValType.Void);
-    wLoop(mut b, WasmValType.Void);
-    wLGet(mut b, 6); wLGet(mut b, 7); wOp(mut b, WasmOpcode.I32Add); wLoad8U(mut b, 0); wOp(mut b, WasmOpcode.I32Eqz); wBrIf(mut b, 1);
-    wLGet(mut b, 7); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 7);
-    wBr(mut b, 0);
-    wOp(mut b, WasmOpcode.End);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 6); wLGet(mut b, 7); wCall(mut b, ids.strFromSliceFn);
-    finishBody(7, 0, b)
 };
 
 { Bool } := import "type/bool";

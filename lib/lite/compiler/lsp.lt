@@ -3150,7 +3150,10 @@ pub runStdioServerWithSessionOpts := fn(sess: mut checker.CheckSession, rootDir:
         mut bodyBytes: List<Int> = [];
         mut chunkBuf: List<Byte> = List<Byte>.withCapacity(contentLen);
         var bi := 0;
-        loop bi < contentLen { mut chunkBuf.pushBack(0); bi += 1; }
+        loop bi < contentLen {
+            mut chunkBuf.pushBack(0);
+            bi += 1;
+        }
         var rem := contentLen;
         loop rem > 0 {
             mut s := Slice<Byte>.fromMutListRange(mut chunkBuf, 0, rem);

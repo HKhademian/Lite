@@ -214,7 +214,6 @@ pub impl MemoryFileSystem as FileSystem {
 
 /** Deprecated shim: returns `"missing"`, `"file"`, `"dir"`, or `"other"` via ambient `defaultFs`. */
 pub kind := fn(path: String) context(defaultFs: mut FileSystem): String {
-    if false { _ := HostFileSystem {}; }
     ft.fileKindToString(defaultFs.kindOf(path))
 };
 
