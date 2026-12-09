@@ -188,8 +188,10 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert(coreTextHtml.includes('Browser + CLI'));
   assert(coreTextHtml.includes('Used Across Lite Academy'));
   const coreIoHtml = readFileSync(join(out, 'modules/core/io.html'), 'utf8');
-  assert(coreIoHtml.includes('Host-backed'));
+  assert(!coreIoHtml.includes('Host-backed'));
   assert(coreIoHtml.includes('Used in Showcases &amp; Gallery'));
+  const coreProcessHtml = readFileSync(join(out, 'modules/core/process.html'), 'utf8');
+  assert(coreProcessHtml.includes('Host-backed'));
   const vectorHtml = readFileSync(join(out, 'modules/math/vector.html'), 'utf8');
   for (const [symbol, label] of [
     ['Vec2.of', 'Static type function'],
