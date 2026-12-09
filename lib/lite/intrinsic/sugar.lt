@@ -1,4 +1,4 @@
-/* Layer 0 canonical type-position syntax-sugar interfaces (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`, `try`). */
+/* Layer 0 canonical type-position syntax-sugar interfaces (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `async`, `flow`, `try`). */
 
 /** Compiler-recognized type sugar contract backing `[T; N]`. */
 pub ArraySugar := interface<T: Type, N: RawInt> #intrinsic(.Sugar.ArrayType) {};
@@ -37,8 +37,11 @@ pub PanicSugar := interface<Msg: Type> #intrinsic(.Sugar.PanicType) {
 /** Compiler-recognized type sugar contract backing `gen`. */
 pub GenSugar := interface<Y: Type, R: Type> #intrinsic(.Sugar.GenType) {};
 
-/** Compiler-recognized type sugar contract backing `task`. */
+/** Compiler-recognized type sugar contract backing `async`. */
 pub TaskSugar := interface<R: Type> #intrinsic(.Sugar.TaskType) {};
+
+/** Compiler-recognized type sugar contract backing `flow`. */
+pub FlowSugar := interface<Y: Type, R: Type> #intrinsic(.Sugar.FlowType) {};
 
 { RawString } := import "./containers";
 { Type } := import "./meta";

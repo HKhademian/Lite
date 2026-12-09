@@ -27,6 +27,8 @@ pub {
     FieldType,
     fieldOffset,
     MapFields,
+    AwaitOutput,
+    AwaitCarrier,
     fieldGet,
     fieldSet,
     zeroInit,

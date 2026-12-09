@@ -15,6 +15,7 @@ pub default Option<T> as OptionSugar<T>;
 pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
+pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;
 
 pub import "type/attrs";
 pub import "type/collection";
@@ -24,6 +25,8 @@ pub import "type/indexable";
 pub import "type/lifecycle";
 pub import "type/literal";
 pub {
+    AwaitCarrier,
+    AwaitOutput,
     Distinct,
     Enum,
     FieldOf,
@@ -43,3 +46,4 @@ pub import "type/option";
 pub import "type/resumable";
 pub import "type/scalar";
 pub import "type/sugar";
+pub import "type/syncable";

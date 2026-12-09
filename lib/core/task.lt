@@ -374,35 +374,6 @@ pub BoxedTask<R>.poll := fn(self: Self, ev: hostIo.HostEvent): PollOut<R> {
     f(ev)
 };
 
-/** Drives a single cooperative task synchronously to completion on `drv`, using POSIX `poll(2)` when waiting on timers. */
-pub runSync := fn<R: Type>(
-    drv: hostIo.HostDriver,
-    poll: fn(hostIo.HostEvent): PollOut<R>,
-    maxSteps: Int
-): R {
-    readyEv := hostIo.HostEvent.ready();
-    var r := poll(readyEv);
-    limit := if maxSteps <= 0 { 100000 } else { maxSteps };
-    var steps := 0;
-    loop not r.isDone and steps < limit {
-        evOpt := drv.popEvent();
-        match evOpt {
-            .Some(ev) {
-                if r.waitReqId < 0 or ev.reqId == r.waitReqId {
-                    r = poll(ev);
-                }
-            }
-            .None {
-                if not drv.waitNextTimer() {
-                    break;
-                }
-            }
-        }
-        steps = steps + 1;
-    }
-    r.value
-};
-
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

@@ -114,6 +114,12 @@ pub fieldOffset := fn<T: Type<Record | Tuple | Array>, F: FieldOf<T>>(): RawInt 
 /** Compile-time mapped product type mapping every visible field/slot of `R` through `Wrapper<ColTy>`. */
 pub MapFields := distinct<R: Type<Record | Tuple | Array>, Wrapper: Type> #intrinsic(.Meta.MapFields);
 
+/** Compile-time output-type projection resolving the awaited `R` type of any `Awaitable` / `Syncable` type `T`. */
+pub AwaitOutput := distinct<T: Type> #intrinsic(.Meta.AwaitOutput);
+
+/** Compile-time carrier-type projection resolving the concrete pollable carrier `C` of any `Awaitable` / `Syncable` type `T`. */
+pub AwaitCarrier := distinct<T: Type> #intrinsic(.Meta.AwaitCarrier);
+
 /** Compile-time-indexed field/slot reader for any record, tuple, or fixed array `T`. */
 pub fieldGet := fn<T: Type<Record | Tuple | Array>, F: FieldOf<T>>(value: T): FieldType<T, F> #intrinsic(.Meta.FieldGet);
 

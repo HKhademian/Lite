@@ -24,21 +24,21 @@ pub Yieldable := alias<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>>
 
 /** Advances a unit-input coroutine (`Gen<Y, R>`) by one step with no explicit input argument. */
 pub Coro<Y, Unit, R>.resume := fn(self: mut Self): Step<Y, R> #inline(.Required) {
-    raw := mut self.rawResume(Unit);
-    Step<Y, R> { isDone = cast<Bool>(raw.isDone), yielded = raw.yielded, done = raw.returned }
+    (isDone, yielded, returned) := mut self.rawResume(Unit);
+    Step<Y, R> { isDone = cast<Bool>(isDone), yielded = yielded, done = returned }
 };
 
 /** Advances any coroutine (`Coro<Y, In, R>`) by one step with explicit `input`. */
 pub Coro<Y, In, R>.resume := fn(self: mut Self, input: In): Step<Y, R> #inline(.Required) {
-    raw := mut self.rawResume(input);
-    Step<Y, R> { isDone = cast<Bool>(raw.isDone), yielded = raw.yielded, done = raw.returned }
+    (isDone, yielded, returned) := mut self.rawResume(input);
+    Step<Y, R> { isDone = cast<Bool>(isDone), yielded = yielded, done = returned }
 };
 
 /** Pure-Lite `Resumable<Y, In, R>` conformance for compiler-lowered `Coro<Y, In, R>` frames. */
 pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Resumable<Y, In, R> {
     resume := fn(self: mut Self, input: In): Step<Y, R> #inline(.Required) {
-        raw := mut self.rawResume(input);
-        Step<Y, R> { isDone = cast<Bool>(raw.isDone), yielded = raw.yielded, done = raw.returned }
+        (isDone, yielded, returned) := mut self.rawResume(input);
+        Step<Y, R> { isDone = cast<Bool>(isDone), yielded = yielded, done = returned }
     };
 };
 
@@ -73,6 +73,11 @@ pub Gen := alias<Y: Type, R: Type = Unit> Coro<Y, Unit, R>;
 
 /** Pure-Lite cooperative task alias (`Coro<TaskWait, HostIn, R>`). */
 pub Task := alias<R: Type> Coro<TaskWait, HostIn, R>;
+
+/** Ergonomic task-awaitable contract alias (`Awaitable<TaskWait, HostIn, R, Task<R>>`).
+    User records implementing `Syncable<Resolved>` (with `await := async fn(self: Self): Resolved { ... }`)
+    work identically with `sync <expr>` and `<expr>.await` in both sync and async functions. */
+pub Syncable := alias<R: Type> Awaitable<TaskWait, HostIn, R, Task<R>>;
 
 /** Yield union for cold async streams (`T | TaskWait`). */
 pub FlowStep := alias<T: Type> T | TaskWait;

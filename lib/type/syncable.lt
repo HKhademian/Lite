@@ -1,0 +1,196 @@
+/* Pure-Lite concurrent container `Syncable` conformances for `Tuple`, `[Task<T>; N]`, and `List<Task<T>>`.
+   Compiles fixed tuples and fixed arrays into stack-unboxed `Coro` frames (zero heap allocations),
+   storing pending outputs in `Option` slots so early cancellation / drop safely drops only completed outputs. */
+
+/** Moves the inner value out of a `.Some(v)` slot into `outPtr` and resets `optPtr` to `.None` without double-dropping. */
+takeOptionInto := fn<T: Type>(optPtr: RawPtr<Option<T>>, outPtr: RawPtr<T>): Unit #inline(.Always) {
+    match mem.ptrLoad<Option<T>>(optPtr) {
+        Option<T>.Some(v) {
+            mem.ptrStore<T>(outPtr, v);
+            mem.ptrStore<Option<T>>(optPtr, Option<T>.None);
+        }
+        Option<T>.None { }
+    }
+};
+
+/** Stack-unboxed concurrent fan-out for tuples of `Syncable` / `Awaitable` values (including named & mixed tuples). */
+pub impl Tuple as Syncable<MapFields<Self, AwaitOutput>> {
+    await := async fn(self: Self): MapFields<Self, AwaitOutput> {
+        var mut src := self;
+        var mut frames: MapFields<Self, AwaitCarrier> := zeroInit<MapFields<Self, AwaitCarrier>>();
+        var mut optResults: MapFields<MapFields<Self, AwaitOutput>, Option> := zeroInit<MapFields<MapFields<Self, AwaitOutput>, Option>>();
+        var remaining := 0;
+        loop FieldOf<Self> as f {
+            elemVal := fieldGet<Self, f>(src);
+            fieldSet<Self, f>(mut src, zeroInit<FieldType<Self, f>>());
+            fieldSet<MapFields<Self, AwaitCarrier>, f>(mut frames, elemVal.await());
+            fieldSet<MapFields<MapFields<Self, AwaitOutput>, Option>, f>(
+                mut optResults,
+                Option<FieldType<MapFields<Self, AwaitOutput>, f>>.None,
+            );
+            remaining += 1;
+        }
+        loop remaining > 0 {
+            var anyReady := false;
+            loop FieldOf<Self> as f {
+                if fieldGet<MapFields<MapFields<Self, AwaitOutput>, Option>, f>(optResults).isNone() {
+                    var mut fr := fieldGet<MapFields<Self, AwaitCarrier>, f>(frames);
+                    fieldSet<MapFields<Self, AwaitCarrier>, f>(mut frames, zeroInit<FieldType<MapFields<Self, AwaitCarrier>, f>>());
+                    { isDone, yielded, done } := mut fr.resume(0);
+                    fieldSet<MapFields<Self, AwaitCarrier>, f>(mut frames, fr);
+                    if isDone {
+                        fieldSet<MapFields<MapFields<Self, AwaitOutput>, Option>, f>(
+                            mut optResults,
+                            Option<FieldType<MapFields<Self, AwaitOutput>, f>>.Some(done),
+                        );
+                        remaining -= 1;
+                        anyReady = true;
+                    } else if yielded == TaskWait.YieldNow {
+                        anyReady = true;
+                    }
+                }
+            }
+            if remaining > 0 {
+                yield if anyReady { TaskWait.YieldNow } else { TaskWait.Pending };
+            }
+        }
+        var mut results: MapFields<Self, AwaitOutput> := zeroInit<MapFields<Self, AwaitOutput>>();
+        loop FieldOf<Self> as f {
+            match fieldGet<MapFields<MapFields<Self, AwaitOutput>, Option>, f>(optResults) {
+                Option<FieldType<MapFields<Self, AwaitOutput>, f>>.Some(v) {
+                    fieldSet<MapFields<MapFields<Self, AwaitOutput>, Option>, f>(
+                        mut optResults,
+                        Option<FieldType<MapFields<Self, AwaitOutput>, f>>.None,
+                    );
+                    fieldSet<MapFields<Self, AwaitOutput>, f>(mut results, v);
+                }
+                Option<FieldType<MapFields<Self, AwaitOutput>, f>>.None { }
+            }
+        }
+        results
+    };
+};
+
+/** Stack-unboxed concurrent fan-out for fixed-length arrays of tasks (`[Task<T>; N]`). */
+pub impl<T: Type, N: Int> [Task<T>; N] as Syncable<[T; N]> {
+    await := async fn(self: Self): [T; N] {
+        var mut tasks := self;
+        var mut optResults: [Option<T>; N] := zeroInit<[Option<T>; N]>();
+        do {
+            optBase := c.arrayDataPtrMut<Option<T>, N>(mut mem.distinctUnwrapMut<[Option<T>; N], c.RawArray<Option<T>, N>>(mut optResults));
+            var initI := 0;
+            loop initI < N {
+                mem.ptrStore<Option<T>>(mem.ptrOffset<Option<T>>(optBase, initI), Option<T>.None);
+                initI += 1;
+            }
+        }
+        var remaining := N;
+        loop remaining > 0 {
+            var anyReady := false;
+            do {
+                optBase := c.arrayDataPtrMut<Option<T>, N>(mut mem.distinctUnwrapMut<[Option<T>; N], c.RawArray<Option<T>, N>>(mut optResults));
+                var i := 0;
+                loop i < N {
+                    optPtr := mem.ptrOffset<Option<T>>(optBase, i);
+                    if mem.ptrDerefMut<Option<T>>(optPtr).isNone() {
+                        { isDone, yielded, done } := mut tasks[i].resume(0);
+                        if isDone {
+                            mem.ptrStore<Option<T>>(optPtr, Option<T>.Some(done));
+                            remaining -= 1;
+                            anyReady = true;
+                        } else if yielded == TaskWait.YieldNow {
+                            anyReady = true;
+                        }
+                    }
+                    i += 1;
+                }
+            }
+            if remaining > 0 {
+                yield if anyReady { TaskWait.YieldNow } else { TaskWait.Pending };
+            }
+        }
+        var mut results: [T; N] := zeroInit<[T; N]>();
+        do {
+            optBase := c.arrayDataPtrMut<Option<T>, N>(mut mem.distinctUnwrapMut<[Option<T>; N], c.RawArray<Option<T>, N>>(mut optResults));
+            outBase := c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<[T; N], c.RawArray<T, N>>(mut results));
+            var j := 0;
+            loop j < N {
+                takeOptionInto<T>(mem.ptrOffset<Option<T>>(optBase, j), mem.ptrOffset<T>(outBase, j));
+                j += 1;
+            }
+        }
+        results
+    };
+};
+
+/** Concurrent fan-out for dynamic lists of tasks (`List<Task<T>>`), polling tasks in-place and preserving input order. */
+pub impl<T: Type> List<Task<T>> as Syncable<List<T>> {
+    await := async fn(self: Self): List<T> {
+        var mut tasks := self;
+        n := tasks.length;
+        if n <= 0 {
+            return List<T>.create();
+        }
+        mut tasks.ensureUnique(n);
+        var mut optResults := List<Option<T>>.withCapacity(n);
+        var initI := 0;
+        loop initI < n {
+            mut optResults.pushBack(Option<T>.None);
+            initI += 1;
+        }
+        var remaining := n;
+        loop remaining > 0 {
+            var anyReady := false;
+            do {
+                optBase := mut optResults.rawMutDataPtr();
+                var i := 0;
+                loop i < n {
+                    optPtr := mem.ptrOffset<Option<T>>(optBase, i);
+                    if mem.ptrDerefMut<Option<T>>(optPtr).isNone() {
+                        { isDone, yielded, done } := mut tasks[i].resume(0);
+                        if isDone {
+                            mem.ptrStore<Option<T>>(optPtr, Option<T>.Some(done));
+                            remaining -= 1;
+                            anyReady = true;
+                        } else if yielded == TaskWait.YieldNow {
+                            anyReady = true;
+                        }
+                    }
+                    i += 1;
+                }
+            }
+            if remaining > 0 {
+                yield if anyReady { TaskWait.YieldNow } else { TaskWait.Pending };
+            }
+        }
+        var mut results := List<T>.withCapacity(n);
+        do {
+            optBase := mut optResults.rawMutDataPtr();
+            var j := 0;
+            loop j < n {
+                optPtr := mem.ptrOffset<Option<T>>(optBase, j);
+                match mem.ptrLoad<Option<T>>(optPtr) {
+                    Option<T>.Some(v) {
+                        mut results.pushBack(v);
+                        mem.ptrStore<Option<T>>(optPtr, Option<T>.None);
+                    }
+                    Option<T>.None { }
+                }
+                j += 1;
+            }
+        }
+        results
+    };
+};
+
+mem := import "core/internal/mem";
+c := import "lite/intrinsic/containers";
+{ RawPtr } := import "lite/intrinsic/primitives";
+{ Array } := import "./array";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ List } := import "./list";
+{ AwaitCarrier, AwaitOutput, FieldOf, FieldType, MapFields, Tuple, Type, fieldGet, fieldSet, zeroInit } := import "./meta";
+{ Option } := import "./option";
+{ Syncable, Task, TaskWait } := import "./resumable";
+{ Unit } := import "./unit";

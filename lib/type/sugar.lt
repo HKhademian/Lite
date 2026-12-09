@@ -14,9 +14,12 @@ pub impl<Y, R> Gen<Y, R> as GenSugar<Y, R>;
 
 pub impl<R: Type> Task<R> as TaskSugar<R>;
 
+pub impl<Y, R> Flow<Y, R> as FlowSugar<Y, R>;
+
 { Type } := import "lite/intrinsic/meta";
 pub {
     ArraySugar,
+    FlowSugar,
     GenSugar,
     OptionSugar,
     PanicSugar,
@@ -29,5 +32,5 @@ pub {
 { Int } := import "./int";
 { List } := import "./list";
 { Option } := import "./option";
-{ Gen, Task } := import "./resumable";
+{ Flow, Gen, Task } := import "./resumable";
 { Slice } := import "./slice";

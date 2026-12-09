@@ -42,6 +42,8 @@ pub Yieldable := interface<Y: Type, In: Type, R: Type, C: Type, S: Type>
     pub yieldAll: fn(self: Self): C #intrinsic(.Sugar.YieldableFn);
 };
 
+/** Module-private internal sync-runner park hook invoked exclusively by compiler-lowered sync-context `sync` / `.await` loops. */
+syncParkWait := fn(waitTag: RawInt): RawInt #intrinsic(.Op.SyncParkWait);
+
 { Drop } := import "./lifecycle";
-{ RawBool } := import "./primitives";
-{ RawBool } := import "./primitives";
+{ RawBool, RawInt } := import "./primitives";

@@ -22,6 +22,7 @@ pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
 pub default Panic as PanicSugar<String>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
+pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;
 
 { Array } := import "type/array";
 { Bool } := import "type/bool";
@@ -48,11 +49,12 @@ _ := import "type/iterable";
 } := import "type/literal";
 { Map } := import "type/map";
 { Option } := import "type/option";
-{ Gen, Task } := import "type/resumable";
+{ Flow, Gen, Task } := import "type/resumable";
 { Slice } := import "type/slice";
 { String } := import "type/string";
 {
     ArraySugar,
+    FlowSugar,
     GenSugar,
     OptionSugar,
     PanicSugar,
@@ -60,4 +62,5 @@ _ := import "type/iterable";
     SliceSugar,
     TaskSugar
 } := import "type/sugar";
+_ := import "type/syncable";
 { Unit } := import "type/unit";
