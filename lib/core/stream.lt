@@ -1,0 +1,376 @@
+/* Core pure-Lite abstract stream contracts (`Sync*`, `Async*`, `Seeker`, `IoErrorKind`),
+ * explicit blocking-to-async adapters, stream pumping loops, and universal `Formattable`/`Parsable`
+ * stream helpers. Zero host FFI. */
+
+/** Target-independent I/O error classification carried in `Error.code`. */
+pub IoErrorKind := enum {
+    NotFound;
+    PermissionDenied;
+    AlreadyExists;
+    WouldBlock;
+    Interrupted;
+    InvalidInput;
+    BrokenPipe;
+    TimedOut;
+    IsADirectory;
+    NotADirectory;
+    NotEmpty;
+    ConnectionRefused;
+    AddrInUse;
+    Unsupported;
+    UnexpectedEof;
+    Other;
+};
+
+/** Returns the canonical negative error code (`-1..-16`) corresponding to `kind`. */
+pub ioErrorCode := fn(kind: IoErrorKind): Int {
+    -(cast<Int>(kind) + 1)
+};
+
+/** Maps a canonical negative host error code (`-1..-16`) back to `IoErrorKind`. */
+pub ioErrorKindFromCode := fn(code: Int): IoErrorKind {
+    idx := -code - 1;
+    kinds: [IoErrorKind; 16] = [
+        .NotFound, .PermissionDenied, .AlreadyExists, .WouldBlock,
+        .Interrupted, .InvalidInput, .BrokenPipe, .TimedOut,
+        .IsADirectory, .NotADirectory, .NotEmpty, .ConnectionRefused,
+        .AddrInUse, .Unsupported, .UnexpectedEof, .Other,
+    ];
+    if idx >= 0 and idx < 16 { kinds[idx] } else { .Other }
+};
+
+/** Returns a human-readable default message for `kind`. */
+pub ioErrorKindMessage := fn(kind: IoErrorKind): String {
+    msgs: [String; 16] = [
+        "not found", "permission denied", "already exists", "operation would block",
+        "interrupted", "invalid input", "broken pipe", "timed out",
+        "is a directory", "not a directory", "directory not empty", "connection refused",
+        "address already in use", "unsupported operation", "unexpected end of stream", "i/o error",
+    ];
+    idx := cast<Int>(kind);
+    if idx >= 0 and idx < 16 { msgs[idx] } else { "i/o error" }
+};
+
+/** Constructs a standardized `IoError` value carrying `kind` in `Error.code`. */
+pub ioError := fn(kind: IoErrorKind, message: String): Error {
+    msg := if message =!= "" { message } else { ioErrorKindMessage(kind) };
+    Error.withCode("IoError", msg, ioErrorCode(kind))
+};
+
+/** Extracts the `IoErrorKind` from an `Error` created by `ioError`. */
+pub ioErrorKindOf := fn(err: Error): IoErrorKind {
+    ioErrorKindFromCode(err.code)
+};
+
+/** Seek anchor used by `Seeker.seek`. */
+pub SeekFrom := enum {
+    Start(Int);
+    Current(Int);
+    End(Int);
+};
+
+/** Random-access byte cursor positioning contract. */
+pub Seeker := interface {
+    pub seek: fn(self: mut Self, pos: SeekFrom): Int ! Error;
+};
+
+/** Synchronous byte-stream reading contract into a caller-supplied borrowed `mut Slice<Byte>`. */
+pub SyncReader := interface {
+    pub readSync: fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error;
+};
+
+/** Synchronous byte-stream writing contract from a borrowed `Slice<Byte>`. */
+pub SyncWriter := interface {
+    pub writeSync: fn(self: mut Self, data: Slice<Byte>): Int ! Error;
+};
+
+/** Synchronous buffered output flushing contract. */
+pub SyncFlusher := interface {
+    pub flushSync: fn(self: mut Self): Unit ! Error;
+};
+
+/** Synchronous line-oriented reading contract returning `.None` at EOF. */
+pub SyncBufferedReader := interface {
+    pub readLineSync: fn(self: mut Self): Option<String> ! Error;
+};
+
+/** Combined synchronous bidirectional byte-stream contract. */
+pub SyncReadWriter := interface {
+    ...SyncReader;
+    ...SyncWriter;
+};
+
+/** Asynchronous byte-stream reading contract into a caller-supplied borrowed `mut Slice<Byte>`. */
+pub AsyncReader := interface {
+    pub readAsync: fn(
+        self: mut Self,
+        buf: mut Slice<Byte>,
+    ): Task<Int ! Error>;
+};
+
+/** Asynchronous byte-stream writing contract from a borrowed `Slice<Byte>`. */
+pub AsyncWriter := interface {
+    pub writeAsync: fn(
+        self: mut Self,
+        data: Slice<Byte>,
+    ): Task<Int ! Error>;
+};
+
+/** Asynchronous buffered output flushing contract. */
+pub AsyncFlusher := interface {
+    pub flushAsync: fn(self: mut Self): Task<Unit ! Error>;
+};
+
+/** Asynchronous line-oriented reading contract returning `.None` at EOF. */
+pub AsyncBufferedReader := interface {
+    pub readLineAsync: fn(self: mut Self): Task<Option<String> ! Error>;
+};
+
+/** Combined asynchronous bidirectional byte-stream contract. */
+pub AsyncReadWriter := interface {
+    ...AsyncReader;
+    ...AsyncWriter;
+};
+
+/** Explicit opt-in adapter wrapping a blocking `SyncReader` for use in `AsyncReader` pipelines. */
+pub BlockingReader := record<R: Type<SyncReader>> {
+    pub inner: R;
+};
+
+/** Wraps a `SyncReader` explicitly as a `BlockingReader<R>`. */
+pub BlockingReader<R>.wrap := fn(inner: R): Self {
+    Self { inner = inner }
+};
+
+pub impl<R: Type<SyncReader>> BlockingReader<R> as AsyncReader {
+    readAsync := async fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error {
+        mut self.inner.readSync(mut buf)
+    };
+};
+
+/** Explicit opt-in adapter wrapping a blocking `SyncWriter` for use in `AsyncWriter` pipelines. */
+pub BlockingWriter := record<W: Type<SyncWriter>> {
+    pub inner: W;
+};
+
+/** Wraps a `SyncWriter` explicitly as a `BlockingWriter<W>`. */
+pub BlockingWriter<W>.wrap := fn(inner: W): Self {
+    Self { inner = inner }
+};
+
+pub impl<W: Type<SyncWriter>> BlockingWriter<W> as AsyncWriter {
+    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        mut self.inner.writeSync(data)
+    };
+};
+
+/** Decodes `bytes` strictly as UTF-8 text, returning an `IoError(.InvalidInput)` on malformed bytes. */
+decodeUtf8Strict := fn(bytes: List<Byte>): String ! Error {
+    mut raw: List<Int> = List<Int>.withCapacity(bytes.length);
+    loop bytes as b {
+        mut raw.pushBack(cast<Int>(b));
+    }
+    dec := String.fromUtf8Strict(raw);
+    if not dec.ok {
+        return .err(ioError(.InvalidInput, dec.error));
+    }
+    dec.text
+};
+
+/** Writes all bytes from `data` synchronously to `w`, failing on short/zero progress. */
+pub writeAllSync := fn(w: mut SyncWriter, data: Slice<Byte>): Unit ! Error {
+    total := data.length;
+    var written := 0;
+    loop written < total {
+        pair := data.splitAt(written);
+        step := mut w.writeSync(pair.right)!;
+        if step <= 0 {
+            return .err(ioError(.BrokenPipe, "writer made zero progress"));
+        }
+        written += step;
+    }
+    .ok
+};
+
+/** Writes all bytes from `data` asynchronously to `w`, failing on short/zero progress. */
+pub writeAllAsync := async fn(w: mut AsyncWriter, data: Slice<Byte>): Unit ! Error {
+    total := data.length;
+    var written := 0;
+    loop written < total {
+        pair := data.splitAt(written);
+        step := (mut w.writeAsync(pair.right)).await!;
+        if step <= 0 {
+            return .err(ioError(.BrokenPipe, "writer made zero progress"));
+        }
+        written += step;
+    }
+    .ok
+};
+
+/** Encodes `text` as UTF-8 bytes and writes it completely to `w` synchronously. */
+pub writeTextSync := fn(w: mut SyncWriter, text: String): Unit ! Error {
+    writeAllSync(mut w, text.bytes())
+};
+
+/** Encodes `text` as UTF-8 bytes and writes it completely to `w` asynchronously. */
+pub writeTextAsync := async fn(w: mut AsyncWriter, text: String): Unit ! Error {
+    writeAllAsync(mut w, text.bytes()).await
+};
+
+/** Reads all remaining bytes synchronously from `r` until EOF. */
+pub readAllSync := fn(r: mut SyncReader): List<Byte> ! Error {
+    mut out: List<Byte> = [];
+    mut scratch: [Byte; 4096];
+    loop true {
+        n := mut r.readSync(mut scratch[0..4096])!;
+        if n <= 0 { break; }
+        loop 0..n as i {
+            mut out.pushBack(scratch[i]);
+        }
+    }
+    out
+};
+
+/** Reads all remaining bytes asynchronously from `r` until EOF. */
+pub readAllAsync := async fn(r: mut AsyncReader): List<Byte> ! Error {
+    mut out: List<Byte> = [];
+    mut scratch: List<Byte> = List<Byte>.withCapacity(4096);
+    var si := 0;
+    loop si < 4096 {
+        mut scratch.pushBack(0);
+        si += 1;
+    }
+    loop true {
+        mut chunk := Slice<Byte>.fromMutListRange(mut scratch, 0, 4096);
+        n := (mut r.readAsync(mut chunk)).await!;
+        if n <= 0 { break; }
+        loop 0..n as i {
+            mut out.pushBack(scratch[i]);
+        }
+    }
+    out
+};
+
+/** Reads all remaining bytes synchronously from `r` and decodes strict UTF-8 text. */
+pub readAllTextSync := fn(r: mut SyncReader): String ! Error {
+    raw := readAllSync(mut r)!;
+    decodeUtf8Strict(raw)
+};
+
+/** Reads all remaining bytes asynchronously from `r` and decodes strict UTF-8 text. */
+pub readAllTextAsync := async fn(r: mut AsyncReader): String ! Error {
+    raw := readAllAsync(mut r).await!;
+    decodeUtf8Strict(raw)
+};
+
+/** Copies all bytes synchronously from `src` to `dst`, returning total bytes copied. */
+pub copySync := fn(dst: mut SyncWriter, src: mut SyncReader): Int ! Error {
+    var total := 0;
+    mut scratch: [Byte; 4096];
+    loop true {
+        n := mut src.readSync(mut scratch[0..4096])!;
+        if n <= 0 { break; }
+        writeAllSync(mut dst, scratch[0..n])!;
+        total += n;
+    }
+    total
+};
+
+/** Copies all bytes asynchronously from `src` to `dst`, returning total bytes copied. */
+pub copyAsync := async fn(dst: mut AsyncWriter, src: mut AsyncReader): Int ! Error {
+    var total := 0;
+    mut scratch: List<Byte> = List<Byte>.withCapacity(4096);
+    var si := 0;
+    loop si < 4096 {
+        mut scratch.pushBack(0);
+        si += 1;
+    }
+    loop true {
+        mut chunk := Slice<Byte>.fromMutListRange(mut scratch, 0, 4096);
+        n := (mut src.readAsync(mut chunk)).await!;
+        if n <= 0 { break; }
+        writeAllAsync(mut dst, Slice<Byte>.fromListRange(scratch, 0, n)).await!;
+        total += n;
+    }
+    total
+};
+
+/** Writes a single `Formattable` value synchronously to `w`. */
+pub writeValue := fn(w: mut SyncWriter, value: Formattable): Unit ! Error {
+    writeTextSync(mut w, value.toText())
+};
+
+/** Writes space-separated `Formattable` values synchronously to `w`. */
+pub writeValues := fn(w: mut SyncWriter, ...values: Formattable): Unit ! Error {
+    var i := 0;
+    loop i < values.length {
+        if i > 0 {
+            writeTextSync(mut w, " ")!;
+        }
+        writeTextSync(mut w, values[i].toText())!;
+        i += 1;
+    }
+    .ok
+};
+
+/** Writes space-separated `Formattable` values followed by `\\n` synchronously to `w`. */
+pub writeLine := fn(w: mut SyncWriter, ...values: Formattable): Unit ! Error {
+    var i := 0;
+    loop i < values.length {
+        if i > 0 {
+            writeTextSync(mut w, " ")!;
+        }
+        writeTextSync(mut w, values[i].toText())!;
+        i += 1;
+    }
+    writeTextSync(mut w, "\n")
+};
+
+/** Reads the next ASCII-whitespace-delimited UTF-8 token synchronously from `r` (`.None` at EOF). */
+pub readTokenSync := fn(r: mut SyncReader): Option<String> ! Error {
+    mut one: [Byte; 1] = [0];
+    mut tok: List<Byte> = [];
+    loop true {
+        n := mut r.readSync(mut one[0..1])!;
+        if n <= 0 { return Option<String>.None; }
+        v := cast<Int>(one[0]);
+        if v =!= 32 and v =!= 9 and v =!= 10 and v =!= 13 {
+            mut tok.pushBack(one[0]);
+            break;
+        }
+    }
+    loop true {
+        n := mut r.readSync(mut one[0..1])!;
+        if n <= 0 { break; }
+        v := cast<Int>(one[0]);
+        if v == 32 or v == 9 or v == 10 or v == 13 { break; }
+        mut tok.pushBack(one[0]);
+    }
+    text := decodeUtf8Strict(tok)!;
+    Option<String>.Some(text)
+};
+
+/** Reads and parses the next whitespace-delimited token as `T: Type<Parsable>` synchronously from `r`. */
+pub readParsedSync := fn<T: Type<Parsable>>(
+    r: mut SyncReader,
+): Option<T> ! Error {
+    tokOpt := readTokenSync(mut r)!;
+    match tokOpt {
+        .None { Option<T>.None }
+        .Some(tok) { T.parse(tok) }
+    }
+};
+
+{ Array } := import "type/array";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Formattable } := import "type/formattable";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Parsable } := import "type/parsable";
+{ Task } := import "type/resumable";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

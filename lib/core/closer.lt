@@ -1,13 +1,22 @@
-/* Standard resource-closing contract (`Closer`). */
+/* Standard fallible resource-closing contract (`Closer`) with universal blanket `Drop` RAII bridge. */
 
-/** Deterministic resource-closing contract. */
+/** Fallible, idempotent deterministic resource-closing contract. */
 pub Closer := interface {
-    pub close: fn(self: mut Self): Unit;
+    pub close: fn(self: mut Self): Unit ! Error;
 };
 
-/** Closes any `Closer` resource via bare interface dispatch. */
-pub closeResource := fn(res: mut Closer): Unit {
-    mut res.close();
+/** Universal RAII lifecycle bridge: every `Closer` automatically closes on scope exit via `Drop`. */
+pub impl Closer as Drop {
+    drop := fn(self: mut Self): Unit {
+        _ := mut self.close();
+    };
 };
 
+/** Closes any `Closer` resource via bare interface dispatch, propagating close/flush errors. */
+pub closeResource := fn(res: mut Closer): Unit ! Error {
+    mut res.close()
+};
+
+{ Error } := import "type/error";
+{ Drop } := import "type/lifecycle";
 { Unit } := import "type/unit";

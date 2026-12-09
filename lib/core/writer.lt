@@ -1,22 +1,19 @@
-/* Standard synchronous byte writing and flushing contracts (`Writer`, `Flusher`).
- *
- * Error and borrow contract:
- * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
- * - `Writer.write(self: mut Self, data: Slice<Byte>)` borrows `data` synchronously for the call
- *   duration without escaping and returns the number of bytes written.
- */
+/* In-memory byte writing provider (`ByteWriter`) implementing both sync and direct `[no-suspend]` async
+ * stream contracts (`SyncWriter`, `SyncFlusher`, `AsyncWriter`, `AsyncFlusher`, `Closer`). Zero host FFI. */
 
-/** Synchronous byte-stream writing contract from a borrowed `Slice<Byte>`. */
-pub Writer := interface {
-    pub write: fn(self: mut Self, data: Slice<Byte>): Int ! Error;
-};
+/** Re-exported synchronous writer contract from `core/stream`. */
+pub SyncWriter := alias stream.SyncWriter;
 
-/** Buffered output flushing contract. */
-pub Flusher := interface {
-    pub flush: fn(self: mut Self): Unit ! Error;
-};
+/** Re-exported synchronous flusher contract from `core/stream`. */
+pub SyncFlusher := alias stream.SyncFlusher;
 
-/** Universal in-memory byte sink implementing `Writer`, `Flusher`, and `Closer`. */
+/** Re-exported asynchronous writer contract from `core/stream`. */
+pub AsyncWriter := alias stream.AsyncWriter;
+
+/** Re-exported asynchronous flusher contract from `core/stream`. */
+pub AsyncFlusher := alias stream.AsyncFlusher;
+
+/** Universal in-memory byte sink implementing `SyncWriter`, `SyncFlusher`, `AsyncWriter`, `AsyncFlusher`, and `Closer`. */
 pub ByteWriter := record {
     data: List<Byte>;
     closed: Bool;
@@ -28,20 +25,30 @@ pub ByteWriter.create := fn(): Self {
     Self { data = empty, closed = false }
 };
 
+/** Creates an empty in-memory `ByteWriter` pre-allocated for `cap` bytes. */
+pub ByteWriter.withCapacity := fn(cap: Int): Self {
+    Self { data = List<Byte>.withCapacity(cap), closed = false }
+};
+
 /** Returns a copy of all accumulated bytes in `w`. */
 pub ByteWriter.bytes := fn(w: Self): List<Byte> {
     w.data
 };
 
+/** Returns the number of accumulated bytes currently stored in `w`. */
+pub ByteWriter.length := property: Int {
+    get := (self) { self.data.length };
+};
+
 /** Decodes accumulated bytes in `w` as strict UTF-8 text. */
 pub ByteWriter.toText := fn(w: Self): String ! Error {
-    mut raw: List<Int> = [];
+    mut raw: List<Int> = List<Int>.withCapacity(w.data.length);
     loop w.data as b {
         mut raw.pushBack(cast<Int>(b));
     }
     decoded := String.fromUtf8Strict(raw);
     if not decoded.ok {
-        return .err(Error.new("IoError", decoded.error));
+        return .err(stream.ioError(.InvalidInput, decoded.error));
     }
     decoded.text
 };
@@ -51,128 +58,70 @@ pub ByteWriter.clear := fn(w: mut Self): Unit {
     mut w.data.clear();
 };
 
-pub impl ByteWriter as Writer {
-    write := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
-        if self.closed {
-            return .err(Error.new("IoError", "cannot write to closed ByteWriter"));
-        }
-        n := data.length;
-        loop 0..n as i {
-            mut self.data.pushBack(data[i]);
-        }
-        n
-    };
+writeByteWriterChunk := fn(self: mut ByteWriter, data: Slice<Byte>): Int ! Error {
+    if self.closed {
+        return .err(stream.ioError(.InvalidInput, "cannot write to closed ByteWriter"));
+    }
+    n := data.length;
+    loop 0..n as i {
+        mut self.data.pushBack(data[i]);
+    }
+    n
 };
 
-pub impl ByteWriter as Flusher {
-    flush := fn(self: mut Self): Unit ! Error {
-        if self.closed {
-            return .err(Error.new("IoError", "cannot flush closed ByteWriter"));
-        }
-        .ok
-    };
-};
-
-pub impl ByteWriter as Closer {
-    close := fn(self: mut Self): Unit {
-        self.closed = true;
-    };
-};
-
-/** Record adapter wrapping a host `core/io.Writer` (including `core/file.openWriter` streams) to implement `Writer`, `Flusher`, and `Closer`. */
-pub IoWriter := record {
-    inner: io.Writer;
-};
-
-/** Wraps a `core/io.Writer` handle as a mutable `IoWriter` contract adapter. */
-pub IoWriter.wrap := fn(writer: io.Writer): Self {
-    Self { inner = writer }
-};
-
-/** Returns the underlying `core/io.Writer` handle. */
-pub IoWriter.writer := fn(self: Self): io.Writer {
-    self.inner
-};
-
-pub impl IoWriter as Writer {
-    write := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
-        if not self.inner.ok() {
-            return .err(Error.new("IoError", self.inner.error()));
-        }
-        mut raw: List<Int> = [];
-        loop 0..data.length as i {
-            mut raw.pushBack(cast<Int>(data[i]));
-        }
-        res := self.inner.write(raw);
-        if not res.ok {
-            return .err(Error.new("IoError", res.error));
-        }
-        res.written
-    };
-};
-
-pub impl IoWriter as Flusher {
-    flush := fn(self: mut Self): Unit ! Error {
-        res := self.inner.flush();
-        if not res.ok {
-            return .err(Error.new("IoError", res.error));
-        }
-        .ok
-    };
-};
-
-pub impl IoWriter as Closer {
-    close := fn(self: mut Self): Unit {
-        _c := self.inner.close();
-    };
-};
-
-pub impl tb.TextBuilder as Writer {
-    write := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
-        n := data.length;
-        if n == 0 { return 0; }
-        mut raw: List<Int> = [];
-        loop 0..n as i {
-            mut raw.pushBack(cast<Int>(data[i]));
-        }
-        decoded := String.fromUtf8Strict(raw);
-        if not decoded.ok {
-            return .err(Error.new("IoError", decoded.error));
-        }
-        mut self.append(decoded.text);
-        n
-    };
-};
-
-pub impl tb.TextBuilder as Flusher {
-    flush := fn(self: mut Self): Unit ! Error {
-        .ok
-    };
-};
-
-/** Writes all bytes from `data` to `w`, returning an error on short/zero progress. */
-pub writeAll := fn(w: mut Writer, data: Slice<Byte>): Unit ! Error {
-    total := data.length;
-    var written := 0;
-    loop written < total {
-        pair := data.splitAt(written);
-        step := mut w.write(pair.right)!;
-        if step <= 0 {
-            return .err(Error.new("IoError", "writer made zero progress"));
-        }
-        written += step;
+flushByteWriter := fn(self: mut ByteWriter): Unit ! Error {
+    if self.closed {
+        return .err(stream.ioError(.InvalidInput, "cannot flush closed ByteWriter"));
     }
     .ok
 };
 
-/** Encodes `text` as UTF-8 bytes and writes it completely to `w`. */
-pub writeText := fn(w: mut Writer, text: String): Unit ! Error {
-    writeAll(mut w, text.bytes())
+pub impl ByteWriter as SyncWriter {
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        writeByteWriterChunk(mut self, data)
+    };
+};
+
+pub impl ByteWriter as SyncFlusher {
+    flushSync := fn(self: mut Self): Unit ! Error {
+        flushByteWriter(mut self)
+    };
+};
+
+pub impl ByteWriter as AsyncWriter {
+    writeAsync := async fn(
+        self: mut Self,
+        data: Slice<Byte>,
+    ): Int ! Error #inline(.Always) {
+        writeByteWriterChunk(mut self, data)
+    };
+};
+
+pub impl ByteWriter as AsyncFlusher {
+    flushAsync := async fn(self: mut Self): Unit ! Error #inline(.Always) {
+        flushByteWriter(mut self)
+    };
+};
+
+pub impl ByteWriter as Closer {
+    close := fn(self: mut Self): Unit ! Error {
+        self.closed = true;
+        .ok
+    };
+};
+
+/** Writes all bytes from `data` synchronously to `w`, returning an error on short/zero progress. */
+pub writeAll := fn(w: mut SyncWriter, data: Slice<Byte>): Unit ! Error {
+    stream.writeAllSync(mut w, data)
+};
+
+/** Encodes `text` as UTF-8 bytes and writes it completely to `w` synchronously. */
+pub writeText := fn(w: mut SyncWriter, text: String): Unit ! Error {
+    stream.writeTextSync(mut w, text)
 };
 
 { Closer } := import "core/closer";
-io := import "core/io";
-tb := import "core/text-builder";
+stream := import "core/stream";
 { Bool } := import "type/bool";
 { Error } := import "type/error";
 { Int } := import "type/int";

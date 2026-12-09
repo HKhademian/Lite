@@ -1,0 +1,136 @@
+/* Stage 18.1 verification: core pure-Lite abstract stream contracts (`core/closer`, `core/stream`, `core/buf`,
+ * `core/reader`, `core/writer`, `core/text-builder`) — sync, direct `[no-suspend]` async, open `$DynCoro` async,
+ * explicit `BlockingReader`/`BlockingWriter`, `BufReader`/`BufWriter` auto-flush on `Closer as Drop`, and
+ * universal `Formattable`/`Parsable` helpers. */
+
+/* 1. Sync copy, readAll, writeAll, Formattable/Parsable */
+mut src1 := ByteReader.fromText("hello 42 true 3.5\nworld");
+mut dst1 := ByteWriter.create();
+copied1 := stream.copySync(mut dst1, mut src1) else(_e) { -1 };
+test.checkInt("copySync bytes", 23, copied1);
+test.checkText("copySync text", "hello 42 true 3.5\nworld", dst1.toText() else(_e) { "" });
+
+mut fmtSink := ByteWriter.create();
+stream.writeLine(mut fmtSink, "score:", 99, true) else(_e) { };
+stream.writeValues(mut fmtSink, "a", 1, "b") else(_e) { };
+test.checkText("writeLine + writeValues", "score: 99 true\na 1 b", fmtSink.toText() else(_e) { "" });
+
+mut tokSrc := ByteReader.fromText("  42   true  alpha ");
+nTok := (stream.readParsedSync<Int>(mut tokSrc) else(_e) { Option<Int>.None }).unwrapOr(-1);
+bTok := (stream.readParsedSync<Bool>(mut tokSrc) else(_e) { Option<Bool>.None }).unwrapOr(false);
+sTok := (stream.readTokenSync(mut tokSrc) else(_e) { Option<String>.None }).unwrapOr("");
+eofTok := stream.readTokenSync(mut tokSrc) else(_e) { Option<String>.Some("err") };
+test.checkInt("readParsedSync Int", 42, nTok);
+test.check("readParsedSync Bool", bTok);
+test.checkText("readTokenSync String", "alpha", sTok);
+test.check("readTokenSync EOF", eofTok.isNone());
+
+/* 2. BufReader + BufWriter (including Closer -> Drop auto-flush) */
+mut bufR := buf.BufReader<ByteReader>.withCapacity(ByteReader.fromText("line1\r\nline2\nline3"), 4);
+bl1 := (mut bufR.readLineSync() else(_e) { Option<String>.None }).unwrapOr("");
+bl2 := (mut bufR.readLineSync() else(_e) { Option<String>.None }).unwrapOr("");
+bl3 := (mut bufR.readLineSync() else(_e) { Option<String>.None }).unwrapOr("");
+bl4 := mut bufR.readLineSync() else(_e) { Option<String>.Some("x") };
+test.checkText("BufReader line 1", "line1", bl1);
+test.checkText("BufReader line 2", "line2", bl2);
+test.checkText("BufReader line 3", "line3", bl3);
+test.check("BufReader EOF", bl4.isNone());
+
+mut bufW := buf.BufWriter<ByteWriter>.withCapacity(ByteWriter.create(), 8);
+stream.writeTextSync(mut bufW, "abc") else(_e) { };
+stream.writeTextSync(mut bufW, "defghij") else(_e) { };
+mut bufW.flushSync() else(_e) { };
+mut bufW.close() else(_e) { };
+test.checkText("BufWriter flush + close", "abcdefghij", bufW.inner.toText() else(_e) { "" });
+
+/* 3. Direct `[no-suspend]` Async copy & AsyncBufReader / AsyncBufWriter */
+runAsyncChecks := async fn(): String ! Error {
+    mut aBufR := buf.AsyncBufReader<ByteReader>.withCapacity(ByteReader.fromText("async-1\nasync-2"), 5);
+    al1 := (mut aBufR.readLineAsync()).await!.unwrapOr("");
+    al2 := (mut aBufR.readLineAsync()).await!.unwrapOr("");
+
+    mut copyIn := ByteReader.fromText("stream-data");
+    mut copyOut := ByteWriter.create();
+    nCopied := stream.copyAsync(mut copyOut, mut copyIn).await!;
+
+    mut tbOut: tb.TextBuilder;
+    stream.writeTextAsync(mut tbOut, "tb-async").await!;
+
+    mut abw := buf.AsyncBufWriter<ByteWriter>.withCapacity(ByteWriter.create(), 4);
+    stream.writeTextAsync(mut abw, "buffered!").await!;
+    (mut abw.flushAsync()).await!;
+    abwText := abw.inner.toText()!;
+
+    copyText := copyOut.toText()!;
+    partA := al1 + "|" + al2 + "|" + nCopied.toText();
+    partA + "|" + copyText + "|" + tbOut.build() + "|" + abwText
+};
+
+asyncRes := (sync runAsyncChecks()) else(e) { "ERR:" + e.format() };
+test.checkText("async stream + buf checks", "async-1|async-2|11|stream-data|tb-async|buffered!", asyncRes);
+
+/* 4. Explicit BlockingReader / BlockingWriter adapters */
+SyncOnlyReader := record {
+    data: List<Byte>;
+    pos: Int;
+};
+impl SyncOnlyReader as stream.SyncReader {
+    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        avail := self.data.length - self.pos;
+        if avail <= 0 or dst.length <= 0 { return 0; }
+        n := if avail < dst.length { avail } else { dst.length };
+        loop 0..n as i { dst[i] = self.data[self.pos + i]; }
+        self.pos += n;
+        n
+    };
+};
+
+runBlockingAdapter := async fn(): String ! Error {
+    raw := SyncOnlyReader { data = "explicit-block".bytes().toList(), pos = 0 };
+    mut wrapped := stream.BlockingReader<SyncOnlyReader>.wrap(raw);
+    stream.readAllTextAsync(mut wrapped).await
+};
+
+blkRes := (sync runBlockingAdapter()) else(e) { "ERR:" + e.format() };
+test.checkText("BlockingReader explicit adapter", "explicit-block", blkRes);
+
+/* 5. Blanket Closer -> Drop auto-close verification */
+var dropClosed := 0;
+TrackedCloser := record {
+    id: Int;
+    closed: Bool;
+};
+impl TrackedCloser as Closer {
+    close := fn(self: mut Self): Unit ! Error {
+        if not self.closed {
+            self.closed = true;
+            dropClosed += self.id;
+        }
+        .ok
+    };
+};
+runAutoDrop := fn(): Unit {
+    mut tc := TrackedCloser { id = 7, closed = false };
+    _ := tc.id;
+};
+runAutoDrop();
+test.checkInt("Closer -> Drop auto-close ran once", 7, dropClosed);
+
+test.done("stage18-1-stream-and-buf");
+
+buf := import "core/buf";
+{ Closer } := import "core/closer";
+{ ByteReader } := import "core/reader";
+stream := import "core/stream";
+test := import "core/test";
+tb := import "core/text-builder";
+{ ByteWriter } := import "core/writer";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

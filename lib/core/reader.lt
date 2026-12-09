@@ -1,34 +1,26 @@
-/* Standard synchronous byte/line reading and seeking contracts (`Reader`, `BufferedReader`, `Seeker`).
- *
- * Error and borrow contract:
- * - Operations return `T ! Error` (using standard value-semantic `Error` with `kind = "IoError"`).
- * - `Reader.read(self: mut Self, buf: mut Slice<Byte>)` borrows `buf` synchronously for the call
- *   duration without escaping, writing `0..buf.length` bytes (`0` indicates EOF).
- */
+/* In-memory byte reading provider (`ByteReader`) implementing both sync and direct `[no-suspend]` async
+ * stream contracts (`SyncReader`, `SyncBufferedReader`, `AsyncReader`, `AsyncBufferedReader`, `Seeker`, `Closer`).
+ * Zero host FFI. */
 
-/** Seek anchor used by `Seeker.seek`. */
-pub SeekFrom := enum {
-    Start(Int);
-    Current(Int);
-    End(Int);
-};
+/** Re-exported seek anchor from `core/stream`. */
+pub SeekFrom := alias stream.SeekFrom;
 
-/** Synchronous byte-stream reading contract into a caller-supplied borrowed `mut Slice<Byte>`. */
-pub Reader := interface {
-    pub read: fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error;
-};
+/** Re-exported seek contract from `core/stream`. */
+pub Seeker := alias stream.Seeker;
 
-/** Synchronous line-oriented reading contract returning `.None` at EOF. */
-pub BufferedReader := interface {
-    pub readLine: fn(self: mut Self): Option<String> ! Error;
-};
+/** Re-exported synchronous reader contract from `core/stream`. */
+pub SyncReader := alias stream.SyncReader;
 
-/** Random-access byte cursor positioning contract. */
-pub Seeker := interface {
-    pub seek: fn(self: mut Self, pos: SeekFrom): Int ! Error;
-};
+/** Re-exported synchronous buffered line reader contract from `core/stream`. */
+pub SyncBufferedReader := alias stream.SyncBufferedReader;
 
-/** Universal in-memory byte cursor implementing `Reader`, `BufferedReader`, `Seeker`, and `Closer`. */
+/** Re-exported asynchronous reader contract from `core/stream`. */
+pub AsyncReader := alias stream.AsyncReader;
+
+/** Re-exported asynchronous buffered line reader contract from `core/stream`. */
+pub AsyncBufferedReader := alias stream.AsyncBufferedReader;
+
+/** Universal in-memory byte cursor implementing `SyncReader`, `SyncBufferedReader`, `AsyncReader`, `AsyncBufferedReader`, `Seeker`, and `Closer`. */
 pub ByteReader := record {
     data: List<Byte>;
     pos: Int;
@@ -40,14 +32,14 @@ pub ByteReader.fromBytes := fn(bytes: List<Byte>): Self {
     Self { data = bytes, pos = 0, closed = false }
 };
 
+/** Constructs a `ByteReader` copying the borrowed byte slice `bytes`. */
+pub ByteReader.fromSlice := fn(bytes: Slice<Byte>): Self {
+    Self { data = bytes.toList(), pos = 0, closed = false }
+};
+
 /** Constructs a `ByteReader` over the UTF-8 bytes of `text`. */
 pub ByteReader.fromText := fn(text: String): Self {
-    raw := text.utf8Encode();
-    mut out: List<Byte> = [];
-    loop raw as b {
-        mut out.pushBack(cast<Byte>(b));
-    }
-    Self { data = out, pos = 0, closed = false }
+    Self { data = text.bytes().toList(), pos = 0, closed = false }
 };
 
 /** Returns the number of unread bytes remaining in `r`. */
@@ -55,57 +47,85 @@ pub ByteReader.remaining := fn(r: Self): Int {
     if r.closed or r.pos >= r.data.length { 0 } else { r.data.length - r.pos }
 };
 
-pub impl ByteReader as Reader {
-    read := fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error {
-        if self.closed {
-            return .err(Error.new("IoError", "cannot read from closed ByteReader"));
+/** Returns the current byte offset of `r`. */
+pub ByteReader.position := fn(r: Self): Int {
+    r.pos
+};
+
+readByteReaderChunk := fn(self: mut ByteReader, buf: mut Slice<Byte>): Int ! Error {
+    if self.closed {
+        return .err(stream.ioError(.InvalidInput, "cannot read from closed ByteReader"));
+    }
+    avail := self.data.length - self.pos;
+    if avail <= 0 or buf.length <= 0 {
+        return 0;
+    }
+    n := if avail < buf.length { avail } else { buf.length };
+    loop 0..n as i {
+        buf[i] = self.data[self.pos + i];
+    }
+    self.pos = self.pos + n;
+    n
+};
+
+readByteReaderLine := fn(self: mut ByteReader): Option<String> ! Error {
+    if self.closed {
+        return .err(stream.ioError(.InvalidInput, "cannot readLine from closed ByteReader"));
+    }
+    total := self.data.length;
+    if self.pos >= total {
+        return Option<String>.None;
+    }
+    mut lineBytes: List<Int> = [];
+    loop self.pos < total {
+        b := cast<Int>(self.data[self.pos]);
+        self.pos = self.pos + 1;
+        if b == 10 {
+            if lineBytes.length > 0 and lineBytes[lineBytes.length - 1] == 13 {
+                _ := mut lineBytes.popBack();
+            }
+            break;
         }
-        avail := self.data.length - self.pos;
-        if avail <= 0 or buf.length <= 0 {
-            return 0;
-        }
-        n := if avail < buf.length { avail } else { buf.length };
-        loop 0..n as i {
-            buf[i] = self.data[self.pos + i];
-        }
-        self.pos = self.pos + n;
-        n
+        mut lineBytes.pushBack(b);
+    }
+    decoded := String.fromUtf8Strict(lineBytes);
+    if not decoded.ok {
+        return .err(stream.ioError(.InvalidInput, decoded.error));
+    }
+    Option<String>.Some(decoded.text)
+};
+
+pub impl ByteReader as SyncReader {
+    readSync := fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error {
+        readByteReaderChunk(mut self, mut buf)
     };
 };
 
-pub impl ByteReader as BufferedReader {
-    readLine := fn(self: mut Self): Option<String> ! Error {
-        if self.closed {
-            return .err(Error.new("IoError", "cannot readLine from closed ByteReader"));
-        }
-        total := self.data.length;
-        if self.pos >= total {
-            return Option<String>.None;
-        }
-        mut lineBytes: List<Int> = [];
-        loop self.pos < total {
-            b := cast<Int>(self.data[self.pos]);
-            self.pos = self.pos + 1;
-            if b == 10 {
-                if lineBytes.length > 0 and lineBytes[lineBytes.length - 1] == 13 {
-                    _cr := mut lineBytes.popBack();
-                }
-                break;
-            }
-            mut lineBytes.pushBack(b);
-        }
-        decoded := String.fromUtf8Strict(lineBytes);
-        if not decoded.ok {
-            return .err(Error.new("IoError", decoded.error));
-        }
-        Option<String>.Some(decoded.text)
+pub impl ByteReader as SyncBufferedReader {
+    readLineSync := fn(self: mut Self): Option<String> ! Error {
+        readByteReaderLine(mut self)
+    };
+};
+
+pub impl ByteReader as AsyncReader {
+    readAsync := async fn(
+        self: mut Self,
+        buf: mut Slice<Byte>,
+    ): Int ! Error #inline(.Always) {
+        readByteReaderChunk(mut self, mut buf)
+    };
+};
+
+pub impl ByteReader as AsyncBufferedReader {
+    readLineAsync := async fn(self: mut Self): Option<String> ! Error #inline(.Always) {
+        readByteReaderLine(mut self)
     };
 };
 
 pub impl ByteReader as Seeker {
     seek := fn(self: mut Self, pos: SeekFrom): Int ! Error {
         if self.closed {
-            return .err(Error.new("IoError", "cannot seek closed ByteReader"));
+            return .err(stream.ioError(.InvalidInput, "cannot seek closed ByteReader"));
         }
         total := self.data.length;
         target := match pos {
@@ -114,7 +134,7 @@ pub impl ByteReader as Seeker {
             SeekFrom.End(d) { total + d }
         };
         if target < 0 or target > total {
-            return .err(Error.new("IoError", "seek position out of bounds: " + target.toText()));
+            return .err(stream.ioError(.InvalidInput, "seek position out of bounds: " + target.toText()));
         }
         self.pos = target;
         target
@@ -122,78 +142,19 @@ pub impl ByteReader as Seeker {
 };
 
 pub impl ByteReader as Closer {
-    close := fn(self: mut Self): Unit {
+    close := fn(self: mut Self): Unit ! Error {
         self.closed = true;
+        .ok
     };
 };
 
-/** Record adapter wrapping a host `core/io.Reader` (including `core/file.openReader` streams) to implement `Reader`, `BufferedReader`, and `Closer`. */
-pub IoReader := record {
-    inner: io.Reader;
-};
-
-/** Wraps a `core/io.Reader` handle as a mutable `IoReader` contract adapter. */
-pub IoReader.wrap := fn(reader: io.Reader): Self {
-    Self { inner = reader }
-};
-
-pub impl IoReader as Reader {
-    read := fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error {
-        if not self.inner.ok() {
-            return .err(Error.new("IoError", self.inner.error()));
-        }
-        want := buf.length;
-        if want <= 0 or self.inner.atEof() {
-            return 0;
-        }
-        chunk := self.inner.read(want);
-        if not self.inner.ok() {
-            return .err(Error.new("IoError", self.inner.error()));
-        }
-        n := chunk.length;
-        loop 0..n as i {
-            buf[i] = cast<Byte>(chunk[i]);
-        }
-        n
-    };
-};
-
-pub impl IoReader as BufferedReader {
-    readLine := fn(self: mut Self): Option<String> ! Error {
-        res := self.inner.readLine();
-        if not res.ok {
-            return .err(Error.new("IoError", res.error));
-        }
-        if res.eof {
-            return Option<String>.None;
-        }
-        Option<String>.Some(res.line)
-    };
-};
-
-pub impl IoReader as Closer {
-    close := fn(self: mut Self): Unit {
-        _c := self.inner.close();
-    };
-};
-
-/** Reads all remaining bytes from any `Reader` until EOF. */
-pub readAllBytes := fn(r: mut Reader): List<Byte> ! Error {
-    mut out: List<Byte> = [];
-    mut scratch: [Byte; 256];
-    loop true {
-        n := mut r.read(mut scratch[0..256])!;
-        if n <= 0 { break; }
-        loop 0..n as i {
-            mut out.pushBack(scratch[i]);
-        }
-    }
-    out
+/** Reads all remaining bytes synchronously from any `SyncReader` until EOF. */
+pub readAllBytes := fn(r: mut SyncReader): List<Byte> ! Error {
+    stream.readAllSync(mut r)
 };
 
 { Closer } := import "core/closer";
-io := import "core/io";
-{ Array } := import "type/array";
+stream := import "core/stream";
 { Bool } := import "type/bool";
 { Error } := import "type/error";
 { Int } := import "type/int";

@@ -1,4 +1,5 @@
-/* List-backed O(n) nominal text builder utility. Zero-initialize with `mut b: tb.TextBuilder;`. */
+/* List-backed O(n) nominal text builder utility. Zero-initialize with `mut b: tb.TextBuilder;`.
+ * Implements both sync and direct `[no-suspend]` async stream writing contracts (`SyncWriter`, `SyncFlusher`, `AsyncWriter`, `AsyncFlusher`). */
 
 /** Buffered string builder backed by a list of chunks and a single final concatenation. */
 pub TextBuilder := record {
@@ -40,7 +41,53 @@ pub TextBuilder.clear := fn(b: mut Self): Unit {
     mut b.chunks.clear();
 };
 
+writeTextBuilderBytes := fn(self: mut TextBuilder, data: Slice<Byte>): Int ! Error {
+    n := data.length;
+    if n == 0 { return 0; }
+    mut raw: List<Int> = List<Int>.withCapacity(n);
+    loop 0..n as i {
+        mut raw.pushBack(cast<Int>(data[i]));
+    }
+    decoded := String.fromUtf8Strict(raw);
+    if not decoded.ok {
+        return .err(stream.ioError(.InvalidInput, decoded.error));
+    }
+    mut self.append(decoded.text);
+    n
+};
+
+pub impl TextBuilder as stream.SyncWriter {
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        writeTextBuilderBytes(mut self, data)
+    };
+};
+
+pub impl TextBuilder as stream.SyncFlusher {
+    flushSync := fn(self: mut Self): Unit ! Error {
+        .ok
+    };
+};
+
+pub impl TextBuilder as stream.AsyncWriter {
+    writeAsync := async fn(
+        self: mut Self,
+        data: Slice<Byte>,
+    ): Int ! Error #inline(.Always) {
+        writeTextBuilderBytes(mut self, data)
+    };
+};
+
+pub impl TextBuilder as stream.AsyncFlusher {
+    flushAsync := async fn(self: mut Self): Unit ! Error #inline(.Always) {
+        .ok
+    };
+};
+
+stream := import "core/stream";
+{ Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
 { Unit } := import "type/unit";

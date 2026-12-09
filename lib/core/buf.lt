@@ -1,0 +1,375 @@
+/* Pure-Lite buffered stream adapters (`BufReader<R>`, `AsyncBufReader<R>`, `BufWriter<W>`, `AsyncBufWriter<W>`).
+ * Zero host FFI. `BufWriter<W>` implements `Closer` so buffered bytes flush automatically on scope exit via `Drop`. */
+
+DEFAULT_BUF_CAP := 4096;
+
+decodeLineBytes := fn(bytes: List<Byte>): String ! Error {
+    mut raw: List<Int> = List<Int>.withCapacity(bytes.length);
+    loop bytes as b {
+        mut raw.pushBack(cast<Int>(b));
+    }
+    dec := String.fromUtf8Strict(raw);
+    if not dec.ok {
+        return .err(stream.ioError(.InvalidInput, dec.error));
+    }
+    dec.text
+};
+
+/** Buffered synchronous reader wrapping any `SyncReader` `R` to provide `SyncReader` + `SyncBufferedReader`. */
+pub BufReader := record<R: Type<SyncReader>> {
+    pub inner: R;
+    buf: List<Byte>;
+    pos: Int;
+    filled: Int;
+    eof: Bool;
+};
+
+/** Creates a `BufReader<R>` with the default 4096-byte buffer. */
+pub BufReader<R>.create := fn(inner: R): Self {
+    Self.withCapacity(inner, DEFAULT_BUF_CAP)
+};
+
+/** Creates a `BufReader<R>` with an explicit buffer capacity (minimum 1 byte). */
+pub BufReader<R>.withCapacity := fn(inner: R, cap: Int): Self {
+    c := if cap > 0 { cap } else { 1 };
+    mut b: List<Byte> = List<Byte>.withCapacity(c);
+    var i := 0;
+    loop i < c {
+        mut b.pushBack(0);
+        i += 1;
+    }
+    Self { inner = inner, buf = b, pos = 0, filled = 0, eof = false }
+};
+
+/** Consumes the `BufReader<R>` and returns its underlying `R`. */
+pub BufReader<R>.intoInner := fn(self: Self): R {
+    self.inner
+};
+
+/** Refills the internal buffer when empty, returning the number of unread bytes available. */
+BufReader<R>.fillBuf := fn(self: mut Self): Int ! Error {
+    if self.pos < self.filled {
+        return self.filled - self.pos;
+    }
+    if self.eof { return 0; }
+    self.pos = 0;
+    self.filled = 0;
+    mut sl := Slice<Byte>.fromMutListRange(mut self.buf, 0, self.buf.length);
+    n := mut self.inner.readSync(mut sl)!;
+    if n <= 0 {
+        self.eof = true;
+        return 0;
+    }
+    self.filled = n;
+    n
+};
+
+pub impl<R: Type<SyncReader>> BufReader<R> as SyncReader {
+    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        if dst.length <= 0 { return 0; }
+        avail := mut self.fillBuf()!;
+        if avail <= 0 { return 0; }
+        take := if avail < dst.length { avail } else { dst.length };
+        loop 0..take as i {
+            dst[i] = self.buf[self.pos + i];
+        }
+        self.pos += take;
+        take
+    };
+};
+
+pub impl<R: Type<SyncReader>> BufReader<R> as SyncBufferedReader {
+    readLineSync := fn(self: mut Self): Option<String> ! Error {
+        mut line: List<Byte> = [];
+        var gotAny := false;
+        loop true {
+            avail := mut self.fillBuf()!;
+            if avail <= 0 { break; }
+            gotAny = true;
+            var foundNl := false;
+            loop self.pos < self.filled {
+                b := self.buf[self.pos];
+                self.pos += 1;
+                if cast<Int>(b) == 10 {
+                    foundNl = true;
+                    break;
+                }
+                mut line.pushBack(b);
+            }
+            if foundNl { break; }
+        }
+        if not gotAny and line.length == 0 {
+            return Option<String>.None;
+        }
+        if line.length > 0 and cast<Int>(line[line.length - 1]) == 13 {
+            _ := mut line.popBack();
+        }
+        text := decodeLineBytes(line)!;
+        Option<String>.Some(text)
+    };
+};
+
+/** Buffered asynchronous reader wrapping any `AsyncReader` `R` to provide `AsyncReader` + `AsyncBufferedReader`. */
+pub AsyncBufReader := record<R: Type<AsyncReader>> {
+    pub inner: R;
+    buf: List<Byte>;
+    pos: Int;
+    filled: Int;
+    eof: Bool;
+};
+
+/** Creates an `AsyncBufReader<R>` with the default 4096-byte buffer. */
+pub AsyncBufReader<R>.create := fn(inner: R): Self {
+    Self.withCapacity(inner, DEFAULT_BUF_CAP)
+};
+
+/** Creates an `AsyncBufReader<R>` with an explicit buffer capacity (minimum 1 byte). */
+pub AsyncBufReader<R>.withCapacity := fn(inner: R, cap: Int): Self {
+    c := if cap > 0 { cap } else { 1 };
+    mut b: List<Byte> = List<Byte>.withCapacity(c);
+    var i := 0;
+    loop i < c {
+        mut b.pushBack(0);
+        i += 1;
+    }
+    Self { inner = inner, buf = b, pos = 0, filled = 0, eof = false }
+};
+
+/** Refills the internal buffer asynchronously when empty, returning unread bytes available. */
+AsyncBufReader<R>.fillBufAsync := async fn(self: mut Self): Int ! Error {
+    if self.pos < self.filled {
+        return self.filled - self.pos;
+    }
+    if self.eof { return 0; }
+    self.pos = 0;
+    self.filled = 0;
+    mut sl := Slice<Byte>.fromMutListRange(mut self.buf, 0, self.buf.length);
+    n := (mut self.inner.readAsync(mut sl)).await!;
+    if n <= 0 {
+        self.eof = true;
+        return 0;
+    }
+    self.filled = n;
+    n
+};
+
+pub impl<R: Type<AsyncReader>> AsyncBufReader<R> as AsyncReader {
+    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        if dst.length <= 0 { return 0; }
+        avail := (mut self.fillBufAsync()).await!;
+        if avail <= 0 { return 0; }
+        take := if avail < dst.length { avail } else { dst.length };
+        loop 0..take as i {
+            dst[i] = self.buf[self.pos + i];
+        }
+        self.pos += take;
+        take
+    };
+};
+
+pub impl<R: Type<AsyncReader>> AsyncBufReader<R> as AsyncBufferedReader {
+    readLineAsync := async fn(self: mut Self): Option<String> ! Error {
+        mut line: List<Byte> = [];
+        var gotAny := false;
+        loop true {
+            avail := (mut self.fillBufAsync()).await!;
+            if avail <= 0 { break; }
+            gotAny = true;
+            var foundNl := false;
+            loop self.pos < self.filled {
+                b := self.buf[self.pos];
+                self.pos += 1;
+                if cast<Int>(b) == 10 {
+                    foundNl = true;
+                    break;
+                }
+                mut line.pushBack(b);
+            }
+            if foundNl { break; }
+        }
+        if not gotAny and line.length == 0 {
+            return Option<String>.None;
+        }
+        if line.length > 0 and cast<Int>(line[line.length - 1]) == 13 {
+            _ := mut line.popBack();
+        }
+        text := decodeLineBytes(line)!;
+        Option<String>.Some(text)
+    };
+};
+
+/** Buffered synchronous writer wrapping any `SyncWriter` `W`; auto-flushes on scope exit via `Closer as Drop`. */
+pub BufWriter := record<W: Type<SyncWriter>> {
+    pub inner: W;
+    buf: List<Byte>;
+    cap: Int;
+    closed: Bool;
+};
+
+/** Creates a `BufWriter<W>` with the default 4096-byte buffer. */
+pub BufWriter<W>.create := fn(inner: W): Self {
+    Self.withCapacity(inner, DEFAULT_BUF_CAP)
+};
+
+/** Creates a `BufWriter<W>` with an explicit buffer capacity (minimum 1 byte). */
+pub BufWriter<W>.withCapacity := fn(inner: W, cap: Int): Self {
+    c := if cap > 0 { cap } else { 1 };
+    Self { inner = inner, buf = List<Byte>.withCapacity(c), cap = c, closed = false }
+};
+
+/** Flushes all buffered bytes in `self` to `self.inner` synchronously. */
+BufWriter<W>.flushBuf := fn(self: mut Self): Unit ! Error {
+    n := self.buf.length;
+    if n == 0 { return .ok; }
+    var off := 0;
+    loop off < n {
+        step := mut self.inner.writeSync(Slice<Byte>.fromListRange(self.buf, off, n))!;
+        if step <= 0 {
+            return .err(stream.ioError(.BrokenPipe, "buffered writer made zero progress"));
+        }
+        off += step;
+    }
+    mut self.buf.clear();
+    .ok
+};
+
+pub impl<W: Type<SyncWriter>> BufWriter<W> as SyncWriter {
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        if self.closed {
+            return .err(stream.ioError(.InvalidInput, "cannot write to closed BufWriter"));
+        }
+        n := data.length;
+        if n == 0 { return 0; }
+        if self.buf.length + n > self.cap {
+            mut self.flushBuf()!;
+        }
+        if n >= self.cap {
+            var off := 0;
+            loop off < n {
+                pair := data.splitAt(off);
+                step := mut self.inner.writeSync(pair.right)!;
+                if step <= 0 {
+                    return .err(stream.ioError(.BrokenPipe, "buffered writer made zero progress"));
+                }
+                off += step;
+            }
+            return n;
+        }
+        loop 0..n as i {
+            mut self.buf.pushBack(data[i]);
+        }
+        n
+    };
+};
+
+pub impl<W: Type<SyncWriter>> BufWriter<W> as SyncFlusher {
+    flushSync := fn(self: mut Self): Unit ! Error {
+        if self.closed {
+            return .err(stream.ioError(.InvalidInput, "cannot flush closed BufWriter"));
+        }
+        mut self.flushBuf()
+    };
+};
+
+pub impl<W: Type<SyncWriter>> BufWriter<W> as Closer {
+    close := fn(self: mut Self): Unit ! Error {
+        if self.closed { return .ok; }
+        self.closed = true;
+        mut self.flushBuf()
+    };
+};
+
+/** Buffered asynchronous writer wrapping any `AsyncWriter` `W`. */
+pub AsyncBufWriter := record<W: Type<AsyncWriter>> {
+    pub inner: W;
+    buf: List<Byte>;
+    cap: Int;
+    closed: Bool;
+};
+
+/** Creates an `AsyncBufWriter<W>` with the default 4096-byte buffer. */
+pub AsyncBufWriter<W>.create := fn(inner: W): Self {
+    Self.withCapacity(inner, DEFAULT_BUF_CAP)
+};
+
+/** Creates an `AsyncBufWriter<W>` with an explicit buffer capacity (minimum 1 byte). */
+pub AsyncBufWriter<W>.withCapacity := fn(inner: W, cap: Int): Self {
+    c := if cap > 0 { cap } else { 1 };
+    Self { inner = inner, buf = List<Byte>.withCapacity(c), cap = c, closed = false }
+};
+
+/** Flushes all buffered bytes in `self` to `self.inner` asynchronously. */
+AsyncBufWriter<W>.flushBufAsync := async fn(self: mut Self): Unit ! Error {
+    n := self.buf.length;
+    if n == 0 { return .ok; }
+    var off := 0;
+    loop off < n {
+        step := (mut self.inner.writeAsync(Slice<Byte>.fromListRange(self.buf, off, n))).await!;
+        if step <= 0 {
+            return .err(stream.ioError(.BrokenPipe, "async buffered writer made zero progress"));
+        }
+        off += step;
+    }
+    mut self.buf.clear();
+    .ok
+};
+
+pub impl<W: Type<AsyncWriter>> AsyncBufWriter<W> as AsyncWriter {
+    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        if self.closed {
+            return .err(stream.ioError(.InvalidInput, "cannot write to closed AsyncBufWriter"));
+        }
+        n := data.length;
+        if n == 0 { return 0; }
+        if self.buf.length + n > self.cap {
+            (mut self.flushBufAsync()).await!;
+        }
+        if n >= self.cap {
+            var off := 0;
+            loop off < n {
+                pair := data.splitAt(off);
+                step := (mut self.inner.writeAsync(pair.right)).await!;
+                if step <= 0 {
+                    return .err(stream.ioError(.BrokenPipe, "async buffered writer made zero progress"));
+                }
+                off += step;
+            }
+            return n;
+        }
+        loop 0..n as i {
+            mut self.buf.pushBack(data[i]);
+        }
+        n
+    };
+};
+
+pub impl<W: Type<AsyncWriter>> AsyncBufWriter<W> as AsyncFlusher {
+    flushAsync := async fn(self: mut Self): Unit ! Error {
+        if self.closed {
+            return .err(stream.ioError(.InvalidInput, "cannot flush closed AsyncBufWriter"));
+        }
+        (mut self.flushBufAsync()).await
+    };
+};
+
+{ Closer } := import "core/closer";
+stream := import "core/stream";
+{
+    AsyncBufferedReader,
+    AsyncFlusher,
+    AsyncReader,
+    AsyncWriter,
+    SyncBufferedReader,
+    SyncFlusher,
+    SyncReader,
+    SyncWriter,
+} := import "core/stream";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

@@ -734,6 +734,32 @@ lowerFieldCalleeTarget := fn(
             rG := lmir.pushExpr(mut mod, ge);
             return (handled = false, exprId = -1, calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, glbTy, calleeNode.text), recvArg = rG);
         }
+        if ctx.curTypeParamMap.has(rawBaseNm) {
+            tpTyId := ctx.curTypeParamMap[rawBaseNm];
+            if tpTyId >= 0 and tpTyId < mod.types.length {
+                tpNm := mod.types[tpTyId].name;
+                tpMod := ctx.typeModByTypeIdKey.getOr(tpTyId.toText(), modPath);
+                resTpS := lowerTypes.resolveStaticMethodInMod(ctx, mod, tpMod, tpNm, calleeNode.text);
+                var tpCallee := if resTpS =!= "" {
+                    resTpS
+                } else {
+                    ctx.implMethodByTargetMethod.getOr(tpNm + "." + calleeNode.text, tpNm + "." + calleeNode.text)
+                };
+                if not mod.fnIdxByName.has(tpCallee) and not ctx.fnRetTypes.has(tpCallee) {
+                    if ctx.genInstBaseByTyKey.has(tpTyId.toText()) {
+                        lowerDecl.lowerGenImplsForType(mut mod, mut ctx, sess, tpTyId);
+                        if ctx.implMethodByTargetMethod.has(tpNm + "." + calleeNode.text) {
+                            tpCallee = ctx.implMethodByTargetMethod[tpNm + "." + calleeNode.text];
+                        }
+                    }
+                }
+                if not mod.fnIdxByName.has(tpCallee) and not ctx.fnRetTypes.has(tpCallee) {
+                    blTp := lowerDecl.ensureBlanketMethodImplForType(mut mod, mut ctx, sess, tpTyId, calleeNode.text);
+                    if blTp =!= "" { tpCallee = blTp; }
+                }
+                return (handled = false, exprId = -1, calleeName = tpCallee, recvArg = -1);
+            }
+        }
         candFull := rawBaseNm + "." + calleeNode.text;
         resStatic := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, rawBaseNm, calleeNode.text);
         cRes := if resStatic =!= "" {
@@ -2640,7 +2666,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     coreRes := tryLowerCoreMethodFastPaths(mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, recvArg, argIds, mut outStmts, depth);
     if coreRes.handled { return coreRes.exprId; }
 
-    if calleeNode.kind == .Field and argIds.length >= 1 {
+    if calleeNode.kind == .Field and recvArg >= 0 and argIds.length >= 1 {
         recvE := argIds[0];
         rtId := mod.exprs[recvE].typeId;
         rtKind := if rtId >= 0 and rtId < mod.types.length { mod.types[rtId].kind } else { lmir.LmirTypeKind.Any };
