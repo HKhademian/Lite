@@ -62,3 +62,13 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
   - `BufReader<R>` → `SyncBufReader<R>`, `BufWriter<W>` → `SyncBufWriter<W>` (retired bare `BufReader`/`BufWriter`)
   - `core/stream`: `writeValue`/`writeValues`/`writeLine` → `writeValueSync`/`writeValuesSync`/`writeLineSync`
   - Retired redundant bare wrappers `core/reader.readAllBytes`, `core/writer.writeAll`, `core/writer.writeText`
+
+### Wave 16.5 — Topic 020 + Topic 002 Hard Purge (`4cb4b4ec`, Manager & Verifications APPROVED — Zero Drift / Zero Watchpoints)
+- **Built-In / Preloaded / Stdlib Surface Delta:** **`+0`** built-in types, keywords, pragmas/attributes, `$preload.lt` exports, or stdlib APIs.
+- **Language / Syntax Surface Ratified & Landed (Topic 020 + Topic 002):**
+  - Unified `alias` / `as` destructuring & place aliasing (Q1–Q5)
+  - Headless + nominal `RecordPat` destructuring across bindings, `match`, and `if` patterns
+  - Unified `DestrEntryNode` and `RecordPat` across compiler, formatter, linter, docgen, LSP, and VS Code grammar
+- **Retired / Purged (Hard Purge):**
+  - Hard-purged `DeclKind.ModuleSpread` (`...` module spread) and legacy `=` destructuring syntax
+  - Removed legacy `namePool` splitting across tooling (`format`/`lint`/`docgen`/`lsp`/`vscode`)
