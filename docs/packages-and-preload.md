@@ -34,6 +34,7 @@ pub default Option<T> as OptionSugar<T>;
 pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
+pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;
 ```
 
 Under `--no-preload` (or a custom `$preload.lt` omitting a binding), explicitly annotated/constrained literals (`x: MyStr = "hello"`) continue to work cleanly while unconstrained literals emit a clear diagnostic asking for an explicit type annotation or `default` binding — zero secret stdlib fallback. Module-local `default` overrides apply strictly to their declaring module without leaking across sibling modules.

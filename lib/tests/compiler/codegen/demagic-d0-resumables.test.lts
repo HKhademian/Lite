@@ -4,7 +4,7 @@
    - Direct suspending `countUp := fn(limit: Int): Gen<Int> { ... yield ... };` (both default preload & explicit import)
    - Non-suspending wrapper `countUp := fn(limit: Int): Gen<Int> { gen { ... yield ... } };`
    - String yield + non-Unit tail return `gen { var s := "hi"; yield s + "!"; 42 }`
-   - Annotated `task { ... }` block with local bindings & return value */
+   - Annotated `async { ... }` block with local bindings & return value */
 
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");

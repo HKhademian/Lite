@@ -10,7 +10,7 @@ hasCompletionLabel := fn(items: List<lsp.LspCompletion>, label: String): Bool {
     false
 };
 
-/* 1. Formatter idempotency on resumables, gen/task blocks, yield, .await, .yieldAll, scoped do, and loop .result */
+/* 1. Formatter idempotency on resumables, gen/async/flow blocks, yield, .await, .yieldAll, scoped do, and loop .result */
 sampleSrc := [
     "nums := fn(): Gen<Int, String> {",
     "    yield 1;",
@@ -18,7 +18,7 @@ sampleSrc := [
     "    \"ok\"",
     "};",
     "worker := fn(): Task<Int> {",
-    "    t := task {",
+    "    t := async {",
     "        42",
     "    };",
     "    v := t.await;",

@@ -2,7 +2,7 @@
    - O7.1: Direct .wasm lt_wasm_alloc/lt_wasm_free/cabi_realloc, real WIT (list/option/result/imports), wasm-bindgen .js/.d.ts/.wit round-trip
    - O7.2: Standalone wasm32-wasi (wasi_snapshot_preview1 only, zero lite_host imports) in node:wasi
    - O7.3: .lite-cache/ disk persistence + reload + early-cutoff LSP cache + Mode 1 generic .lmir pkg + Mode 2 native .a/.dylib library
-   - O7.4: Union-overlapped coroutine child frames + 4-byte UnsignedInt32 $state, validateLmir coro checks, task.lt combinators + runSync/poll, flow.lt operators, LSP coro hover
+   - O7.4: Union-overlapped coroutine child frames + 4-byte UnsignedInt32 $state, validateLmir coro checks, task.lt combinators + sync/poll, flow.lt operators, LSP coro hover
    - O7.5: manifest.lt Serializable/Deserializable round-trip, compile-c without findRepoRoot, project-aware lite-docgen. */
 
 emptyEnv: List<String> = [];
@@ -261,7 +261,7 @@ test.check("Mode 2 C caller output NAT=42", cRun.stdout.contains("NAT=42"));
 
 /* =========================================================================
    4. O7.4: Union-overlapped coroutine child frames, 4B $state, validateLmir,
-            task.lt combinators + runSync/poll, flow.lt operators, LSP hover
+            task.lt combinators + sync/poll, flow.lt operators, LSP hover
    ========================================================================= */
 coroSrc := [
     "{ Unit } := import \"type/unit\";",
@@ -329,7 +329,7 @@ test.check("O7.4 LSP hover shows [no-suspend] & 4 bytes: " + hNoSusp.typeText, h
 hParent := lsp.hoverAt(mut hovSess, coroFile, coroSrc, 15, 6);
 test.check("O7.4 LSP hover shows parent frame bytes: " + hParent.typeText, hParent.found and hParent.typeText.contains("frame:"));
 
-/* Verify task.lt combinators (`join4`, union `race`, `timeout`, `sleep`, `yieldNow`, `BoxedTask`, `runSync`) */
+/* Verify task.lt combinators (`join4`, union `race`, `timeout`, `sleep`, `yieldNow`, `BoxedTask`) and native `sync` */
 drv := hostIo.HostDriver.create(16);
 j4 := task.join4<Int, Int, Int, Int>(
     drv,
@@ -362,15 +362,30 @@ test.check("O7.4 yieldNow done", yNow.isDone);
 bt := task.BoxedTask<Int>.create(fn(_e: hostIo.HostEvent): task.PollOut<Int> { task.PollOut<Int>.done(123) });
 test.checkInt("O7.4 BoxedTask poll", 123, bt.poll(hostIo.HostEvent.ready()).value);
 
-/* Native poll(2) timer via task.runSync + task.sleep */
-var mut tg := drv.submitTimer(5);
-tReq := tg.reqId;
-rsVal := task.runSync<Int>(drv, fn(ev: hostIo.HostEvent): task.PollOut<Int> {
-    if ev.kind == .TimerDone and ev.reqId == tReq { return task.PollOut<Int>.done(55); }
-    task.PollOut<Int>.pending(tReq)
-    }, 32);
-mut tg.disarm();
-test.checkInt("O7.4 runSync native poll(2) timer", 55, rsVal);
+/* Native poll(2) timer via async fn + sync + task.sleep */
+timerTask := async fn(driver: hostIo.HostDriver): Int {
+    var mut tg := driver.submitTimer(5);
+    tReq := tg.reqId;
+    var res := 0;
+    loop true {
+        match driver.popEvent() {
+            .Some(ev) {
+                if ev.kind == .TimerDone and ev.reqId == tReq {
+                    res = 55;
+                    break;
+                }
+            }
+            .None {
+                if not driver.waitNextTimer() { break; }
+            }
+        }
+        yield TaskWait.YieldNow;
+    }
+    mut tg.disarm();
+    res
+};
+rsVal := sync timerTask(drv);
+test.checkInt("O7.4 sync native poll(2) timer", 55, rsVal);
 task.sleep(drv, 2);
 test.check("O7.4 sleep advanced driver clock", drv.nowMs >= 7);
 
@@ -460,5 +475,5 @@ wasmBindgen := import "lite/wasm-bindgen";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Option } := import "type/option";
-{ Resumable } := import "type/resumable";
+{ Resumable, TaskWait } := import "type/resumable";
 { String } := import "type/string";

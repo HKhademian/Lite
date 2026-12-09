@@ -3,12 +3,11 @@
 io := import "core/io";
 flow := import "core/flow";
 hostIo := import "core/host-io";
-task := import "core/task";
 { Int } := import "type/int";
 { Bool } := import "type/bool";
 { String } := import "type/string";
 { List } := import "type/list";
-{ Gen } := import "type/resumable";
+{ Gen, TaskWait } := import "type/resumable";
 
 /* 1. Stackless generator coroutine (zero heap allocation, union-overlapped child frames) */
 countdown := fn(start: Int): Gen<Int, Int> {
@@ -48,15 +47,28 @@ var mut f3 := mut f2.map(fn(x: Int): Int { x * 10 });
 var mut f4 := mut f3.buffer(16);
 io.outputLine("flow_items=" + (mut f4.toList()).length.toText());
 
-/* 4. Native C11 `poll(2)` timer + `task.runSync` */
+/* 4. Native C11 `poll(2)` timer + `async fn` + `sync` */
 drv := hostIo.HostDriver.create(16);
-var mut g := drv.submitTimer(5);
-req := g.reqId;
-val := task.runSync<Int>(drv, fn(ev: hostIo.HostEvent): task.PollOut<Int> {
-    if ev.kind == .TimerDone and ev.reqId == req {
-        return task.PollOut<Int>.done(99);
+timerTask := async fn(driver: hostIo.HostDriver): Int {
+    var mut g := driver.submitTimer(5);
+    req := g.reqId;
+    var res := 0;
+    loop true {
+        match driver.popEvent() {
+            .Some(ev) {
+                if ev.kind == .TimerDone and ev.reqId == req {
+                    res = 99;
+                    break;
+                }
+            }
+            .None {
+                if not driver.waitNextTimer() { break; }
+            }
+        }
+        yield TaskWait.YieldNow;
     }
-    task.PollOut<Int>.pending(req)
-}, 64);
-mut g.disarm();
-io.outputLine("runSync_val=" + val.toText() + " nowMs=" + drv.nowMs.toText());
+    mut g.disarm();
+    res
+};
+val := sync timerTask(drv);
+io.outputLine("sync_val=" + val.toText() + " nowMs=" + drv.nowMs.toText());

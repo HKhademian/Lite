@@ -125,7 +125,9 @@ See [Unions, Fallibles & Errors](lite://handbook/unions-fallibles-and-errors), [
   define custom `Resumable`, `Awaitable`, and `Yieldable` types or write
   stack-allocated `Gen<Y, R>`, `Task<R>`, `Flow<T>`, and two-way
   `Coro<Y, In, R>` state machines from [`type/resumable`](lite://module/type/resumable)
-  using `yield`, `.await`, `.yieldAll`, `gen { ... }`, `task { ... }`,
+  using `yield`, unified `sync <expr>` / `.await`, `.yieldAll`, `async fn` / `gen fn` / `flow fn`,
+  `async { ... }` / `gen { ... }` / `flow { ... }`, concurrent tuple/array/list `Syncable` fan-out
+  (see [async-sync-fanout.lts](lite://repo/language/examples/async-sync-fanout.lts)),
   `loop ... then { .result }`, and scoped `do _ := guard { ... }` with
   deterministic inner-to-outer `Drop` cancellation and Submit/Park multiplexing
   via [`core/task`](lite://module/core/task), [`core/flow`](lite://module/core/flow),

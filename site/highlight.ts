@@ -27,7 +27,7 @@ const liteTypes = new Set([
   'List', 'Map', 'Set', 'Array', 'Slice', 'Option', 'Result', 'Error', 'Panic',
   'Type', 'Module', 'Enum', 'Record', 'Tuple', 'Union', 'Distinct', 'Function', 'Interface',
   'Simd', 'SimdNative', 'SoA', 'Rc', 'VmArena', 'SlotPool',
-  'Coro', 'Gen', 'Task', 'Flow', 'FlowStep', 'Step', 'TaskWait', 'HostIn', 'Resumable', 'Awaitable', 'Yieldable',
+  'Coro', 'Gen', 'Task', 'Flow', 'FlowStep', 'Step', 'TaskWait', 'HostIn', 'Resumable', 'Awaitable', 'Yieldable', 'Syncable', 'FlowSugar', 'AwaitOutput', 'AwaitCarrier',
   'CancelScope', 'CancelToken', 'Semaphore', 'Permit', 'Mutex', 'MutexLock', 'MutexGuard',
   'AtomicInt', 'Atomic', 'State', 'Channel', 'Broadcast', 'MachineRunner', 'HostDriver', 'ColdFlow',
   'Self',
@@ -193,13 +193,21 @@ function highlightCode(source: string, keywords: ReadonlySet<string>, types: Rea
       const j = consumeIdent(source, i + idStartStep, true);
       const word = source.slice(i, j);
       let isContextualKeyword = false;
-      if (highlightTags && (word === 'module' || word === 'gen' || word === 'task')) {
+      if (highlightTags && (word === 'module' || word === 'async' || word === 'gen' || word === 'flow' || word === 'sync')) {
         let k = j;
         while (k < n && (source[k] === ' ' || source[k] === '\t')) k += 1;
         if (word === 'module' && k < n && (source[k] === '{' || source[k] === '<')) {
           isContextualKeyword = true;
-        } else if ((word === 'gen' || word === 'task') && k < n && source[k] === '{') {
-          isContextualKeyword = true;
+        } else if ((word === 'async' || word === 'gen' || word === 'flow') && k < n) {
+          const rest = source.slice(k);
+          if (source[k] === '{' || source[k] === '(' || source[k] === '[' || /^(?:fn|if|match|loop|do)(?![\p{L}\p{M}\p{N}_])/u.test(rest)) {
+            isContextualKeyword = true;
+          }
+        } else if (word === 'sync' && k > j && k < n) {
+          const rest = source.slice(k);
+          if (!/^(?::=|=(?!=)|\+=|-=|\*=|\/=|%=|[,;)\]}])/.test(rest) && /^[\p{L}_(\[{"0-9.]/u.test(rest)) {
+            isContextualKeyword = true;
+          }
         }
       }
       if (keywords.has(word) || isContextualKeyword) {

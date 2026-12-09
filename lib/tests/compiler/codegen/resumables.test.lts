@@ -4,7 +4,7 @@
     - Nested `.await` & `.yieldAll` with inline child frames & inner-to-outer `Drop` unrolling
     - Fallible `Task<T ! E>` `.await!` early error cleanup + `$state = 0` idempotency
     - Selective ANF left-to-right evaluation across suspension points
-    - Inline `gen { ... }` and `task { ... }` captured blocks
+    - Inline `gen { ... }` and `async { ... }` captured blocks
     - Transparent `#inline(.Always)` HOF yielding directly into enclosing `Gen<Int>`
     - Scoped `do _ := guard { ... }` cleanup
     - Byte-identical execution across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
@@ -123,7 +123,7 @@ appSrc := [
     "    eachInt(xs, fn(v: Int): Unit { yield v * 2; });",
     "};",
     "",
-    "/* 8. Inline gen { ... } and task { ... } blocks with value capture */",
+    "/* 8. Inline gen { ... } and async { ... } blocks with value capture */",
     "capturedGenSum := fn(base: Int): Int {",
     "    g := gen {",
     "        yield base + 1;",

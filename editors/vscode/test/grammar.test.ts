@@ -159,7 +159,7 @@ test('modules, self calls, sized numeric widths and aliases, loop as, and power 
   has(rows, 0, 'Float32', 'support.type.lite');
   has(rows, 0, 'Float64', 'support.type.lite');
   has(rows, 0, 'SignedInt64', 'support.type.lite');
-  has(rows, 0, 'self', 'variable.language.lite');
+  has(rows, 0, 'self', 'entity.name.function.call.lite');
   has(rows, 0, '**', 'keyword.operator.lite');
   has(rows, 0, 'as', 'keyword.control.lite');
 });
@@ -223,25 +223,34 @@ test('contextual inline and parameterized module declarations preserve module as
   has(rows, 2, 'module', 'variable.other.lite');
   lacks(rows, 2, 'module', 'storage.type.lite');
 });
-test('resumable keywords, contextual gen/task blocks, postfix .await/.yieldAll/.result, and concurrency types highlight cleanly', async () => {
+test('resumable keywords, contextual async/sync/gen/flow prefixes, postfix .await/.yieldAll/.result, and concurrency types highlight cleanly', async () => {
   const rows = await tokenize(
-    'pub nums := fn(): Gen<Int, String> { yield 1; "done" };\n' +
-    'pub run := fn(t: Task<Int>, f: Flow<Int>): Task<Int> { do _ := CancelScope.root() { x := t.await; f.yieldAll; } x }\n' +
+    'pub nums := gen fn(): Int { yield 1; };\n' +
+    'pub run := async fn(t: Task<Int>, f: Flow<Int>): Int { do _ := CancelScope.root() { x := sync t; f.yieldAll; } x };\n' +
     'g := gen { yield 42; };\n' +
-    'tk := task { 7 };\n' +
-    'gen := 1; task := 2; r := loop nums() { } then { .result };\n',
+    'tk := async { 7 };\n' +
+    'gen := 1; async := 2; sync := 3; flow := 4; task := 5; r := loop nums() { } then { .result };\n',
   );
-  has(rows, 0, 'Gen', 'support.type.lite');
+  has(rows, 0, 'nums', 'entity.name.function.lite');
+  has(rows, 0, 'gen', 'keyword.control.lite');
   has(rows, 0, 'yield', 'keyword.control.lite');
+  has(rows, 1, 'run', 'entity.name.function.lite');
+  has(rows, 1, 'async', 'keyword.control.lite');
+  has(rows, 1, 'sync', 'keyword.control.lite');
   has(rows, 1, 'Task', 'support.type.lite');
   has(rows, 1, 'Flow', 'support.type.lite');
   has(rows, 1, 'CancelScope', 'support.type.lite');
-  has(rows, 1, 'await', 'support.variable.property.lite');
   has(rows, 1, 'yieldAll', 'support.variable.property.lite');
   has(rows, 2, 'gen', 'keyword.control.lite');
-  has(rows, 3, 'task', 'keyword.control.lite');
+  has(rows, 3, 'async', 'keyword.control.lite');
   has(rows, 4, 'gen', 'variable.other.lite');
   lacks(rows, 4, 'gen', 'keyword.control.lite');
+  has(rows, 4, 'async', 'variable.other.lite');
+  lacks(rows, 4, 'async', 'keyword.control.lite');
+  has(rows, 4, 'sync', 'variable.other.lite');
+  lacks(rows, 4, 'sync', 'keyword.control.lite');
+  has(rows, 4, 'flow', 'variable.other.lite');
+  lacks(rows, 4, 'flow', 'keyword.control.lite');
   has(rows, 4, 'task', 'variable.other.lite');
   lacks(rows, 4, 'task', 'keyword.control.lite');
   has(rows, 4, 'result', 'support.variable.property.lite');

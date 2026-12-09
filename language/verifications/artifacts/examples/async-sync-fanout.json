@@ -1,0 +1,22 @@
+{
+  "id": "example.async-sync-fanout",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/async-sync-fanout.lts",
+    "hash": "sha256:156d4d85a698cc7f21bbb45c6b856e69f790580af4096e4e18e004b44d0d3979"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Async/sync prefix sugar, unified sync/.await across sync and async contexts, concurrent tuple fan-out, and custom Syncable conformance.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "42 20 14 lite! 30 8\n",
+        "hash": "sha256:e32cb2222f2c3a3596a3745e7c5d03c43425bfd26373c4d389fd447ad9c86271"
+      },
+      "exitCode": 0
+    }
+  ]
+}

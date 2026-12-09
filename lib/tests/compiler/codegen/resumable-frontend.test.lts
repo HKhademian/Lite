@@ -1,5 +1,5 @@
 /** Stage C2 (Steps C2.1–C2.4) frontend test suite for stackless resumables:
-    - Parser: `yield`, bare `yield;`, `.await`, `.yieldAll`, `gen { ... }`, `task { ... }`, scoped `do binding := expr { ... }`
+    - Parser: `yield`, bare `yield;`, `.await`, `.yieldAll`, `gen { ... }`, `async { ... }`, `flow { ... }`, `sync <expr>`, scoped `do binding := expr { ... }`
     - Checker: `Coro<Y, In, R>`, `Gen<Y[, R]>`, `Task<R>`, `Flow<T[, R]>`, contextual `.Case` yield,
       union widening (`Task.await` inside `Flow`), `.await!`, `loop gen/flow` + `then { .result }`
     - Safety (`C2.3`): move-only frames, no `Slice`/local `mut` borrow/mut `context` across suspension,
@@ -92,13 +92,13 @@ expectAccept("Task<T ! E> .await! chaining and Flow<T> union widening with Task.
     "};"
 ]);
 
-expectAccept("inline gen { ... } and task { ... } blocks with .yieldAll / .await and value/handle capture", [
+expectAccept("inline gen { ... } and async { ... } blocks with .yieldAll / .await and value/handle capture", [
     "sync := import \"core/sync\";",
     "subTask := fn(x: Int): Task<Int> { x + 1 };",
     "useBlocks := fn(): Task<Int> {",
     "    base := 10;",
     "    sem := sync.Semaphore.create(2);",
-    "    t := task {",
+    "    t := async {",
     "        _avail := sem.available;",
     "        v := subTask(base).await;",
     "        v * 2",
@@ -150,9 +150,19 @@ expectReject("yield inside plain sync fn", "yield can only be used inside a resu
     "bad := fn(): Int { yield 1; 0 };"
 ]);
 
-expectReject(".await inside plain sync fn", ".await can only be used inside a resumable", [
-    "tFn := fn(): Task<Int> { 1 };",
-    "bad := fn(): Int { tFn().await };"
+expectAccept("sync / .await on Task inside plain sync fn", [
+    "tFn := async fn(): Int { 1 };",
+    "ok1 := fn(): Int { tFn().await };",
+    "ok2 := fn(): Int { sync tFn() };"
+]);
+
+expectReject("sync on non-Syncable Int rejected", "requires a Syncable / Awaitable value", [
+    "bad := fn(): Int { sync 42 };"
+]);
+
+expectReject("double sync on Int rejected", "requires a Syncable / Awaitable value", [
+    "tFn := async fn(): Int { 1 };",
+    "bad := fn(): Int { sync (sync tFn()) };"
 ]);
 
 expectReject(".yieldAll inside plain sync fn", ".yieldAll can only be used inside a resumable", [
@@ -221,10 +231,10 @@ expectReject(".await inside finally block rejected", "cannot suspend with .await
     "};"
 ]);
 
-expectReject("task block mutating outer stack local rejected", "resumable block cannot mutate captured outer stack local", [
+expectReject("async block mutating outer stack local rejected", "resumable block cannot mutate captured outer stack local", [
     "bad := fn(): Task<Int> {",
     "    var x := 1;",
-    "    t := task {",
+    "    t := async {",
     "        x = 2;",
     "        x",
     "    };",
@@ -232,10 +242,10 @@ expectReject("task block mutating outer stack local rejected", "resumable block 
     "};"
 ]);
 
-expectReject("task block capturing outer Slice rejected", "resumable block cannot capture non-escaping borrow/slice", [
+expectReject("async block capturing outer Slice rejected", "resumable block cannot capture non-escaping borrow/slice", [
     "bad := fn(xs: List<Int>): Task<Int> {",
     "    s: Slice<Int> = xs;",
-    "    t := task { s.length };",
+    "    t := async { s.length };",
     "    t.await",
     "};"
 ]);

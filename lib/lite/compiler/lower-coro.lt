@@ -583,7 +583,7 @@ stmtNeedsCoroLower := fn(m: ast.ModuleAst, stmtId: Int): Bool {
     }
 };
 
-/** Collects free outer local names referenced inside `exprId` (for `gen { ... }` / `task { ... }` capture). */
+/** Collects free outer local names referenced inside `exprId` (for `gen { ... }` / `async { ... }` / `flow { ... }` capture). */
 pub collectFreeNamesExpr := fn(m: ast.ModuleAst, exprId: Int, bound: mut Set<String>, outNames: mut List<String>, seen: mut Set<String>): Unit {
     if exprId < 0 or exprId >= m.exprs.length { return; }
     e := m.exprs[exprId];
@@ -1671,7 +1671,7 @@ lowerCoroMatchExpr := fn(
     e: ast.ExprNode,
     depth: Int,
 ): Int {
-    if not exprContainsSuspend(m, exprId) {
+    if not exprNeedsCoroLower(m, exprId) {
         mut stmtsM: List<lmir.LmirStmt> = [];
         valM := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, exprId, mut stmtsM, depth);
         cbAppendStmts(mut cb, stmtsM);
@@ -2517,10 +2517,23 @@ finalizeCoroFrameAndFns := fn(
         lmir.LmirLocal { name = "$coro_frame", typeId = cb.frameTyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
         lmir.LmirLocal { name = "$input", typeId = inStore, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
+    mut seenResumeLoc: Set<String> = [];
+    mut seenResumeLoc.add("$coro_frame");
+    mut seenResumeLoc.add("$input");
     loop ctx.curFnLocals as fl {
-        if fl.name =!= "$coro_frame" and fl.name =!= "$input" {
+        if not seenResumeLoc.has(fl.name) {
+            mut seenResumeLoc.add(fl.name);
             mut resumeLocals.pushBack(lmir.LmirLocal {
                 name = fl.name, typeId = fl.typeId, isMut = true,
+                hasInitGuard = false, needsZeroInit = true, needsDrop = false, defInitProven = false
+            });
+        }
+    }
+    loop cb.fields as cf {
+        if not cf.isChildFrame and not seenResumeLoc.has(cf.name) {
+            mut seenResumeLoc.add(cf.name);
+            mut resumeLocals.pushBack(lmir.LmirLocal {
+                name = cf.name, typeId = cf.typeId, isMut = true,
                 hasInitGuard = false, needsZeroInit = true, needsDrop = false, defInitProven = false
             });
         }
