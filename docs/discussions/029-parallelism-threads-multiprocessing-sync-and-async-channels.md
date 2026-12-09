@@ -1,6 +1,6 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **In Discussion — Pillar 1 (`245f445b`) & Phases 1.25–3 Locked (2026-12-09); Running Final Phase Z Cross-Language Gem Audit Before Final Sign-Off (DO NOT PLAN OR DISPATCH YET)**.
+Status: **Locked (2026-12-09 — Pillar 1 + Phases 0–3 + Phase Z 23-Gem Cross-Language Audit Complete; Parked — Awaiting Owner Signal Before Planner Dispatch)**.
 
 ## Standing North Star & Repo Ground Truth (2026-12-08)
 
@@ -35,7 +35,7 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
 
 ---
 
-## Working Exploration Notes: Progressive UX Ladder (`Phase 0 → Phase 3` + Phase 4 GPU Horizon — **DRAFT, NOT LOCKED**)
+## Progressive UX Ladder (`Phase 0 → Phase 3` — **LOCKED**)
 
 ### Cross-Language Benchmark & Lite Cost Targets
 - Synthesized best practices from **Kotlin** (structured `coroutineScope` + `CoroutineContext` dispatchers), **Swift** (CoW + `Sendable` + `TaskGroup` + `Actor` — beaten on single-thread cost by Lite's Biased RC), **Rust** (zero-runtime stackless frames, `Send`/`Sync`, `rayon` scoped `splitAt`, futex locks), **Go / V** (`Channel` + `select`, scoped locking), **Odin / C3 / Zig** (zero hidden runtime, thread-local `context`, explicit `Io`/executor separation), avoiding JVM/Go GC+stack-copy overhead and V's heavy OS-thread-only `spawn`.
@@ -47,7 +47,8 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
 - **General Phase 0 building blocks brought back from Phases 1.75–2 (0% ST overhead):**
   - **`#noescape` parameter attribute** (`lib/lite/intrinsic/attrs.lt`, zero new keywords) so everyday callbacks (`List.forEach`, `Map.forEach`, `File.withOpen`, `State.transact`) accept live `[mut acc]` captures cleanly without `#inline(.Always)`.
   - **`Slice.withSplit(mid, fn(mut left, mut right))`:** Disjoint mutable slice splitting usable in plain sync divide-and-conquer / buffer framing as well as Phase 1.75 `Parallel.join`.
-  - **`FixedList<T, N>` (`lib/ds/`, inline `{ len: Int, data: [T; N] }`):** Stack/inline fixed-capacity list (and `FixedString<N>` = `FixedList<Byte, N>`) with 0 heap allocations and 0 pointers — useful in Phase 0 embedded/games/scratch buffers AND automatically `ShmSafe` in Phase 3 `core/shm`!
+  - **`FixedList<T, N>` & `SmallList<T, N>` (`lib/ds/`):** `FixedList<T, N>` (inline `{ len: Int, data: [T; N] }`, `FixedString<N>` = `FixedList<Byte, N>`, 0 heap allocs & 0 pointers — automatically `ShmSafe` in Phase 3 `core/shm`!) and `SmallList<T, N>` (inline up to `N`, spills transparently to heap `List<T>` only if `> N`).
+  - **Scratch `Arena` + `context(alloc)` & Lock-Free `ObjectPool<T>`:** Idiomatic `do arena := Arena.create() { context (alloc = arena) { ... } }` per-frame/per-request scratch pattern (Odin/Zig/C3) plus per-thread lock-free `ObjectPool<T>` (Go `sync.Pool`, built on `#local`) for recycling temporary buffers across requests.
   - **`OnceLock<T>` & `LazyLock<T>`:** Safe lazy-initialized module constants (compiles to a plain `inited: Bool` check under ST `--threads=auto`, upgrades automatically to thread-safe in Phase 2).
   - **`#local` / `#shared` scoped locality attributes** recognized early (0-cost no-op in ST builds, letting stdlib modules like `lib/type/string.lt` mark `#local var mut utf8Cache` cleanly from day one).
 - **`Module<Contract>` + `distinct module`:** Opt-in for library authors needing zero-byte layout policies (`Cache<NoLock>` = `0B` vs `Cache<OsLock>` = `4B`) or isolated per-subsystem module state — never forced on core containers.
@@ -72,13 +73,13 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
    - **Fail-fast:** `Task.tryAll(a, b)` / `Task.tryAll(tasks)` — takes `Task<T ! E>`s, immediately **drops & cancels** remaining siblings on first `Err`, returns `(A, B) ! E` / `List<T> ! E` (0 heap allocs on fixed arities).
    - **First `Ok` wins:** `Task.anyOk(tasks)` (and fixed-arity) — first `Ok(v)` wins & immediately drops/cancels the rest; returns `Err(List<E>)` only if every branch fails.
    - **First completion wins:** One general **`Task.race(...)`** primitive covering every arity & shape — heterogeneous N-tuples `Task.race(a, b, ...)` returning `Task<(index: Int, value: A | B | ...)>` (where `A | A` normalizes to `A`, stack-unboxed / 0 heap allocs) plus `[Task<T>; N]` / `List<Task<T>>` returning `Task<(index: Int, value: T)>`, immediately dropping/cancelling losers. **`Task.raceEither(a, b): Task<Either<A, B>>`** (`.Left(a) | .Right(b)`) and **`Task.raceAll(...tasks: Task<T>): Task<(index: Int, value: T)>`** are thin convenience forms built directly on `Task.race`.
-   - **Deadline & cooperative helpers:** `Task.timeout(duration, task): Task<T ! TimeoutError>` (auto-cancels `task` on expiry), `Task.interval(period)` (drift-free repeating `Flow<Unit>` with explicit `.Skip | .Delay | .Burst` missed-tick policy), `Task.sleep(duration)`, `Task.yieldNow()`, `Task.nextFrame()` — all real `async fn`s driven via ambient `context` (clock / I/O driver).
+   - **Deadline, virtual clock & cooperative helpers:** `Task.timeout(duration, task): Task<T ! TimeoutError>`, absolute **`Task.deadline(instant, task)`** & **`Task.sleepUntil(instant)`** (sharing one overall deadline across retries/RPCs), `Task.interval(period)` (drift-free repeating `Flow<Unit>` with `.Skip | .Delay | .Burst`), `Task.sleep(duration)`, `Task.yieldNow()`, `Task.nextFrame()`, **`Task.uncancellable(async fn() { ... })`** (Kotlin `NonCancellable` shield for async cleanup I/O), and **`VirtualClock`** in `context(clock)` (`clock.advance(1.hour)` for sub-millisecond deterministic timer tests).
 3. **Uniform `context(waker)` Plumbing & Hard Ban on Leaking Global Runtime Tables:**
    - Retire all raw `PollOut` / `TaskStepFn` callback adapters in `lib/core/task.lt` & `lib/core/executor.lt`. Drivers (`Task.*`, `TaskGroup`, `SingleThreadExecutor`, and later Phase 2 `ThreadPoolExecutor`) bind the active `Waker` in ambient `context` before `task.resume(...)` so every combinator and executor operates directly on real `Task<R>`.
    - **Opaque & non-`pub` runtime plumbing:** Keep `Waker`, `.wake()`, `WakeQueue`, `TaskId`, `ReqId`, and internal refcounted cell backing **non-`pub` / opaque** (never exposed in everyday public APIs), allowing Phase 2 to upgrade internal cells to thread-safe atomic/Biased-RC storage with zero public API breakage.
    - **Hard ban on append-only global slot tables:** Delete `wakeHubs` (`core/coro.lt`), `execSlots` (`core/executor.lt`), `cancelNodes` (`core/cancel.lt`), and `hostDrivers` (`core/host-io.lt`), replacing each with self-contained refcounted handles freed deterministically on `Drop` (with weak/generational `Waker` safety and parent-child detach on `CancelScope` `Drop`).
 4. **Structured `TaskGroup` & Per-Task Captured Ambient `context`:**
-   - Dynamic fan-out defaults to structured concurrency (`TaskGroup`) — all spawned child tasks are guaranteed awaited or dropped/cancelled on scope exit. Detached background tasks require an explicit `Scope` / `Executor` handle rather than an unowned global `spawn(...)`.
+   - Dynamic fan-out defaults to structured concurrency (`TaskGroup`) — all spawned child tasks are guaranteed awaited or dropped/cancelled on scope exit, with optional **`maxConcurrency = N`** (built-in throttling), failure policy **`onError = .CancelSiblings | .IsolateSiblings`** (Kotlin `supervisorScope`), and optional **`TaskPriority`** (`.High | .Normal | .Low | .Background`, Swift/GCD). Detached background tasks require an explicit `Scope` / `Executor` handle rather than an unowned global `spawn(...)`.
    - **Per-task captured ambient `context`** (brought back from Phase 2): `SingleThreadExecutor`, `TaskGroup`, and later Phase 2 `ThreadPoolExecutor` capture the spawning scope's ambient `context` (`cancel`, `logger`, `alloc`, `clock`) and restore it around each `task.resume(...)` so sibling tasks never bleed `context` changes across `sync` points even on 1 thread.
 
 ---
@@ -90,7 +91,7 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
 1. **`CancelScope` & `CancelToken` (`core/cancel`):**
    - Opaque shared node (no `ScopeId` / `cancelNodes` / public `onCancel(waker)`).
    - Child `CancelScope.drop()` cascades cancellation AND detaches O(1) from its parent (zero long-lived server leaks).
-   - `token.isCancelled`, **`sync token.cancelled(): Task<Unit>`**, and ambient **`context(cancel)`** integration across `Task.sleep`, `Task.timeout`, `TaskGroup`, and I/O.
+   - **`CancelScope.withTimeout(duration)`** / **`CancelScope.withDeadline(instant)`**, typed **`CancelReason`** (`scope.cancel(reason = ...)` / `token.reason: Option<CancelReason>`), composite **`CancelToken.any(...tokens)`** (C# linked tokens), `token.isCancelled`, **`sync token.cancelled(): Task<Unit>`**, ambient **`context(cancel)`** integration, and consistent cancellation checkpoints on async coordination ops (Python Trio rule).
 2. **`Channel<T>` — Unified with [Topic 027](./027-abstract-channel-architecture-and-variants.md) (`core/channel`):**
    - Split `(tx, rx)` handles (`Sender<T>` / `Receiver<T>`) backed by one opaque shared cell with live `senderCount`/`receiverCount` — auto-closing on `Drop` when the last sender or last receiver drops (returning unreceived `v` in `Err(SendError.Closed(v))`).
    - Constructors: `Channel<T>.bounded(cap)`, `.unbounded()`, `.rendezvous()`, `.ring(cap, policy)`.
@@ -101,7 +102,7 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
    - **`Broadcast<T>`:** 1-to-many hot event stream `(bus, rx) := Broadcast<T>.create(cap)` + `bus.subscribe()`; `sync rx.recv()` returns dedicated enum **`.Item(v) | .Lagged(count) | .Closed`**, unsubscribing on `Drop`.
    - **`State<T>`:** Reactive latest-value watch cell (`get`, `set`, `Equatable`-based `setIfChanged`, `update`, non-yielding `transact`, `sub := state.subscribe()` + `sync sub.changed()`), auto-pruning dropped subscribers.
 4. **Cooperative Async Locks, Gates & Single-Flight (`core/sync`):**
-   - **`AsyncMutex<T>`** (owns `T` inside shared cell; both scoped `withLock`/`withLockAsync` AND RAII `guard := sync m.lock()`), **`AsyncRwLock<T>`** (writer-fair multi-reader / single-writer across `sync`), **`AsyncSemaphore`** (`acquire`/`tryAcquire`/`withPermit` + `Drop` `Permit`). *(Plain `Mutex<T>` / `RwLock<T>` / `Semaphore` remain reserved for Phase 2's non-suspending 4-byte futex locks.)*
+   - **`AsyncMutex<T>`** (owns `T` inside shared cell; `do mut g := sync m.lock() { ... }`, `withLock`/`withLockAsync`, plus deadlock-free **`AsyncMutex.lockAll(a, b)`**), **`AsyncRwLock<T>`** (writer-fair multi-reader / single-writer across `sync`), **`AsyncSemaphore`** (`acquire`/`tryAcquire`/`withPermit` + `Drop` `Permit`). *(Plain `Mutex<T>` / `RwLock<T>` / `Semaphore` remain reserved for Phase 2's non-suspending 4-byte futex locks.)*
    - **`AsyncEvent` & `Notify`** (~30 LOC lightweight payload-free readiness gate & 1/all wake signal), **`AsyncOnce<T>`** (lightweight single-flight async lazy init — runs in Caller #1's task frame with 0 extra spawn, retries on `Err`/cancellation), and **`AsyncBarrier`** (0-footprint when unused).
 5. **`Flow<T>` Async Stream Combinators (`core/flow`):**
    - Pure-Lite `merge`, `buffer`, `debounce`, `throttle`, and `takeUntil` composing seamlessly with `Channel.stream()`, `Broadcast`, and `Task.interval`.
@@ -119,7 +120,7 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
    - Passes the First Rule of Thermo-Lite-Dynamics: any 3rd-party library can implement an equivalent `MyParallel` using only public Lite primitives (`Thread.spawn`, `Atomic<T>`, `mut slice.withSplit`, `#noescape`, `Sendable`/`Shareable`, `context`) — **zero** compiler special cases for `Parallel`.
 2. **Everyday Lock-Free Data-Parallel Surface (100% Pure Lite over `join` + `withSplit`):**
    - **Core primitives:** `join(a, b)` (stack-allocated Chase-Lev work-stealing job, 0 heap allocs per `join`), `scope(fn(s: mut ParallelScope))`.
-   - **Collection & kernel ops:** `map`, `forEach`, `forEachChunk`, `reduce`, and GPU-shaped indexed `dispatch(count, params, mut out, kernelFn)` (with automatic `minChunk` cutoff & `>= 64B` cache-line chunk alignment).
+   - **Collection & kernel ops:** `map`, `forEach`, `forEachChunk`, deterministic index-tree **`reduce`** (bit-identical `Float` reductions across 1, 4, or 16 cores), **`sort(mut slice)`**, **`scan`** (parallel prefix sum), and GPU-shaped indexed `dispatch(count, params, mut out, kernelFn)` (with automatic `minChunk` cutoff & `>= 64B` cache-line chunk alignment).
    - **Fallible short-circuiting (`T ! E` + `context(cancel)`):** `tryMap`, `tryForEach`, `tryForEachChunk`, `tryReduce`, `tryScope` — flips an internal atomic stop flag on first `Err` (or cancel) so unstarted chunks bail out immediately.
    - **Async-to-CPU offload bridge (`joinAsync`, `mapAsync`, `runAsync`):** Submits CPU closures to `ParallelPool` and returns a `Task<...>` so `async fn` callers suspend cooperatively without stalling the event loop.
 3. **Airtight Soundness Without Rust Lifetimes (`#noescape` + `withSplit`):**
@@ -137,19 +138,19 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
      - `lib/lite/intrinsic/thread.lt`: `threadSpawn`, `threadJoin`, `threadCurrentId`, `hardwareConcurrency` (`pthread` / Win32 threads / WASM SharedArrayBuffer workers).
    - Every higher primitive (`Mutex`, `RwLock`, `Semaphore`, `CondVar`, `Barrier`, `Latch`, `OnceLock`, `LazyLock`, `SpinLock`, `Arc`, `Channel`, `ThreadPoolExecutor`, `ParallelPool`) is **100% pure Lite**.
 2. **Pillar 2 — Fast Inline Sync Locks, `#noSuspend`, `do`-Header Blocks & 3-Mode Poisoning:**
-   - **Inline, move-only 4-byte futex locks (`Mutex<T>`, `RwLock<T>`, `Semaphore`):** Embed directly inside structs with zero extra indirection (`Server { stats: Mutex<Stats>, cache: RwLock<Cache> }` under one `Arc<Server>`), paired with pure-Lite standalone convenience aliases (`ArcMutex<T>`, `ArcRwLock<T>`, `ArcAtomic<T>`).
+   - **Inline, move-only 4-byte futex locks (`Mutex<T>`, `RwLock<T>`, `Semaphore`):** Non-reentrant (preserving exclusive `mut` soundness); embed directly inside structs with zero extra indirection (`Server { stats: Mutex<Stats>, cache: RwLock<Cache> }` under one `Arc<Server>`), paired with pure-Lite standalone convenience aliases (`ArcMutex<T>`, `ArcRwLock<T>`, `ArcAtomic<T>`), deadlock-free pointer-ordered **`Mutex.lockAll(a, b)`** (Vlang `lock a, b`), and timed **`tryLockFor(duration)`** / **`tryAcquireFor(duration)`** (C3/C++/Java, over existing `atomicWait(..., timeoutNs)`).
    - **General `#noSuspend` guard attribute** (brought back to Phase 1, zero hardcoded `"MutexGuard"` name in the compiler): holding any `#noSuspend` guard (`MutexGuard`, `RwLockGuard`) across a `sync`/`.await` suspension point is a **compile error on BOTH single-thread and multi-thread executors** (beating Rust's single-thread deadlock gap!).
    - **`do`-header blocks as primary idiomatic style** across all phases (`do mut g := stats.lock() { ... }`, `do _p := sync limit.acquire() { ... }`, `do mut g := sync conn.lock() { ... }` — powered purely by `Drop`, alongside optional `withLock`).
    - **3-mode 0-extra-byte poisoning policy** (1 bit packed inside the 32-bit futex state word):
      - `m.lock(): MutexGuard<T>` — clean default (0 `!` noise), panics on poison (`PoisonPanic`, catchable via `try`) to prevent silently reading half-updated corrupted state.
      - `m.lockChecked(): MutexGuard<T> ! PoisonError` — explicit fallible recovery (+ `m.clearPoison()`).
      - `m.lockUnchecked(): MutexGuard<T>` — explicitly ignores poison for simple counters/caches.
-   - **Pure-Lite extras:** `SpinLock`, `OnceLock<T>`, `LazyLock<T>`, `CondVar` (`wait(mut guard)` + `waitTimeout(mut guard, duration)`), `Barrier`, `Latch`.
+   - **Pure-Lite extras:** `SpinLock`, `OnceLock<T>`, `LazyLock<T>`, `CondVar` (`wait(mut guard)` + `waitTimeout(mut guard, duration)`), `Barrier`, `Latch`, **`Weak<T>` / `RcWeak<T>`** (`arc.downgrade()` → `weak.upgrade(): Option<Arc<T>>`, breaking cycles cleanly) + **`Arc.makeMut(mut arc)`** (CoW on `Arc`), **`CachePadded<T>`** (`#align(CACHE_LINE_BYTES)` — 64B x86 / 128B Apple Silicon against false sharing), and **`StripedCounter`** (Java `LongAdder` over per-core `CachePadded<Atomic<Int>>`).
 3. **Scoped `#local` / `#shared` Storage Policy (Safe Across Project, Module & Subscope):**
    - Two explicit locality attributes: **`#local`** (thread-local storage; collapses to 0-overhead static global in single-threaded builds) and **`#shared`** (process-wide shared across all threads; **always enforces `Shareable`** in MT builds — `Atomic`/`Mutex`/`RwLock`/`OnceLock`/`LazyLock` pass with zero noise, while unsynchronized mutable `var` is a hard compile error).
    - **Scoped policy switching (zero new syntax — reuses Topic 006 attributes + Topic 010 file-level `module;`):** Default is checked `#shared` (bare `var` works freely in 1-thread programs and errors cleanly in MT programs telling you to choose `#local` or `Atomic`/`Mutex`). Any project (`lite.lt`), file module (`#local @myOptionalModuleTag module;`), inline module (`#shared module { ... }`), or subscope can switch its default and override inner declarations/subscopes without ever weakening race safety.
 4. **Threads, `ThreadPoolExecutor`, Task-Propagating `context` & Unified MPMC `Channel<T>`:**
-   - **Raw OS threads:** `Thread.spawn` (optional `name`, `stackSize`) → `JoinHandle<R>`, `Thread.scope` (using `#noescape` for safe stack borrowing), plus `Thread.availableParallelism()`, `Thread.current()`, `Thread.yieldNow()`, `Thread.sleep(d)`.
+   - **Raw OS threads:** `Thread.spawn` (optional `name`, `stackSize`) → `JoinHandle<R>`, `Thread.scope` (using `#noescape` for safe stack borrowing), plus `Thread.availableParallelism()`, `Thread.current()`, `Thread.yieldNow()`, `Thread.sleep(d)`, and pure-Lite **`Thread.park()` / `Thread.unpark(handle)`**.
    - **`ThreadPoolExecutor`** implements the exact same abstract `Executor` contract as `SingleThreadExecutor` (`context(exec = pool)` upgrades Phase 1.5 async code to multi-core), plus `Task.spawnBlocking` (non-`#noescape`, owned `Sendable` captures).
    - **Task-propagating ambient `context`:** `ThreadPoolExecutor` / `TaskGroup` capture the spawning scope's ambient `context` (`cancel`, `alloc`, `logger`, etc.) and restore it around each `task.resume(...)` even as a task hops across worker threads (matching Kotlin `CoroutineContext` / C# `AsyncLocal`).
    - **Unified MPMC `Channel<T>`:** Same Phase 1.5 public API (`(tx, rx)`, `sync tx.send`, `sync rx.recv`, `SendChannel`/`RecvChannel`); internal opaque cell guards its ring with a 4B inline lock and wakes either `Waker` (async task) or futex (OS thread) — bridging Thread↔Thread, Task↔Task, and Thread↔Task (and eliding all locking on ST `--threads=auto` builds!).
@@ -172,7 +173,7 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
    - **Native thread backend:** O(1) ownership move via Biased Sign-Bit RC (**0 serialization, 0 bytes copied**).
    - **Browser Web Worker backend:** `Bytes` / typed buffers move via JS **Transferables** (`postMessage(msg, [buf])`, 0-copy transfer!), while structured records use a lightweight binary `Codec` (coordinated with [Topic 030](./030-cross-platform-host-bridges-and-unified-async-abstraction.md)).
    - **`.Process` / `.Remote` backends:** Share the exact same `Codec` interface (`BinaryCodec` / `JsonCodec`) as Phase 3's `ProcessChannel<T>`.
-   - **Fault isolation:** Worker panic, crash, OOM, or disconnect surfaces cleanly as `Err(WorkerError.Crashed | .Disconnected | .CodecError)` — never crashing the caller.
+   - **Fault isolation, drain & supervision:** Worker panic, crash, OOM, or disconnect surfaces cleanly as `Err(WorkerError.Crashed | .Disconnected | .CodecError)` — never crashing the caller. `Drop` / `sync w.drain()` shuts down gracefully after the current item; `w.terminate()` forcefully kills a stuck worker; **`sync w.exited(): Task<ExitReason>`** monitors worker exit non-destructively (Erlang `monitor`); `WorkerPool` supports **`RestartPolicy`** (`.Never | .Bounded(maxRestarts, window)`) to prevent crash-restart storms.
    - **GPU split:** Coarse remote/local GPU service & ML batch inference fit `Worker<Req, Res>`; bulk 1M-thread compute shaders fit Phase 1.75 `Parallel.dispatch` → Phase 4 `#kernel`.
 4. **Cross-Phase Module-as-Worker Vision → Queued [Topic 033](./033-worker-modules-and-location-transparent-services.md):**
    - Putting `#worker` directly on a Lite `module` (`#worker("image.resize") module;`) to auto-generate typed `sync w.method(...)!` proxies, tree-shaken Web Worker `.wasm` bundles, separate-process services, and location-transparent remote modules spanning all phases is tracked as its own dedicated queued topic ([Topic 033](./033-worker-modules-and-location-transparent-services.md)) built cleanly over Phase 2.5 Layer 1 + [Topic 022](./022-comptime-module-blocks.md).
@@ -186,8 +187,8 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
    - **One-shot `sync Process.run(...)!`:** Thread-safe, zero temp files, works in both sync `fn` and `async fn` via `sync`, composes directly with `Task.timeout` and `CancelScope`.
    - **Live `ChildProcess` (`Process.spawn`):**
      - `Stdio` modes: `.Inherit | .Pipe | .Null | .File(f)` (streaming Topic 018 `stdin`/`stdout`/`stderr` pipes, zero temp files).
-     - **`killOnDrop = true` by default** (structured cleanup on early return, `!`, or `Task.timeout` — zero orphan/zombie children!), with explicit **`child.detach()`** for daemons that should outlive the parent, plus optional **`killTree = true`** (POSIX process group / Windows Job Object).
-     - `child.pid`, `child.kill()`, `child.signal(.Term | .Int | .Kill)`, `child.tryWait()`, `sync child.wait()!`, and shell-free `Process.pipe(cmd1, cmd2)`.
+     - **`killOnDrop = true` by default** (structured cleanup on early return, `!`, or `Task.timeout` — zero orphan/zombie children!), with explicit **`child.detach()`** for daemons that should outlive the parent, optional **`killTree = true`** (POSIX process group / Windows Job Object), and **`envClear = true`** (scrubbing inherited parent secrets for untrusted subprocesses).
+     - `child.pid`, `child.kill()`, `child.signal(.Term | .Int | .Kill)`, `child.tryWait()`, `sync child.wait()!`, shell-free `Process.pipe(cmd1, cmd2)`, **`Signal.shutdownScope()`** (`SIGINT`/`SIGTERM` → `CancelScope` graceful shutdown), and cross-process **`FileLock`** (`do _lk := FileLock.exclusive(path)! { ... }` via `flock`/`LockFileEx`).
 2. **Typed Cross-Process IPC (`ProcessChannel<T>`):**
    - Shares the exact same `SendChannel<T>` / `RecvChannel<T>` contracts from Phase 1.5 over inherited OS pipes, Unix domain sockets, or Windows named pipes + `Codec` (`BinaryCodec` / `JsonCodec`) — directly backing Phase 2.5's `Worker.spawn(..., backend = .Process)`.
 3. **Opt-In Zero-Copy Shared Memory (`core/shm` — 0 B Footprint Unless Imported):**
@@ -199,6 +200,15 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
 
 ---
 
-## Final Gate: Phase Z — Cross-Language Gem Audit (`Phase 0 → Phase 3`)
+## Phase Z — Cross-Language Gem Audit Summary (**COMPLETE — 2026-12-09**)
 
-- Running a final cross-phase gem sweep across Rust, Swift 6, Kotlin, Go, Zig, Odin, C3, V, C++20, Java Loom, C#, and Erlang/Dart before marking Topic 029 fully locked & ready for Planner.
+All **23 zero-magic pure-Lite gems** audited across **Rust, Swift 6, Kotlin, Go, Zig, Odin, C3, V (Vlang), C++20/23, Java 21+ (Loom), C# (.NET), Erlang/Elixir, Python (Trio), and Dart** have been folded into Phases 0–3 above (0 bytes binary footprint when unused, zero extra compiler special cases):
+- **Phase 0:** `SmallList<T, N>`, scratch `Arena` + `context(alloc)` idiom, lock-free per-thread `ObjectPool<T>` (Go `sync.Pool`).
+- **Phase 1 / 1.25:** `Task.deadline` / `Task.sleepUntil`, `VirtualClock` in `context(clock)`, `Task.uncancellable`, `TaskGroup` `onError = .IsolateSiblings` (Kotlin `supervisorScope`) & `TaskPriority` (Swift/GCD).
+- **Phase 1.5:** `CancelScope.withTimeout` / `withDeadline`, `CancelReason`, `CancelToken.any(...tokens)`, `TaskGroup(maxConcurrency = N)`, `AsyncMutex.lockAll(a, b)`, consistent cancellation checkpoints (Trio).
+- **Phase 1.75:** `Parallel.sort(mut slice)`, `Parallel.scan`, guaranteed deterministic index-tree `Parallel.reduce`.
+- **Phase 2:** `Weak<T>` / `RcWeak<T>` + `Arc.makeMut`, `CachePadded<T>`, `StripedCounter` (Java `LongAdder`), `Thread.park` / `unpark`, deadlock-free `Mutex.lockAll(a, b)` (Vlang), timed `tryLockFor` / `tryAcquireFor` (C3/C++/Java).
+- **Phase 2.5:** `sync w.drain()` vs `w.terminate()`, `RestartPolicy.Bounded`, non-destructive `sync w.exited()` monitor (Erlang).
+- **Phase 3:** `Signal.shutdownScope()`, `envClear = true`, cross-process `FileLock`.
+
+*Status: Fully locked and parked — awaiting explicit Owner signal before dispatching to Planner.*

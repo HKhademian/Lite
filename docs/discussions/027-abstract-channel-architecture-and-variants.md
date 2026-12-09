@@ -1,6 +1,6 @@
 # Topic 027 — Abstract `Channel` Architecture & Variants (`Sender`/`Receiver`, `Bounded`, `Unbounded`, `Rendezvous`, `Broadcast`)
 
-Status: **Queued (not yet opened — awaiting owner pick)**.
+Status: **Unified into [Topic 029](./029-parallelism-threads-multiprocessing-sync-and-async-channels.md) (Phases 1.5, 2 & 3 — Locked 2026-12-09)**.
 
 ## Initial Queue Scope
 - Spawned during [Topic 005](./005-declarative-machine-sugar.md) after auditing `lib/core/channel.lt` (pure Lite `ds/ring.Ring<T>` + `ds/deque.Deque<Waker>`, single concrete bounded `Channel<T>` record + `Broadcast<T>`, module-global `chanMetas` table).
