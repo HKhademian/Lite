@@ -12,9 +12,10 @@ Spawned from Verifications' inaugural built-in/preloaded type surface audit (202
 1. **`Any` — HARD PURGE (Zero Unsound Escape Hatch):**
    - Delete hardcoded `"Any"` from `resolveAstNamedType` (`check.lt:11985`), `check.lt`, and `lower-types.lt` (`934, 994, 1446`). TypeScript-style unsound bidirectional `any` is strictly forbidden in Lite.
    - Neither `Any` nor `Unknown` exists in `lib/$preload.lt`.
-   - *(Future note: If Lite ever adds an opt-in sound open tagged union `(typeId, payload)` later, it will live outside `$preload.lt` with zero RTTI cost if unused, narrowing-only via `if x: T` / `match`, and named `Any` / `AnyValue` — never unsound `any`, and `Unknown` stays undefined.)*
-2. **`Unknown` / Undefined Type Names — HARD SOUNDNESS FIX:**
+   - *(Future note: If Lite ever adds an opt-in sound open tagged union `(typeId, payload)` later, it will live outside `$preload.lt` with zero RTTI cost if unused, narrowing-only via `if x: T` / `match`, and named `Any` — with descriptive `Dynamic` alias — never unsound `any`, and `Unknown` stays undefined.)*
+2. **`Unknown` / Undefined Type Names — HARD SOUNDNESS FIX (Preserving Order-Independent Scope Visibility!):**
    - `resolveAstNamedType` (`check.lt:12080`) MUST emit a hard compile error (`unknown type '<name>'`) and return `TY_ERROR` — never silently returning `TY_UNKNOWN` (which currently allows `x: Unknown = 42` or any misspelled type name to compile silently!).
+   - **Order-independent ("parallel-like") comptime scope invariant:** All compile-time declarations in a scope (module-level AND local block declarations) share equal visibility at any point in that scope (neither top-down nor bottom-up). `resolveAstNamedType` MUST only emit `unknown type '<name>'` after checking all pre-registered declarations in enclosing/module/imported scopes so forward and mutually recursive declarations in the same scope continue to resolve cleanly.
    - Internal checker sentinel `TY_UNKNOWN` must never be reachable as a user type name (and may be renamed `TY_UNINFERRED` for clarity).
 3. **Ghost Hardcoded Names (`CompilerInt`, `CompilerBool`, `RawString`, `UInt`/`UInt8..64`) — HARD PURGE:**
    - Delete non-existent/legacy ghost names (`CompilerInt`, `CompilerBool`, `UInt`, `UInt8`, `UInt16`, `UInt32`, `UInt64`) completely from `check.lt` and `lower-types.lt`.
