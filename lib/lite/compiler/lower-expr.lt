@@ -5892,9 +5892,15 @@ lowerRawListLitForRecord := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     var effTargetRecTy := targetRecTy;
     var effFromListFn := fromListFn;
     var effPtrTy := ptrTy;
-    if expElTy >= 0 and expElTy < mod.types.length and mod.types[expElTy].kind == .Any and elemExprs.length > 0 {
+    if expElTy >= 0 and expElTy < mod.types.length and (mod.types[expElTy].kind == .Any or ctx.dynCoroTypeIds.has(expElTy)) and elemExprs.length > 0 {
         actElTy := mod.exprs[elemExprs[0]].typeId;
-        if actElTy >= 0 and actElTy =!= expElTy and ctx.coroFrameMetaByTypeId.has(actElTy.toText()) and ctx.genInstBaseByTyKey.has(targetRecTy.toText()) {
+        var allSameCoro := actElTy >= 0 and actElTy =!= expElTy and ctx.coroFrameMetaByTypeId.has(actElTy.toText());
+        var eci := 1;
+        loop allSameCoro and eci < elemExprs.length {
+            if mod.exprs[elemExprs[eci]].typeId =!= actElTy { allSameCoro = false; }
+            eci += 1;
+        }
+        if allSameCoro and ctx.genInstBaseByTyKey.has(targetRecTy.toText()) {
             newRecTy := lowerTypes.instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, ctx.genInstBaseByTyKey[targetRecTy.toText()], [false], [actElTy]);
             if newRecTy >= 0 {
                 newFlFn := lowerDecl.ensureLitImplForType(mut mod, mut ctx, sess, newRecTy, intrinsics.KEY_LIT_FROM_RAW_LIST);
@@ -5904,6 +5910,14 @@ lowerRawListLitForRecord := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                     effFromListFn = newFlFn;
                     effPtrTy = lowerTypes.ensureRawPtrTypeId(mut mod, ctx, actElTy);
                 }
+            }
+        } else if ctx.dynCoroTypeIds.has(expElTy) {
+            var bci := 0;
+            loop bci < elemExprs.length {
+                if mod.exprs[elemExprs[bci]].typeId =!= expElTy {
+                    mut elemExprs.setAt(bci, lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, expElTy, elemExprs[bci], mut outStmts, depth));
+                }
+                bci += 1;
             }
         }
     }
@@ -6639,6 +6653,34 @@ lowerSyncAwaitExpr := fn(
     frameDecl.strVal = frameLocNm;
     frameDecl.exprId = childVal;
     mut outStmts.pushBack(frameDecl);
+
+    if not cMeta.hasSuspend {
+        /* 0-suspend `sync` / `.await` fast path: single direct resume call, ZERO poll loop, ZERO `SyncParkWait`! */
+        mut lgNsF := lmir.makeExpr(.LocalGet, childTy); lgNsF.strVal = frameLocNm;
+        var nsArgs: List<Int> = [lmir.pushExpr(mut mod, lgNsF)];
+        if polled.resumeHasInputParam {
+            inStoreNs := if cMeta.inTyId > 0 { cMeta.inTyId } else { 2 };
+            mut nsArgs.pushBack(lowerTypes.zeroExprForLmirType(mut mod, inStoreNs));
+        }
+        nsSpan := lmir.pushChildren(mut mod, nsArgs);
+        mut dcNs := lmir.makeExpr(.DirectCall, stepTy);
+        dcNs.strVal = cMeta.resumeFnName; dcNs.argStart = nsSpan.start; dcNs.argCount = nsSpan.count;
+        nsStepNm := "$sync_ns_step_" + kId.toText();
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = nsStepNm, typeId = stepTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+        });
+        mut nsStepDecl := lmir.makeStmt(.LocalDecl); nsStepDecl.strVal = nsStepNm; nsStepDecl.exprId = lmir.pushExpr(mut mod, dcNs);
+        mut outStmts.pushBack(nsStepDecl);
+        if resTy <= 0 {
+            return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+        }
+        nsStepTd := mod.types[stepTy];
+        nsRetFld := if nsStepTd.fieldCount >= 3 { mod.fields[nsStepTd.fieldStart + 2].name } else { "returned" };
+        mut lgNsS := lmir.makeExpr(.LocalGet, stepTy); lgNsS.strVal = nsStepNm;
+        mut fgNsR := lmir.makeExpr(.FieldGet, resTy); fgNsR.lhsId = lmir.pushExpr(mut mod, lgNsS); fgNsR.strVal = nsRetFld;
+        return lmir.pushExpr(mut mod, fgNsR);
+    }
 
     resLocNm := "$sync_res_" + kId.toText();
     if resTy > 0 {

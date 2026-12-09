@@ -125,21 +125,40 @@ pub resolveOrInstantiateRecordMethod := fn(mod: mut lmir.LmirModule, ctx: mut lo
 };
 
 /** Coerces element types of a fixed-size `.ArrayInit`/`.RecordInit` literal to match `targetArrTy`. */
-pub coerceArrayInitElems := fn(mod: mut lmir.LmirModule, targetArrTy: Int, srcExprId: Int): Int {
+pub coerceArrayInitElems := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, targetArrTy: Int, srcExprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if targetArrTy < 0 or targetArrTy >= mod.types.length or mod.types[targetArrTy].kind =!= .Array { return srcExprId; }
     if srcExprId < 0 or srcExprId >= mod.exprs.length { return srcExprId; }
     srcAi := mod.exprs[srcExprId];
-    if srcAi.typeId == targetArrTy { return srcExprId; }
     if srcAi.kind =!= .ArrayInit and srcAi.kind =!= .RecordInit { return srcExprId; }
     arrElTy := mod.types[targetArrTy].elemTypeId;
+    var hasElemMismatch := srcAi.typeId =!= targetArrTy;
+    if not hasElemMismatch {
+        var cki := 0;
+        loop cki < srcAi.argCount {
+            ckId := mod.childIds[srcAi.argStart + cki];
+            if ckId >= 0 and ckId < mod.exprs.length and mod.exprs[ckId].typeId =!= arrElTy {
+                hasElemMismatch = true;
+                break;
+            }
+            cki += 1;
+        }
+    }
+    if not hasElemMismatch { return srcExprId; }
     mut castEls: List<Int> = [];
     var aei := 0;
     loop aei < srcAi.argCount {
         elIdA := mod.childIds[srcAi.argStart + aei];
         if elIdA >= 0 and elIdA < mod.exprs.length and mod.exprs[elIdA].typeId =!= arrElTy {
-            mut cEl := lmir.makeExpr(.Cast, arrElTy);
-            cEl.lhsId = elIdA;
-            mut castEls.pushBack(lmir.pushExpr(mut mod, cEl));
+            if ctx.dynCoroTypeIds.has(arrElTy) {
+                mut castEls.pushBack(lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, arrElTy, elIdA, mut outStmts, depth));
+            } else if arrElTy >= 0 and arrElTy < mod.types.length and mod.types[arrElTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[arrElTy].name) {
+                lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[elIdA].typeId, mod.types[arrElTy].name);
+                mut castEls.pushBack(lowerTypes.boxValueToInterface(mut mod, mut ctx, arrElTy, elIdA, mut outStmts, depth));
+            } else {
+                mut cEl := lmir.makeExpr(.Cast, arrElTy);
+                cEl.lhsId = elIdA;
+                mut castEls.pushBack(lmir.pushExpr(mut mod, cEl));
+            }
         } else {
             mut castEls.pushBack(elIdA);
         }
@@ -193,7 +212,12 @@ pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
             var i := 0;
             loop i < cnt {
                 var ev := mod.childIds[srcExpr.argStart + i];
-                if expElTy >= 0 and expElTy < mod.types.length and mod.types[expElTy].kind == .Record {
+                if expElTy >= 0 and expElTy < mod.types.length and ctx.dynCoroTypeIds.has(expElTy) and ev >= 0 and ev < mod.exprs.length and mod.exprs[ev].typeId =!= expElTy {
+                    ev = lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, expElTy, ev, mut outStmts, depth);
+                } else if expElTy >= 0 and expElTy < mod.types.length and mod.types[expElTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expElTy].name) and ev >= 0 and ev < mod.exprs.length and mod.exprs[ev].typeId =!= expElTy {
+                    lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[ev].typeId, mod.types[expElTy].name);
+                    ev = lowerTypes.boxValueToInterface(mut mod, mut ctx, expElTy, ev, mut outStmts, depth);
+                } else if expElTy >= 0 and expElTy < mod.types.length and mod.types[expElTy].kind == .Record {
                     ev = coerceArrayExprToList(mut mod, mut ctx, sess, modPath, expElTy, ev, mut outStmts, depth);
                 } else if ev >= 0 and ev < mod.exprs.length and mod.exprs[ev].typeId =!= expElTy {
                     mut cEv := lmir.makeExpr(.Cast, expElTy); cEv.lhsId = ev;
@@ -683,16 +707,21 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 initTyD := mod.exprs[initE].typeId;
                 if mod.types[lTy].kind == .Any and initTyD >= 0 and ctx.coroFrameMetaByTypeId.has(initTyD.toText()) {
                     lTy = initTyD;
-                } else if mod.types[lTy].kind == .Array and mod.types[lTy].elemTypeId >= 0 and mod.types[lTy].elemTypeId < mod.types.length and mod.types[mod.types[lTy].elemTypeId].kind == .Any and initTyD >= 0 and initTyD < mod.types.length and mod.types[initTyD].kind == .Array and ctx.coroFrameMetaByTypeId.has(mod.types[initTyD].elemTypeId.toText()) {
+                } else if mod.types[lTy].kind == .Array and mod.types[lTy].elemTypeId >= 0 and mod.types[lTy].elemTypeId < mod.types.length and (mod.types[mod.types[lTy].elemTypeId].kind == .Any or (not d.isVar and ctx.dynCoroTypeIds.has(mod.types[lTy].elemTypeId))) and initTyD >= 0 and initTyD < mod.types.length and mod.types[initTyD].kind == .Array and ctx.coroFrameMetaByTypeId.has(mod.types[initTyD].elemTypeId.toText()) {
                     lTy = initTyD;
-                } else if initTyD >= 0 and initTyD =!= lTy and ctx.genInstBaseByTyKey.has(lTy.toText()) and ctx.genInstBaseByTyKey.getOr(initTyD.toText(), "") == ctx.genInstBaseByTyKey[lTy.toText()] and ctx.coroFrameMetaByTypeId.has(ctx.genInstSigByTyKey.getOr(initTyD.toText(), "")) {
+                } else if initTyD >= 0 and initTyD =!= lTy and ((not d.isVar and ctx.dynCoroTypeIds.has(lTy) and ctx.coroFrameMetaByTypeId.has(initTyD.toText())) or (ctx.genInstBaseByTyKey.has(lTy.toText()) and ctx.genInstBaseByTyKey.getOr(initTyD.toText(), "") == ctx.genInstBaseByTyKey[lTy.toText()] and ctx.coroFrameMetaByTypeId.has(ctx.genInstSigByTyKey.getOr(initTyD.toText(), "")))) {
+                    lTy = initTyD;
+                } else if mod.types[lTy].kind == .Record and mod.types[lTy].elemTypeId >= 0 and ctx.dynCoroTypeIds.has(mod.types[lTy].elemTypeId) and initTyD >= 0 and initTyD < mod.types.length and mod.types[initTyD].kind == .Record and not d.isVar and ctx.genInstBaseByTyKey.has(lTy.toText()) and ctx.genInstBaseByTyKey.getOr(initTyD.toText(), "") == ctx.genInstBaseByTyKey[lTy.toText()] and ctx.coroFrameMetaByTypeId.has(mod.types[initTyD].elemTypeId.toText()) {
                     lTy = initTyD;
                 }
             }
             if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Record {
                 initE = coerceArrayExprToList(mut mod, mut ctx, sess, modPath, lTy, initE, mut outStmts, depth);
             } else if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Array {
-                initE = coerceArrayInitElems(mut mod, lTy, initE);
+                initE = coerceArrayInitElems(mut mod, mut ctx, sess, lTy, initE, mut outStmts, depth);
+            }
+            if lTy >= 0 and lTy < mod.types.length and ctx.dynCoroTypeIds.has(lTy) and initE >= 0 and initE < mod.exprs.length and mod.exprs[initE].typeId =!= lTy {
+                initE = lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
             }
             if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and initE >= 0 and initE < mod.exprs.length and mod.exprs[initE].typeId =!= lTy {
                 lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[initE].typeId, mod.types[lTy].name);
@@ -839,7 +868,10 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Record {
             valExpr = coerceArrayExprToList(mut mod, mut ctx, sess, modPath, lTy, valExpr, mut outStmts, depth);
         } else if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Array {
-            valExpr = coerceArrayInitElems(mut mod, lTy, valExpr);
+            valExpr = coerceArrayInitElems(mut mod, mut ctx, sess, lTy, valExpr, mut outStmts, depth);
+        }
+        if lTy >= 0 and lTy < mod.types.length and ctx.dynCoroTypeIds.has(lTy) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
+            valExpr = lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
         }
         if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
             lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[valExpr].typeId, mod.types[lTy].name);
@@ -1270,7 +1302,9 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         }
     } else if not ctx.curFnRetIsMut and valE >= 0 and ctx.curFnRetTy >= 0 and mod.exprs[valE].typeId =!= ctx.curFnRetTy {
         curRetT := ctx.curFnRetTy;
-        if curRetT < mod.types.length and mod.types[curRetT].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[curRetT].name) {
+        if curRetT < mod.types.length and ctx.dynCoroTypeIds.has(curRetT) {
+            valE = lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
+        } else if curRetT < mod.types.length and mod.types[curRetT].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[curRetT].name) {
             lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[valE].typeId, mod.types[curRetT].name);
             valE = lowerTypes.boxValueToInterface(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
         } else if lowerTypes.isUnionType(mod, curRetT) {

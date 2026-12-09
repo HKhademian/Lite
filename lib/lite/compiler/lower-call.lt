@@ -1773,6 +1773,8 @@ resolveCalleeOverloadAndCoerceArgs := fn(
                     mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcFrArr));
                 } else if mod.types[expPTy].kind == .Record and (mod.types[gotATy].kind == .Array or mod.exprs[argIds[pai]].kind == .ArrayInit) {
                     mut argIds.setAt(pai, lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth));
+                } else if ctx.dynCoroTypeIds.has(expPTy) {
+                    mut argIds.setAt(pai, lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth));
                 } else if mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name) {
                     lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, gotATy, mod.types[expPTy].name);
                     var isMutParam := false;

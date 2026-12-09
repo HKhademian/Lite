@@ -1,0 +1,178 @@
+/* Wave 16 Stage 18.0.C + 18.0.E regression suite:
+   1. Transitive `[no-suspend]` `.await` & `sync` fast-path elision + in-place `mut` param borrows in `async fn`.
+   2. Adaptive `AsyncWriter` dispatch: monomorphic generics (`fn<W: Type<AsyncWriter>>`, 0 `$DynCoro`, `[no-suspend]`)
+      and open bare-interface `w: mut AsyncWriter` erased behind `$DynCoro` across C11 `-Werror`, Direct `.wasm`, LiteVM.
+   3. Variadic `...values: Formattable` interface boxing for primitives, strings, and user records. */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-stage18-0ce-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runC11 := fn(name: String, mC: lmir.LmirModule, wantOut: String): Unit {
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    cc := proc.run(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+};
+
+runWasm := fn(name: String, entryPath: String, wantOut: String): Unit {
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+};
+
+runAll3 := fn(name: String, src: String, wantOut: String, expectNoSuspendFn: String): Unit {
+    entryPath := path.join(wsDir, name + ".lts");
+    test.check("write " + name, fs.writeText(entryPath, src).ok);
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, entryPath, .ActiveAll);
+    test.check(name + " checks ok: " + chk.error, chk.ok);
+    if not chk.ok { return; }
+
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    if expectNoSuspendFn =!= "" {
+        var foundNs := false;
+        loop mC.fns as f {
+            if f.name.contains(expectNoSuspendFn) and f.name.endsWith(".__coro_resume") and f.noSuspend {
+                foundNs = true;
+            }
+        }
+        test.check(name + " marks " + expectNoSuspendFn + " [no-suspend]", foundNs);
+    }
+    runC11(name, mC, wantOut);
+    runWasm(name, entryPath, wantOut);
+
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+};
+
+/* Case 1: Monomorphic `[no-suspend]` AsyncWriter + open dynamic `$DynCoro` AsyncWriter */
+srcAsyncIface := "
+AsyncWriter := interface {
+writeAsync: async fn(self: mut Self, s: String): Int;
+};
+
+MemWriter := record {
+pub data: String = \"\";
+pub writes: Int = 0;
+};
+impl MemWriter as AsyncWriter {
+writeAsync := async fn(self: mut Self, s: String): Int {
+self.data = self.data + s;
+self.writes = self.writes + 1;
+s.length
+};
+};
+
+writeMono := async fn<W: Type<AsyncWriter>>(w: mut W): Int {
+a := w.writeAsync(\"hi\").await;
+b := w.writeAsync(\"!\").await;
+a + b
+};
+
+writeDyn := async fn(w: mut AsyncWriter): Int {
+a := w.writeAsync(\"[\").await;
+b := w.writeAsync(\"]\").await;
+a + b
+};
+
+var mut mw := MemWriter {};
+n1 := sync writeMono(mut mw);
+io.outputLine(mw.data + \"|\" + mw.writes.toText() + \"|\" + n1.toText());
+
+n2 := sync writeDyn(mut mw);
+io.outputLine(mw.data + \"|\" + mw.writes.toText() + \"|\" + n2.toText());
+
+io := import \"core/io\";
+";
+
+runAll3(
+    "async_iface_dyncoro",
+    srcAsyncIface,
+    "hi!|2|3\nhi![]|4|2\n",
+    "writeMono"
+);
+
+/* Case 2: Variadic `...values: Formattable` interface boxing */
+srcVariadic := "
+Tag := record {
+pub k: String;
+pub v: Int;
+};
+impl Tag as Formattable {
+toText := fn(self: Self): String { self.k + \"=\" + self.v.toText() };
+};
+
+joinFmt := fn(...values: Formattable): String {
+var out := \"\";
+var i := 0;
+loop i < values.length {
+if i > 0 { out = out + \",\"; }
+out = out + values[i].toText();
+i += 1;
+}
+out
+};
+
+io.outputLine(joinFmt(\"a\", 42, true, Tag { k = \"id\", v = 7 }));
+io := import \"core/io\";
+";
+
+runAll3(
+    "variadic_formattable_boxing",
+    srcVariadic,
+    "a,42,true,id=7\n",
+    ""
+);
+
+_ := fs.remove(wsDir);
+io.outputLine("stage18-0ce: ALL PASSED");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

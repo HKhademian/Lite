@@ -1201,7 +1201,7 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
 /** True when an LVM `.Record` value represents a plain value-record (not a list/slice/internal handle). */
 isLvmPlainRecordName := fn(nm: String): Bool {
     if nm == "" or nm == "list" or nm == "map" or nm == "set" or nm == "simd" { return false; }
-    if nm.startsWith("$") or nm.startsWith("Slice$") or nm.startsWith("Slice<") { return false; }
+    if nm.startsWith("$") or nm.startsWith("Slice$") or nm.startsWith("Slice<") or nm.startsWith("CoroFrame$") or nm.startsWith("CoroBlock$") { return false; }
     true
 };
 
@@ -1940,7 +1940,21 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         .MemStore {
             valV := popStack(mut vm);
             addrV := popStack(mut vm);
-            lvmMemStore(mut vm, addrV.intVal, op.intArg, op.intArg2, valV);
+            if (op.intArg2 == 5 or op.intArg2 == 6) and addrV.kind == .Record and valV.kind == .Record {
+                if addrV.objId =!= valV.objId and addrV.objId >= 0 and addrV.objId < vm.heapStarts.length and valV.objId >= 0 and valV.objId < vm.heapStarts.length {
+                    dSt := vm.heapStarts[addrV.objId];
+                    dCnt := vm.heapCounts[addrV.objId];
+                    sSt := vm.heapStarts[valV.objId];
+                    sCnt := vm.heapCounts[valV.objId];
+                    var fi := 0;
+                    loop fi < dCnt and fi < sCnt {
+                        mut vm.heapFields.setAt(dSt + fi, vm.heapFields[sSt + fi]);
+                        fi += 1;
+                    }
+                }
+            } else {
+                lvmMemStore(mut vm, addrV.intVal, op.intArg, op.intArg2, valV);
+            }
             vm.pc += 1;
         }
         .MemCopy or .MemMove {
