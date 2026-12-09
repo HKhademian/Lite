@@ -165,7 +165,7 @@ expectReject("double sync on Int rejected", "requires a Syncable / Awaitable val
     "bad := fn(): Int { sync (sync tFn()) };"
 ]);
 
-expectReject(".yieldAll inside plain sync fn", ".yieldAll can only be used inside a resumable", [
+expectReject(".yieldAll inside plain sync fn", "'.yieldAll' can only be used inside a resumable", [
     "gFn := fn(): Gen<Int> { yield 1; };",
     "bad := fn(): Unit { gFn().yieldAll; };"
 ]);
@@ -216,7 +216,7 @@ expectReject("mut context live across yield rejected", "mutable context", [
     "};"
 ]);
 
-expectReject("yield inside Drop.drop rejected", "cannot suspend with yield inside Drop.drop or finally block", [
+expectReject("yield inside Drop.drop rejected", "cannot suspend with yield inside Drop.drop, defer, or finally block", [
     "{ Drop } := import \"type/ops\";",
     "Guard := record { id: Int; };",
     "impl Guard as Drop {",
@@ -224,7 +224,7 @@ expectReject("yield inside Drop.drop rejected", "cannot suspend with yield insid
     "};"
 ]);
 
-expectReject(".await inside finally block rejected", "cannot suspend with .await inside Drop.drop or finally block", [
+expectReject(".await inside finally block rejected", "cannot suspend with '.await' inside Drop.drop, defer, or finally block", [
     "subT := fn(): Task<Int> { 1 };",
     "bad := fn(): Task<Int> {",
     "    do { 1 } finally { _v := subT().await; }",

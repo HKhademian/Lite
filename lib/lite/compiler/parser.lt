@@ -2903,7 +2903,7 @@ Parser.parseResumablePrefixAtom := fn(p: mut Self, tok: lexer.Token, tokenId: In
     }
     if tok.isName("sync") {
         _sk := mut p.advance();
-        opndId := mut p.parseExpr(31, allowBraceLit);
+        opndId := if p.peek().isSym("{") { mut p.parseBlockExpr() } else { mut p.parseExpr(31, allowBraceLit) };
         wasBareBlock := opndId >= 0 and opndId < p.m.exprs.length and
             p.m.exprs[opndId].kind == ast.ExprKind.Block and not p.m.exprs[opndId].flag;
         if not wasBareBlock and p.peek().isKw("else") {
@@ -2919,7 +2919,7 @@ Parser.parseResumablePrefixAtom := fn(p: mut Self, tok: lexer.Token, tokenId: In
     }
     _rkKw := mut p.advance();
     var rbId := -1;
-    if p.peek().isSym("{") and not p.looksLikeObjectLit(p.tokenId) {
+    if p.peek().isSym("{") {
         rbId = mut p.parseBlockExpr();
     } else {
         rbId = mut p.parseExpr(2, allowBraceLit);

@@ -6888,7 +6888,8 @@ preRegisterEntryGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
                 vtDrop := vt >= 0 and vt < mod.types.length and ctx.dropFnByTypeId.has(vt);
                 isScalarG15 := (d.isVar and (vt == 1 or vt == 2 or vt == 3)) or (d.kind == .Context and (vt == 1 or vt == 2 or vt == 3 or vt == 4));
                 isRefByTopFn := topFnRefNames.has(d.name);
-                if isScalarG15 or (vt >= 1 and vt =!= 6 and (not vtDrop or isRefByTopFn) and not (d.isUninit and d.initExprId < 0)) {
+                vtNotAny := vt >= 1 and vt < mod.types.length and mod.types[vt].kind =!= .Any;
+                if isScalarG15 or (vtNotAny and (not vtDrop or isRefByTopFn) and not (d.isUninit and d.initExprId < 0)) {
                     mut ctx.globalVarTypes.set(d.name, vt);
                     _pg := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
                         name = d.name, typeId = vt, initExprId = -1,
@@ -7115,7 +7116,16 @@ lowerEntryTopLevelValueDecl := fn(
             ctx.curExpectedUnionTy = savedUnG;
             ctx.curExpectedRecordTy = savedRecG;
             ctx.curExpectedLitTargetTy = savedLitG;
-            if gTy == 6 and gInit >= 0 and gInit < mod.exprs.length { gTy = mod.exprs[gInit].typeId; }
+            if gInit >= 0 and gInit < mod.exprs.length {
+                gInitTy := mod.exprs[gInit].typeId;
+                if gTy == 6 or (gTy >= 0 and gTy < mod.types.length and mod.types[gTy].kind == .Any and gInitTy >= 0 and ctx.coroFrameMetaByTypeId.has(gInitTy.toText())) {
+                    gTy = gInitTy;
+                } else if gTy >= 0 and gTy < mod.types.length and mod.types[gTy].kind == .Array and mod.types[gTy].elemTypeId >= 0 and mod.types[gTy].elemTypeId < mod.types.length and mod.types[mod.types[gTy].elemTypeId].kind == .Any and gInitTy >= 0 and gInitTy < mod.types.length and mod.types[gInitTy].kind == .Array and ctx.coroFrameMetaByTypeId.has(mod.types[gInitTy].elemTypeId.toText()) {
+                    gTy = gInitTy;
+                } else if gInitTy >= 0 and gInitTy =!= gTy and ctx.genInstBaseByTyKey.has(gTy.toText()) and ctx.genInstBaseByTyKey.getOr(gInitTy.toText(), "") == ctx.genInstBaseByTyKey[gTy.toText()] and ctx.coroFrameMetaByTypeId.has(ctx.genInstSigByTyKey.getOr(gInitTy.toText(), "")) {
+                    gTy = gInitTy;
+                }
+            }
             if gTy >= 0 and gTy < mod.types.length and mod.types[gTy].kind == .Record {
                 gInit = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, normEntry, gTy, gInit, mut topStmts, 0);
             } else if gTy >= 0 and gTy < mod.types.length and mod.types[gTy].kind == .Array {
