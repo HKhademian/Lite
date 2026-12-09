@@ -2382,7 +2382,9 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                 retS := em.emitExprWithCtx(fnIdx, s.exprId, true, false, true, mut stCtx);
                 tmpId.next = stCtx.tmpCounter;
                 mut b.append(stCtx.pre.build());
-                mut b.append(indent); mut b.append(retS); mut b.append(";\n");
+                if retS =!= "0LL" and retS =!= "((void)0)" {
+                    mut b.append(indent); mut b.append(retS); mut b.append(";\n");
+                }
                 mut b.append(stCtx.post.build());
                 mut b.append(indent); mut b.append("return;\n");
             } else {
