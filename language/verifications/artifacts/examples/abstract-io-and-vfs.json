@@ -1,0 +1,23 @@
+{
+  "id": "example.abstract-io-and-vfs",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/abstract-io-and-vfs.lts",
+    "hash": "sha256:0aebfe01240c6a7d0ac3efdfa4842e0bfc1b33c43d276a17699d740b0f934c60"
+  },
+  "features": [
+    "feature.io.reporting.report-values",
+    "feature.core.filesystem.paths-and-temp-io"
+  ],
+  "description": "Abstract FileSystem (MemoryFileSystem), SyncWriter/ByteWriter, and scoped lexical context (defaultOut = mut TextBuilder).",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "captured=read:lite-io true\n",
+        "hash": "sha256:1502f0c8b841c07869d316c8ad21315dd280a25d9ad351e7780a72ed0e27e3af"
+      },
+      "exitCode": 0
+    }
+  ]
+}

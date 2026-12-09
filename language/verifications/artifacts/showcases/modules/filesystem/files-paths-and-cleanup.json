@@ -3,7 +3,7 @@
   "kind": "showcase",
   "source": {
     "file": "../../../../../showcases/modules/filesystem/files-paths-and-cleanup.lts",
-    "hash": "sha256:e5e7af85607508ae9ff736f34f81517a62a1eaaf10fba65abe580775c673d2a8"
+    "hash": "sha256:967eb1cd298796d14a677305a77a3a7f1c88c6aed40f7179a2212d4ee703714b"
   },
   "features": [
     "feature.core.filesystem.paths-and-temp-io",

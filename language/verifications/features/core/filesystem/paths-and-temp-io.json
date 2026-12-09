@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "paths-and-temp-io.lts",
-    "hash": "sha256:5423237141319eae465814c716d2036daaaa0567a42b1539e521005631434d78"
+    "hash": "sha256:978a9df009ccfc2a6af911990881779698df08a49f52d0d820488b66451726fd"
   },
   "features": [
     "feature.core.filesystem.paths-and-temp-io"
