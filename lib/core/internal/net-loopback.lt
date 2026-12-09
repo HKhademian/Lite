@@ -1,0 +1,213 @@
+/* Isolated in-memory loopback TCP backing store for `LoopbackNet` (`lib/core/net.lt`). */
+
+LoopbackConn := record {
+    c2s: List<Byte>;
+    c2sPos: Int;
+    s2c: List<Byte>;
+    s2cPos: Int;
+    clientClosed: Bool;
+    serverClosed: Bool;
+};
+
+LoopbackListener := record {
+    port: Int;
+    pendingConns: List<Int>;
+    closed: Bool;
+};
+
+LoopbackNetState := record {
+    nextPort: Int;
+    listeners: List<LoopbackListener>;
+    conns: List<LoopbackConn>;
+};
+
+var mut netStates: List<LoopbackNetState> = [];
+
+/** Allocates a fresh isolated `LoopbackNet` state id. */
+pub createNet := fn(): Int {
+    id := netStates.length;
+    emptyL: List<LoopbackListener> = [];
+    emptyC: List<LoopbackConn> = [];
+    st := LoopbackNetState { nextPort = 40000, listeners = emptyL, conns = emptyC };
+    mut netStates.pushBack(st);
+    id
+};
+
+/** Opens a loopback listener on `port` (`0` picks an ephemeral port), returning `(listenerId, boundPort)`. */
+pub listen := fn(netId: Int, port: Int): (listenerId: Int, boundPort: Int) ! Error {
+    if netId < 0 or netId >= netStates.length {
+        return .err(stream.ioError(.InvalidInput, "invalid loopback net"));
+    }
+    var mut st := netStates[netId];
+    var usePort := port;
+    if usePort <= 0 {
+        usePort = st.nextPort;
+        st.nextPort = st.nextPort + 1;
+    } else {
+        loop st.listeners as l {
+            if not l.closed and l.port == usePort {
+                return .err(stream.ioError(.AddrInUse, "port already in use"));
+            }
+        }
+    }
+    lid := st.listeners.length;
+    emptyP: List<Int> = [];
+    l := LoopbackListener { port = usePort, pendingConns = emptyP, closed = false };
+    mut st.listeners.pushBack(l);
+    mut netStates.setAt(netId, st);
+    (listenerId = lid, boundPort = usePort)
+};
+
+/** Connects a loopback client to `port`, returning `connId` (`side = 0` for client). */
+pub connect := fn(netId: Int, port: Int): Int ! Error {
+    if netId < 0 or netId >= netStates.length {
+        return .err(stream.ioError(.InvalidInput, "invalid loopback net"));
+    }
+    var mut st := netStates[netId];
+    var targetLid := -1;
+    var i := 0;
+    loop i < st.listeners.length {
+        if not st.listeners[i].closed and st.listeners[i].port == port {
+            targetLid = i;
+            break;
+        }
+        i += 1;
+    }
+    if targetLid < 0 {
+        return .err(stream.ioError(.ConnectionRefused, "no listener on port " + port.toText()));
+    }
+    cid := st.conns.length;
+    e1: List<Byte> = [];
+    e2: List<Byte> = [];
+    mut st.conns.pushBack(LoopbackConn {
+        c2s = e1, c2sPos = 0, s2c = e2, s2cPos = 0, clientClosed = false, serverClosed = false,
+    });
+    var mut l := st.listeners[targetLid];
+    mut l.pendingConns.pushBack(cid);
+    mut st.listeners.setAt(targetLid, l);
+    mut netStates.setAt(netId, st);
+    cid
+};
+
+/** Accepts the next queued connection on `listenerId`, returning `-4` (`WouldBlock`) when none queued. */
+pub tryAccept := fn(netId: Int, listenerId: Int): Int {
+    if netId < 0 or netId >= netStates.length { return -6; }
+    var mut st := netStates[netId];
+    if listenerId < 0 or listenerId >= st.listeners.length { return -6; }
+    var mut l := st.listeners[listenerId];
+    if l.closed { return -6; }
+    if l.pendingConns.length == 0 { return -4; }
+    cid := l.pendingConns[0];
+    mut rest: List<Int> = [];
+    var i := 1;
+    loop i < l.pendingConns.length {
+        mut rest.pushBack(l.pendingConns[i]);
+        i += 1;
+    }
+    l.pendingConns = rest;
+    mut st.listeners.setAt(listenerId, l);
+    mut netStates.setAt(netId, st);
+    cid
+};
+
+/** Closes a loopback listener. */
+pub closeListener := fn(netId: Int, listenerId: Int): Unit {
+    if netId < 0 or netId >= netStates.length { return; }
+    var mut st := netStates[netId];
+    if listenerId < 0 or listenerId >= st.listeners.length { return; }
+    var l := st.listeners[listenerId];
+    l.closed = true;
+    mut st.listeners.setAt(listenerId, l);
+    mut netStates.setAt(netId, st);
+};
+
+/** Reads from loopback connection `(netId, connId, side: 0=client, 1=server)`. Returns `-4` if open and empty, `0` on peer EOF. */
+pub readConn := fn(
+    netId: Int,
+    connId: Int,
+    side: Int,
+    dst: mut Slice<Byte>,
+): Int {
+    if netId < 0 or netId >= netStates.length { return -6; }
+    var mut st := netStates[netId];
+    if connId < 0 or connId >= st.conns.length { return -6; }
+    var c := st.conns[connId];
+    if dst.length == 0 { return 0; }
+    if side == 0 {
+        avail := c.s2c.length - c.s2cPos;
+        if avail <= 0 { return if c.serverClosed { 0 } else { -4 }; }
+        n := if avail < dst.length { avail } else { dst.length };
+        var i := 0;
+        loop i < n {
+            dst[i] = c.s2c[c.s2cPos + i];
+            i += 1;
+        }
+        c.s2cPos = c.s2cPos + n;
+        mut st.conns.setAt(connId, c);
+        mut netStates.setAt(netId, st);
+        return n;
+    }
+    avail := c.c2s.length - c.c2sPos;
+    if avail <= 0 { return if c.clientClosed { 0 } else { -4 }; }
+    n := if avail < dst.length { avail } else { dst.length };
+    var i := 0;
+    loop i < n {
+        dst[i] = c.c2s[c.c2sPos + i];
+        i += 1;
+    }
+    c.c2sPos = c.c2sPos + n;
+    mut st.conns.setAt(connId, c);
+    mut netStates.setAt(netId, st);
+    n
+};
+
+/** Writes to loopback connection `(netId, connId, side: 0=client, 1=server)`. */
+pub writeConn := fn(
+    netId: Int,
+    connId: Int,
+    side: Int,
+    data: Slice<Byte>,
+): Int {
+    if netId < 0 or netId >= netStates.length { return -6; }
+    var mut st := netStates[netId];
+    if connId < 0 or connId >= st.conns.length { return -6; }
+    var mut c := st.conns[connId];
+    if side == 0 {
+        if c.serverClosed { return -7; }
+        var i := 0;
+        loop i < data.length {
+            mut c.c2s.pushBack(data[i]);
+            i += 1;
+        }
+    } else {
+        if c.clientClosed { return -7; }
+        var i := 0;
+        loop i < data.length {
+            mut c.s2c.pushBack(data[i]);
+            i += 1;
+        }
+    }
+    mut st.conns.setAt(connId, c);
+    mut netStates.setAt(netId, st);
+    data.length
+};
+
+/** Closes one side (`0=client`, `1=server`) of a loopback connection. */
+pub closeConn := fn(netId: Int, connId: Int, side: Int): Unit {
+    if netId < 0 or netId >= netStates.length { return; }
+    var mut st := netStates[netId];
+    if connId < 0 or connId >= st.conns.length { return; }
+    var c := st.conns[connId];
+    if side == 0 { c.clientClosed = true; } else { c.serverClosed = true; }
+    mut st.conns.setAt(connId, c);
+    mut netStates.setAt(netId, st);
+};
+
+stream := import "core/stream";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Slice } := import "type/slice";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

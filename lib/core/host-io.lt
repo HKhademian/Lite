@@ -252,7 +252,8 @@ pub HostDriver.advanceClock := fn(self: Self, dtMs: Int): Int {
     var i := 0;
     loop i < st.ops.length {
         var op := st.ops[i];
-        if op.alive and not op.done and not op.cancelled and op.kind == .Timer and op.dueMs <= st.nowMs {
+        if op.alive and not op.done and not op.cancelled and op.kind == .Timer and
+            op.dueMs <= st.nowMs {
             op.alive = false;
             op.done = true;
             mut st.ops.setAt(i, op);
@@ -338,7 +339,54 @@ pub HostDriver.submittedCount := fn(self: Self): Int {
 };
 
 /** Low-level non-blocking OS `poll(2)` host readiness / timer wait hook (`fd < 0` sleeps `timeoutMs` ms via `poll(NULL, 0, timeoutMs)`). */
-pub pollWait := fn(fd: Int, events: Int, timeoutMs: Int): Int #extern("lite_host", "host_io_poll_wait");
+pub pollWait := fn(fd: Int, events: Int, timeoutMs: Int): Int {
+    hio.backend.pollWait(fd, events, timeoutMs)
+};
+
+/** Stream-integrated RAII guard for an in-flight host operation (`Closer` automatically triggers `Drop`). */
+pub OpGuard := record {
+    driverId: DriverId;
+    pub reqId: coro.ReqId;
+};
+
+/** Marks this op completed so `close()` / `Drop` becomes a no-op. */
+pub OpGuard.disarm := fn(self: mut Self): Unit {
+    self.driverId = 0;
+    self.reqId = coro.REQ_ID_NONE;
+};
+
+pub impl OpGuard as closer.Closer {
+    close := fn(self: mut Self): Unit ! Error {
+        if self.driverId <= 0 or self.reqId < 0 { return .ok; }
+        did := self.driverId;
+        rid := self.reqId;
+        self.driverId = 0;
+        self.reqId = coro.REQ_ID_NONE;
+        _ := cancelOpByDriverAndReq(did, rid);
+        .ok
+    };
+};
+
+/** Stream-integrated host I/O readiness reactor delegating to `core/internal/host-io/select.backend.pollWait`. */
+pub IoReactor := record {
+    driver: HostDriver;
+};
+
+/** Creates a new `IoReactor` backed by a fresh `HostDriver`. */
+pub IoReactor.create := fn(): Self {
+    Self { driver = HostDriver.create(16) }
+};
+
+/** Polls descriptor `fd` for `events` with `timeoutMs` timeout, returning ready mask or normalized `Error`. */
+pub IoReactor.pollFd := fn(
+    self: Self,
+    fd: Int,
+    events: Int,
+    timeoutMs: Int,
+): Int ! Error {
+    _ := self.driver.driverId;
+    hio.checkCode(hio.backend.pollWait(fd, events, timeoutMs), "pollWait")
+};
 
 /** Blocks on the OS `poll(2)` loop until the earliest active timer is due, then advances the driver clock and fires it. */
 pub HostDriver.waitNextTimer := fn(self: Self): Bool {
@@ -363,8 +411,11 @@ pub HostDriver.waitNextTimer := fn(self: Self): Bool {
     true
 };
 
+closer := import "core/closer";
+hio := import "core/internal/host-io/select";
 deque := import "ds/deque";
 { Bool } := import "type/bool";
+{ Error } := import "type/error";
 { Float } := import "type/float";
 { Int } := import "type/int";
 { List } := import "type/list";

@@ -1,0 +1,252 @@
+/* Core nominal filesystem types (`FileKind`, `FileStat`, `OpenOptions`, `File`) and stream impls,
+ * publicly re-exported by `core/file`. Zero direct Host FFI. */
+
+/** File kind enum returned by `FileSystem.kindOf` and `FileStat.kind`. */
+pub FileKind := enum {
+    Missing;
+    File;
+    Dir;
+    Other;
+};
+
+/** Legacy string kind constant for a missing filesystem entry. */
+pub FILE_KIND_MISSING := "missing";
+
+/** Legacy string kind constant for a regular file. */
+pub FILE_KIND_FILE := "file";
+
+/** Legacy string kind constant for a directory. */
+pub FILE_KIND_DIR := "dir";
+
+/** Legacy string kind constant for another entry kind (symlink, socket, etc.). */
+pub FILE_KIND_OTHER := "other";
+
+/** Filesystem entry metadata returned by `FileSystem.stat`. */
+pub FileStat := record {
+    pub kind: FileKind;
+    pub size: Int;
+    pub mtimeNs: Int;
+};
+
+/** Options controlling how `FileSystem.open` opens or creates a `File`. */
+pub OpenOptions := record {
+    pub read: Bool = false;
+    pub write: Bool = false;
+    pub create: Bool = false;
+    pub truncate: Bool = false;
+    pub append: Bool = false;
+    pub createNew: Bool = false;
+};
+
+/** Open options for reading an existing file. */
+pub OpenOptions.readOnly := fn(): Self {
+    Self { read = true }
+};
+
+/** Open options for creating or truncating a file for writing. */
+pub OpenOptions.writeTruncate := fn(): Self {
+    Self { write = true, create = true, truncate = true }
+};
+
+/** Open options for creating or appending to a file. */
+pub OpenOptions.appendOnly := fn(): Self {
+    Self { write = true, create = true, append = true }
+};
+
+/** Open options for reading and writing a file (creating if absent). */
+pub OpenOptions.readWrite := fn(): Self {
+    Self { read = true, write = true, create = true }
+};
+
+/** Open file handle implementing `Sync*`, `Async*`, `Seeker`, and `Closer` (automatic RAII `Drop`). */
+pub File := record {
+    fd: Int;
+    memStoreId: Int;
+    memPath: String;
+    memPos: Int;
+    canRead: Bool;
+    canWrite: Bool;
+    append: Bool;
+    closed: Bool;
+};
+
+/** Internal constructor for a host-backed `File` handle. */
+pub makeHostFile := fn(fd: Int, canRead: Bool, canWrite: Bool, append: Bool): File {
+    File {
+        fd = fd,
+        memStoreId = -1,
+        memPath = "",
+        memPos = 0,
+        canRead = canRead,
+        canWrite = canWrite,
+        append = append,
+        closed = false,
+    }
+};
+
+/** Internal constructor for a `MemoryFileSystem`-backed `File` handle. */
+pub makeMemFile := fn(
+    storeId: Int,
+    normPath: String,
+    canRead: Bool,
+    canWrite: Bool,
+    append: Bool,
+): File {
+    File {
+        fd = -1,
+        memStoreId = storeId,
+        memPath = normPath,
+        memPos = 0,
+        canRead = canRead,
+        canWrite = canWrite,
+        append = append,
+        closed = false,
+    }
+};
+
+/** Converts a `FileKind` enum value to its legacy lowercase string tag. */
+pub fileKindToString := fn(k: FileKind): String {
+    match k {
+        .Missing { FILE_KIND_MISSING }
+        .File { FILE_KIND_FILE }
+        .Dir { FILE_KIND_DIR }
+        .Other { FILE_KIND_OTHER }
+    }
+};
+
+/** Converts an internal stat kind code (`1=File, 2=Dir, 3/4=Other, else Missing`) to `FileKind`. */
+pub statCodeToFileKind := fn(code: Int): FileKind {
+    if code == hio.STAT_FILE { return .File; }
+    if code == hio.STAT_DIR { return .Dir; }
+    if code == hio.STAT_SYMLINK or code == hio.STAT_OTHER { return .Other; }
+    .Missing
+};
+
+fileReadSyncImpl := fn(self: mut File, dst: mut Slice<Byte>): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
+    if not self.canRead {
+        return .err(stream.ioError(.PermissionDenied, "file not open for reading"));
+    }
+    if self.memStoreId >= 0 {
+        n := memFs.readEntry(self.memStoreId, self.memPath, self.memPos, mut dst)!;
+        self.memPos = self.memPos + n;
+        return n;
+    }
+    hio.fdReadSlice(self.fd, mut dst)
+};
+
+fileWriteSyncImpl := fn(self: mut File, data: Slice<Byte>): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
+    if not self.canWrite {
+        return .err(stream.ioError(.PermissionDenied, "file not open for writing"));
+    }
+    if self.memStoreId >= 0 {
+        res := memFs.writeEntry(self.memStoreId, self.memPath, self.memPos, self.append, data)!;
+        self.memPos = res.newPos;
+        return res.written;
+    }
+    hio.fdWriteSlice(self.fd, data)
+};
+
+fileSeekImpl := fn(self: mut File, pos: stream.SeekFrom): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
+    if self.memStoreId >= 0 {
+        len := memFs.entryLen(self.memStoreId, self.memPath);
+        nextPos := match pos {
+            .Start(off) { off }
+            .Current(off) { self.memPos + off }
+            .End(off) { len + off }
+        };
+        if nextPos < 0 { return .err(stream.ioError(.InvalidInput, "seek before start of file")); }
+        self.memPos = nextPos;
+        return nextPos;
+    }
+    hio.fdSeekOp(self.fd, pos)
+};
+
+pub impl File as stream.SyncReader {
+    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        fileReadSyncImpl(mut self, mut dst)
+    };
+};
+
+pub impl File as stream.SyncWriter {
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        fileWriteSyncImpl(mut self, data)
+    };
+};
+
+pub impl File as stream.SyncFlusher {
+    flushSync := fn(self: mut Self): Unit ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
+        if self.memStoreId >= 0 { return .ok; }
+        hio.fdFlushOp(self.fd)
+    };
+};
+
+pub impl File as stream.AsyncReader {
+    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
+        if not self.canRead {
+            return .err(stream.ioError(.PermissionDenied, "file not open for reading"));
+        }
+        if self.memStoreId >= 0 {
+            n := memFs.readEntry(self.memStoreId, self.memPath, self.memPos, mut dst)!;
+            self.memPos = self.memPos + n;
+            return n;
+        }
+        hio.fdReadSliceAsync(self.fd, mut dst).await
+    };
+};
+
+pub impl File as stream.AsyncWriter {
+    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
+        if not self.canWrite {
+            return .err(stream.ioError(.PermissionDenied, "file not open for writing"));
+        }
+        if self.memStoreId >= 0 {
+            res := memFs.writeEntry(self.memStoreId, self.memPath, self.memPos, self.append, data)!;
+            self.memPos = res.newPos;
+            return res.written;
+        }
+        hio.fdWriteSliceAsync(self.fd, data).await
+    };
+};
+
+pub impl File as stream.AsyncFlusher {
+    flushAsync := async fn(self: mut Self): Unit ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
+        if self.memStoreId >= 0 { return .ok; }
+        hio.fdFlushOp(self.fd)
+    };
+};
+
+pub impl File as stream.Seeker {
+    seek := fn(self: mut Self, pos: stream.SeekFrom): Int ! Error {
+        fileSeekImpl(mut self, pos)
+    };
+};
+
+pub impl File as closer.Closer {
+    close := fn(self: mut Self): Unit ! Error {
+        if self.closed { return .ok; }
+        self.closed = true;
+        if self.memStoreId >= 0 { return .ok; }
+        fd := self.fd;
+        self.fd = -1;
+        hio.fdCloseOp(fd)
+    };
+};
+
+closer := import "core/closer";
+memFs := import "core/internal/file-mem";
+hio := import "core/internal/host-io/select";
+stream := import "core/stream";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

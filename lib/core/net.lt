@@ -1,0 +1,345 @@
+/* Peer Provider 4: Abstract `Net` capability (`TcpStream`, `TcpListener`, `UdpSocket`, `HostNet`, `LoopbackNet`)
+ * implementing sync and true non-blocking Submit/Park async stream contracts. Zero direct Host FFI. */
+
+/** Connected TCP byte stream implementing `SyncReadWriter`, `AsyncReadWriter`, `SyncFlusher`, `AsyncFlusher`, and `Closer`. */
+pub TcpStream := record {
+    fd: Int;
+    lbNetId: Int;
+    lbConnId: Int;
+    lbSide: Int;
+    closed: Bool;
+};
+
+/** Listening TCP socket producing connected `TcpStream` handles (`Closer` auto-closes on `Drop`). */
+pub TcpListener := record {
+    fd: Int;
+    lbNetId: Int;
+    lbListenerId: Int;
+    boundPort: Int;
+    closed: Bool;
+};
+
+/** Bound UDP datagram socket implementing `Sync*`, `Async*`, and `Closer`. */
+pub UdpSocket := record {
+    fd: Int;
+    boundPort: Int;
+    closed: Bool;
+};
+
+/** Abstract networking capability contract (`HostNet`, `LoopbackNet`, or custom mock). */
+pub Net := interface {
+    pub tcpListen: fn(self: mut Self, host: String, port: Int): TcpListener ! Error;
+    pub tcpConnect: fn(self: mut Self, host: String, port: Int): TcpStream ! Error;
+    pub udpBind: fn(self: mut Self, host: String, port: Int): UdpSocket ! Error;
+};
+
+/** Host-backed `Net` provider delegating to `core/internal/host-io/select.backend`. */
+pub HostNet := record {
+    tag: Int;
+};
+
+/** Returns a `HostNet` capability handle. */
+pub hostNet := fn(): HostNet {
+    HostNet { tag = 0 }
+};
+
+/** Isolated in-memory `Net` provider for deterministic loopback tests across all targets. */
+pub LoopbackNet := record {
+    netId: Int;
+};
+
+/** Creates a fresh isolated `LoopbackNet` instance. */
+pub LoopbackNet.create := fn(): Self {
+    Self { netId = lb.createNet() }
+};
+
+/** Returns the local bound port number of `self`. */
+pub TcpListener.localPort := fn(self: Self): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "listener is closed")); }
+    if self.lbNetId >= 0 { return self.boundPort; }
+    hio.checkCode(hio.backend.netLocalPort(self.fd), "localPort")
+};
+
+/** Accepts one incoming TCP connection synchronously. */
+pub TcpListener.acceptSync := fn(self: mut Self): TcpStream ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "listener is closed")); }
+    if self.lbNetId >= 0 {
+        cid := lb.tryAccept(self.lbNetId, self.lbListenerId);
+        checked := hio.checkCode(cid, "accept")!;
+        return TcpStream {
+            fd = -1, lbNetId = self.lbNetId, lbConnId = checked, lbSide = 1, closed = false,
+        };
+    }
+    loop {
+        fd := hio.backend.netTcpAccept(self.fd, 0);
+        if fd == -5 { continue; }
+        checked := hio.checkCode(fd, "accept")!;
+        return TcpStream { fd = checked, lbNetId = -1, lbConnId = -1, lbSide = 0, closed = false };
+    }
+};
+
+/** Accepts one incoming TCP connection asynchronously (non-blocking Submit/Park). */
+pub TcpListener.acceptAsync := async fn(self: mut Self): TcpStream ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "listener is closed")); }
+    if self.lbNetId >= 0 {
+        loop {
+            cid := lb.tryAccept(self.lbNetId, self.lbListenerId);
+            if cid == -4 {
+                yield TaskWait.YieldNow;
+                continue;
+            }
+            checked := hio.checkCode(cid, "accept")!;
+            return TcpStream {
+                fd = -1, lbNetId = self.lbNetId, lbConnId = checked, lbSide = 1, closed = false,
+            };
+        }
+    }
+    _ := hio.backend.fdSetNonblock(self.fd, 1);
+    loop {
+        fd := hio.backend.netTcpAccept(self.fd, 1);
+        if fd == -5 { continue; }
+        if fd == -4 {
+            _ := hio.backend.pollWait(self.fd, hio.POLL_READ, 1);
+            yield TaskWait.YieldNow;
+            continue;
+        }
+        checked := hio.checkCode(fd, "accept")!;
+        return TcpStream { fd = checked, lbNetId = -1, lbConnId = -1, lbSide = 0, closed = false };
+    }
+};
+
+/** Returns the local bound port number of `self`. */
+pub UdpSocket.localPort := fn(self: Self): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "socket is closed")); }
+    if self.boundPort > 0 { return self.boundPort; }
+    hio.checkCode(hio.backend.netLocalPort(self.fd), "localPort")
+};
+
+tcpReadSyncImpl := fn(self: mut TcpStream, dst: mut Slice<Byte>): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
+    if self.lbNetId >= 0 {
+        rc := lb.readConn(self.lbNetId, self.lbConnId, self.lbSide, mut dst);
+        return hio.checkCode(rc, "tcpRead");
+    }
+    hio.fdReadSlice(self.fd, mut dst)
+};
+
+tcpWriteSyncImpl := fn(self: mut TcpStream, data: Slice<Byte>): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
+    if self.lbNetId >= 0 {
+        rc := lb.writeConn(self.lbNetId, self.lbConnId, self.lbSide, data);
+        return hio.checkCode(rc, "tcpWrite");
+    }
+    hio.fdWriteSlice(self.fd, data)
+};
+
+tcpReadAsyncImpl := async fn(self: mut TcpStream, dst: mut Slice<Byte>): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
+    if self.lbNetId >= 0 {
+        loop {
+            rc := lb.readConn(self.lbNetId, self.lbConnId, self.lbSide, mut dst);
+            if rc == -4 {
+                yield TaskWait.YieldNow;
+                continue;
+            }
+            return hio.checkCode(rc, "tcpRead");
+        }
+    }
+    _ := hio.backend.fdSetNonblock(self.fd, 1);
+    hio.fdReadSliceAsync(self.fd, mut dst).await
+};
+
+tcpWriteAsyncImpl := async fn(self: mut TcpStream, data: Slice<Byte>): Int ! Error {
+    if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
+    if self.lbNetId >= 0 {
+        rc := lb.writeConn(self.lbNetId, self.lbConnId, self.lbSide, data);
+        return hio.checkCode(rc, "tcpWrite");
+    }
+    _ := hio.backend.fdSetNonblock(self.fd, 1);
+    hio.fdWriteSliceAsync(self.fd, data).await
+};
+
+pub impl TcpStream as stream.SyncReader {
+    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        tcpReadSyncImpl(mut self, mut dst)
+    };
+};
+
+pub impl TcpStream as stream.SyncWriter {
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        tcpWriteSyncImpl(mut self, data)
+    };
+};
+
+pub impl TcpStream as stream.SyncFlusher {
+    flushSync := fn(self: mut Self): Unit ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
+        .ok
+    };
+};
+
+pub impl TcpStream as stream.SyncReadWriter {
+    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        tcpReadSyncImpl(mut self, mut dst)
+    };
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        tcpWriteSyncImpl(mut self, data)
+    };
+};
+
+pub impl TcpStream as stream.AsyncReader {
+    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        tcpReadAsyncImpl(mut self, mut dst).await
+    };
+};
+
+pub impl TcpStream as stream.AsyncWriter {
+    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        tcpWriteAsyncImpl(mut self, data).await
+    };
+};
+
+pub impl TcpStream as stream.AsyncFlusher {
+    flushAsync := async fn(self: mut Self): Unit ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
+        .ok
+    };
+};
+
+pub impl TcpStream as stream.AsyncReadWriter {
+    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        tcpReadAsyncImpl(mut self, mut dst).await
+    };
+    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        tcpWriteAsyncImpl(mut self, data).await
+    };
+};
+
+pub impl TcpStream as closer.Closer {
+    close := fn(self: mut Self): Unit ! Error {
+        if self.closed { return .ok; }
+        self.closed = true;
+        if self.lbNetId >= 0 {
+            lb.closeConn(self.lbNetId, self.lbConnId, self.lbSide);
+            return .ok;
+        }
+        fd := self.fd;
+        self.fd = -1;
+        hio.fdCloseOp(fd)
+    };
+};
+
+pub impl TcpListener as closer.Closer {
+    close := fn(self: mut Self): Unit ! Error {
+        if self.closed { return .ok; }
+        self.closed = true;
+        if self.lbNetId >= 0 {
+            lb.closeListener(self.lbNetId, self.lbListenerId);
+            return .ok;
+        }
+        fd := self.fd;
+        self.fd = -1;
+        hio.fdCloseOp(fd)
+    };
+};
+
+pub impl UdpSocket as stream.SyncReader {
+    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "udp socket is closed")); }
+        hio.fdReadSlice(self.fd, mut dst)
+    };
+};
+
+pub impl UdpSocket as stream.SyncWriter {
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "udp socket is closed")); }
+        hio.fdWriteSlice(self.fd, data)
+    };
+};
+
+pub impl UdpSocket as stream.AsyncReader {
+    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "udp socket is closed")); }
+        _ := hio.backend.fdSetNonblock(self.fd, 1);
+        hio.fdReadSliceAsync(self.fd, mut dst).await
+    };
+};
+
+pub impl UdpSocket as stream.AsyncWriter {
+    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        if self.closed { return .err(stream.ioError(.InvalidInput, "udp socket is closed")); }
+        _ := hio.backend.fdSetNonblock(self.fd, 1);
+        hio.fdWriteSliceAsync(self.fd, data).await
+    };
+};
+
+pub impl UdpSocket as closer.Closer {
+    close := fn(self: mut Self): Unit ! Error {
+        if self.closed { return .ok; }
+        self.closed = true;
+        fd := self.fd;
+        self.fd = -1;
+        hio.fdCloseOp(fd)
+    };
+};
+
+pub impl HostNet as Net {
+    tcpListen := fn(self: mut Self, host: String, port: Int): TcpListener ! Error {
+        _ := self.tag;
+        hb := host.bytes();
+        fd := hio.checkCode(hio.backend.netTcpListen(hio.slicePtr(hb), hb.length, port, 0), host)!;
+        lp := hio.backend.netLocalPort(fd);
+        TcpListener { fd = fd, lbNetId = -1, lbListenerId = -1, boundPort = lp, closed = false }
+    };
+    tcpConnect := fn(self: mut Self, host: String, port: Int): TcpStream ! Error {
+        _ := self.tag;
+        hb := host.bytes();
+        fd := hio.checkCode(hio.backend.netTcpConnect(hio.slicePtr(hb), hb.length, port, 0), host)!;
+        TcpStream { fd = fd, lbNetId = -1, lbConnId = -1, lbSide = 0, closed = false }
+    };
+    udpBind := fn(self: mut Self, host: String, port: Int): UdpSocket ! Error {
+        _ := self.tag;
+        hb := host.bytes();
+        fd := hio.checkCode(hio.backend.netUdpBind(hio.slicePtr(hb), hb.length, port, 0), host)!;
+        lp := hio.backend.netLocalPort(fd);
+        UdpSocket { fd = fd, boundPort = lp, closed = false }
+    };
+};
+
+pub impl LoopbackNet as Net {
+    tcpListen := fn(self: mut Self, host: String, port: Int): TcpListener ! Error {
+        _ := host;
+        res := lb.listen(self.netId, port)!;
+        TcpListener {
+            fd = -1,
+            lbNetId = self.netId,
+            lbListenerId = res.listenerId,
+            boundPort = res.boundPort,
+            closed = false,
+        }
+    };
+    tcpConnect := fn(self: mut Self, host: String, port: Int): TcpStream ! Error {
+        _ := host;
+        cid := lb.connect(self.netId, port)!;
+        TcpStream { fd = -1, lbNetId = self.netId, lbConnId = cid, lbSide = 0, closed = false }
+    };
+    udpBind := fn(self: mut Self, host: String, port: Int): UdpSocket ! Error {
+        _ := self.netId;
+        _ := host;
+        _ := port;
+        .err(stream.ioError(.Unsupported, "LoopbackNet does not support UDP"))
+    };
+};
+
+closer := import "core/closer";
+hio := import "core/internal/host-io/select";
+lb := import "core/internal/net-loopback";
+stream := import "core/stream";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ TaskWait } := import "type/resumable";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

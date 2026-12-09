@@ -1,204 +1,321 @@
-/* Core synchronous filesystem operations and stream openers. This module adds no host authority by itself. */
+/* Peer Provider 3: Abstract `FileSystem` capability (`HostFileSystem`, `MemoryFileSystem`, `File`)
+ * plus strictly deprecated top-level compatibility shims over ambient `defaultFs`. Zero direct Host FFI. */
 
-/** File kind enum returned by `kindOf`. */
-pub FileKind := enum {
-    Missing;
-    File;
-    Dir;
-    Other;
+pub {
+    FILE_KIND_DIR,
+    FILE_KIND_FILE,
+    FILE_KIND_MISSING,
+    FILE_KIND_OTHER,
+    File,
+    FileKind,
+    FileStat,
+    OpenOptions,
+} := import "core/internal/file-types";
+
+ByteSlice := alias Slice<Byte>;
+
+/** Abstract filesystem capability contract (`HostFileSystem`, `MemoryFileSystem`, or custom sandbox). */
+pub FileSystem := interface {
+    pub open: fn(self: mut Self, path: String, opts: ft.OpenOptions): ft.File ! Error;
+    pub openRead: fn(self: mut Self, path: String): ft.File ! Error;
+    pub openWrite: fn(self: mut Self, path: String): ft.File ! Error;
+    pub openAppend: fn(self: mut Self, path: String): ft.File ! Error;
+    pub stat: fn(self: Self, path: String): ft.FileStat ! Error;
+    pub kindOf: fn(self: Self, path: String): ft.FileKind;
+    pub readBytes: fn(self: mut Self, path: String): List<Byte> ! Error;
+    pub readText: fn(self: mut Self, path: String): String ! Error;
+    pub writeBytes: fn(self: mut Self, path: String, data: ByteSlice): Unit ! Error;
+    pub writeText: fn(self: mut Self, path: String, text: String): Unit ! Error;
+    pub appendText: fn(self: mut Self, path: String, text: String): Unit ! Error;
+    pub listDir: fn(self: Self, path: String): List<String> ! Error;
+    pub makeDir: fn(self: mut Self, path: String): Unit ! Error;
+    pub remove: fn(self: mut Self, path: String): Unit ! Error;
+    pub copy: fn(self: mut Self, fromPath: String, toPath: String): Unit ! Error;
+    pub symlink: fn(self: mut Self, targetPath: String, linkPath: String): Unit ! Error;
+    pub realPath: fn(self: Self, path: String): String ! Error;
+    pub makeTempDir: fn(self: mut Self, prefix: String): String ! Error;
 };
 
-/** File kind returned by `kind` when no filesystem entry exists at `path`. */
-pub FILE_KIND_MISSING := "missing";
-
-/** File kind returned by `kind` for a regular file. */
-pub FILE_KIND_FILE := "file";
-
-/** File kind returned by `kind` for a directory. */
-pub FILE_KIND_DIR := "dir";
-
-/** File kind returned by `kind` for non-regular entries such as symlinks or sockets. */
-pub FILE_KIND_OTHER := "other";
-
-/** Minimum inclusive raw byte value. */
-BYTE_MIN := 0;
-
-/** Maximum inclusive raw byte value. */
-BYTE_MAX := cast<Int>(Byte.MAX);
-
-fsReadTextOk := fn(path: String): Bool #extern("lite_host", "fs_read_text_ok");
-fsWriteTextOk := fn(path: String, text: String): Bool #extern("lite_host", "fs_write_text_ok");
-fsReadBytesLen := fn(path: String): Int #extern("lite_host", "fs_read_bytes_len");
-fsLastBytesCopy := fn(dst: RawPtr<Byte>, maxLen: Int): Int #extern("lite_host", "fs_last_bytes_copy");
-fsWriteBytesPtrOk := fn(path: String, src: RawPtr<Byte>, len: Int): Bool #extern("lite_host", "fs_write_bytes_ptr_ok");
-fsListDirCount := fn(path: String): Int #extern("lite_host", "fs_list_dir_count");
-fsListDirAt := fn(index: Int): String #extern("lite_host", "fs_list_dir_at");
-fsMakeDirOk := fn(path: String): Bool #extern("lite_host", "fs_make_dir_ok");
-fsRemoveOk := fn(path: String): Bool #extern("lite_host", "fs_remove_ok");
-fsCopyOk := fn(fromPath: String, toPath: String): Bool #extern("lite_host", "fs_copy_ok");
-fsSymlinkOk := fn(targetPath: String, linkPath: String): Bool #extern("lite_host", "fs_symlink_ok");
-fsRealPathOk := fn(path: String): Bool #extern("lite_host", "fs_real_path_ok");
-fsMakeTempDirOk := fn(prefix: String): Bool #extern("lite_host", "fs_make_temp_dir_ok");
-fsLastText := fn(): String #extern("lite_host", "fs_last_text");
-fsLastErr := fn(): String #extern("lite_host", "fs_last_err");
-
-/** Returns `"missing"`, `"file"`, `"dir"`, or `"other"` for the resolved filesystem entry at `path`. */
-pub kind := fn(path: String): String #extern("lite_host", "fs_kind");
-
-/** Returns the typed `FileKind` for the resolved filesystem entry at `path`. */
-pub kindOf := fn(path: String): FileKind {
-    k := kind(path);
-    if k == FILE_KIND_FILE { FileKind.File }
-    else if k == FILE_KIND_DIR { FileKind.Dir }
-    else if k == FILE_KIND_OTHER { FileKind.Other }
-    else { FileKind.Missing }
+/** Host-backed `FileSystem` provider delegating to `core/internal/host-io/select.backend`. */
+pub HostFileSystem := record {
+    tag: Int = 0;
 };
 
-hostIoOpenReader := fn(path: String): Int #extern("lite_host", "io_reader_open_file");
-hostIoOpenWriter := fn(path: String): Int #extern("lite_host", "io_writer_open_file");
-hostIoOpenAppender := fn(path: String): Int #extern("lite_host", "io_writer_open_appender");
-
-/** Opens `path` as a synchronous `io.Reader` (recording open errors on the returned handle). */
-pub openReader := fn(path: String): io.Reader {
-    io.Reader.fromHandle(hostIoOpenReader(path))
+/** Returns a `HostFileSystem` capability handle. */
+pub hostFs := fn(): HostFileSystem {
+    HostFileSystem { tag = 0 }
 };
 
-/** Opens `path` for writing as a synchronous `io.Writer`, creating or truncating the file. */
-pub openWriter := fn(path: String): io.Writer {
-    io.Writer.fromHandle(hostIoOpenWriter(path))
+/** Isolated in-memory `FileSystem` provider for deterministic tests and sandboxes. */
+pub MemoryFileSystem := record {
+    storeId: Int;
 };
 
-/** Opens `path` for appending as a synchronous `io.Writer`, creating the file when absent. */
-pub openAppender := fn(path: String): io.Writer {
-    io.Writer.fromHandle(hostIoOpenAppender(path))
+/** Creates a fresh empty `MemoryFileSystem` rooted at `"/"`. */
+pub MemoryFileSystem.create := fn(): Self {
+    Self { storeId = memFs.createStore() }
 };
 
-/** Returns direct entry names in directory `path` in sorted order, faulting when `path` cannot be read as a directory. */
-pub listDir := fn(path: String): List<String> {
-    n := fsListDirCount(path);
-    mut out: List<String> = [];
-    var i := 0;
-    loop i < n {
-        mut out.pushBack(fsListDirAt(i));
-        i += 1;
-    }
-    out
+pub impl HostFileSystem as FileSystem {
+    open := fn(self: mut Self, path: String, opts: ft.OpenOptions): ft.File ! Error {
+        _ := self.tag;
+        fh.hostOpen(path, opts)
+    };
+    openRead := fn(self: mut Self, path: String): ft.File ! Error {
+        _ := self.tag;
+        fh.hostOpen(path, ft.OpenOptions.readOnly())
+    };
+    openWrite := fn(self: mut Self, path: String): ft.File ! Error {
+        _ := self.tag;
+        fh.hostOpen(path, ft.OpenOptions.writeTruncate())
+    };
+    openAppend := fn(self: mut Self, path: String): ft.File ! Error {
+        _ := self.tag;
+        fh.hostOpen(path, ft.OpenOptions.appendOnly())
+    };
+    stat := fn(self: Self, path: String): ft.FileStat ! Error {
+        _ := self.tag;
+        fh.hostStat(path)
+    };
+    kindOf := fn(self: Self, path: String): ft.FileKind {
+        _ := self.tag;
+        fh.hostKindOf(path)
+    };
+    readBytes := fn(self: mut Self, path: String): List<Byte> ! Error {
+        _ := self.tag;
+        fh.hostReadBytes(path)
+    };
+    readText := fn(self: mut Self, path: String): String ! Error {
+        _ := self.tag;
+        fh.hostReadText(path)
+    };
+    writeBytes := fn(self: mut Self, path: String, data: Slice<Byte>): Unit ! Error {
+        _ := self.tag;
+        fh.hostWriteBytes(path, data)
+    };
+    writeText := fn(self: mut Self, path: String, text: String): Unit ! Error {
+        _ := self.tag;
+        fh.hostWriteText(path, text)
+    };
+    appendText := fn(self: mut Self, path: String, text: String): Unit ! Error {
+        _ := self.tag;
+        fh.hostAppendText(path, text)
+    };
+    listDir := fn(self: Self, path: String): List<String> ! Error {
+        _ := self.tag;
+        fh.hostListDir(path)
+    };
+    makeDir := fn(self: mut Self, path: String): Unit ! Error {
+        _ := self.tag;
+        fh.hostMakeDir(path)
+    };
+    remove := fn(self: mut Self, path: String): Unit ! Error {
+        _ := self.tag;
+        fh.hostRemove(path)
+    };
+    copy := fn(self: mut Self, fromPath: String, toPath: String): Unit ! Error {
+        _ := self.tag;
+        fh.hostCopy(fromPath, toPath)
+    };
+    symlink := fn(self: mut Self, targetPath: String, linkPath: String): Unit ! Error {
+        _ := self.tag;
+        fh.hostSymlink(targetPath, linkPath)
+    };
+    realPath := fn(self: Self, path: String): String ! Error {
+        _ := self.tag;
+        fh.hostRealPath(path)
+    };
+    makeTempDir := fn(self: mut Self, prefix: String): String ! Error {
+        _ := self.tag;
+        fh.hostMakeTempDir(prefix)
+    };
 };
 
-/** Ensures directory `path` and any missing parent directories exist. */
-pub makeDir := fn(path: String): (ok: Bool, error: String) {
-    ok := fsMakeDirOk(path);
-    (ok = ok, error = fsLastErr())
-};
-
-/** Removes `path` recursively if present, succeeding when already absent. */
-pub remove := fn(path: String): (ok: Bool, error: String) {
-    ok := fsRemoveOk(path);
-    (ok = ok, error = fsLastErr())
-};
-
-/** Copies a file or directory recursively from `fromPath` to `toPath`, replacing an existing destination. */
-pub copy := fn(fromPath: String, toPath: String): (ok: Bool, error: String) {
-    ok := fsCopyOk(fromPath, toPath);
-    (ok = ok, error = fsLastErr())
-};
-
-/** Creates a symbolic link at `linkPath` pointing to `targetPath`. */
-pub symlink := fn(targetPath: String, linkPath: String): (ok: Bool, error: String) {
-    ok := fsSymlinkOk(targetPath, linkPath);
-    (ok = ok, error = fsLastErr())
-};
-
-/** Resolves symlinks and relative segments in `path` to its canonical real path. */
-pub realPath := fn(path: String): (ok: Bool, path: String, error: String) {
-    ok := fsRealPathOk(path);
-    (ok = ok, path = fsLastText(), error = fsLastErr())
-};
-
-/** Creates a new unique temporary directory whose name starts with `prefix`. */
-pub makeTempDir := fn(prefix: String): (ok: Bool, path: String, error: String) {
-    ok := fsMakeTempDirOk(prefix);
-    (ok = ok, path = fsLastText(), error = fsLastErr())
-};
-
-/** Validates that every integer in `bytes` fits in `0..255`. */
-validateBytes := fn(bytes: List<Int>): (ok: Bool, error: String) {
-    loop bytes as byte {
-        if byte < BYTE_MIN or byte > BYTE_MAX {
-            return (ok = false, error = "byte value outside 0..255: " + byte.toText());
+pub impl MemoryFileSystem as FileSystem {
+    open := fn(self: mut Self, path: String, opts: ft.OpenOptions): ft.File ! Error {
+        np := memFs.openEntry(self.storeId, path, opts.create, opts.truncate, opts.createNew)!;
+        ft.makeMemFile(self.storeId, np, opts.read, opts.write, opts.append)
+    };
+    openRead := fn(self: mut Self, path: String): ft.File ! Error {
+        mut self.open(path, ft.OpenOptions.readOnly())
+    };
+    openWrite := fn(self: mut Self, path: String): ft.File ! Error {
+        mut self.open(path, ft.OpenOptions.writeTruncate())
+    };
+    openAppend := fn(self: mut Self, path: String): ft.File ! Error {
+        mut self.open(path, ft.OpenOptions.appendOnly())
+    };
+    stat := fn(self: Self, path: String): ft.FileStat ! Error {
+        st := memFs.statEntry(self.storeId, path);
+        if st.kind == 0 { return .err(stream.ioError(.NotFound, path + ": not found")); }
+        ft.FileStat { kind = ft.statCodeToFileKind(st.kind), size = st.size, mtimeNs = st.mtimeNs }
+    };
+    kindOf := fn(self: Self, path: String): ft.FileKind {
+        ft.statCodeToFileKind(memFs.statEntry(self.storeId, path).kind)
+    };
+    readBytes := fn(self: mut Self, path: String): List<Byte> ! Error {
+        mut f := mut self.openRead(path)!;
+        out := stream.readAllSync(mut f)!;
+        mut f.close()!;
+        out
+    };
+    readText := fn(self: mut Self, path: String): String ! Error {
+        mut f := mut self.openRead(path)!;
+        out := stream.readAllTextSync(mut f)!;
+        mut f.close()!;
+        out
+    };
+    writeBytes := fn(self: mut Self, path: String, data: Slice<Byte>): Unit ! Error {
+        mut f := mut self.openWrite(path)!;
+        stream.writeAllSync(mut f, data)!;
+        mut f.close()
+    };
+    writeText := fn(self: mut Self, path: String, text: String): Unit ! Error {
+        mut self.writeBytes(path, text.bytes())
+    };
+    appendText := fn(self: mut Self, path: String, text: String): Unit ! Error {
+        mut f := mut self.openAppend(path)!;
+        stream.writeAllSync(mut f, text.bytes())!;
+        mut f.close()
+    };
+    listDir := fn(self: Self, path: String): List<String> ! Error {
+        memFs.listDirEntry(self.storeId, path)
+    };
+    makeDir := fn(self: mut Self, path: String): Unit ! Error {
+        memFs.makeDirEntry(self.storeId, path)
+    };
+    remove := fn(self: mut Self, path: String): Unit ! Error {
+        memFs.removeEntry(self.storeId, path)
+    };
+    copy := fn(self: mut Self, fromPath: String, toPath: String): Unit ! Error {
+        memFs.copyEntry(self.storeId, fromPath, toPath)
+    };
+    symlink := fn(self: mut Self, targetPath: String, linkPath: String): Unit ! Error {
+        _ := self.storeId;
+        _ := targetPath;
+        _ := linkPath;
+        .err(stream.ioError(.Unsupported, "MemoryFileSystem does not support symlinks"))
+    };
+    realPath := fn(self: Self, path: String): String ! Error {
+        np := memFs.normMemPath(path);
+        if memFs.statEntry(self.storeId, np).kind == 0 {
+            return .err(stream.ioError(.NotFound, path + ": not found"));
         }
-    }
-    (ok = true, error = "")
-}
-
-/** Reads raw `0..255` byte values from `path`, faulting when `path` cannot be read. */
-pub readBytes := fn(path: String): List<Int> {
-    n := fsReadBytesLen(path);
-    mut out: List<Int> = [];
-    if n <= 0 { return out; }
-    buf := alloc.allocTyped<Byte>(n);
-    got := fsLastBytesCopy(buf, n);
-    var i := 0;
-    loop i < got {
-        mut out.pushBack(cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)))));
-        i += 1;
-    }
-    alloc.freeTyped<Byte>(buf);
-    out
+        np
+    };
+    makeTempDir := fn(self: mut Self, prefix: String): String ! Error {
+        memFs.makeTempDirEntry(self.storeId, prefix)
+    };
 };
 
-/** Reads strict UTF-8 text from `path`. */
-pub readText := fn(path: String): (ok: Bool, text: String, error: String) {
-    ok := fsReadTextOk(path);
-    (ok = ok, text = fsLastText(), error = fsLastErr())
+/* Strictly deprecated top-level compatibility shims forwarding to ambient `defaultFs`.
+ * Prefer injecting `fs: mut FileSystem` explicitly in all new code and docs. */
+
+/** Deprecated shim: returns `"missing"`, `"file"`, `"dir"`, or `"other"` via ambient `defaultFs`. */
+pub kind := fn(path: String) context(defaultFs: mut FileSystem): String {
+    if false { _ := HostFileSystem {}; }
+    ft.fileKindToString(defaultFs.kindOf(path))
 };
 
-/** Writes raw `0..255` byte values to `path`, creating or truncating the file. */
-pub writeBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) {
-    n := bytes.length;
-    if n == 0 {
-        ok := fsWriteBytesPtrOk(path, mem.ptrNull<Byte>(), 0);
-        return (ok = ok, error = fsLastErr());
-    }
-    buf := alloc.allocTyped<Byte>(n);
-    var i := 0;
-    loop i < n {
-        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(bytes[i]));
-        i += 1;
-    }
-    ok := fsWriteBytesPtrOk(path, buf, n);
-    alloc.freeTyped<Byte>(buf);
-    (ok = ok, error = fsLastErr())
+/** Deprecated shim: returns typed `FileKind` via ambient `defaultFs`. */
+pub kindOf := fn(path: String) context(defaultFs: mut FileSystem): ft.FileKind {
+    defaultFs.kindOf(path)
 };
 
-/** Writes UTF-8 `text` to `path`, creating or truncating the file. */
-pub writeText := fn(path: String, text: String): (ok: Bool, error: String) {
-    ok := fsWriteTextOk(path, text);
-    (ok = ok, error = fsLastErr())
+/** Deprecated shim: queries `FileStat` via ambient `defaultFs`. */
+pub stat := fn(path: String) context(defaultFs: mut FileSystem): ft.FileStat ! Error {
+    defaultFs.stat(path)
 };
 
-/** Appends raw `0..255` byte values to `path`, creating the file when absent. */
-pub appendBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) {
-    checked := validateBytes(bytes);
-    if not checked.ok { return checked; }
-    openAppender(path).writeAndClose(bytes)
-}
-
-/** Appends UTF-8 `text` to `path`, creating the file when absent. */
-pub appendText := fn(path: String, text: String): (ok: Bool, error: String) {
-    var cur := "";
-    if fsReadTextOk(path) { cur = fsLastText(); }
-    ok := fsWriteTextOk(path, cur + text);
-    (ok = ok, error = fsLastErr())
+/** Deprecated shim: opens `path` for reading via ambient `defaultFs`. */
+pub openRead := fn(path: String) context(defaultFs: mut FileSystem): ft.File ! Error {
+    mut defaultFs.openRead(path)
 };
 
-diag := import "core/diag";
-alloc := import "core/internal/alloc";
-mem := import "core/internal/mem";
-io := import "core/io";
-{ RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
-{ Bool } := import "type/bool";
+/** Deprecated shim: opens `path` for creating/truncating writes via ambient `defaultFs`. */
+pub openWrite := fn(path: String) context(defaultFs: mut FileSystem): ft.File ! Error {
+    mut defaultFs.openWrite(path)
+};
+
+/** Deprecated shim: opens `path` for appending via ambient `defaultFs`. */
+pub openAppend := fn(path: String) context(defaultFs: mut FileSystem): ft.File ! Error {
+    mut defaultFs.openAppend(path)
+};
+
+/** Deprecated shim: reads all bytes from `path` via ambient `defaultFs`. */
+pub readBytes := fn(path: String) context(defaultFs: mut FileSystem): List<Byte> ! Error {
+    mut defaultFs.readBytes(path)
+};
+
+/** Deprecated shim: reads strict UTF-8 text from `path` via ambient `defaultFs`. */
+pub readText := fn(path: String) context(defaultFs: mut FileSystem): String ! Error {
+    mut defaultFs.readText(path)
+};
+
+/** Deprecated shim: writes `data` to `path` via ambient `defaultFs`. */
+pub writeBytes := fn(
+    path: String,
+    data: ByteSlice,
+) context(defaultFs: mut FileSystem): Unit ! Error {
+    mut defaultFs.writeBytes(path, data)
+};
+
+/** Deprecated shim: writes UTF-8 `text` to `path` via ambient `defaultFs`. */
+pub writeText := fn(path: String, text: String) context(defaultFs: mut FileSystem): Unit ! Error {
+    mut defaultFs.writeText(path, text)
+};
+
+/** Deprecated shim: appends UTF-8 `text` to `path` via ambient `defaultFs`. */
+pub appendText := fn(path: String, text: String) context(defaultFs: mut FileSystem): Unit ! Error {
+    mut defaultFs.appendText(path, text)
+};
+
+/** Deprecated shim: lists sorted entry names in directory `path` via ambient `defaultFs`. */
+pub listDir := fn(path: String) context(defaultFs: mut FileSystem): List<String> ! Error {
+    defaultFs.listDir(path)
+};
+
+/** Deprecated shim: ensures directory `path` and parents exist via ambient `defaultFs`. */
+pub makeDir := fn(path: String) context(defaultFs: mut FileSystem): Unit ! Error {
+    mut defaultFs.makeDir(path)
+};
+
+/** Deprecated shim: removes `path` recursively if present via ambient `defaultFs`. */
+pub remove := fn(path: String) context(defaultFs: mut FileSystem): Unit ! Error {
+    mut defaultFs.remove(path)
+};
+
+/** Deprecated shim: copies `fromPath` to `toPath` recursively via ambient `defaultFs`. */
+pub copy := fn(fromPath: String, toPath: String) context(defaultFs: mut FileSystem): Unit ! Error {
+    mut defaultFs.copy(fromPath, toPath)
+};
+
+/** Deprecated shim: creates symbolic link `linkPath -> targetPath` via ambient `defaultFs`. */
+pub symlink := fn(
+    targetPath: String,
+    linkPath: String,
+) context(defaultFs: mut FileSystem): Unit ! Error {
+    mut defaultFs.symlink(targetPath, linkPath)
+};
+
+/** Deprecated shim: resolves canonical real path via ambient `defaultFs`. */
+pub realPath := fn(path: String) context(defaultFs: mut FileSystem): String ! Error {
+    defaultFs.realPath(path)
+};
+
+/** Deprecated shim: creates a unique temporary directory via ambient `defaultFs`. */
+pub makeTempDir := fn(prefix: String) context(defaultFs: mut FileSystem): String ! Error {
+    mut defaultFs.makeTempDir(prefix)
+};
+
+fh := import "core/internal/file-host";
+memFs := import "core/internal/file-mem";
+ft := import "core/internal/file-types";
+stream := import "core/stream";
+{ Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
+{ Unit } := import "type/unit";

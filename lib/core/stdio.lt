@@ -1,0 +1,160 @@
+/* Peer Provider 2: Standard console I/O streams (`Stdin`, `Stdout`, `Stderr`)
+ * implementing both sync and true non-blocking async stream contracts with zero direct Host FFI. */
+
+BYTE_LF: Byte := 10;
+BYTE_CR: Byte := 13;
+
+/** Synchronous and asynchronous reader backed by standard input (`fd 0`). */
+pub Stdin := record {
+    fd: Int = 0;
+};
+
+/** Synchronous and asynchronous writer/flusher backed by standard output (`fd 1`). */
+pub Stdout := record {
+    fd: Int = 1;
+};
+
+/** Synchronous and asynchronous writer/flusher backed by standard error (`fd 2`). */
+pub Stderr := record {
+    fd: Int = 2;
+};
+
+/** Returns a `Stdin` handle bound to standard input (`fd 0`). */
+pub stdin := fn(): Stdin {
+    Stdin { fd = 0 }
+};
+
+/** Returns a `Stdout` handle bound to standard output (`fd 1`). */
+pub stdout := fn(): Stdout {
+    Stdout { fd = 1 }
+};
+
+/** Returns a `Stderr` handle bound to standard error (`fd 2`). */
+pub stderr := fn(): Stderr {
+    Stderr { fd = 2 }
+};
+
+decodeLineBytes := fn(line: List<Byte>): String ! Error {
+    var end := line.length;
+    if end > 0 and line[end - 1] == BYTE_CR { end = end - 1; }
+    hio.bytesToStringStrict(line, end)
+};
+
+pub impl Stdin as stream.SyncReader {
+    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        hio.fdReadSlice(self.fd, mut dst)
+    };
+};
+
+pub impl Stdin as stream.SyncBufferedReader {
+    readLineSync := fn(self: mut Self): Option<String> ! Error {
+        mut line: List<Byte> = [];
+        mut one := hio.zeroBuffer(1);
+        var gotAny := false;
+        loop {
+            mut s := Slice<Byte>.fromMutListRange(mut one, 0, 1);
+            n := hio.fdReadSlice(self.fd, mut s)!;
+            if n == 0 {
+                if not gotAny { return Option<String>.None; }
+                return Option<String>.Some(decodeLineBytes(line)!);
+            }
+            gotAny = true;
+            b := one[0];
+            if b == BYTE_LF {
+                return Option<String>.Some(decodeLineBytes(line)!);
+            }
+            mut line.pushBack(b);
+        }
+        Option<String>.None
+    };
+};
+
+pub impl Stdin as stream.AsyncReader {
+    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+        hio.fdReadSliceAsync(self.fd, mut dst).await
+    };
+};
+
+pub impl Stdin as stream.AsyncBufferedReader {
+    readLineAsync := async fn(self: mut Self): Option<String> ! Error {
+        mut line := List<Byte>.withCapacity(64);
+        mut one := hio.zeroBuffer(1);
+        var gotAny := false;
+        loop {
+            mut s := Slice<Byte>.fromMutListRange(mut one, 0, 1);
+            n := hio.fdReadSliceAsync(self.fd, mut s).await!;
+            if n == 0 {
+                if not gotAny { return Option<String>.None; }
+                text := decodeLineBytes(line)!;
+                return Option<String>.Some(text);
+            }
+            gotAny = true;
+            b := one[0];
+            if b == BYTE_LF {
+                text := decodeLineBytes(line)!;
+                return Option<String>.Some(text);
+            }
+            mut line.pushBack(b);
+        }
+        Option<String>.None
+    };
+};
+
+pub impl Stdout as stream.SyncWriter {
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        hio.fdWriteSlice(self.fd, data)
+    };
+};
+
+pub impl Stdout as stream.SyncFlusher {
+    flushSync := fn(self: mut Self): Unit ! Error {
+        hio.fdFlushOp(self.fd)
+    };
+};
+
+pub impl Stdout as stream.AsyncWriter {
+    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        hio.fdWriteSliceAsync(self.fd, data).await
+    };
+};
+
+pub impl Stdout as stream.AsyncFlusher {
+    flushAsync := async fn(self: mut Self): Unit ! Error {
+        hio.fdFlushOp(self.fd)
+    };
+};
+
+pub impl Stderr as stream.SyncWriter {
+    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        hio.fdWriteSlice(self.fd, data)
+    };
+};
+
+pub impl Stderr as stream.SyncFlusher {
+    flushSync := fn(self: mut Self): Unit ! Error {
+        hio.fdFlushOp(self.fd)
+    };
+};
+
+pub impl Stderr as stream.AsyncWriter {
+    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+        hio.fdWriteSliceAsync(self.fd, data).await
+    };
+};
+
+pub impl Stderr as stream.AsyncFlusher {
+    flushAsync := async fn(self: mut Self): Unit ! Error {
+        hio.fdFlushOp(self.fd)
+    };
+};
+
+hio := import "core/internal/host-io/select";
+stream := import "core/stream";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

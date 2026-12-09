@@ -1,0 +1,18 @@
+/* Package-level ambient default I/O lexical contexts (`defaultIn`, `defaultOut`, `defaultErr`, `defaultFs`).
+ * Auto-discovered for all Lite modules and overridable lexically via `context (defaultOut = mut buf) { ... }`. */
+
+/** Ambient default standard input reader (`core/stdio.Stdin` by default). */
+pub context mut defaultIn: stream.SyncReader = stdio.Stdin {};
+
+/** Ambient default standard output writer (`core/stdio.Stdout` by default). */
+pub context mut defaultOut: stream.SyncWriter = stdio.Stdout {};
+
+/** Ambient default standard error writer (`core/stdio.Stderr` by default). */
+pub context mut defaultErr: stream.SyncWriter = stdio.Stderr {};
+
+/** Ambient default filesystem capability (`core/file.HostFileSystem` by default). */
+pub context mut defaultFs: file.FileSystem = file.HostFileSystem {};
+
+file := import "core/file";
+stdio := import "core/stdio";
+stream := import "core/stream";

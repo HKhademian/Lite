@@ -5361,30 +5361,6 @@ ensureProcEnvResTypeId := fn(mod: mut lmir.LmirModule): Int {
     lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$ProcEnvRes", bitSize = 192, byteSize = 24, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, peKey)
 };
 
-ensureFsPathResTypeId := fn(mod: mut lmir.LmirModule): Int {
-    rtKey := "$Tup#ok:1;path:4;error:4;";
-    if mod.typeIdxByKey.has(rtKey) { return mod.typeIdxByKey[rtKey]; }
-    mut flds: List<lmir.LmirField> = [
-        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-        lmir.LmirField { name = "path", typeId = 4, byteOffset = 8, bitOffset = 64 },
-        lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
-    ];
-    fSpan := lmir.pushFields(mut mod, flds);
-    lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsPathRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey)
-};
-
-ensureFsReadTextResTypeId := fn(mod: mut lmir.LmirModule): Int {
-    rtKey := "$Tup#ok:1;text:4;error:4;";
-    if mod.typeIdxByKey.has(rtKey) { return mod.typeIdxByKey[rtKey]; }
-    mut flds: List<lmir.LmirField> = [
-        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-        lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
-        lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
-    ];
-    fSpan := lmir.pushFields(mut mod, flds);
-    lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsReadTextRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey)
-};
-
 pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m: ast.ModuleAst, mp: String, exprId: Int, depth: Int): Int {
     if exprId < 0 or exprId >= m.exprs.length or depth > 6 { return -1; }
     ie := m.exprs[exprId];
@@ -5501,11 +5477,6 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
                     if tgtM.endsWith("core/process.lt") {
                         if cn.text == "envGet" { return ensureProcEnvResTypeId(mut mod); }
                         if cn.text == "cwd" or cn.text == "entryPath" or cn.text == "execPath" or cn.text == "runtimeVersion" { return 4; }
-                    }
-                    if tgtM.endsWith("core/file.lt") {
-                        if cn.text == "makeTempDir" or cn.text == "realPath" { return ensureFsPathResTypeId(mut mod); }
-                        if cn.text == "readText" { return ensureFsReadTextResTypeId(mut mod); }
-                        if cn.text == "kind" { return 4; }
                     }
                     if tgtM.endsWith("core/time.lt") {
                         if cn.text == "monotonicNs" or cn.text == "epochNs" or cn.text == "epochMs" { return 2; }
@@ -6494,6 +6465,11 @@ enqueueReachSym := fn(
     if sess.preloadPath =!= "" and sess.preloadPath =!= mp {
         enqueueReachSymInMod(ctx, idx, mut reachable, mut workMods, mut workDecls, sess.preloadPath, symName);
     }
+    loop sess.contextModPaths as cmp {
+        if cmp =!= mp {
+            enqueueReachSymInMod(ctx, idx, mut reachable, mut workMods, mut workDecls, cmp, symName);
+        }
+    }
 };
 
 pushDeclNodesToReachStacks := fn(
@@ -6694,6 +6670,16 @@ drainReachExprAndStmtStacks := fn(
                 enqueueReachSym(ctx, sess, idx, mut reachable, mut workMods, mut workDecls, mp, e.text);
             } else if e.kind == .Field {
                 walkReachFieldExpr(ctx, sess, idx, m, mp, e, mut reachable, mut workMods, mut workDecls);
+            } else if (e.kind == .FnLit or e.kind == .Lambda) and e.ctxCount > 0 and e.ctxStart >= 0 {
+                var cxi := 0;
+                loop cxi < e.ctxCount and e.ctxStart + cxi < m.params.length {
+                    cxp := m.params[e.ctxStart + cxi];
+                    if cxp.name =!= "" {
+                        enqueueReachSym(ctx, sess, idx, mut reachable, mut workMods, mut workDecls, mp, cxp.name);
+                    }
+                    if cxp.typeId >= 0 and cxp.typeId < m.types.length { mut typeStack.pushBack(cxp.typeId); }
+                    cxi += 1;
+                }
             }
             if e.lhsId >= 0 and e.lhsId < m.exprs.length { mut exprStack.pushBack(e.lhsId); }
             if e.rhsId >= 0 and e.rhsId < m.exprs.length { mut exprStack.pushBack(e.rhsId); }
@@ -6927,7 +6913,7 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
                     if d.kind == .Context {
                         lowerTypes.registerContextGlobalSlot(mut ctx, d.name, gName, cTy, mp);
                     }
-                } else if d.kind == .Context or reachableDecls.has(mp + "#" + dId.toText()) {
+                } else if reachableDecls.has(mp + "#" + dId.toText()) {
                     if cTy == 6 and not d.isUninit and d.initExprId >= 0 {
                         infT := inferTopExprType(mut mod, ctx, m, mp, d.initExprId, 0);
                         if infT >= 1 and infT =!= 6 { cTy = infT; }

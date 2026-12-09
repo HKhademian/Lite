@@ -2235,8 +2235,12 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
         }
         .ExprEval or .DeferCleanup or .DropCall {
             if s.exprId >= 0 {
-                if s.kind == .ExprEval and s.exprId < m.exprs.length and m.exprs[s.exprId].kind == .UnitConst {
-                    /* Pure Unit literal eval statement is a no-op; omit `((void)0);`. */
+                if s.kind == .ExprEval and s.exprId < m.exprs.length and (
+                    m.exprs[s.exprId].kind == .UnitConst or m.exprs[s.exprId].kind == .IntConst or
+                    m.exprs[s.exprId].kind == .BoolConst or m.exprs[s.exprId].kind == .FloatConst or
+                    m.exprs[s.exprId].kind == .StringConst
+                ) {
+                    /* Pure constant literal eval statement is a no-op; omit under -Werror,-Wunused-value. */
                 } else {
                     mut preB: tb.TextBuilder;
                     mut postB: tb.TextBuilder;
@@ -2244,12 +2248,14 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                     exS := em.emitExprWithCtx(fnIdx, s.exprId, true, false, true, mut stCtx);
                     tmpId.next = stCtx.tmpCounter;
                     mut b.append(stCtx.pre.build());
-                    mut b.append(indent);
-                    if cExprIsVoid(m, s.exprId) {
+                    if exS == "0LL" or exS == "((void)0)" {
+                        /* Void/trap intrinsic already emitted its statement into `stCtx.pre`. */
+                    } else if cExprIsVoid(m, s.exprId) {
+                        mut b.append(indent);
                         mut b.append(exS);
                         mut b.append(";\n");
-                    }
-                    else {
+                    } else {
+                        mut b.append(indent);
                         mut b.append("(void)(");
                         mut b.append(exS);
                         mut b.append(");\n");
@@ -4241,7 +4247,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     em.emitTypeDefs(mut b);
 
     mut b.append("#ifdef LITE_MULTI_INSTANCE\nLT_THREAD_LOCAL int32_t lt_panicking LT_UNUSED = 0;\n#else\nstatic int32_t lt_panicking LT_UNUSED = 0;\n#endif\n");
-    if needs.needArgs {
+    if needs.needArgs or needs.needSysIo {
         mut b.append("#ifdef LITE_MULTI_INSTANCE\nLT_THREAD_LOCAL int lt_argc LT_UNUSED = 0;\nLT_THREAD_LOCAL char **lt_argv LT_UNUSED = NULL;\n#else\nstatic int lt_argc LT_UNUSED = 0;\nstatic char **lt_argv LT_UNUSED = NULL;\n#endif\n");
     }
     emitCMemPrimitives(mut b);
@@ -4322,7 +4328,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     }
 
     if not libraryMode and not hasCMain and fnSymByName.has("$main") {
-        if needs.needArgs {
+        if needs.needArgs or needs.needSysIo {
             mut b.append("int main(int argc, char **argv) {\n    lt_argc = argc;\n    lt_argv = argv;\n    lt_entry_main();\n    return lt_panicking ? 1 : 0;\n}\n");
         } else {
             mut b.append("int main(void) {\n    lt_entry_main();\n    return lt_panicking ? 1 : 0;\n}\n");

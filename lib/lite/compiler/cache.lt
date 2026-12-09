@@ -376,8 +376,7 @@ pub canReuseCheckedModule := fn(session: CacheSession, modulePath: ModulePath, s
 
 /** Layer 3 disk persistence: saves `CacheSession` interface & checked-entry index under `cacheDir` (`.lite-cache/index.json`). */
 pub saveCacheToDisk := fn(session: CacheSession, cacheDir: String): (ok: Bool, error: String) {
-    mk := fs.makeDir(cacheDir);
-    if not mk.ok { return (ok = false, error = mk.error); }
+    fs.makeDir(cacheDir) else(e) { return (ok = false, error = e.format()); };
     mut b: tb.TextBuilder;
     mut b.append("{\"version\":1,\"entries\":[");
     var i := 0;
@@ -412,8 +411,7 @@ pub saveCacheToDisk := fn(session: CacheSession, cacheDir: String): (ok: Bool, e
         i += 1;
     }
     mut b.append("]}\n");
-    wr := fs.writeText(path.join(cacheDir, "index.json"), b.build());
-    if not wr.ok { return (ok = false, error = wr.error); }
+    fs.writeText(path.join(cacheDir, "index.json"), b.build()) else(e) { return (ok = false, error = e.format()); };
     (ok = true, error = "")
 };
 
@@ -423,9 +421,7 @@ pub loadCacheFromDisk := fn(session: mut CacheSession, cacheDir: String): (ok: B
     if fs.kind(idxPath) =!= fs.FILE_KIND_FILE {
         return (ok = true, loadedEntries = 0, error = "");
     }
-    rd := fs.readText(idxPath);
-    if not rd.ok { return (ok = false, loadedEntries = 0, error = rd.error); }
-    src := rd.text;
+    src := fs.readText(idxPath) else(e) { return (ok = false, loadedEntries = 0, error = e.format()); };
     entF := json.findField(src, 0, "entries");
     if not entF.found { return (ok = true, loadedEntries = 0, error = ""); }
     offs := json.arrayOffsets(src, entF.valuePos);
@@ -485,11 +481,11 @@ pub loadCacheFromDisk := fn(session: mut CacheSession, cacheDir: String): (ok: B
 /** Layer 3 per-module artifact blob write (`.lmir` / `.wasm` / `.o`) keyed by `artifactKey`. */
 pub saveArtifactBytes := fn(cacheDir: String, artifactKey: ContentHash, ext: String, bytes: List<Int>): (ok: Bool, outPath: String, error: String) {
     artDir := path.join(cacheDir, "artifacts");
-    mk := fs.makeDir(artDir);
-    if not mk.ok { return (ok = false, outPath = "", error = mk.error); }
+    fs.makeDir(artDir) else(e) { return (ok = false, outPath = "", error = e.format()); };
     p := path.join(artDir, artifactKey + "." + ext);
-    wr := fs.writeBytes(p, bytes);
-    if not wr.ok { return (ok = false, outPath = "", error = wr.error); }
+    mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
+    loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
+    fs.writeBytes(p, Slice<Byte>.fromListRange(raw, 0, raw.length)) else(e) { return (ok = false, outPath = "", error = e.format()); };
     (ok = true, outPath = p, error = "")
 };
 
@@ -500,7 +496,13 @@ pub loadArtifactBytes := fn(cacheDir: String, artifactKey: ContentHash, ext: Str
         emptyB: List<Int> = [];
         return (hit = false, bytes = emptyB);
     }
-    (hit = true, bytes = fs.readBytes(p))
+    raw := fs.readBytes(p) else {
+        emptyB: List<Int> = [];
+        return (hit = false, bytes = emptyB);
+    };
+    mut out: List<Int> = List<Int>.withCapacity(raw.length);
+    loop raw as b { mut out.pushBack(cast<Int>(b)); }
+    (hit = true, bytes = out)
 };
 
 crypto := import "core/crypto";
@@ -512,7 +514,9 @@ json := import "data/json";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
 { Unit } := import "type/unit";
 ast := import "./ast";
 lexer := import "./lexer";

@@ -1,395 +1,151 @@
-/* Core host signatures and target-independent synchronous streams. This module adds no host authority by itself. */
+/* Pure-Lite ambient console I/O convenience functions over lexical `context` (`defaultIn`, `defaultOut`, `defaultErr`)
+ * and `core/stream` formatting/parsing helpers. Zero direct Host FFI. */
 
-/** Opaque nominal handle to a synchronous byte/text input source (`"stdin"`, `"buffer"`, `"file"`, or `"error"`). */
-pub Reader := record {
-    handle: Int;
+BYTE_LF: Byte := 10;
+BYTE_CR: Byte := 13;
+ARG_BUF_CAP := 4096;
+
+writePrompt := fn(prompt: String) context(defaultOut: mut SyncWriter): Unit {
+    if false {
+        _ := stdio.Stdin {};
+        _ := stdio.Stdout {};
+        _ := stdio.Stderr {};
+    }
+    if prompt =!= "" {
+        _ := writeTextSync(mut defaultOut, prompt);
+    }
 };
 
-/** Opaque nominal handle to a synchronous byte/text output sink (`"stdout"`, `"stderr"`, `"buffer"`, `"file"`, or `"error"`). */
-pub Writer := record {
-    handle: Int;
-};
-
-/** ASCII line-feed byte (`\n`). */
-BYTE_LF := 10;
-
-/** ASCII carriage-return byte (`\r`). */
-BYTE_CR := 13;
-
-/** Synchronous read chunk size in bytes for whole-stream reads and copies. */
-READ_CHUNK_BYTES := 65536;
-
-/** Number of bytes read per step when scanning a single line. */
-READ_LINE_STEP_BYTES := 1;
-
-/* Private declarative host bindings (`lite_host`) backing `core/io`. */
-hostWriteStr := fn(text: String): Unit #extern("lite_host", "write_str");
-hostWriteLineStr := fn(text: String): Unit #extern("lite_host", "write_line_str");
-hostReadAll := fn(): String #extern("lite_host", "read_all");
-hostReadLine := fn(): String #extern("lite_host", "read_line");
-hostReadInt := fn(): Int #extern("lite_host", "read_int");
-hostReadFloat := fn(): Float #extern("lite_host", "read_float");
-hostReadBool := fn(): Bool #extern("lite_host", "read_bool");
-hostIoArgCount := fn(): Int #extern("lite_host", "io_arg_count");
-hostIoArgAt := fn(index: Int): String #extern("lite_host", "io_arg_at");
-hostIoReaderFromPtr := fn(src: RawPtr<Byte>, len: Int): Int #extern("lite_host", "io_reader_from_ptr");
-hostIoReaderFromText := fn(text: String): Int #extern("lite_host", "io_reader_from_text");
-hostIoReaderOk := fn(handle: Int): Bool #extern("lite_host", "io_reader_ok");
-hostIoReaderAtEof := fn(handle: Int): Bool #extern("lite_host", "io_reader_at_eof");
-hostIoReaderLastErr := fn(): String #extern("lite_host", "io_reader_last_err");
-hostIoReaderReadPtr := fn(handle: Int, dst: RawPtr<Byte>, maxBytes: Int): Int #extern("lite_host", "io_reader_read_ptr");
-hostIoReaderReadAllText := fn(handle: Int): String #extern("lite_host", "io_reader_read_all_text");
-hostIoReaderReadLineOk := fn(handle: Int): Bool #extern("lite_host", "io_reader_read_line_ok");
-hostIoReaderLastLine := fn(): String #extern("lite_host", "io_reader_last_line");
-hostIoReaderClose := fn(handle: Int): Bool #extern("lite_host", "io_reader_close");
-hostIoWriterBuffer := fn(): Int #extern("lite_host", "io_writer_buffer");
-hostIoWriterLen := fn(handle: Int): Int #extern("lite_host", "io_writer_len");
-hostIoWriterCopy := fn(handle: Int, dst: RawPtr<Byte>, maxLen: Int): Int #extern("lite_host", "io_writer_copy");
-hostIoWriterText := fn(handle: Int): String #extern("lite_host", "io_writer_text");
-hostIoWriterClear := fn(handle: Int): Unit #extern("lite_host", "io_writer_clear");
-hostIoWriterWritePtr := fn(handle: Int, src: RawPtr<Byte>, len: Int): Bool #extern("lite_host", "io_writer_write_ptr");
-hostIoWriteStream := fn(handle: Int, text: String): Bool #extern("lite_host", "io_write_stream");
-hostIoFlushStream := fn(handle: Int): Bool #extern("lite_host", "io_flush_stream");
-hostIoWriterClose := fn(handle: Int): Bool #extern("lite_host", "io_writer_close");
-
-/** Writes display values to the host output stream without adding a newline. */
-pub output := fn(...values: Formattable): Unit {
+/** Writes display values separated by spaces to ambient `defaultOut` without adding a newline. */
+pub output := fn(...values: Formattable) context(defaultOut: mut SyncWriter): Unit {
     n := values.length;
     var i := 0;
     loop i < n {
-        if i > 0 { hostWriteStr(" "); }
-        hostWriteStr(values[i].toText());
+        if i > 0 { _ := writeTextSync(mut defaultOut, " "); }
+        _ := writeTextSync(mut defaultOut, values[i].toText());
         i += 1;
     }
 };
 
-/** Writes display values to the host output stream followed by one newline. */
-pub outputLine := fn(...values: Formattable): Unit {
+/** Writes display values separated by spaces to ambient `defaultOut` followed by one newline. */
+pub outputLine := fn(...values: Formattable) context(defaultOut: mut SyncWriter): Unit {
     n := values.length;
-    if n == 0 {
-        hostWriteLineStr("");
-        return;
-    }
     var i := 0;
-    loop i + 1 < n {
-        if i > 0 { hostWriteStr(" "); }
-        hostWriteStr(values[i].toText());
+    loop i < n {
+        if i > 0 { _ := writeTextSync(mut defaultOut, " "); }
+        _ := writeTextSync(mut defaultOut, values[i].toText());
         i += 1;
     }
-    if n > 1 { hostWriteStr(" "); }
-    hostWriteLineStr(values[n - 1].toText());
+    _ := writeTextSync(mut defaultOut, "\n");
 };
 
-/** Writes one message to the host error stream followed by one newline. */
-pub errorLine := fn(text: String): Unit #extern("lite_host", "error_line_str");
+/** Writes one message to ambient `defaultErr` followed by one newline. */
+pub errorLine := fn(text: String) context(defaultErr: mut SyncWriter): Unit {
+    _ := writeTextSync(mut defaultErr, text + "\n");
+};
 
 /** Returns the command-line arguments following the generated program entry. */
 pub inputArgs := fn(): List<String> {
-    n := hostIoArgCount();
+    n := hio.backend.argCount();
     mut out: List<String> = [];
-    var i := 0;
-    loop i < n {
-        mut out.pushBack(hostIoArgAt(i));
-        i += 1;
-    }
-    out
-};
-
-/** Reads all remaining standard input, optionally writing `prompt` first. */
-pub inputAll := fn(prompt: String = ""): String {
-    if prompt =!= "" { hostWriteStr(prompt); }
-    hostReadAll()
-};
-
-/** Reads one input line, optionally writing `prompt` first. */
-pub inputLine := fn(prompt: String = ""): String {
-    if prompt =!= "" { hostWriteStr(prompt); }
-    hostReadLine()
-};
-
-/** Reads one signed Int token, optionally writing `prompt` first. */
-pub inputInt := fn(prompt: String = ""): Int {
-    if prompt =!= "" { hostWriteStr(prompt); }
-    hostReadInt()
-};
-
-/** Reads one finite Float token, optionally writing `prompt` first. */
-pub inputFloat := fn(prompt: String = ""): Float {
-    if prompt =!= "" { hostWriteStr(prompt); }
-    hostReadFloat()
-};
-
-/** Reads one Bool token, optionally writing `prompt` first. */
-pub inputBool := fn(prompt: String = ""): Bool {
-    if prompt =!= "" { hostWriteStr(prompt); }
-    hostReadBool()
-};
-
-/** Terminates the generated program with `status`. */
-pub exit := fn(status: Int): Unit #extern("lite_host", "io_exit");
-
-/** Wraps an internal host stream handle as a `Reader`. */
-pub Reader.fromHandle := fn(handle: Int): Self {
-    Self { =handle }
-};
-
-/** Wraps an internal host stream handle as a `Writer`. */
-pub Writer.fromHandle := fn(handle: Int): Self {
-    Self { =handle }
-};
-
-/** Returns the shared synchronous standard-input `Reader`. */
-pub Reader.stdin := fn(): Self {
-    Self { handle = 0 }
-};
-
-/** Returns the shared synchronous standard-output `Writer`. */
-pub Writer.stdout := fn(): Self {
-    Self { handle = 1 }
-};
-
-/** Returns the shared synchronous standard-error `Writer`. */
-pub Writer.stderr := fn(): Self {
-    Self { handle = 2 }
-};
-
-/** Creates an in-memory `Reader` backed by raw `0..255` byte values. */
-pub Reader.fromBytes := fn(bytes: List<Int>): Self {
-    n := bytes.length;
-    if n == 0 {
-        return Self { handle = hostIoReaderFromPtr(mem.ptrNull<Byte>(), 0) };
-    }
-    buf := alloc.allocTyped<Byte>(n);
-    var i := 0;
-    loop i < n {
-        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(bytes[i]));
-        i += 1;
-    }
-    h := hostIoReaderFromPtr(buf, n);
-    alloc.freeTyped<Byte>(buf);
-    Self { handle = h }
-};
-
-/** Creates an in-memory `Reader` backed by UTF-8 bytes of `text`. */
-pub Reader.fromText := fn(text: String): Self {
-    Self { handle = hostIoReaderFromText(text) }
-};
-
-/** Creates an in-memory `Writer` accumulating written bytes. */
-pub Writer.buffer := fn(): Self {
-    Self { handle = hostIoWriterBuffer() }
-};
-
-/** Returns raw `0..255` byte values currently accumulated in buffer `writer`. */
-pub Writer.bytes := fn(writer: Self): List<Int> {
-    n := hostIoWriterLen(writer.handle);
-    mut out: List<Int> = [];
     if n <= 0 { return out; }
-    buf := alloc.allocTyped<Byte>(n);
-    got := hostIoWriterCopy(writer.handle, buf, n);
-    var i := 0;
-    loop i < got {
-        mut out.pushBack(cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)))));
-        i += 1;
-    }
-    alloc.freeTyped<Byte>(buf);
-    out
-};
-
-/** Decodes accumulated bytes in buffer `writer` as strict UTF-8 text. */
-pub Writer.text := fn(writer: Self): (ok: Bool, text: String, error: String) {
-    (ok = true, text = hostIoWriterText(writer.handle), error = "")
-};
-
-/** Clears accumulated bytes in buffer `writer`. */
-pub Writer.clear := fn(writer: Self): Unit {
-    hostIoWriterClear(writer.handle);
-};
-
-/** True when `reader` is open and has no recorded error. */
-pub Reader.ok := fn(reader: Self): Bool {
-    hostIoReaderOk(reader.handle)
-};
-
-/** True when `reader` has reached end-of-stream. */
-pub Reader.atEof := fn(reader: Self): Bool {
-    hostIoReaderAtEof(reader.handle)
-};
-
-/** Returns the recorded error message on `reader`, or empty text. */
-pub Reader.error := fn(reader: Self): String {
-    if hostIoReaderOk(reader.handle) { "" } else { hostIoReaderLastErr() }
-};
-
-/** Reads up to `maxBytes` bytes synchronously from `reader`, returning `[]` on EOF or error. */
-pub Reader.read := fn(reader: Self, maxBytes: Int): List<Int> {
-    mut out: List<Int> = [];
-    if maxBytes <= 0 { return out; }
-    buf := alloc.allocTyped<Byte>(maxBytes);
-    got := hostIoReaderReadPtr(reader.handle, buf, maxBytes);
-    var i := 0;
-    loop i < got {
-        mut out.pushBack(cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)))));
-        i += 1;
-    }
-    alloc.freeTyped<Byte>(buf);
-    out
-};
-
-/** Decodes accumulated line bytes as strict UTF-8 into a single `readLine` result record. */
-decodeLineBytes := fn(lineBytes: List<Int>): (ok: Bool, line: String, eof: Bool, error: String) {
-    decoded := String.fromUtf8Strict(lineBytes);
-    if not decoded.ok {
-        return (ok = false, line = "", eof = false, error = decoded.error);
-    }
-    (ok = true, line = decoded.text, eof = false, error = "")
-};
-
-/** Reads all remaining bytes synchronously from `reader`. */
-pub Reader.readAll := fn(reader: Self): List<Int> {
-    if not reader.ok() { return []; }
-    mut out: List<Int> = [];
-    loop reader.ok() and not reader.atEof() {
-        chunk := reader.read(READ_CHUNK_BYTES);
-        if not reader.ok() { return []; }
-        if chunk.length == 0 { break; }
-        loop chunk as byte {
-            mut out.pushBack(byte);
-        }
-    }
-    out
-};
-
-/** Reads all remaining bytes synchronously from `reader` and decodes strict UTF-8 text. */
-pub Reader.readAllText := fn(reader: Self): (ok: Bool, text: String, error: String) {
-    if not reader.ok() {
-        return (ok = false, text = "", error = reader.error());
-    }
-    (ok = true, text = hostIoReaderReadAllText(reader.handle), error = "")
-};
-
-/** Reads one line synchronously from `reader`, stripping trailing `\n` or `\r\n`. */
-pub Reader.readLine := fn(reader: Self): (ok: Bool, line: String, eof: Bool, error: String) {
-    if not reader.ok() {
-        return (ok = false, line = "", eof = false, error = reader.error());
-    }
-    wasEof := hostIoReaderAtEof(reader.handle);
-    if wasEof {
-        return (ok = true, line = "", eof = true, error = "");
-    }
-    ok := hostIoReaderReadLineOk(reader.handle);
-    line := hostIoReaderLastLine();
-    eofNow := hostIoReaderAtEof(reader.handle);
-    err := if ok { "" } else { hostIoReaderLastErr() };
-    (ok = ok, line = line, eof = (line == "" and eofNow and ok), error = err)
-};
-
-/** Closes `reader` when backed by an owned resource. */
-pub Reader.close := fn(reader: Self): (ok: Bool, error: String) {
-    ok := hostIoReaderClose(reader.handle);
-    (ok = ok, error = "")
-};
-
-/** True when `writer` is open and has no recorded error. */
-pub Writer.ok := fn(writer: Self): Bool {
-    writer.handle >= 0
-};
-
-/** Returns the recorded error message on `writer`, or empty text. */
-pub Writer.error := fn(writer: Self): String {
-    if writer.handle >= 0 { "" } else { hostIoReaderLastErr() }
-};
-
-/** Writes raw `0..255` byte values synchronously to `writer`. */
-pub Writer.write := fn(writer: Self, bytes: List<Int>): (ok: Bool, written: Int, error: String) {
-    n := bytes.length;
-    if n == 0 {
-        ok := hostIoWriterWritePtr(writer.handle, mem.ptrNull<Byte>(), 0);
-        return (ok = ok, written = 0, error = "");
-    }
-    buf := alloc.allocTyped<Byte>(n);
+    mut buf := hio.zeroBuffer(ARG_BUF_CAP);
     var i := 0;
     loop i < n {
-        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(bytes[i]));
+        len := hio.backend.argAt(i, mut buf.rawMutDataPtr(), ARG_BUF_CAP);
+        if len < 0 {
+            mut out.pushBack("");
+        } else if len <= ARG_BUF_CAP {
+            mut out.pushBack(hio.bytesToStringLossy(buf, len));
+        } else {
+            mut big := hio.zeroBuffer(len);
+            len2 := hio.backend.argAt(i, mut big.rawMutDataPtr(), len);
+            mut out.pushBack(hio.bytesToStringLossy(big, if len2 > 0 { len2 } else { 0 }));
+        }
         i += 1;
     }
-    ok := hostIoWriterWritePtr(writer.handle, buf, n);
-    alloc.freeTyped<Byte>(buf);
-    (ok = ok, written = if ok { n } else { 0 }, error = "")
+    out
 };
 
-/** Writes UTF-8 `text` synchronously to `writer`. */
-pub Writer.writeText := fn(writer: Self, text: String): (ok: Bool, error: String) {
-    ok := hostIoWriteStream(writer.handle, text);
-    (ok = ok, error = "")
+/** Reads all remaining text from ambient `defaultIn`, optionally writing `prompt` to `defaultOut` first. */
+pub inputAll := fn(
+    prompt: String = "",
+) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): String {
+    writePrompt(prompt);
+    bytes := readAllSync(mut defaultIn) else { return ""; };
+    hio.bytesToStringLossy(bytes, bytes.length)
 };
 
-/** Writes UTF-8 `text` followed by `\n` synchronously to `writer`. */
-pub Writer.writeLine := fn(writer: Self, text: String): (ok: Bool, error: String) {
-    writer.writeText(text + "\n")
-};
-
-/** Flushes buffered output on `writer` if supported. */
-pub Writer.flush := fn(writer: Self): (ok: Bool, error: String) {
-    ok := hostIoFlushStream(writer.handle);
-    (ok = ok, error = "")
-};
-
-/** Closes `writer` when backed by an owned resource. */
-pub Writer.close := fn(writer: Self): (ok: Bool, error: String) {
-    ok := hostIoWriterClose(writer.handle);
-    (ok = ok, error = "")
-};
-
-/** Writes `bytes` to `writer` and closes the stream, returning any write or close error. */
-pub Writer.writeAndClose := fn(writer: Self, bytes: List<Int>): (ok: Bool, error: String) {
-    if not writer.ok() {
-        return (ok = false, error = writer.error());
+/** Reads one line from ambient `defaultIn` (stripping trailing `\r\n`), optionally writing `prompt` first. */
+pub inputLine := fn(
+    prompt: String = "",
+) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): String {
+    writePrompt(prompt);
+    mut line: List<Byte> = [];
+    mut one := hio.zeroBuffer(1);
+    loop {
+        mut s := Slice<Byte>.fromMutListRange(mut one, 0, 1);
+        n := mut defaultIn.readSync(mut s) else { break; };
+        if n <= 0 { break; }
+        b := one[0];
+        if b == BYTE_LF { break; }
+        mut line.pushBack(b);
     }
-    wrote := writer.write(bytes);
-    closed := writer.close();
-    if not wrote.ok {
-        return (ok = false, error = wrote.error);
-    }
-    if not closed.ok {
-        return (ok = false, error = closed.error);
-    }
-    (ok = true, error = "")
+    var end := line.length;
+    if end > 0 and line[end - 1] == BYTE_CR { end = end - 1; }
+    hio.bytesToStringLossy(line, end)
 };
 
-/** Streams all remaining bytes synchronously from `reader` into `writer`. */
-pub Reader.copyTo := fn(reader: Self, writer: Writer): (ok: Bool, copied: Int, error: String) {
-    if not reader.ok() {
-        return (ok = false, copied = 0, error = reader.error());
-    }
-    if not writer.ok() {
-        return (ok = false, copied = 0, error = writer.error());
-    }
-    var total := 0;
-    loop reader.ok() and not reader.atEof() {
-        chunk := reader.read(READ_CHUNK_BYTES);
-        err := reader.error();
-        if err =!= "" {
-            return (ok = false, copied = total, error = err);
-        }
-        if chunk.length == 0 { break; }
-        wrote := writer.write(chunk);
-        if not wrote.ok {
-            return (ok = false, copied = total, error = wrote.error);
-        }
-        total += wrote.written;
-    }
-    (ok = true, copied = total, error = "")
+/** Reads one signed `Int` token from ambient `defaultIn`, optionally writing `prompt` first. */
+pub inputInt := fn(
+    prompt: String = "",
+) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): Int {
+    writePrompt(prompt);
+    opt := readParsedSync<Int>(mut defaultIn) else { Option<Int>.None };
+    opt.unwrapOr(0)
 };
 
-alloc := import "core/internal/alloc";
-mem := import "core/internal/mem";
-{ RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
+/** Reads one finite `Float` token from ambient `defaultIn`, optionally writing `prompt` first. */
+pub inputFloat := fn(
+    prompt: String = "",
+) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): Float {
+    writePrompt(prompt);
+    opt := readParsedSync<Float>(mut defaultIn) else { Option<Float>.None };
+    opt.unwrapOr(0.0)
+};
+
+/** Reads one `Bool` token (`"true"` or `"1"`) from ambient `defaultIn`, optionally writing `prompt` first. */
+pub inputBool := fn(
+    prompt: String = "",
+) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): Bool {
+    writePrompt(prompt);
+    optTok := readTokenSync(mut defaultIn) else { return false; };
+    tok := optTok.unwrapOr("");
+    tok == "true" or tok == "1"
+};
+
+/** Terminates the program with exit `status`. */
+pub exit := fn(status: Int): Unit {
+    hio.backend.exit(status);
+};
+
+hio := import "core/internal/host-io/select";
+stdio := import "core/stdio";
+{
+    SyncReader,
+    SyncWriter,
+    readAllSync,
+    readParsedSync,
+    readTokenSync,
+    writeTextSync,
+} := import "core/stream";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
 { Formattable } := import "type/formattable";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Option } := import "type/option";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

@@ -1,4 +1,5 @@
-/* Zero-cost compile-time selection of the target `Module<HostIoBackend>` implementation. */
+/* Zero-cost compile-time selection of the target `Module<HostIoBackend>` implementation
+ * plus shared slice-based descriptor I/O helpers for peer providers (`stdio`, `file`, `net`). */
 
 /** Selected platform host I/O backend module for the active compilation target. */
 pub backend: Module<c.HostIoBackend> = alias comptime if target.OS == "wasi" {
@@ -15,6 +16,88 @@ pub backend: Module<c.HostIoBackend> = alias comptime if target.OS == "wasi" {
     import "./freestanding"
 };
 
+/** Reads up to `dst.length` bytes synchronously from `fd`, retrying `EINTR`. */
+pub fdReadSlice := fn(fd: Int, dst: mut Slice<Byte>): Int ! Error {
+    if dst.length == 0 { return 0; }
+    ptr := c.sliceMutPtr(mut dst);
+    loop {
+        n := backend.fdRead(fd, ptr, dst.length);
+        if n == -5 { continue; }
+        return c.checkCode(n, "read");
+    }
+};
+
+/** Writes up to `data.length` bytes synchronously to `fd`, retrying `EINTR`. */
+pub fdWriteSlice := fn(fd: Int, data: Slice<Byte>): Int ! Error {
+    if data.length == 0 { return 0; }
+    ptr := c.slicePtr(data);
+    loop {
+        n := backend.fdWrite(fd, ptr, data.length);
+        if n == -5 { continue; }
+        return c.checkCode(n, "write");
+    }
+};
+
+/** Reads up to `dst.length` bytes asynchronously from `fd`, yielding on `WouldBlock`. */
+pub fdReadSliceAsync := async fn(fd: Int, dst: mut Slice<Byte>): Int ! Error {
+    if dst.length == 0 { return 0; }
+    ptr := c.sliceMutPtr(mut dst);
+    loop {
+        n := backend.fdRead(fd, ptr, dst.length);
+        if n == -5 { continue; }
+        if n == -4 {
+            _ := backend.pollWait(fd, c.POLL_READ, 1);
+            yield TaskWait.YieldNow;
+            continue;
+        }
+        return c.checkCode(n, "read");
+    }
+};
+
+/** Writes up to `data.length` bytes asynchronously to `fd`, yielding on `WouldBlock`. */
+pub fdWriteSliceAsync := async fn(fd: Int, data: Slice<Byte>): Int ! Error {
+    if data.length == 0 { return 0; }
+    ptr := c.slicePtr(data);
+    loop {
+        n := backend.fdWrite(fd, ptr, data.length);
+        if n == -5 { continue; }
+        if n == -4 {
+            _ := backend.pollWait(fd, c.POLL_WRITE, 1);
+            yield TaskWait.YieldNow;
+            continue;
+        }
+        return c.checkCode(n, "write");
+    }
+};
+
+/** Flushes descriptor `fd` synchronously. */
+pub fdFlushOp := fn(fd: Int): Unit ! Error {
+    c.checkUnit(backend.fdFlush(fd), "flush")
+};
+
+/** Seeks descriptor `fd` using `SeekFrom`. */
+pub fdSeekOp := fn(fd: Int, pos: stream.SeekFrom): Int ! Error {
+    raw := match pos {
+        .Start(off) { backend.fdSeek(fd, off, c.SEEK_START) }
+        .Current(off) { backend.fdSeek(fd, off, c.SEEK_CURRENT) }
+        .End(off) { backend.fdSeek(fd, off, c.SEEK_END) }
+    };
+    c.checkCode(raw, "seek")
+};
+
+/** Closes descriptor `fd` synchronously. */
+pub fdCloseOp := fn(fd: Int): Unit ! Error {
+    if fd < 0 { return .ok; }
+    c.checkUnit(backend.fdClose(fd), "close")
+};
+
+stream := import "core/stream";
 target := import "core/target";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ TaskWait } := import "type/resumable";
+{ Slice } := import "type/slice";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
 c := import "./contract";
 pub import "./contract";

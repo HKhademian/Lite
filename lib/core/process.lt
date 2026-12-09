@@ -5,8 +5,14 @@ procEnvGetVal := fn(): String #extern("lite_host", "proc_env_get_val");
 procReset := fn(): Unit #extern("lite_host", "proc_reset");
 procPushArg := fn(arg: String): Unit #extern("lite_host", "proc_push_arg");
 procPushEnv := fn(entry: String): Unit #extern("lite_host", "proc_push_env");
-procRunExecFlat := fn(command: String, cwd: String, capture: Bool, stdinText: String): Int #extern("lite_host", "proc_run_exec_flat");
-procRunBytesExecFlat := fn(command: String, cwd: String, timeoutMs: Int, stdinPtr: RawPtr<Byte>, stdinLen: Int, stdoutPath: String, stderrPath: String): Int #extern("lite_host", "proc_run_bytes_exec_flat");
+procRunExecFlat := fn(command: String, cwd: String, capture: Bool, stdinText: String): Int #extern(
+    "lite_host",
+    "proc_run_exec_flat"
+);
+procRunBytesExecFlat := fn(command: String, cwd: String, timeoutMs: Int, stdinPtr: RawPtr<Byte>, stdinLen: Int, stdoutPath: String, stderrPath: String): Int #extern(
+    "lite_host",
+    "proc_run_bytes_exec_flat"
+);
 procLastStdout := fn(): String #extern("lite_host", "proc_last_stdout");
 procLastStderr := fn(): String #extern("lite_host", "proc_last_stderr");
 procLastErr := fn(): String #extern("lite_host", "proc_last_err");
@@ -52,24 +58,41 @@ pub run := fn(command: String, args: List<String>, cwd: String, envOverrides: Li
 };
 
 /** Runs `command` with `args`, raw `stdinBytes`, and `timeoutMs` (`<= 0` disables timeout), writing captured stdout/stderr bytes to `stdoutPath` and `stderrPath`. */
-pub runBytes := fn(command: String, args: List<String>, cwd: String, envOverrides: List<String>, timeoutMs: Int,
-    stdinBytes: List<Int>, stdoutPath: String, stderrPath: String): (status: Int, error: String) {
+pub runBytes := fn(
+    command: String,
+    args: List<String>,
+    cwd: String,
+    envOverrides: List<String>,
+    timeoutMs: Int,
+    stdinBytes: Slice<Byte>,
+    stdoutPath: String,
+    stderrPath: String,
+): (status: Int, error: String) {
     procReset();
     loop args as a { procPushArg(a); }
     loop envOverrides as e { procPushEnv(e); }
     n := stdinBytes.length;
     if n == 0 {
-        st := procRunBytesExecFlat(command, cwd, timeoutMs, mem.ptrNull<Byte>(), 0, stdoutPath, stderrPath);
+        st := procRunBytesExecFlat(
+            command,
+            cwd,
+            timeoutMs,
+            mem.ptrNull<Byte>(),
+            0,
+            stdoutPath,
+            stderrPath
+        );
         return (status = st, error = procLastErr());
     }
-    buf := alloc.allocTyped<Byte>(n);
-    var i := 0;
-    loop i < n {
-        mem.ptrStore<Byte>(mem.ptrAdd<Byte>(buf, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)), cast<Byte>(stdinBytes[i]));
-        i += 1;
-    }
-    st := procRunBytesExecFlat(command, cwd, timeoutMs, buf, n, stdoutPath, stderrPath);
-    alloc.freeTyped<Byte>(buf);
+    st := procRunBytesExecFlat(
+        command,
+        cwd,
+        timeoutMs,
+        hio.slicePtr(stdinBytes),
+        n,
+        stdoutPath,
+        stderrPath
+    );
     (status = st, error = procLastErr())
 };
 
@@ -80,59 +103,51 @@ pub runStreams := fn(
     workDir: String,
     envOverrides: List<String>,
     timeoutMs: Int,
-    stdinReader: io.Reader,
-    stdoutWriter: io.Writer,
-    stderrWriter: io.Writer
-): (status: Int, error: String) {
-    if not stdinReader.ok() {
-        return (status = -1, error = stdinReader.error());
+    stdinReader: mut stream.SyncReader,
+    stdoutWriter: mut stream.SyncWriter,
+    stderrWriter: mut stream.SyncWriter,
+): Int ! Error {
+    stdinList := readAllSync(mut stdinReader)!;
+    stdinSlice := Slice<Byte>.fromListRange(stdinList, 0, stdinList.length);
+    tmpDir := file.makeTempDir("lite-proc-streams-")!;
+    outPath := tmpDir + "/stdout.bin";
+    errPath := tmpDir + "/stderr.bin";
+    res := runBytes(command, args, workDir, envOverrides, timeoutMs, stdinSlice, outPath, errPath);
+    if file.kindOf(outPath) == .File {
+        mut outF := file.openRead(outPath)!;
+        _ := copySync(mut stdoutWriter, mut outF) else(e) {
+            _ := mut outF.close();
+            _ := file.remove(tmpDir);
+            return .err(e);
+        };
+        _ := mut outF.close();
     }
-    stdinBytes := stdinReader.readAll();
-    if stdinReader.error() =!= "" {
-        return (status = -1, error = stdinReader.error());
+    if file.kindOf(errPath) == .File {
+        mut errF := file.openRead(errPath)!;
+        _ := copySync(mut stderrWriter, mut errF) else(e) {
+            _ := mut errF.close();
+            _ := file.remove(tmpDir);
+            return .err(e);
+        };
+        _ := mut errF.close();
     }
-    tmp := file.makeTempDir("lite-proc-streams-");
-    if not tmp.ok {
-        return (status = -1, error = tmp.error);
-    }
-    outPath := tmp.path + "/stdout.bin";
-    errPath := tmp.path + "/stderr.bin";
-    res := runBytes(command, args, workDir, envOverrides, timeoutMs, stdinBytes, outPath, errPath);
-    outReader := file.openReader(outPath);
-    if outReader.ok() {
-        outCopy := outReader.copyTo(stdoutWriter);
-        _closeOut := outReader.close();
-        if not outCopy.ok {
-            _rm := file.remove(tmp.path);
-            return (status = -1, error = outCopy.error);
-        }
-    } else {
-        _closeOut := outReader.close();
-    }
-    errReader := file.openReader(errPath);
-    if errReader.ok() {
-        errCopy := errReader.copyTo(stderrWriter);
-        _closeErr := errReader.close();
-        if not errCopy.ok {
-            _rm := file.remove(tmp.path);
-            return (status = -1, error = errCopy.error);
-        }
-    } else {
-        _closeErr := errReader.close();
-    }
-    _rm := file.remove(tmp.path);
-    res
-}
+    _ := file.remove(tmpDir);
+    if res.error =!= "" { return .err(stream.ioError(.Other, res.error)); }
+    res.status
+};
 
 file := import "core/file";
-alloc := import "core/internal/alloc";
+hio := import "core/internal/host-io/select";
 mem := import "core/internal/mem";
-io := import "core/io";
-{ IntegerBits, RawPtr } := import "lite/intrinsic/primitives";
+stream := import "core/stream";
+{ copySync, readAllSync } := import "core/stream";
+{ RawPtr } := import "lite/intrinsic/primitives";
 tgt := import "lite/intrinsic/target";
 { Bool } := import "type/bool";
+{ Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

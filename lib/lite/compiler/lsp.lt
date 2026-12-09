@@ -2818,9 +2818,7 @@ loadDocTextForSession := fn(sess: checker.CheckSession, fsPath: String): String 
     if sess.virtualFiles.has(norm) {
         return sess.virtualFiles[norm];
     }
-    rr := fs.readText(fsPath);
-    if rr.ok { return rr.text; }
-    ""
+    fs.readText(fsPath) else { "" }
 };
 
 /** Serializes `LspSymbol` items into LSP `DocumentSymbol[]` JSON with nested children for records/enums/interfaces. */
@@ -2965,8 +2963,7 @@ pub handleLspMessageWithOpts := fn(
                 tx := if txRes.found {
                     txRes.value
                 } else {
-                    rr := fs.readText(fp);
-                    if rr.ok { rr.text } else { loadDocTextForSession(sess, fp) }
+                    fs.readText(fp) else { loadDocTextForSession(sess, fp) }
                 };
                 diags := diagnosticsForFile(mut sess, fp, tx);
                 if effRoot =!= "" and not sess.hasVirtualOnly {

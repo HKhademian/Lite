@@ -151,6 +151,19 @@ pub bytesToStringStrict := fn(buf: List<Byte>, len: Int): String ! Error {
     dec.text
 };
 
+/** Returns a raw byte pointer to the first element of `data` (or null when empty). */
+pub slicePtr := fn(data: Slice<Byte>): BytePtr #inline(.Always) {
+    if data.length == 0 { return mem.ptrNull<Byte>(); }
+    var mut s := data;
+    mem.addrOf<Byte>(mut s[0])
+};
+
+/** Returns a mutable raw byte pointer to the first element of `dst` (or null when empty). */
+pub sliceMutPtr := fn(dst: mut Slice<Byte>): BytePtr #inline(.Always) {
+    if dst.length == 0 { return mem.ptrNull<Byte>(); }
+    mem.addrOf<Byte>(mut dst[0])
+};
+
 /** Allocates a zero-filled `List<Byte>` of `size` bytes for host output buffers. */
 pub zeroBuffer := fn(size: Int): List<Byte> {
     mut buf: List<Byte> = List<Byte>.withCapacity(size);
@@ -162,11 +175,13 @@ pub zeroBuffer := fn(size: Int): List<Byte> {
     buf
 };
 
+mem := import "core/internal/mem";
 stream := import "core/stream";
 { RawPtr } := import "lite/intrinsic/primitives";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

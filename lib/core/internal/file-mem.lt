@@ -1,0 +1,309 @@
+/* Internal isolated backing store for `MemoryFileSystem` (`lib/core/file.lt`). */
+
+MemNode := record {
+    isDir: Bool;
+    data: List<Byte>;
+    mtimeNs: Int;
+};
+
+MemStore := record {
+    nodes: Map<String, MemNode>;
+    tempSeq: Int;
+};
+
+var mut stores: List<MemStore> = [];
+
+/** Normalizes a virtual path for `MemoryFileSystem` lookup (`/`-separated, leading `/`). */
+pub normMemPath := fn(raw: String): String {
+    if raw == "" or raw == "/" or raw == "." { return "/"; }
+    parts := raw.replace("\\", "/").split("/");
+    mut out: List<String> = [];
+    loop parts as seg {
+        if seg == "" or seg == "." { continue; }
+        if seg == ".." {
+            if out.length > 0 { _ := mut out.popBack(); }
+        } else {
+            mut out.pushBack(seg);
+        }
+    }
+    if out.length == 0 { return "/"; }
+    "/" + out.join("/")
+};
+
+parentMemPath := fn(p: String): String {
+    if p == "/" { return "/"; }
+    var last := -1;
+    var cur := 0;
+    loop cur < p.length {
+        idx := p.indexOf("/", cur);
+        if idx < 0 { break; }
+        last = idx;
+        cur = idx + 1;
+    }
+    if last <= 0 { return "/"; }
+    p.slice(0, last)
+};
+
+/** Allocates a fresh isolated `MemoryFileSystem` store id with root `/` directory. */
+pub createStore := fn(): Int {
+    mut nodes: Map<String, MemNode> = [];
+    emptyBytes: List<Byte> = [];
+    mut nodes.set("/", MemNode { isDir = true, data = emptyBytes, mtimeNs = 0 });
+    id := stores.length;
+    mut stores.pushBack(MemStore { nodes = nodes, tempSeq = 0 });
+    id
+};
+
+/** Queries entry kind (`0=Missing, 1=File, 2=Dir`) and size in store `id`. */
+pub statEntry := fn(id: Int, path: String): (kind: Int, size: Int, mtimeNs: Int) {
+    if id < 0 or id >= stores.length { return (kind = 0, size = 0, mtimeNs = 0); }
+    np := normMemPath(path);
+    st := stores[id];
+    if not st.nodes.has(np) { return (kind = 0, size = 0, mtimeNs = 0); }
+    nd := st.nodes[np];
+    if nd.isDir { return (kind = 2, size = 0, mtimeNs = nd.mtimeNs); }
+    (kind = 1, size = nd.data.length, mtimeNs = nd.mtimeNs)
+};
+
+/** Ensures directory `path` and all missing parent directories exist in store `id`. */
+pub makeDirEntry := fn(id: Int, path: String): Unit ! Error {
+    if id < 0 or id >= stores.length {
+        return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
+    }
+    np := normMemPath(path);
+    var mut st := stores[id];
+    parts := np.split("/");
+    var cur := "";
+    emptyBytes: List<Byte> = [];
+    loop parts as seg {
+        if seg == "" { continue; }
+        cur = cur + "/" + seg;
+        if st.nodes.has(cur) {
+            if not st.nodes[cur].isDir {
+                return .err(stream.ioError(.NotADirectory, cur + ": not a directory"));
+            }
+        } else {
+            mut st.nodes.set(cur, MemNode { isDir = true, data = emptyBytes, mtimeNs = 0 });
+        }
+    }
+    mut stores.setAt(id, st);
+    .ok
+};
+
+/** Validates and prepares a file entry for open in store `id`. */
+pub openEntry := fn(
+    id: Int,
+    path: String,
+    create: Bool,
+    truncate: Bool,
+    createNew: Bool,
+): String ! Error {
+    if id < 0 or id >= stores.length {
+        return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
+    }
+    np := normMemPath(path);
+    var mut st := stores[id];
+    exists := st.nodes.has(np);
+    if exists {
+        if st.nodes[np].isDir {
+            return .err(stream.ioError(.IsADirectory, np + ": is a directory"));
+        }
+        if createNew { return .err(stream.ioError(.AlreadyExists, np + ": already exists")); }
+        if truncate {
+            emptyBytes: List<Byte> = [];
+            mut st.nodes.set(np, MemNode { isDir = false, data = emptyBytes, mtimeNs = 0 });
+            mut stores.setAt(id, st);
+        }
+        return np;
+    }
+    if not create { return .err(stream.ioError(.NotFound, np + ": not found")); }
+    par := parentMemPath(np);
+    if not st.nodes.has(par) or not st.nodes[par].isDir {
+        return .err(stream.ioError(.NotFound, par + ": parent directory missing"));
+    }
+    emptyBytes: List<Byte> = [];
+    mut st.nodes.set(np, MemNode { isDir = false, data = emptyBytes, mtimeNs = 0 });
+    mut stores.setAt(id, st);
+    np
+};
+
+/** Reads up to `dst.length` bytes from store `id` file `np` starting at `pos`. */
+pub readEntry := fn(
+    id: Int,
+    np: String,
+    pos: Int,
+    dst: mut Slice<Byte>,
+): Int ! Error {
+    if id < 0 or id >= stores.length {
+        return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
+    }
+    st := stores[id];
+    if not st.nodes.has(np) { return .err(stream.ioError(.NotFound, np + ": not found")); }
+    data := st.nodes[np].data;
+    if pos >= data.length or dst.length == 0 { return 0; }
+    avail := data.length - pos;
+    n := if avail < dst.length { avail } else { dst.length };
+    var i := 0;
+    loop i < n {
+        dst[i] = data[pos + i];
+        i += 1;
+    }
+    n
+};
+
+/** Writes `data` into store `id` file `np` at `pos` (or end when `append` is true), returning `(written, newPos)`. */
+pub writeEntry := fn(
+    id: Int,
+    np: String,
+    pos: Int,
+    append: Bool,
+    data: Slice<Byte>,
+): (written: Int, newPos: Int) ! Error {
+    if id < 0 or id >= stores.length {
+        return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
+    }
+    var mut st := stores[id];
+    if not st.nodes.has(np) { return .err(stream.ioError(.NotFound, np + ": not found")); }
+    var mut buf := st.nodes[np].data;
+    startPos := if append { buf.length } else { pos };
+    loop buf.length < startPos {
+        mut buf.pushBack(0);
+    }
+    var i := 0;
+    loop i < data.length {
+        idx := startPos + i;
+        if idx < buf.length {
+            mut buf.setAt(idx, data[i]);
+        } else {
+            mut buf.pushBack(data[i]);
+        }
+        i += 1;
+    }
+    mut st.nodes.set(np, MemNode { isDir = false, data = buf, mtimeNs = 0 });
+    mut stores.setAt(id, st);
+    (written = data.length, newPos = startPos + data.length)
+};
+
+/** Returns current byte length of file `np` in store `id`. */
+pub entryLen := fn(id: Int, np: String): Int {
+    if id < 0 or id >= stores.length { return 0; }
+    st := stores[id];
+    if not st.nodes.has(np) { return 0; }
+    st.nodes[np].data.length
+};
+
+/** Lists direct child entry names in directory `path` of store `id` in sorted order. */
+pub listDirEntry := fn(id: Int, path: String): List<String> ! Error {
+    if id < 0 or id >= stores.length {
+        return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
+    }
+    np := normMemPath(path);
+    st := stores[id];
+    if not st.nodes.has(np) { return .err(stream.ioError(.NotFound, np + ": not found")); }
+    if not st.nodes[np].isDir {
+        return .err(stream.ioError(.NotADirectory, np + ": not a directory"));
+    }
+    prefix := if np == "/" { "/" } else { np + "/" };
+    mut out: List<String> = [];
+    loop st.nodes.keys() as k {
+        if k =!= np and k.startsWith(prefix) {
+            rest := k.slice(prefix.length, k.length);
+            if not rest.contains("/") {
+                mut out.pushBack(rest);
+            }
+        }
+    }
+    sortStrings(mut out);
+    out
+};
+
+/** Removes `path` and any nested children from store `id`. */
+pub removeEntry := fn(id: Int, path: String): Unit ! Error {
+    if id < 0 or id >= stores.length {
+        return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
+    }
+    np := normMemPath(path);
+    if np == "/" { return .err(stream.ioError(.PermissionDenied, "cannot remove root")); }
+    var mut st := stores[id];
+    prefix := np + "/";
+    mut toRemove: List<String> = [];
+    loop st.nodes.keys() as k {
+        if k == np or k.startsWith(prefix) {
+            mut toRemove.pushBack(k);
+        }
+    }
+    loop toRemove as rk {
+        _ := mut st.nodes.remove(rk);
+    }
+    mut stores.setAt(id, st);
+    .ok
+};
+
+/** Copies file or directory `fromPath` to `toPath` inside store `id`. */
+pub copyEntry := fn(id: Int, fromPath: String, toPath: String): Unit ! Error {
+    if id < 0 or id >= stores.length {
+        return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
+    }
+    src := normMemPath(fromPath);
+    dst := normMemPath(toPath);
+    st := stores[id];
+    if not st.nodes.has(src) { return .err(stream.ioError(.NotFound, src + ": not found")); }
+    srcNode := st.nodes[src];
+    if not srcNode.isDir {
+        par := parentMemPath(dst);
+        makeDirEntry(id, par)!;
+        var mut st2 := stores[id];
+        mut st2.nodes.set(dst, MemNode { isDir = false, data = srcNode.data, mtimeNs = 0 });
+        mut stores.setAt(id, st2);
+        return .ok;
+    }
+    makeDirEntry(id, dst)!;
+    entries := listDirEntry(id, src)!;
+    loop entries as name {
+        subSrc := if src == "/" { "/" + name } else { src + "/" + name };
+        subDst := if dst == "/" { "/" + name } else { dst + "/" + name };
+        copyEntry(id, subSrc, subDst)!;
+    }
+    .ok
+};
+
+/** Creates a unique temporary directory under `/tmp` inside store `id`. */
+pub makeTempDirEntry := fn(id: Int, prefix: String): String ! Error {
+    if id < 0 or id >= stores.length {
+        return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
+    }
+    var mut st := stores[id];
+    seq := st.tempSeq;
+    st.tempSeq = seq + 1;
+    mut stores.setAt(id, st);
+    pfx := if prefix == "" { "tmp-" } else { prefix };
+    dirPath := "/tmp/" + pfx + seq.toText();
+    makeDirEntry(id, dirPath)!;
+    dirPath
+};
+
+/** Sorts a `List<String>` in ascending lexicographical order in place. */
+pub sortStrings := fn(xs: mut List<String>): Unit {
+    var i := 1;
+    loop i < xs.length {
+        key := xs[i];
+        var j := i - 1;
+        loop j >= 0 and xs[j] > key {
+            mut xs.setAt(j + 1, xs[j]);
+            j = j - 1;
+        }
+        mut xs.setAt(j + 1, key);
+        i += 1;
+    }
+};
+
+stream := import "core/stream";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Slice } := import "type/slice";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

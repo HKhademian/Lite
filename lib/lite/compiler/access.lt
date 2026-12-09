@@ -267,9 +267,10 @@ readManifestText := fn(vfs: Map<String, String>, fullPath: String): (ok: Bool, t
     if vfs.has(fullPath) { return (ok = true, text = vfs[fullPath]); }
     rel := normalizeRelPath(norm);
     if rel =!= "" and vfs.has(rel) { return (ok = true, text = vfs[rel]); }
-    rd := fs.readText(fullPath);
-    if rd.ok { return (ok = true, text = rd.text); }
-    (ok = false, text = "")
+    match fs.readText(fullPath) {
+        .ok(text) { (ok = true, text = text) }
+        .err(_) { (ok = false, text = "") }
+    }
 };
 
 /** Statically loads a `PackageAccessPolicy` from `<rootDir>/lite.lt` without invoking LiteVM. */

@@ -1,0 +1,158 @@
+/* Stages 18.3-18.4 verification: ambient IO context overrides (`defaultIn`/`defaultOut`/`defaultErr`/`defaultFs`),
+ * `FileSystem` (`HostFileSystem` + `MemoryFileSystem` + `File` RAII `Closer -> Drop`), `Net` (`HostNet` + `LoopbackNet`),
+ * `IoReactor` + `OpGuard`, and `crypto.sha256Reader` / `sha256File` over abstract streams. */
+
+/* 1. Ambient default IO context capture (zero global state mutation) */
+captureStdio := fn(): String ! Error {
+    mut outBuf := ByteWriter.create();
+    mut errBuf := ByteWriter.create();
+    mut inReader := ByteReader.fromText("hello world\n42 true\n");
+    var gotLine := "";
+    var gotInt := 0;
+    var gotBool := false;
+    context (defaultOut = mut outBuf, defaultErr = mut errBuf, defaultIn = mut inReader) {
+        io.output("A", 1);
+        io.outputLine(" B", 2);
+        io.errorLine("err-msg");
+        gotLine = io.inputLine();
+        gotInt = io.inputInt();
+        gotBool = io.inputBool();
+    }
+    outStr := outBuf.toText()!;
+    errStr := errBuf.toText()!;
+    outStr + "|" + errStr + "|" + gotLine + "|" + gotInt.toText() + "|" + gotBool.toText()
+};
+
+capRes := captureStdio() else(e) { "ERR:" + e.format() };
+test.checkText("ambient stdio context", "A 1 B 2\n|err-msg\n|hello world|42|true", capRes);
+
+/* 2. MemoryFileSystem + ambient defaultFs override + Seeker + Closer -> Drop */
+runMemFs := fn(): String ! Error {
+    mut mfs := file.MemoryFileSystem.create();
+    mut mfs.makeDir("/sub/nested")!;
+    mut f := mut mfs.openWrite("/sub/nested/hello.txt")!;
+    stream.writeTextSync(mut f, "hello-mem")!;
+    mut f.close()!;
+
+    mut f2 := mut mfs.openRead("/sub/nested/hello.txt")!;
+    pos: SeekFrom = .Start(6);
+    _ := mut f2.seek(pos)!;
+    tail := stream.readAllTextSync(mut f2)!;
+    mut f2.close()!;
+
+    mut mfs.appendText("/sub/nested/hello.txt", "!")!;
+    full := mut mfs.readText("/sub/nested/hello.txt")!;
+    st := mfs.stat("/sub/nested/hello.txt")!;
+    mut mfs.copy("/sub/nested/hello.txt", "/sub/copied.txt")!;
+    entries := mfs.listDir("/sub")!;
+
+    var shimText := "";
+    context (defaultFs = mut mfs) {
+        file.writeText("/via-shim.txt", "shim-ok")!;
+        shimText = file.readText("/via-shim.txt")!;
+    }
+    mut mfs.remove("/sub")!;
+    afterRm := mfs.kindOf("/sub") == .Missing;
+    partA := tail + "|" + full + "|" + st.size.toText();
+    partA + "|" + entries.join(",") + "|" + shimText + "|" + afterRm.toText()
+};
+
+memFsRes := runMemFs() else(e) { "ERR:" + e.format() };
+test.checkText(
+    "MemoryFileSystem + defaultFs",
+    "mem|hello-mem!|10|copied.txt,nested|shim-ok|true",
+    memFsRes
+);
+
+/* 3. HostFileSystem sync + async + crypto.sha256Reader/sha256File */
+runHostFs := fn(): String ! Error {
+    mut hfs := file.hostFs();
+    td := mut hfs.makeTempDir("lite-18-3-") else(e) {
+        if stream.ioErrorKindOf(e) == .Unsupported { return "unsupported"; }
+        return .err(e);
+    };
+    p := td + "/sample.txt";
+    mut hfs.writeText(p, "abc")!;
+    got := mut hfs.readText(p)!;
+    h1 := crypto.sha256File(p)!;
+    mut br := ByteReader.fromText("abc");
+    h2 := crypto.sha256Reader(mut br)!;
+    asyncRead := async fn(fsArg: mut file.HostFileSystem, fp: String): String ! Error {
+        mut af := mut fsArg.openRead(fp)!;
+        res := stream.readAllTextAsync(mut af).await!;
+        mut af.close()!;
+        res
+    };
+    gotAsync := sync asyncRead(mut hfs, p)!;
+    mut hfs.remove(td)!;
+    sameHash := h1 == h2 and
+        h1 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    got + "|" + gotAsync + "|" + sameHash.toText()
+};
+
+hostFsRes := runHostFs() else(e) { "ERR:" + e.format() };
+test.check(
+    "HostFileSystem + sha256Reader: " + hostFsRes,
+    hostFsRes == "abc|abc|true" or hostFsRes == "unsupported",
+);
+
+/* 4. LoopbackNet (sync + async) & HostNet loopback TCP */
+runLoopbackNet := fn(): String ! Error {
+    mut lnet := net.LoopbackNet.create();
+    mut lst := mut lnet.tcpListen("127.0.0.1", 0)!;
+    port := lst.localPort()!;
+    mut cli := mut lnet.tcpConnect("127.0.0.1", port)!;
+    mut srv := mut lst.acceptSync()!;
+    stream.writeTextSync(mut cli, "ping")!;
+    mut cli.close()!;
+    gotSrv := stream.readAllTextSync(mut srv)!;
+    mut srv.close()!;
+    mut lst.close()!;
+    gotSrv
+};
+
+lbRes := runLoopbackNet() else(e) { "ERR:" + e.format() };
+test.checkText("LoopbackNet sync roundtrip", "ping", lbRes);
+
+runHostNet := fn(): String ! Error {
+    mut hnet := net.hostNet();
+    mut lst := mut hnet.tcpListen("127.0.0.1", 0) else(e) {
+        if stream.ioErrorKindOf(e) == .Unsupported { return "unsupported"; }
+        return .err(e);
+    };
+    port := lst.localPort()!;
+    mut cli := mut hnet.tcpConnect("127.0.0.1", port)!;
+    mut srv := mut lst.acceptSync()!;
+    stream.writeTextSync(mut cli, "tcp-ok")!;
+    mut cli.close()!;
+    got := stream.readAllTextSync(mut srv)!;
+    mut srv.close()!;
+    mut lst.close()!;
+    got
+};
+
+if target.OS =!= "wasm" and target.OS =!= "wasi" and not target.FREESTANDING {
+    hnRes := runHostNet() else(e) { "ERR:" + e.format() };
+    test.check("HostNet TCP roundtrip: " + hnRes, hnRes == "tcp-ok" or hnRes == "unsupported");
+}
+
+/* 5. IoReactor + OpGuard as Closer */
+mut reactor := hostIo.IoReactor.create();
+pollRc := reactor.pollFd(-1, 0, 1) else { -1 };
+test.check("IoReactor.pollFd sleep", pollRc >= 0);
+
+io.outputLine("stage18-3-4-providers: ok");
+
+crypto := import "core/crypto";
+file := import "core/file";
+hostIo := import "core/host-io";
+io := import "core/io";
+net := import "core/net";
+{ ByteReader } := import "core/reader";
+stream := import "core/stream";
+{ SeekFrom } := import "core/stream";
+target := import "core/target";
+test := import "core/test";
+{ ByteWriter } := import "core/writer";
+{ Error } := import "type/error";
+{ String } := import "type/string";

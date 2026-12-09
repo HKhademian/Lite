@@ -429,45 +429,41 @@ makeErrPkg := fn(msg: String): PkgBuildResult {
     PkgBuildResult { ok = false, error = msg, lmirPath = "", ltiPath = "", hPath = "", witPath = "", binPath = "" }
 };
 
+writeIntBytesPkg := fn(p: String, bytes: List<Int>): Unit ! Error {
+    mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
+    loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
+    fs.writeBytes(p, Slice<Byte>.fromListRange(raw, 0, raw.length))
+};
+
 /** Mode 1 distribution: writes `.lmir` + `.lti` + `.h` + `.wit` into `outDir`. */
 pub buildLmirPackage := fn(m: lmir.LmirModule, outDir: String, pkgName: String): PkgBuildResult {
     if not m.ok { return makeErrPkg(m.error); }
-    mk := fs.makeDir(outDir);
-    if not mk.ok { return makeErrPkg(mk.error); }
+    fs.makeDir(outDir) else(e) { return makeErrPkg(e.format()); };
     lmirP := path.join(outDir, pkgName + ".lmir");
     ltiP := path.join(outDir, pkgName + ".lti");
     hP := path.join(outDir, pkgName + ".h");
     witP := path.join(outDir, pkgName + ".wit");
-    r1 := fs.writeBytes(lmirP, lmir.encodeLmirBinary(m));
-    if not r1.ok { return makeErrPkg(r1.error); }
-    r2 := fs.writeText(ltiP, emitLtiHeader(m));
-    if not r2.ok { return makeErrPkg(r2.error); }
-    r3 := fs.writeText(hP, emitC.emitCHeader(m));
-    if not r3.ok { return makeErrPkg(r3.error); }
-    r4 := fs.writeText(witP, emitWitHeader(m));
-    if not r4.ok { return makeErrPkg(r4.error); }
+    writeIntBytesPkg(lmirP, lmir.encodeLmirBinary(m)) else(e) { return makeErrPkg(e.format()); };
+    fs.writeText(ltiP, emitLtiHeader(m)) else(e) { return makeErrPkg(e.format()); };
+    fs.writeText(hP, emitC.emitCHeader(m)) else(e) { return makeErrPkg(e.format()); };
+    fs.writeText(witP, emitWitHeader(m)) else(e) { return makeErrPkg(e.format()); };
     PkgBuildResult { ok = true, error = "", lmirPath = lmirP, ltiPath = ltiP, hPath = hP, witPath = witP, binPath = "" }
 };
 
 /** Mode 2 distribution: writes prebuilt `.wasm` binary library + `.lti` + `.h` + `.wit` into `outDir`. */
 pub buildWasmLibrary := fn(m: lmir.LmirModule, outDir: String, pkgName: String): PkgBuildResult {
     if not m.ok { return makeErrPkg(m.error); }
-    mk := fs.makeDir(outDir);
-    if not mk.ok { return makeErrPkg(mk.error); }
+    fs.makeDir(outDir) else(e) { return makeErrPkg(e.format()); };
     wRes := emitWasm.emitWasm(m);
     if not wRes.ok { return makeErrPkg(wRes.error); }
     binP := path.join(outDir, pkgName + ".wasm");
     ltiP := path.join(outDir, pkgName + ".lti");
     hP := path.join(outDir, pkgName + ".h");
     witP := path.join(outDir, pkgName + ".wit");
-    r0 := fs.writeBytes(binP, wRes.bytes);
-    if not r0.ok { return makeErrPkg(r0.error); }
-    r1 := fs.writeText(ltiP, emitLtiHeader(m));
-    if not r1.ok { return makeErrPkg(r1.error); }
-    r2 := fs.writeText(hP, emitC.emitCHeader(m));
-    if not r2.ok { return makeErrPkg(r2.error); }
-    r3 := fs.writeText(witP, emitWitHeader(m));
-    if not r3.ok { return makeErrPkg(r3.error); }
+    writeIntBytesPkg(binP, wRes.bytes) else(e) { return makeErrPkg(e.format()); };
+    fs.writeText(ltiP, emitLtiHeader(m)) else(e) { return makeErrPkg(e.format()); };
+    fs.writeText(hP, emitC.emitCHeader(m)) else(e) { return makeErrPkg(e.format()); };
+    fs.writeText(witP, emitWitHeader(m)) else(e) { return makeErrPkg(e.format()); };
     PkgBuildResult { ok = true, error = "", lmirPath = "", ltiPath = ltiP, hPath = hP, witPath = witP, binPath = binP }
 };
 
@@ -533,8 +529,7 @@ pub buildLmirPackageWithSource := fn(m: lmir.LmirModule, sourcePath: String, sou
     generics := extractGenericTemplates(sourcePath, sourceText);
     if generics =!= "" {
         fullLti := emitLtiHeader(m) + generics;
-        wr := fs.writeText(base.ltiPath, fullLti);
-        if not wr.ok { return makeErrPkg(wr.error); }
+        fs.writeText(base.ltiPath, fullLti) else(e) { return makeErrPkg(e.format()); };
     }
     base
 };
@@ -542,8 +537,7 @@ pub buildLmirPackageWithSource := fn(m: lmir.LmirModule, sourcePath: String, sou
 /** Mode 2 native binary library distribution: builds `.a` (static) or `.dylib`/`.so` (shared) + `.h` + `.lti` + `.wit`. */
 pub buildNativeLibrary := fn(m: lmir.LmirModule, outDir: String, pkgName: String, shared: Bool): PkgBuildResult {
     if not m.ok { return makeErrPkg(m.error); }
-    mk := fs.makeDir(outDir);
-    if not mk.ok { return makeErrPkg(mk.error); }
+    fs.makeDir(outDir) else(e) { return makeErrPkg(e.format()); };
     cRes := emitC.emitC(m, true);
     if not cRes.ok { return makeErrPkg(cRes.error); }
 
@@ -559,8 +553,7 @@ pub buildNativeLibrary := fn(m: lmir.LmirModule, outDir: String, pkgName: String
         path.join(outDir, "lib" + pkgName + ".a")
     };
 
-    wc := fs.writeText(cPath, cRes.code);
-    if not wc.ok { return makeErrPkg(wc.error); }
+    fs.writeText(cPath, cRes.code) else(e) { return makeErrPkg(e.format()); };
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     emptyEnv: List<String> = [];
@@ -597,12 +590,9 @@ pub buildNativeLibrary := fn(m: lmir.LmirModule, outDir: String, pkgName: String
         }
     }
 
-    r1 := fs.writeText(ltiP, emitLtiHeader(m));
-    if not r1.ok { return makeErrPkg(r1.error); }
-    r2 := fs.writeText(hP, emitC.emitCHeader(m));
-    if not r2.ok { return makeErrPkg(r2.error); }
-    r3 := fs.writeText(witP, emitWitHeader(m));
-    if not r3.ok { return makeErrPkg(r3.error); }
+    fs.writeText(ltiP, emitLtiHeader(m)) else(e) { return makeErrPkg(e.format()); };
+    fs.writeText(hP, emitC.emitCHeader(m)) else(e) { return makeErrPkg(e.format()); };
+    fs.writeText(witP, emitWitHeader(m)) else(e) { return makeErrPkg(e.format()); };
     PkgBuildResult { ok = true, error = "", lmirPath = "", ltiPath = ltiP, hPath = hP, witPath = witP, binPath = binP }
 };
 
@@ -611,9 +601,13 @@ path := import "core/path";
 proc := import "core/process";
 tb := import "core/text-builder";
 { Bool } := import "type/bool";
+{ Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
 ast := import "./ast";
 emitC := import "./emit-c";
 emitWasm := import "./emit-wasm";

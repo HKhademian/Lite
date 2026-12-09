@@ -2925,9 +2925,10 @@ readModuleSource := fn(sess: CheckSession, normPath: String): (ok: Bool, text: S
     } else if not path.isAbsolute(normPath) and sess.projectRoot =!= "" {
         absPath = path.resolve(sess.projectRoot, normPath);
     }
-    r := fs.readText(absPath);
-    if r.ok { return (ok = true, text = r.text); }
-    (ok = false, text = "")
+    match fs.readText(absPath) {
+        .ok(text) { (ok = true, text = text) }
+        .err(_) { (ok = false, text = "") }
+    }
 };
 
 /** Normalizes `dir + "/" + rel` resolving `.` and `..`. */

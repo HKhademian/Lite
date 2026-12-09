@@ -2,11 +2,10 @@
 
 writeTextOutput := fn(outFile: String, content: String): Unit {
     if outFile =!= "" {
-        wr := fs.writeText(outFile, content);
-        if not wr.ok {
-            io.errorLine("lite: cannot write " + outFile + ": " + wr.error);
+        fs.writeText(outFile, content) else(e) {
+            io.errorLine("lite: cannot write " + outFile + ": " + e.format());
             io.exit(1);
-        }
+        };
     } else {
         io.output(content);
     }
@@ -45,11 +44,19 @@ writeBytesOutput := fn(outFile: String, bytes: List<Int>, flagDesc: String): Uni
         io.errorLine("lite: " + flagDesc + " requires -o / --out <path>");
         io.exit(2);
     }
-    wr := fs.writeBytes(outFile, bytes);
-    if not wr.ok {
-        io.errorLine("lite: cannot write " + outFile + ": " + wr.error);
+    mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
+    loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
+    fs.writeBytes(outFile, Slice<Byte>.fromListRange(raw, 0, raw.length)) else(e) {
+        io.errorLine("lite: cannot write " + outFile + ": " + e.format());
         io.exit(1);
-    }
+    };
+};
+
+readIntBytesDriver := fn(p: String): List<Int> {
+    raw := fs.readBytes(p) else { return []; };
+    mut out: List<Int> = List<Int>.withCapacity(raw.length);
+    loop raw as b { mut out.pushBack(cast<Int>(b)); }
+    out
 };
 
 runLvmProgramAndPrint := fn(prog: litevm.LvmProgram, lvmFn: String, lvmGas: litevm.GasBudget): Unit {
@@ -394,7 +401,7 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
 runPrebuiltLtbc := fn(cfg: DriverConfig): Unit {
     cwd0 := proc.cwd();
     ltbcAbs := if cfg.runLtbcPath.startsWith("/") or cwd0 == "" or cwd0 == "." { cfg.runLtbcPath } else { path.join(cwd0, cfg.runLtbcPath) };
-    rawBytes := fs.readBytes(ltbcAbs);
+    rawBytes := readIntBytesDriver(ltbcAbs);
     if rawBytes.length == 0 {
         io.errorLine("lite: cannot read or empty .ltbc file: " + ltbcAbs);
         io.exit(1);
@@ -415,7 +422,7 @@ runPrebuiltLtbc := fn(cfg: DriverConfig): Unit {
 runPrebuiltLmir := fn(cfg: DriverConfig): Unit {
     cwd0 := proc.cwd();
     lmirAbs := if cfg.runLmirPath.startsWith("/") or cwd0 == "" or cwd0 == "." { cfg.runLmirPath } else { path.join(cwd0, cfg.runLmirPath) };
-    rawBytes := fs.readBytes(lmirAbs);
+    rawBytes := readIntBytesDriver(lmirAbs);
     if rawBytes.length == 0 {
         io.errorLine("lite: cannot read or empty .lmir file: " + lmirAbs);
         io.exit(1);
@@ -478,12 +485,11 @@ runSourceFormatOrDump := fn(cfg: DriverConfig, target: String): Unit {
     } else if cfg.readStdin {
         rawSrc = io.inputAll("");
     } else {
-        srcRead := fs.readText(target);
-        if not srcRead.ok {
-            io.errorLine("lite: " + srcRead.error);
+        rawSrc = fs.readText(target) else(e) {
+            io.errorLine("lite: " + e.format());
             io.exit(1);
-        }
-        rawSrc = srcRead.text;
+            ""
+        };
     }
     if cfg.formatFlag {
         writeTextOutput(cfg.outFile, format.formatLite(rawSrc));
@@ -502,8 +508,7 @@ runSourceFormatOrDump := fn(cfg: DriverConfig, target: String): Unit {
 
 /** Runs per-stage microsecond timing instrumentation for `--timings-only`. */
 runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.TargetProfile, outFile: String): Unit {
-    srcReadT := fs.readText(target);
-    srcForLex := if srcReadT.ok { srcReadT.text } else { "" };
+    srcForLex := fs.readText(target) else { "" };
     t0 := time.monotonicNs();
     _lrT := lexer.tokenize(srcForLex);
     t1 := time.monotonicNs();
@@ -747,11 +752,10 @@ pub run := fn(rawArgs: List<String>): Unit {
         loop sess.modulePaths as dmp {
             if not sess.exhaustiveOnlyModules.has(dmp) { mut depLines.pushBack(dmp); }
         }
-        dwr := fs.writeText(cfg.depsOutFile, depLines.join("\n") + "\n");
-        if not dwr.ok {
-            io.errorLine("lite: cannot write " + cfg.depsOutFile + ": " + dwr.error);
+        fs.writeText(cfg.depsOutFile, depLines.join("\n") + "\n") else(e) {
+            io.errorLine("lite: cannot write " + cfg.depsOutFile + ": " + e.format());
             io.exit(1);
-        }
+        };
     }
     if cfg.dumpLvmFlag {
         prog := litevm.compileLmirToLvm(lm);
@@ -779,7 +783,9 @@ time := import "core/time";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
 { Unit } := import "type/unit";
 check := import "./check";
 emitC := import "./emit-c";
