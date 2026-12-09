@@ -1,12 +1,7 @@
 /** CLI entrypoint generating `/`, `/gallery/`, and `/playground/` page bodies JSON (`site/build.ts`). */
 
 run := fn(): Unit {
-    stdinRes := io.Reader.stdin().readAllText();
-    if not stdinRes.ok {
-        io.errorLine(stdinRes.error);
-        io.exit(1);
-    }
-    res := sitePages.buildSitePagesJson(stdinRes.text);
+    res := sitePages.buildSitePagesJson(io.inputAll(""));
     if not res.ok {
         io.errorLine(res.error);
         io.exit(1);

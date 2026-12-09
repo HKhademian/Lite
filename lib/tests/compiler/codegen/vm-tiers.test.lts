@@ -7,21 +7,21 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runCmd := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-v2-cmd-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outP := path.join(tmpRes.path, "out");
-    errP := path.join(tmpRes.path, "err");
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outP := path.join((tmpRes else { "" }), "out");
+    errP := path.join((tmpRes else { "" }), "err");
     emptyEnv: List<String> = [];
     emptyBytes: List<Int> = [];
-    r := proc.runBytes(exe, args, cwd, emptyEnv, 180000, emptyBytes, outP, errP);
-    o := fs.readText(outP).text;
-    e := fs.readText(errP).text;
-    _rm := fs.remove(tmpRes.path);
+    r := proc.runBytes(exe, args, cwd, emptyEnv, 180000, "".bytes(), outP, errP);
+    o := (fs.readText(outP) else { "" });
+    e := (fs.readText(errP) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = r.status, stdout = o, stderr = e)
 };
 
 tmpDir := fs.makeTempDir("lite-v2-tiers-");
-test.check("tmpDir ok", tmpDir.ok);
-work := tmpDir.path;
+test.check("tmpDir ok", (match tmpDir { .ok(_) { true } .err(_) { false } }));
+work := (tmpDir else { "" });
 
 /* 1. Build fresh compiler driver from current sources (with --library and _LITE_FREESTANDING) */
 seedLitec := path.join(root, "dist/bootstrap/litec");
@@ -48,7 +48,7 @@ test.checkInt("emit Tier 2 liteir-run.c: " + r2c.stderr, 0, r2c.status);
 test.checkInt("emit Tier 1 lite-eval.c: " + r1c.stderr, 0, r1c.status);
 
 /* Verify Tier 3 C source has ZERO compiler frontend/emitter symbols */
-t3Src := fs.readText(t3C).text;
+t3Src := (fs.readText(t3C) else { "" });
 test.check("Tier 3 has zero tokenize symbol", not t3Src.contains("tokenize"));
 test.check("Tier 3 has zero parseSource symbol", not t3Src.contains("parseSource"));
 test.check("Tier 3 has zero checkProject symbol", not t3Src.contains("checkProject"));
@@ -64,9 +64,9 @@ test.checkInt("compile Tier 2 -O3: " + r2b.stderr, 0, r2b.status);
 test.checkInt("compile Tier 1 -O3: " + r1b.stderr, 0, r1b.status);
 
 /* Verify strict 3-tier binary size ladder */
-sz3 := fs.readBytes(t3Bin).length;
-sz2 := fs.readBytes(t2Bin).length;
-sz1 := fs.readBytes(t1Bin).length;
+sz3 := (fs.readBytes(t3Bin) else { [] }).length;
+sz2 := (fs.readBytes(t2Bin) else { [] }).length;
+sz1 := (fs.readBytes(t1Bin) else { [] }).length;
 test.check("Tier 3 binary < 512 KB (got " + sz3.toText() + ")", sz3 > 0 and sz3 < 524288);
 test.check("size(Tier 3) < size(Tier 2) (" + sz3.toText() + " < " + sz2.toText() + ")", sz3 < sz2);
 test.check("size(Tier 2) < size(Tier 1) (" + sz2.toText() + " < " + sz1.toText() + ")", sz2 < sz1);
@@ -78,7 +78,7 @@ progSrc := "io := import \"core/io\";\n"
 progLts := path.join(work, "prog.lts");
 progLtbc := path.join(work, "prog.ltbc");
 progLmir := path.join(work, "prog.lmir");
-test.check("write prog.lts", fs.writeText(progLts, progSrc).ok);
+test.check("write prog.lts", (match fs.writeText(progLts, progSrc) { .ok(_) { true } .err(_) { false } }));
 test.checkInt("emit prog.ltbc", 0, runCmd(freshBin, ["--emit=ltbc", "--root", root, progLts, "-o", progLtbc], root).status);
 test.checkInt("emit prog.lmir", 0, runCmd(freshBin, ["--emit=lmir-bin", "--root", root, progLts, "-o", progLmir], root).status);
 

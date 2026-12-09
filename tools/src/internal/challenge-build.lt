@@ -187,7 +187,7 @@ collectHtmlPagesSorted := fn(cacheDir: String, subDir: String, prefix: String): 
         return empty;
     }
     mut matched: List<String> = [];
-    loop fs.listDir(dir) as name {
+    loop (fs.listDir(dir) else { [] }) as name {
         if name.startsWith(prefix) and name.endsWith(".html") {
             mut matched.pushBack(path.join(dir, name));
         }
@@ -494,8 +494,8 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
     lcApiPath := path.join(cacheDir, "leetcode/api-all.json");
     lcMergedPath := path.join(cacheDir, "leetcode/merged.json");
     if fs.kind(lcApiPath) == fs.FILE_KIND_FILE and fs.kind(lcMergedPath) == fs.FILE_KIND_FILE {
-        apiText := fs.readText(lcApiPath).text;
-        mText := fs.readText(lcMergedPath).text;
+        apiText := (fs.readText(lcApiPath) else { "" });
+        mText := (fs.readText(lcMergedPath) else { "" });
         qField := json.findField(mText, 0, "questions");
         mut qKeys: List<String> = [];
         mut qPositions: List<Int> = [];
@@ -606,7 +606,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
 
     cfPath := path.join(cacheDir, "codeforces/problemset.json");
     if fs.kind(cfPath) == fs.FILE_KIND_FILE {
-        cfText := fs.readText(cfPath).text;
+        cfText := (fs.readText(cfPath) else { "" });
         resField := json.findField(cfText, 0, "result");
         stArrField := json.findField(cfText, resField.valuePos, "problemStatistics");
         mut stKeys: List<String> = [];
@@ -847,8 +847,8 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
     atcProbPath := path.join(cacheDir, "atcoder/problems.json");
     atcModPath := path.join(cacheDir, "atcoder/models.json");
     if fs.kind(atcProbPath) == fs.FILE_KIND_FILE and fs.kind(atcModPath) == fs.FILE_KIND_FILE {
-        pText := fs.readText(atcProbPath).text;
-        mText := fs.readText(atcModPath).text;
+        pText := (fs.readText(atcProbPath) else { "" });
+        mText := (fs.readText(atcModPath) else { "" });
         mut cPPos: List<Int> = [];
         mut cUsers: List<Int> = [];
         mut cDiffRaw: List<String> = [];
@@ -1477,16 +1477,16 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
 pub runBuildCorpusCommand := fn(rootDir: String): Int {
     chRoot := path.join(rootDir, "benchmark/challenges");
     catRead := fs.readText(path.join(chRoot, "tools/catalog.json"));
-    if not catRead.ok {
-        io.errorLine("FAIL: " + catRead.error);
+    if not (match catRead { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("FAIL: " + (match catRead { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
     entRead := fs.readText(path.join(chRoot, "tools/html-entities.json"));
-    if not entRead.ok {
-        io.errorLine("FAIL: " + entRead.error);
+    if not (match entRead { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("FAIL: " + (match entRead { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    res := buildChallengeCorpus(chRoot, catRead.text, entRead.text);
+    res := buildChallengeCorpus(chRoot, (catRead else { "" }), (entRead else { "" }));
     if not res.ok {
         io.errorLine("FAIL: " + res.error);
         return 1;

@@ -67,8 +67,8 @@ runParity("local enum Option shadows preload", shadowPreloadSrc, "preload-shadow
 
 /* 4. Custom package `$preload.lt` + isolation + explicit override */
 tmpRes := fs.makeTempDir("lite-preload-test-");
-test.check("tmpDir created: " + tmpRes.error, tmpRes.ok);
-tmpRoot := tmpRes.path;
+test.check("tmpDir created: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpRoot := (tmpRes else { "" });
 
 customPkgDir := path.join(tmpRoot, "custom_pkg");
 _m2 := fs.makeDir(customPkgDir);

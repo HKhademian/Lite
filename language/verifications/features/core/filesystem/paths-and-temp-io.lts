@@ -11,18 +11,23 @@ swapped := path.withExt("demo.lts", ".ts");
 
 io.outputLine(norm, joined, rel, stemVal, extVal, swapped);
 
-tmp := fs.makeTempDir("lite-verify-fs-");
-if not tmp.ok { io.exit(2); }
+mut host := fs.hostFs();
+tmpDir := mut host.makeTempDir("lite-verify-fs-") else {
+    io.exit(2);
+    ""
+};
 
 {
-    subDir := path.join(tmp.path, "sub");
-    mk := fs.makeDir(subDir);
+    subDir := path.join(tmpDir, "sub");
+    mkOk := match mut host.makeDir(subDir) { .ok(_) { true } .err(_) { false } };
     dataFile := path.join(subDir, "note.txt");
-    wr := fs.writeText(dataFile, "hello");
-    ap := fs.appendText(dataFile, "\nworld");
-    rd := fs.readText(dataFile);
-    entries := fs.listDir(tmp.path);
-    io.outputLine(mk.ok, wr.ok, ap.ok, rd.ok, rd.text, path.exists(dataFile), path.isFile(dataFile), path.isDirectory(subDir), entries[0]);
+    wrOk := match mut host.writeText(dataFile, "hello") { .ok(_) { true } .err(_) { false } };
+    apOk := match mut host.appendText(dataFile, "\nworld") { .ok(_) { true } .err(_) { false } };
+    rdRes := mut host.readText(dataFile);
+    rdOk := match rdRes { .ok(_) { true } .err(_) { false } };
+    rdText := rdRes else { "" };
+    entries := host.listDir(tmpDir) else { [] };
+    io.outputLine(mkOk, wrOk, apOk, rdOk, rdText, path.exists(dataFile), path.isFile(dataFile), path.isDirectory(subDir), entries[0]);
 } finally {
-    _ := fs.remove(tmp.path);
+    _ := mut host.remove(tmpDir);
 };

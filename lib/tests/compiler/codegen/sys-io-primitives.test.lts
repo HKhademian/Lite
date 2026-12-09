@@ -6,8 +6,8 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 emptyEnv: List<String> = [];
 
 tmpRes := fs.makeTempDir("lite-sys-io-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 jsonStr := fn(s: String): String {
     "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -105,7 +105,7 @@ libDir := path.join(root, "lib");
 stdPreload := path.join(libDir, "$preload.lt");
 
 fullEntry := path.join(wsDir, "sys_full.lts");
-test.check("write sys_full.lts", fs.writeText(fullEntry, srcFull).ok);
+test.check("write sys_full.lts", (match fs.writeText(fullEntry, srcFull) { .ok(_) { true } .err(_) { false } }));
 var mut sessC := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
 chkC := check.checkProject(mut sessC, fullEntry, .ActiveAll);
 test.check("check sys_full ok: " + chkC.error, chkC.ok);
@@ -116,7 +116,7 @@ cRes := emitC.emitC(mC, false);
 test.check("emit C11: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "sys_full.c");
 binPath := path.join(wsDir, "sys_full.bin");
-test.check("write sys_full.c", fs.writeText(cPath, cRes.code).ok);
+test.check("write sys_full.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 cc := proc.run(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
 test.checkInt("C11 compile ok: " + cc.stderr, 0, cc.status);
 if cc.status == 0 {
@@ -131,7 +131,7 @@ test.check("lower sys_full wasm32 ok: " + mW.error, mW.ok);
 wRes := emitWasm.emitWasm(mW);
 test.check("emit Wasm: " + wRes.error, wRes.ok);
 wPath := path.join(wsDir, "sys_full.wasm");
-test.check("write sys_full.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("write sys_full.wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 
 nodeHostScript := "import { runCompilerWasm, createNodeFsHost, createVirtualFsHost } from './bootstrap/compiler-wasm-host.ts';" +
     "import { readFileSync } from 'node:fs';" +
@@ -162,7 +162,7 @@ srcVm := "sysFdWrite := fn(fd: Int, src: RawPtr<Byte>, len: Int): Int #extern(\"
     "if n =!= bs.length { _ := sysFdWrite(1, bs.rawDataPtr(), 1); }\n" +
     "_ := sysFdFlush(1);\n";
 vmEntry := path.join(wsDir, "sys_vm.lts");
-test.check("write sys_vm.lts", fs.writeText(vmEntry, srcVm).ok);
+test.check("write sys_vm.lts", (match fs.writeText(vmEntry, srcVm) { .ok(_) { true } .err(_) { false } }));
 var mut sessVm := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
 mVm := lower.lowerProject(mut sessVm, vmEntry, lower.native64Profile(), true);
 test.check("lower sys_vm ok: " + mVm.error, mVm.ok);
@@ -185,6 +185,7 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";

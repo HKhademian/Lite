@@ -240,7 +240,7 @@ collectAllSiteFiles := fn(absSiteDir: String): List<String> {
     loop stack.length > 0 {
         relDir := mut stack.popBack();
         absDir := if relDir == "" { absSiteDir } else { path.join(absSiteDir, relDir) };
-        entries := fs.listDir(absDir);
+        entries := fs.listDir(absDir) else { [] };
         loop entries as entry {
             relPath := if relDir == "" { entry } else { relDir + "/" + entry };
             absPath := path.join(absSiteDir, relPath);
@@ -295,8 +295,8 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
     mut strippedHtmls: List<String> = [];
     mut htmlIdBlobs: List<String> = [];
     loop htmlFiles as relHtml {
-        readRes := fs.readText(path.join(absSiteDir, relHtml));
-        stripped := if readRes.ok { stripScriptAndStyleBlocks(readRes.text) } else { "" };
+        rawHtml := fs.readText(path.join(absSiteDir, relHtml)) else { "" };
+        stripped := if rawHtml =!= "" { stripScriptAndStyleBlocks(rawHtml) } else { "" };
         mut strippedHtmls.pushBack(stripped);
         mut htmlIdBlobs.pushBack(collectHtmlIdBlob(stripped));
     }
@@ -310,13 +310,13 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
     mut playCatCase := intern.Interner.create();
     mut playCatPiece := intern.Interner.create();
     if hasPlayTargets {
-        libRead := fs.readText(path.join(absSiteDir, "playground/library.json"));
-        if libRead.ok {
-            loop json.arrayOffsets(libRead.text, 0) as itemPos {
-                itId := readOptStr(libRead.text, itemPos, "id");
-                itSlug := readOptStr(libRead.text, itemPos, "slug");
-                itCat := readOptStr(libRead.text, itemPos, "category");
-                itSampleId := readOptStr(libRead.text, itemPos, "sampleId");
+        libText := fs.readText(path.join(absSiteDir, "playground/library.json")) else { "" };
+        if libText =!= "" {
+            loop json.arrayOffsets(libText, 0) as itemPos {
+                itId := readOptStr(libText, itemPos, "id");
+                itSlug := readOptStr(libText, itemPos, "slug");
+                itCat := readOptStr(libText, itemPos, "category");
+                itSampleId := readOptStr(libText, itemPos, "sampleId");
                 if itId =!= "" { _a := mut playAllIds.intern(itId); }
                 if itSlug =!= "" { _b := mut playAllIds.intern(itSlug); }
                 if itSampleId =!= "" { _c := mut playCatSample.intern(itSampleId); }
@@ -496,10 +496,10 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
     if not siteFileTable.has("search-index.json") {
         mut violations.pushBack(violationJson("search-index.json", "search-index.json", "missing-file"));
     } else {
-        searchRead := fs.readText(path.join(absSiteDir, "search-index.json"));
-        if searchRead.ok {
-            loop json.arrayOffsets(searchRead.text, 0) as ePos {
-                href := readOptStr(searchRead.text, ePos, "href");
+        searchText := fs.readText(path.join(absSiteDir, "search-index.json")) else { "" };
+        if searchText =!= "" {
+            loop json.arrayOffsets(searchText, 0) as ePos {
+                href := readOptStr(searchText, ePos, "href");
                 if href == "" { continue; }
                 searchEntriesChecked = searchEntriesChecked + 1;
                 fragmentsChecked = fragmentsChecked + checkLocalTarget(mut violations, "search-index.json", href, "index.html", "", "missing-file", "missing-fragment");
@@ -511,9 +511,8 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
     if not siteFileTable.has("link-graph.json") {
         mut violations.pushBack(violationJson("link-graph.json", "link-graph.json", "missing-file"));
     } else {
-        graphRead := fs.readText(path.join(absSiteDir, "link-graph.json"));
-        if graphRead.ok {
-            gText := graphRead.text;
+        gText := fs.readText(path.join(absSiteDir, "link-graph.json")) else { "" };
+        if gText =!= "" {
             mut nodeUris: List<String> = [];
             mut nodeOutPaths: List<String> = [];
             nodesField := json.findField(gText, 0, "nodes");

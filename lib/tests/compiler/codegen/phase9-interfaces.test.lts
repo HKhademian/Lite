@@ -206,20 +206,20 @@ if ccProbe.available {
 
     /* Sanitized ASan/UBSan run directly */
     sanTmp := fs.makeTempDir("lite-p9-san-");
-    test.check("makeTempDir san", sanTmp.ok);
-    sanCPath := path.join(sanTmp.path, "p9.c");
-    sanExe := path.join(sanTmp.path, "p9");
+    test.check("makeTempDir san", (match sanTmp { .ok(_) { true } .err(_) { false } }));
+    sanCPath := path.join((sanTmp else { "" }), "p9.c");
+    sanExe := path.join((sanTmp else { "" }), "p9");
     _wc := fs.writeText(sanCPath, injectedC);
-    sanCcOut := path.join(sanTmp.path, "cc.out");
-    sanCcErr := path.join(sanTmp.path, "cc.err");
-    sanCc := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", sanCPath, "-o", sanExe, "-lm"], sanTmp.path, emptyEnv(), 30000, emptyBytes(), sanCcOut, sanCcErr);
-    test.check("phase9 san cc: " + fs.readText(sanCcErr).text, sanCc.status == 0);
-    sanOut := path.join(sanTmp.path, "run.out");
-    sanErr := path.join(sanTmp.path, "run.err");
-    sanRun := proc.runBytes(sanExe, emptyEnv(), sanTmp.path, emptyEnv(), 15000, emptyBytes(), sanOut, sanErr);
-    test.checkInt("phase9 ASan/UBSan exit 0: " + fs.readText(sanErr).text, 0, sanRun.status);
-    test.checkText("phase9 ASan/UBSan stdout == TS stdout", tsFull.stdout, fs.readText(sanOut).text);
-    _rmSan := fs.remove(sanTmp.path);
+    sanCcOut := path.join((sanTmp else { "" }), "cc.out");
+    sanCcErr := path.join((sanTmp else { "" }), "cc.err");
+    sanCc := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", sanCPath, "-o", sanExe, "-lm"], (sanTmp else { "" }), emptyEnv(), 30000, "".bytes(), sanCcOut, sanCcErr);
+    test.check("phase9 san cc: " + (fs.readText(sanCcErr) else { "" }), sanCc.status == 0);
+    sanOut := path.join((sanTmp else { "" }), "run.out");
+    sanErr := path.join((sanTmp else { "" }), "run.err");
+    sanRun := proc.runBytes(sanExe, emptyEnv(), (sanTmp else { "" }), emptyEnv(), 15000, "".bytes(), sanOut, sanErr);
+    test.checkInt("phase9 ASan/UBSan exit 0: " + (fs.readText(sanErr) else { "" }), 0, sanRun.status);
+    test.checkText("phase9 ASan/UBSan stdout == TS stdout", tsFull.stdout, (fs.readText(sanOut) else { "" }));
+    _rmSan := fs.remove((sanTmp else { "" }));
 }
 
 /* 2. Zero-vtable inspection: pure static-generic program produces zero lt_vt_ / lt_dyn_ in C11 */
@@ -245,11 +245,11 @@ if ccProbe.available {
 
 /* 3. Multi-module pub interface + pub impl coherence across 3 files */
 modTmp := fs.makeTempDir("lite-p9-mods-");
-test.check("makeTempDir mods", modTmp.ok);
-_wA := fs.writeText(path.join(modTmp.path, "point.lt"), [
+test.check("makeTempDir mods", (match modTmp { .ok(_) { true } .err(_) { false } }));
+_wA := fs.writeText(path.join((modTmp else { "" }), "point.lt"), [
     "pub Point := record { x: Int; y: Int; };"
     ].join("\n"));
-_wB := fs.writeText(path.join(modTmp.path, "render.lt"), [
+_wB := fs.writeText(path.join((modTmp else { "" }), "render.lt"), [
     "pt := import \"./point\";",
     "pub Renderable := interface {",
     "    render: fn(self: Self): String;",
@@ -271,21 +271,21 @@ mainModSrc := [
     "};",
     "main();"
 ].join("\n");
-modMainPath := path.join(modTmp.path, "main.lts");
+modMainPath := path.join((modTmp else { "" }), "main.lts");
 _wMain := fs.writeText(modMainPath, mainModSrc);
-modTsCompile := host.compileFile(tsComp, modTmp.path, [modMainPath]);
+modTsCompile := host.compileFile(tsComp, (modTmp else { "" }), [modMainPath]);
 test.checkInt("multi-module TS compile: " + modTsCompile.stderr, 0, modTsCompile.status);
 modTsRun := host.checkAndRunC(root, modTsCompile.stdout);
 test.checkText("multi-module TS stdout", "(3,4) (3,4) draw:(3,4) st:(3,4)\n", modTsRun.stdout);
 if ccProbe.available {
-    modCCompile := host.compileFile(cComp, modTmp.path, [modMainPath]);
+    modCCompile := host.compileFile(cComp, (modTmp else { "" }), [modMainPath]);
     test.checkInt("multi-module C compile: " + modCCompile.stderr, 0, modCCompile.status);
     modCRun := host.compileAndRunC(modCCompile.stdout, ccProbe.cc, "");
     test.checkText("multi-module C stdout", "(3,4) (3,4) draw:(3,4) st:(3,4)\n", modCRun.stdout);
 }
 
 /* 4. Multi-module orphan impl rejection */
-orphanPath := path.join(modTmp.path, "orphan.lts");
+orphanPath := path.join((modTmp else { "" }), "orphan.lts");
 _wOrphan := fs.writeText(orphanPath, [
     "logMod := import \"core/logger\";",
     "pt := import \"./point\";",
@@ -293,9 +293,9 @@ _wOrphan := fs.writeText(orphanPath, [
     "    log := fn(self: mut Self, level: String, msg: String): Unit { };",
     "};"
     ].join("\n"));
-orphanRes := host.compileFile(tsComp, modTmp.path, ["--root", root, orphanPath]);
+orphanRes := host.compileFile(tsComp, (modTmp else { "" }), ["--root", root, orphanPath]);
 test.check("reject orphan impl", orphanRes.status =!= 0 and orphanRes.stderr.contains("orphan impl"));
-_rmMods := fs.remove(modTmp.path);
+_rmMods := fs.remove((modTmp else { "" }));
 
 /* 5. Compile-time rejection matrix */
 host.assertCompileErrorContains(root, tsComp, "reject missing method in inline impl",

@@ -7,15 +7,15 @@ emptyEnv: List<String> = [];
 stdPreload := path.join(root, "lib/$preload.lt");
 
 tmpRes := fs.makeTempDir("lite-u2-dot-syntax-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 runC11 := fn(name: String, mC: lmir.LmirModule, wantOut: String): Unit {
     cRes := emitC.emitC(mC, false);
     test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
     cPath := path.join(wsDir, name + ".c");
     binPath := path.join(wsDir, name + ".bin");
-    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    test.check("write " + name + ".c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     flags := ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath];
     cc := proc.run(ccBin, flags, wsDir, emptyEnv, true, "");
     test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
@@ -35,7 +35,7 @@ runWasm := fn(name: String, projDir: String, entryPath: String, wantOut: String)
     wRes := emitWasm.emitWasm(mW);
     test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
     wasmPath := path.join(wsDir, name + ".wasm");
-    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    test.check("write " + name + ".wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
     runJs := "import { readFileSync } from 'node:fs';"
     + " import { runLiteWasm } from './site/compile.ts';"
     + " const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\")));"
@@ -66,7 +66,7 @@ runAll3 := fn(name: String, projDir: String, entryPath: String, wantOut: String)
 
 expectRejectAll := fn(name: String, projDir: String, src: String, wants: List<String>): Unit {
     srcPath := path.join(projDir, name + ".lts");
-    test.check("write " + name, fs.writeText(srcPath, src).ok);
+    test.check("write " + name, (match fs.writeText(srcPath, src) { .ok(_) { true } .err(_) { false } }));
     emptyPkgs: Map<String, String> = [];
     libDir := path.join(root, "lib");
     var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
@@ -123,7 +123,7 @@ coreSrc := [
     ""
 ].join("\n");
 corePath := path.join(wsDir, "core_dot.lts");
-test.check("write core_dot.lts", fs.writeText(corePath, coreSrc).ok);
+test.check("write core_dot.lts", (match fs.writeText(corePath, coreSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("core_dot", wsDir, corePath, "2 1 7 0 7 10\n11 99 1 2 1 2\n");
 
 /* 2. No-import-needed when E sets scope + private Ti with pub .sym + alias extension .sym. */
@@ -139,7 +139,7 @@ noImpMod := [
     ""
 ].join("\n");
 noImpModPath := path.join(wsDir, "no_imp_provider.lt");
-test.check("write no_imp_provider.lt", fs.writeText(noImpModPath, noImpMod).ok);
+test.check("write no_imp_provider.lt", (match fs.writeText(noImpModPath, noImpMod) { .ok(_) { true } .err(_) { false } }));
 
 noImpUse := [
     "io := import \"core/io\";",
@@ -148,7 +148,7 @@ noImpUse := [
     ""
 ].join("\n");
 noImpUsePath := path.join(wsDir, "no_imp_use.lts");
-test.check("write no_imp_use.lts", fs.writeText(noImpUsePath, noImpUse).ok);
+test.check("write no_imp_use.lts", (match fs.writeText(noImpUsePath, noImpUse) { .ok(_) { true } .err(_) { false } }));
 runAll3("no_imp_scope", wsDir, noImpUsePath, "10 20 12\n");
 
 /* 3. Negative diagnostics: union collision with file:line citations. */
@@ -254,6 +254,7 @@ format := import "lite/compiler/format";
 lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";

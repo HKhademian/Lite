@@ -22,9 +22,9 @@ runGateW5 := fn(): Unit {
     if not tc.ok { io.exit(1); }
 
     tmp := fs.makeTempDir("lite-gate-w5-");
-    assertTrue("makeTempDir", tmp.ok, tmp.error);
-    if not tmp.ok { io.exit(1); }
-    work := tmp.path;
+    assertTrue("makeTempDir", (match tmp { .ok(_) { true } .err(_) { false } }), (match tmp { .ok(_) { "" } .err(e) { e.format() } }));
+    if not (match tmp { .ok(_) { true } .err(_) { false } }) { io.exit(1); }
+    work := (tmp else { "" });
 
     /* 1. Rich ProjectConfig exported & reloaded identically across all 5 formats */
     var mut refProj := proj.defineProject("polyglot-app", "1.4.2", .Tool, "src/app.lts");

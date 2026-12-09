@@ -1,0 +1,52 @@
+/** Internal test helper bridging `List<Int>` byte lists (e.g. `.wasm` emitters) to `core/file`'s `List<Byte>`/`Slice<Byte>`. */
+
+/** Converts `List<Byte>` to `0..255` integer list. */
+pub bytesToInts := fn(raw: List<Byte>): List<Int> {
+    mut out: List<Int> = [];
+    var i := 0;
+    loop i < raw.length {
+        mut out.pushBack(cast<Int>(raw[i]));
+        i = i + 1;
+    }
+    out
+};
+
+/** Converts `0..255` integer list to `List<Byte>`. */
+pub intsToBytes := fn(raw: List<Int>): List<Byte> {
+    mut out: List<Byte> = [];
+    var i := 0;
+    loop i < raw.length {
+        mut out.pushBack(cast<Byte>(raw[i]));
+        i = i + 1;
+    }
+    out
+};
+
+/** Writes `0..255` integer bytes to `filePath`. */
+pub writeIntBytes := fn(filePath: String, data: List<Int>): Unit ! Error {
+    raw := intsToBytes(data);
+    fs.writeBytes(filePath, raw.slice(0, raw.length))
+};
+
+/** Writes `0..255` integer bytes to `filePath`, returning `true` on success. */
+pub writeIntBytesOk := fn(filePath: String, data: List<Int>): Bool {
+    match writeIntBytes(filePath, data) {
+        .ok(_) { true }
+        .err(_) { false }
+    }
+};
+
+/** Reads raw bytes from `filePath` as `0..255` integers (empty list on error). */
+pub readIntBytes := fn(filePath: String): List<Int> {
+    raw := fs.readBytes(filePath) else { return []; };
+    bytesToInts(raw)
+};
+
+fs := import "core/file";
+{ Bool } := import "type/bool";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

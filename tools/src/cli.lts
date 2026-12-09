@@ -22,7 +22,7 @@ isSafeCommandName := fn(cmd: String): Bool {
 
 execBinary := fn(binPath: String, args: List<String>, workDir: String, envPairs: List<String>): Int {
     rp := fs.realPath(binPath);
-    isNodeTarget := if rp.ok { rp.path.endsWith(".ts") or rp.path.endsWith(".js") } else { binPath.endsWith(".ts") or binPath.endsWith(".js") };
+    isNodeTarget := if (match rp { .ok(_) { true } .err(_) { false } }) { (rp else { "" }).endsWith(".ts") or (rp else { "" }).endsWith(".js") } else { binPath.endsWith(".ts") or binPath.endsWith(".js") };
     if not isNodeTarget {
         res := proc.run(binPath, args, workDir, envPairs, false, "");
         if res.error =!= "" {

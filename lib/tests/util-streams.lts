@@ -1,10 +1,10 @@
 tmp := fs.makeTempDir("lite-util-streams-");
-test.checkBool("temp dir ok", true, tmp.ok);
-dir := tmp.path;
+test.checkBool("temp dir ok", true, (match tmp { .ok(_) { true } .err(_) { false } }));
+dir := (tmp else { "" });
 
 rawBytes: List<Int> = [0, 255, 13, 10];
-wrote := fs.writeBytes(path.join(dir, "raw.stdin"), rawBytes);
-test.checkBool("write raw bin ok", true, wrote.ok);
+wrote := testBytes.writeIntBytesOk(path.join(dir, "raw.stdin"), rawBytes);
+test.checkBool("write raw bin ok", true, wrote);
 rawHex := crypto.sha256Bytes(rawBytes);
 
 sText := "{\"text\": \"a\\r\\n\"}";
@@ -62,6 +62,7 @@ crypto := import "core/crypto";
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 streams := import "../../tools/src/internal/streams";

@@ -1,6 +1,6 @@
 tmpRes := fs.makeTempDir("lite-util-docs-");
-test.checkBool("make temp dir", true, tmpRes.ok);
-dir := tmpRes.path;
+test.checkBool("make temp dir", true, (match tmpRes { .ok(_) { true } .err(_) { false } }));
+dir := (tmpRes else { "" });
 
 _w1 := fs.writeText(path.join(dir, "topic.md"), "# Topic\n\n## A `name`\n\n## A `name`\n");
 _w2 := fs.writeText(path.join(dir, "README.md"), "# Index\n\n[one](topic.md#a-name) [two](topic.md#a-name-1)\n`[not a link](missing.md)`\n```text\n[fake](missing.md)\n```\n");

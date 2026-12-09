@@ -51,8 +51,8 @@ test.check("formatter preserves .result", fmt1.indexOf(".result", 0) >= 0);
 
 /* 2. LSP hover and dot-completion on Gen / Task / Flow / Coro receivers */
 tmpRes := fs.makeTempDir("lite-resumable-lsp-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 filePath := path.join(wsDir, "resumable.lts");
 
 lspSrc := [
@@ -74,7 +74,7 @@ lspSrc := [
     "};",
     ""
 ].join("\n");
-test.check("write resumable.lts", fs.writeText(filePath, lspSrc).ok);
+test.check("write resumable.lts", (match fs.writeText(filePath, lspSrc) { .ok(_) { true } .err(_) { false } }));
 
 var mut sess := check.newCheckSession(root);
 /* Hover on `countUp` declaration (line 4, col 1) */

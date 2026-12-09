@@ -16,8 +16,8 @@ ccBin := ccInfo.cc;
 emptyEnv: List<String> = [];
 
 tmpRes := fs.makeTempDir("lite-stage-o5-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 /* --- 1. 4-way Parity Program (Hosted C11 / Freestanding C11 / Direct .wasm / LiteVM) --- */
 parityPath := path.join(wsDir, "o5_parity.lts");
@@ -114,7 +114,7 @@ paritySrc := [
     ""
 ].join("\n");
 
-test.check("write o5_parity.lts", fs.writeText(parityPath, paritySrc).ok);
+test.check("write o5_parity.lts", (match fs.writeText(parityPath, paritySrc) { .ok(_) { true } .err(_) { false } }));
 
 expectedParity := [
     "sso=16:0:true:true:5:false:false:18:true:false:15:true:false:12:32:true:24",
@@ -133,7 +133,7 @@ cHost := emitC.emitC(lmHost, false);
 test.check("O5 hosted emitC ok: " + cHost.error, cHost.ok);
 cHostPath := path.join(wsDir, "o5_hosted.c");
 binHostPath := path.join(wsDir, "o5_hosted");
-test.check("write o5_hosted.c", fs.writeText(cHostPath, cHost.code).ok);
+test.check("write o5_hosted.c", (match fs.writeText(cHostPath, cHost.code) { .ok(_) { true } .err(_) { false } }));
 ccHost := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cHostPath, "-o", binHostPath], wsDir, emptyEnv, true, "");
 test.checkInt("O5 hosted cc -O3 -Werror: " + ccHost.stderr, 0, ccHost.status);
 runHost := proc.run(binHostPath, [], wsDir, emptyEnv, true, "");
@@ -150,7 +150,7 @@ cFree := emitC.emitC(lmFree, false);
 test.check("O5 freestanding emitC ok: " + cFree.error, cFree.ok);
 cFreePath := path.join(wsDir, "o5_freestanding.c");
 binFreePath := path.join(wsDir, "o5_freestanding");
-test.check("write o5_freestanding.c", fs.writeText(cFreePath, cFree.code).ok);
+test.check("write o5_freestanding.c", (match fs.writeText(cFreePath, cFree.code) { .ok(_) { true } .err(_) { false } }));
 ccFree := proc.run(ccBin, ["-std=c11", "-ffreestanding", "-DLITE_FREESTANDING", "-O3", "-Wall", "-Wextra", "-Werror", cFreePath, "-o", binFreePath], wsDir, emptyEnv, true, "");
 test.checkInt("O5 freestanding cc -ffreestanding -DLITE_FREESTANDING -O3 -Werror: " + ccFree.stderr, 0, ccFree.status);
 runFree := proc.run(binFreePath, [], wsDir, emptyEnv, true, "");
@@ -169,7 +169,7 @@ test.check("O5 wasm has zero str_from_utf8_lossy import", not wRes.wat.contains(
 test.check("O5 wasm has zero str_from_utf8_ok import", not wRes.wat.contains("str_from_utf8_ok"));
 test.check("O5 wasm has zero str_from_utf16_ok import", not wRes.wat.contains("str_from_utf16_ok"));
 wPath := path.join(wsDir, "o5_parity.wasm");
-test.check("write o5_parity.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("write o5_parity.wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 runWasm := proc.run(host.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("O5 wasm run: " + runWasm.stderr, 0, runWasm.status);
@@ -208,7 +208,7 @@ arenaSrc := [
     "outputLine(\"fs=\" + rt.isFreestanding().toText() + \" sum=\" + totalSum.toText() + \" afterReset=\" + maxAfterReset.toText());",
     ""
 ].join("\n");
-test.check("write o5_arena.lts", fs.writeText(arenaPath, arenaSrc).ok);
+test.check("write o5_arena.lts", (match fs.writeText(arenaPath, arenaSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* Hosted mode: TARGET_FREESTANDING == false */
 var mut sessAH := check.newCheckSession(root);
@@ -259,7 +259,7 @@ harnessSrc := [
     "static inline void lt_host_mem_reset(void) { host_arena_off = 0u; }",
     cAF.code
 ].join("\n");
-test.check("write o5_custom_host.c", fs.writeText(harnessPath, harnessSrc).ok);
+test.check("write o5_custom_host.c", (match fs.writeText(harnessPath, harnessSrc) { .ok(_) { true } .err(_) { false } }));
 ccAF := proc.run(ccBin, ["-std=c11", "-ffreestanding", "-O3", "-Wall", "-Wextra", "-Werror", harnessPath, "-o", harnessBin], wsDir, emptyEnv, true, "");
 test.checkInt("O5 freestanding custom-host + multi-instance cc: " + ccAF.stderr, 0, ccAF.status);
 rAF := proc.run(harnessBin, [], wsDir, emptyEnv, true, "");
@@ -272,7 +272,7 @@ lmAW := lower.lowerProject(mut sessAW, arenaPath, lower.wasm32Profile(), true);
 wAF := emitWasm.emitWasm(lmAW);
 test.check("O5 arena wasm emit ok: " + wAF.error, wAF.ok);
 wAFPath := path.join(wsDir, "o5_arena.wasm");
-_wAF := fs.writeBytes(wAFPath, wAF.bytes);
+_wAF := testBytes.writeIntBytes(wAFPath, wAF.bytes);
 runJsA := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wAFPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 rAW := proc.run(host.nodeExecPath(), ["--input-type=module", "-e", runJsA], root, emptyEnv, true, "");
 test.checkInt("O5 arena wasm run: " + rAW.stderr, 0, rAW.status);
@@ -293,6 +293,7 @@ lvm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/project";
 host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

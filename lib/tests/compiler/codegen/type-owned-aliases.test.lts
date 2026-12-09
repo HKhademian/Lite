@@ -154,9 +154,9 @@ expectRejectBoth("block-scoped attached alias does not leak out of do block",
 
 /* 5. Cross-module exports: namespace, selective, barrel, diamond, non-leakage of scoped aliases & private members */
 tmpDir := fs.makeTempDir("lite-type-owned-aliases-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
+test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
 
-_wCore := fs.writeText(path.join(tmpDir.path, "defs.lt"),
+_wCore := fs.writeText(path.join((tmpDir else { "" }), "defs.lt"),
     "{ Int } := import \"type/int\";\n" +
         "{ String } := import \"type/string\";\n" +
         "{ List } := import \"type/list\";\n" +
@@ -173,27 +173,27 @@ _wCore := fs.writeText(path.join(tmpDir.path, "defs.lt"),
         "pub ScopedPair<A>.Nested := alias<B: Type> (pair: Self, extra: B);\n"
 );
 
-_wMidA := fs.writeText(path.join(tmpDir.path, "mida.lt"),
+_wMidA := fs.writeText(path.join((tmpDir else { "" }), "mida.lt"),
     "pub import \"./defs\";\n"
 );
 
-_wMidB := fs.writeText(path.join(tmpDir.path, "midb.lt"),
+_wMidB := fs.writeText(path.join((tmpDir else { "" }), "midb.lt"),
     "pub { TestType1, SubWrap, TTST1, ScopedInt, Unrelated, ScopedPair, PairBox } := import \"./defs\";\n"
 );
 
-_wDiamond := fs.writeText(path.join(tmpDir.path, "diamond.lt"),
+_wDiamond := fs.writeText(path.join((tmpDir else { "" }), "diamond.lt"),
     "pub import \"./mida\";\n" +
         "pub import \"./midb\";\n"
 );
 
-_wBarrelNs := fs.writeText(path.join(tmpDir.path, "barrelns.lt"),
+_wBarrelNs := fs.writeText(path.join((tmpDir else { "" }), "barrelns.lt"),
     "pub d := import \"./defs\";\n"
 );
 
-mainPath := path.join(tmpDir.path, "main.lts");
+mainPath := path.join((tmpDir else { "" }), "main.lts");
 
 runMultiBoth("cross-module namespace, selective, barrel, and diamond attached aliases",
-    tmpDir.path,
+    (tmpDir else { "" }),
     mainPath,
     "defsNs := import \"./defs\";\n" +
         "midANs := import \"./mida\";\n" +
@@ -213,7 +213,7 @@ runMultiBoth("cross-module namespace, selective, barrel, and diamond attached al
     "4 2 s tag 2 ok\n");
 
 expectRejectMultiBoth("private attached alias rejected across modules",
-    tmpDir.path,
+    (tmpDir else { "" }),
     mainPath,
     "{ TestType1 } := import \"./defs\";\n" +
         "{ Int } := import \"type/int\";\n" +
@@ -221,7 +221,7 @@ expectRejectMultiBoth("private attached alias rejected across modules",
     "is private");
 
 expectRejectMultiBoth("scoped alias attached member does not leak via unrelated import",
-    tmpDir.path,
+    (tmpDir else { "" }),
     mainPath,
     "{ Unrelated } := import \"./defs\";\n" +
         "{ Int } := import \"type/int\";\n" +
@@ -297,7 +297,7 @@ expectRejectBoth("value type annotation on attached type alias rejected",
         "Box.Bad: Type := alias Int;\n",
     "type member alias cannot have a value type annotation");
 
-_rm := fs.remove(tmpDir.path);
+_rm := fs.remove((tmpDir else { "" }));
 
 fs := import "core/file";
 path := import "core/path";

@@ -25,17 +25,17 @@ test.checkBool("query unknown option rejected", false, optBadUnk.ok);
 
 repoRoot := project.findRepoRoot();
 test.checkBool("repo root found", true, repoRoot =!= "");
-entJson := fs.readText(path.join(repoRoot, "benchmark/challenges/tools/html-entities.json")).text;
+entJson := (fs.readText(path.join(repoRoot, "benchmark/challenges/tools/html-entities.json")) else { "" });
 test.checkText("html entities match sample", "<x> & 🙂 € ¬it; &unknown;", challenges.unescapeChallengeHtml(entJson, "&lt;x&gt; &amp; &#x1F642; &#128; &notit; &unknown;"));
 rep := String.fromCodePoint(65533).text;
 test.checkText("html numeric edge", rep + " " + rep + " " + rep + " ", challenges.unescapeChallengeHtml(entJson, "&#0; &#xD800; &#x110000; &#11;"));
 
 tmpRes := fs.makeTempDir("lite-challenge-bench-test-");
-test.checkBool("temp dir ok", true, tmpRes.ok);
-bad := challenges.validateChallengeBenchmark(tmpRes.path);
+test.checkBool("temp dir ok", true, (match tmpRes { .ok(_) { true } .err(_) { false } }));
+bad := challenges.validateChallengeBenchmark((tmpRes else { "" }));
 test.checkBool("missing index fails", false, bad.ok);
 
-synRoot := path.join(tmpRes.path, "corpus");
+synRoot := path.join((tmpRes else { "" }), "corpus");
 _m1 := fs.makeDir(path.join(synRoot, "data"));
 _m2 := fs.makeDir(path.join(synRoot, "schema"));
 _m3 := fs.makeDir(path.join(synRoot, ".cache/benchmark/euler/statements"));
@@ -76,7 +76,7 @@ bVal := challenges.validateChallengeBenchmark(path.join(synRoot, "benchmark"));
 test.checkText("built synthetic benchmark valid err", "", bVal.error);
 test.checkBool("built synthetic benchmark valid", true, bVal.ok);
 
-testsRoot := path.join(tmpRes.path, "tests-corpus");
+testsRoot := path.join((tmpRes else { "" }), "tests-corpus");
 _tm1 := fs.makeDir(path.join(testsRoot, "data"));
 _tm2 := fs.makeDir(path.join(testsRoot, "schema"));
 _tm3 := fs.makeDir(path.join(testsRoot, ".cache/leetcode"));
@@ -99,7 +99,7 @@ btVal := challenges.validateChallengeCorpus(testsRoot);
 test.checkText("built tests validate err", "", btVal.error);
 test.checkBool("built tests validate ok", true, btVal.ok);
 
-_rm := fs.remove(tmpRes.path);
+_rm := fs.remove((tmpRes else { "" }));
 test.done("util-challenges");
 
 fs := import "core/file";

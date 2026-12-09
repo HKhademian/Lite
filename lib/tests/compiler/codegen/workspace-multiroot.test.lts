@@ -11,14 +11,14 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-w1-p-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -32,16 +32,16 @@ test.check("toEnvPairs includes LITE_PROJECT_ROOT", envPairs.join("\n").contains
 
 /* Create isolated external workspace completely outside the LiteScript repository */
 tmpRootRes := fs.makeTempDir("lite-w1-ext-");
-test.check("create external temp root: " + tmpRootRes.error, tmpRootRes.ok);
-extBase := tmpRootRes.path;
+test.check("create external temp root: " + (match tmpRootRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRootRes { .ok(_) { true } .err(_) { false } }));
+extBase := (tmpRootRes else { "" });
 
 /* 1. External project with `lite.json`, its own `lib/helper.lt`, and a named dependency `mylib` */
 {
     appDir := path.join(extBase, "ext-json-app");
     depDir := path.join(extBase, "pkg-mylib");
-    test.check("mkdir app/src", fs.makeDir(path.join(appDir, "src")).ok);
-    test.check("mkdir app/lib", fs.makeDir(path.join(appDir, "lib")).ok);
-    test.check("mkdir dep", fs.makeDir(depDir).ok);
+    test.check("mkdir app/src", (match fs.makeDir(path.join(appDir, "src")) { .ok(_) { true } .err(_) { false } }));
+    test.check("mkdir app/lib", (match fs.makeDir(path.join(appDir, "lib")) { .ok(_) { true } .err(_) { false } }));
+    test.check("mkdir dep", (match fs.makeDir(depDir) { .ok(_) { true } .err(_) { false } }));
 
     manifestJson :=
     "{\n" +
@@ -53,17 +53,17 @@ extBase := tmpRootRes.path;
         "  \"dependencies\": [ { \"name\": \"mylib\", \"path\": \"../pkg-mylib\" } ],\n" +
         "  \"tasks\": [ { \"name\": \"greet\", \"command\": \"echo hi\", \"description\": \"sample\" } ]\n" +
         "}\n";
-    test.check("write lite.json", fs.writeText(path.join(appDir, "lite.json"), manifestJson).ok);
+    test.check("write lite.json", (match fs.writeText(path.join(appDir, "lite.json"), manifestJson) { .ok(_) { true } .err(_) { false } }));
 
     depMath :=
     "{ Int } := import \"type/int\";\n" +
         "pub triple := fn(n: Int): Int { n * 3 };\n";
-    test.check("write dep/math.lt", fs.writeText(path.join(depDir, "math.lt"), depMath).ok);
+    test.check("write dep/math.lt", (match fs.writeText(path.join(depDir, "math.lt"), depMath) { .ok(_) { true } .err(_) { false } }));
 
     userLibHelper :=
     "{ Int } := import \"type/int\";\n" +
         "pub bump := fn(n: Int): Int { n + 5 };\n";
-    test.check("write app/lib/helper.lt", fs.writeText(path.join(appDir, "lib/helper.lt"), userLibHelper).ok);
+    test.check("write app/lib/helper.lt", (match fs.writeText(path.join(appDir, "lib/helper.lt"), userLibHelper) { .ok(_) { true } .err(_) { false } }));
 
     mainSrc :=
     "io := import \"core/io\";\n" +
@@ -72,7 +72,7 @@ extBase := tmpRootRes.path;
         "mylibMath := import \"mylib/math\";\n" +
         "io.outputLine(\"ext=\" + (helper.bump(10) + mylibMath.triple(7)).toText());\n";
     mainPath := path.join(appDir, "src/main.lts");
-    test.check("write app/src/main.lts", fs.writeText(mainPath, mainSrc).ok);
+    test.check("write app/src/main.lts", (match fs.writeText(mainPath, mainSrc) { .ok(_) { true } .err(_) { false } }));
 
     ctx := proj.discoverContext(mainPath, activeTc);
     test.check("discoverContext lite.json ok: " + ctx.error, ctx.ok);
@@ -101,7 +101,7 @@ extBase := tmpRootRes.path;
     wr := emitWasm.emitWasm(lmW);
     test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length > 0);
     wasmPath := path.join(appDir, "app.wasm");
-    test.check("write app.wasm", fs.writeBytes(wasmPath, wr.bytes).ok);
+    test.check("write app.wasm", testBytes.writeIntBytesOk(wasmPath, wr.bytes));
     runnerPath := path.join(appDir, "run-wasm.mjs");
     runnerSrc :=
     "import { readFileSync } from 'node:fs';\n" +
@@ -112,7 +112,7 @@ extBase := tmpRootRes.path;
         "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
         "const res = await runDirectWasm(bytes);\n" +
         "process.stdout.write(res.stdout);\n";
-    test.check("write run-wasm.mjs", fs.writeText(runnerPath, runnerSrc).ok);
+    test.check("write run-wasm.mjs", (match fs.writeText(runnerPath, runnerSrc) { .ok(_) { true } .err(_) { false } }));
     wasmRun := runProc(nodeBin, ["--no-warnings", runnerPath, wasmPath], appDir);
     test.check("Direct .wasm exit 0: " + wasmRun.stderr, wasmRun.status == 0);
     test.checkText("Direct .wasm stdout", expectedOut, wasmRun.stdout);
@@ -124,7 +124,7 @@ extBase := tmpRootRes.path;
     test.check("external app C11 emits: " + cr.error, cr.ok);
     cPath := path.join(appDir, "app.c");
     binPath := path.join(appDir, "app.bin");
-    test.check("write app.c", fs.writeText(cPath, cr.code).ok);
+    test.check("write app.c", (match fs.writeText(cPath, cr.code) { .ok(_) { true } .err(_) { false } }));
     ccRes := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], appDir);
     test.check("cc ok: " + ccRes.stderr, ccRes.status == 0);
     runBin := runProc(binPath, [], appDir);
@@ -135,7 +135,7 @@ extBase := tmpRootRes.path;
 /* 2. External native `lite.lt` manifest evaluated deterministically via LiteVM */
 {
     ltDir := path.join(extBase, "ext-lt-app");
-    test.check("mkdir ltDir", fs.makeDir(ltDir).ok);
+    test.check("mkdir ltDir", (match fs.makeDir(ltDir) { .ok(_) { true } .err(_) { false } }));
     liteLt :=
     "p := import \"lite/project\";\n" +
         "makeProj := fn(): p.ProjectConfig {\n" +
@@ -148,7 +148,7 @@ extBase := tmpRootRes.path;
         "    cfg\n" +
         "};\n" +
         "pub project := makeProj();\n";
-    test.check("write lite.lt", fs.writeText(path.join(ltDir, "lite.lt"), liteLt).ok);
+    test.check("write lite.lt", (match fs.writeText(path.join(ltDir, "lite.lt"), liteLt) { .ok(_) { true } .err(_) { false } }));
     ctxLt := proj.discoverContext(ltDir, activeTc);
     test.check("discoverContext lite.lt ok: " + ctxLt.error, ctxLt.ok);
     test.checkText("lite.lt name", "ext-lt-app", ctxLt.project.name);
@@ -160,9 +160,9 @@ extBase := tmpRootRes.path;
 /* 3. Conflicting manifests (`lite.lt` + `lite.json`) rejected with clear diagnostic */
 {
     confDir := path.join(extBase, "ext-conflict");
-    test.check("mkdir confDir", fs.makeDir(confDir).ok);
-    test.check("write conflict lite.json", fs.writeText(path.join(confDir, "lite.json"), "{\"name\":\"a\"}\n").ok);
-    test.check("write conflict lite.lt", fs.writeText(path.join(confDir, "lite.lt"), "p := import \"lite/project\"; pub project := p.defaultProjectConfig();\n").ok);
+    test.check("mkdir confDir", (match fs.makeDir(confDir) { .ok(_) { true } .err(_) { false } }));
+    test.check("write conflict lite.json", (match fs.writeText(path.join(confDir, "lite.json"), "{\"name\":\"a\"}\n") { .ok(_) { true } .err(_) { false } }));
+    test.check("write conflict lite.lt", (match fs.writeText(path.join(confDir, "lite.lt"), "p := import \"lite/project\"; pub project := p.defaultProjectConfig();\n") { .ok(_) { true } .err(_) { false } }));
     ctxConf := proj.discoverContext(confDir, activeTc);
     test.check("conflicting manifests rejected", not ctxConf.ok and ctxConf.error.contains("conflicting manifests"));
 }
@@ -170,9 +170,9 @@ extBase := tmpRootRes.path;
 /* 4. Zero-manifest single-file mode outside repo */
 {
     singleDir := path.join(extBase, "ext-single");
-    test.check("mkdir singleDir", fs.makeDir(singleDir).ok);
+    test.check("mkdir singleDir", (match fs.makeDir(singleDir) { .ok(_) { true } .err(_) { false } }));
     singleFile := path.join(singleDir, "hello.lts");
-    test.check("write hello.lts", fs.writeText(singleFile, "io := import \"core/io\";\nio.outputLine(\"single-ok\");\n").ok);
+    test.check("write hello.lts", (match fs.writeText(singleFile, "io := import \"core/io\";\nio.outputLine(\"single-ok\");\n") { .ok(_) { true } .err(_) { false } }));
     ctxS := proj.discoverContext(singleFile, activeTc);
     test.check("single-file discoverContext ok: " + ctxS.error, ctxS.ok);
     test.check("single-file is ephemeral", ctxS.isEphemeral);
@@ -186,18 +186,18 @@ extBase := tmpRootRes.path;
 /* 5. User project's own `lib/` directory MUST be checked in `ActiveAll` mode (never misclassified as stdlib!) */
 {
     usrLibDir := path.join(extBase, "ext-user-lib");
-    test.check("mkdir usrLib/src", fs.makeDir(path.join(usrLibDir, "src")).ok);
-    test.check("mkdir usrLib/lib", fs.makeDir(path.join(usrLibDir, "lib")).ok);
+    test.check("mkdir usrLib/src", (match fs.makeDir(path.join(usrLibDir, "src")) { .ok(_) { true } .err(_) { false } }));
+    test.check("mkdir usrLib/lib", (match fs.makeDir(path.join(usrLibDir, "lib")) { .ok(_) { true } .err(_) { false } }));
     badUserLib :=
     "{ Int } := import \"type/int\";\n" +
         "pub okFn := fn(): Int { 1 };\n" +
         "unusedBroken := fn(): Int { \"not-an-int\" };\n";
-    test.check("write usrLib/lib/bad.lt", fs.writeText(path.join(usrLibDir, "lib/bad.lt"), badUserLib).ok);
+    test.check("write usrLib/lib/bad.lt", (match fs.writeText(path.join(usrLibDir, "lib/bad.lt"), badUserLib) { .ok(_) { true } .err(_) { false } }));
     mainUse :=
     "b := import \"../lib/bad\";\n" +
         "x := b.okFn();\n";
     mainUsePath := path.join(usrLibDir, "src/main.lts");
-    test.check("write usrLib/src/main.lts", fs.writeText(mainUsePath, mainUse).ok);
+    test.check("write usrLib/src/main.lts", (match fs.writeText(mainUsePath, mainUse) { .ok(_) { true } .err(_) { false } }));
     emptyPkgs: Map<String, String> = [];
     var mut sessBad := check.newMultiRootCheckSession(usrLibDir, activeTc.stdlibDir, emptyPkgs, "");
     chkBad := check.checkProject(mut sessBad, mainUsePath, .ActiveAll);
@@ -219,6 +219,7 @@ validate := import "lite/compiler/validate";
 proj := import "lite/project";
 project := import "lite/test-host";
 tc := import "lite/toolchain";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";

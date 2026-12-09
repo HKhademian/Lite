@@ -359,12 +359,12 @@ expectRejectBoth("unknown-dollar-hook",
 
 /* 5. Cross-module pub + transitive visibility + private op isolation. */
 tmpDir := file.makeTempDir("lite-type-ops-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
-modAPath := tmpDir.path + "/vec.lts";
-modBPath := tmpDir.path + "/factory.lts";
-modTransPath := tmpDir.path + "/app_trans.lts";
-modCPath := tmpDir.path + "/app.lts";
-modPrivPath := tmpDir.path + "/app_priv.lts";
+test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
+modAPath := (tmpDir else { "" }) + "/vec.lts";
+modBPath := (tmpDir else { "" }) + "/factory.lts";
+modTransPath := (tmpDir else { "" }) + "/app_trans.lts";
+modCPath := (tmpDir else { "" }) + "/app.lts";
+modPrivPath := (tmpDir else { "" }) + "/app_priv.lts";
 
 modASrc :=
 "pub Vec2 := record { x: Int; y: Int; }\n" +
@@ -424,40 +424,40 @@ _wT := file.writeText(modTransPath, modTransSrc);
 _wC := file.writeText(modCPath, modCSrc);
 _wP := file.writeText(modPrivPath, modPrivSrc);
 
-tsTransComp := host.compileFile(tsComp, tmpDir.path, [modTransPath]);
+tsTransComp := host.compileFile(tsComp, (tmpDir else { "" }), [modTransPath]);
 test.checkInt("pure-transitive ts compile status: " + tsTransComp.stderr, 0, tsTransComp.status);
 tsTransRes := host.checkAndRunC(root, tsTransComp.stdout);
 test.checkInt("pure-transitive ts status: " + tsTransRes.stderr, 0, tsTransRes.status);
 test.checkText("pure-transitive ts stdout", "6 8 69\n", tsTransRes.stdout);
 if ccInfo.available {
-    cTransComp := host.compileFile(cComp, tmpDir.path, [modTransPath]);
+    cTransComp := host.compileFile(cComp, (tmpDir else { "" }), [modTransPath]);
     test.checkInt("pure-transitive c compile status: " + cTransComp.stderr, 0, cTransComp.status);
     cTransRes := host.compileAndRunC(cTransComp.stdout, ccInfo.cc, "");
     test.checkInt("pure-transitive c status: " + cTransRes.stderr, 0, cTransRes.status);
     test.checkText("pure-transitive c stdout parity", tsTransRes.stdout, cTransRes.stdout);
 }
 
-tsModComp := host.compileFile(tsComp, tmpDir.path, [modCPath]);
+tsModComp := host.compileFile(tsComp, (tmpDir else { "" }), [modCPath]);
 test.checkInt("transitive ts compile status: " + tsModComp.stderr, 0, tsModComp.status);
 tsModRes := host.checkAndRunC(root, tsModComp.stdout);
 test.checkInt("transitive ts status: " + tsModRes.stderr, 0, tsModRes.status);
 test.checkText("transitive ts stdout", "6 8 69 6 8 6 8 0 9 3.5 0 0 2 ok 0\n", tsModRes.stdout);
 if ccInfo.available {
-    cModComp := host.compileFile(cComp, tmpDir.path, [modCPath]);
+    cModComp := host.compileFile(cComp, (tmpDir else { "" }), [modCPath]);
     test.checkInt("transitive c compile status: " + cModComp.stderr, 0, cModComp.status);
     cModRes := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
     test.checkInt("transitive c status: " + cModRes.stderr, 0, cModRes.status);
     test.checkText("transitive c stdout parity", tsModRes.stdout, cModRes.stdout);
 }
 
-tsPrivComp := host.compileFile(tsComp, tmpDir.path, [modPrivPath]);
+tsPrivComp := host.compileFile(tsComp, (tmpDir else { "" }), [modPrivPath]);
 test.check("private op hidden from importer (ts)", tsPrivComp.status =!= 0);
 if ccInfo.available {
-    cPrivComp := host.compileFile(cComp, tmpDir.path, [modPrivPath]);
+    cPrivComp := host.compileFile(cComp, (tmpDir else { "" }), [modPrivPath]);
     test.check("private op hidden from importer (c)", cPrivComp.status =!= 0);
 }
 
-_rm := file.remove(tmpDir.path);
+_rm := file.remove((tmpDir else { "" }));
 
 /* 6. Local non-generic and generic static type operations + alias propagation. */
 staticLocalSrc :=

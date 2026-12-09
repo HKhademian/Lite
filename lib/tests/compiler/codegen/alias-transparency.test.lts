@@ -15,8 +15,8 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-alias-trans-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 baseModPath := path.join(wsDir, "base.lt");
 baseModSrc := [
@@ -37,7 +37,7 @@ baseModSrc := [
     "pub Pair<A, B>.first := property: A { get := (p) { p.a }; };",
     ""
 ].join("\n");
-test.check("write base.lt", fs.writeText(baseModPath, baseModSrc).ok);
+test.check("write base.lt", (match fs.writeText(baseModPath, baseModSrc) { .ok(_) { true } .err(_) { false } }));
 
 reModPath := path.join(wsDir, "re.lt");
 reModSrc := [
@@ -50,11 +50,11 @@ reModSrc := [
     "pub IntPair := alias SamePair<Int>;",
     ""
 ].join("\n");
-test.check("write re.lt", fs.writeText(reModPath, reModSrc).ok);
+test.check("write re.lt", (match fs.writeText(reModPath, reModSrc) { .ok(_) { true } .err(_) { false } }));
 
 checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
@@ -73,7 +73,7 @@ checkAllBackends := fn(label: String, fileName: String, src: String, expOut: Str
 
 expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
     test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));

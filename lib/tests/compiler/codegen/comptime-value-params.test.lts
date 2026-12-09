@@ -71,12 +71,12 @@ runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
 
 /* 4. Evaporation + single shared runtime function across 20 distinct comptime literals + 3-backend parity */
 tmpRes := fs.makeTempDir("lite-k4-ct-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 wasmRunnerJs := path.join(wsDir, "run_wasm.mjs");
 rtJs := path.join(wsDir, "wasm_rt.mjs");
-test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, [
+test.check("write run_wasm.mjs", (match fs.writeText(wasmRunnerJs, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
     "import { pathToFileURL } from 'node:url';",
@@ -90,7 +90,7 @@ test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, [
     "if (!res.ok) { console.error(res.error); process.exit(1); }",
     "process.stdout.write(res.stdout);",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
 appPath := path.join(wsDir, "k4_parity.lts");
 appSrc := [
@@ -122,7 +122,7 @@ appSrc := [
     "io.outputLine(em.addr, sum, p01.raw, p20.raw, bc);",
     ""
 ].join("\n");
-test.check("write k4_parity.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write k4_parity.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* Verify LMIR invariants before opt: zero dead comptime traps in nonNegAdd/makePath, at most 1 makePath fn, 0 calls to makeEmail */
 var mut sPre := check.newCheckSession(root);
@@ -147,7 +147,7 @@ cRes := emitC.emitC(mC, false);
 test.check("k4_parity C11 emit ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "k4_parity.c");
 cBin := path.join(wsDir, "k4_parity_bin");
-test.check("write k4_parity.c", fs.writeText(cPath, cRes.code).ok);
+test.check("write k4_parity.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 ccRun := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O3", cPath, "-o", cBin], wsDir);
 test.check("compile k4_parity.c strict C11 -O3 -Werror: " + ccRun.stderr, ccRun.status == 0);
 cOut := runProc(cBin, [], wsDir);
@@ -159,7 +159,7 @@ test.check("k4_parity WASM lower ok: " + mW.error, mW.ok);
 wRes := emitWasm.emitWasm(mW);
 test.check("k4_parity WASM emit ok: " + wRes.error, wRes.ok);
 wPath := path.join(wsDir, "k4_parity.wasm");
-test.check("write k4_parity.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("write k4_parity.wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 wOut := runProc(nodeBin, [wasmRunnerJs, root, wPath, rtJs], wsDir);
 test.check("run k4_parity WASM ok: " + wOut.stderr, wOut.status == 0);
 
@@ -187,6 +187,7 @@ litemir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Set } := import "type/set";

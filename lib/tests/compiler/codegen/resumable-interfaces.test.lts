@@ -13,8 +13,8 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 tmpRes := fs.makeTempDir("lite-resumable-ifaces-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 appPath := path.join(wsDir, "iface_resumables_app.lts");
 appSrc := [
@@ -140,7 +140,7 @@ appSrc := [
     "run();",
     ""
 ].join("\n");
-test.check("write iface_resumables_app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write iface_resumables_app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 expectedOut := "loop=6:blastoff yall=10:blastoff early=5:EARLY, prod=6:blastoff await=3:99\n";
 
@@ -156,7 +156,7 @@ cRes := emitC.emitC(lmod, false);
 test.check("emitC ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "app.c");
 binPath := path.join(wsDir, "app");
-test.check("write app.c", fs.writeText(cPath, cRes.code).ok);
+test.check("write app.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 emptyEnv: List<String> = [];
 ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
 test.checkInt("cc -std=c11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
@@ -171,7 +171,7 @@ test.check("lower wasm32: " + lmodW.error, lmodW.ok);
 wRes := emitWasm.emitWasm(lmodW);
 test.check("emitWasm: " + wRes.error, wRes.ok);
 wasmPath := path.join(wsDir, "app.wasm");
-test.check("write app.wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+test.check("write app.wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("Direct WASM exit 0: " + wRun.stderr, 0, wRun.status);
@@ -186,7 +186,7 @@ test.checkText("LiteVM stdout matches C11", expectedOut, vmRes.stdout);
 /* 5. Negative frontend checks: non-Awaitable rejected, mismatched Y rejected */
 badPath1 := path.join(wsDir, "bad_non_awaitable.lts");
 badSrc1 := "{ Int } := import \"type/int\";\n{ Task } := import \"type/resumable\";\nf := fn(): Task<Int> { (42).await };\n";
-test.check("write bad1", fs.writeText(badPath1, badSrc1).ok);
+test.check("write bad1", (match fs.writeText(badPath1, badSrc1) { .ok(_) { true } .err(_) { false } }));
 var mut bSess1 := check.newCheckSession(root);
 bChk1 := check.checkProject(mut bSess1, badPath1, .ActiveAll);
 test.check("non-Awaitable rejected: " + bChk1.error, not bChk1.ok and bChk1.error.indexOf("Awaitable", 0) >= 0);
@@ -204,7 +204,7 @@ badSrc2 := [
     "bad := fn(): Gen<Int> { (StrGen { done = false }).yieldAll; };",
     ""
 ].join("\n");
-test.check("write bad2", fs.writeText(badPath2, badSrc2).ok);
+test.check("write bad2", (match fs.writeText(badPath2, badSrc2) { .ok(_) { true } .err(_) { false } }));
 var mut bSess2 := check.newCheckSession(root);
 bChk2 := check.checkProject(mut bSess2, badPath2, .ActiveAll);
 test.check("mismatched Resumable Y rejected: " + bChk2.error, not bChk2.ok and bChk2.error.indexOf("incompatible", 0) >= 0);
@@ -230,7 +230,7 @@ lspSrc := [
     "};",
     ""
 ].join("\n");
-test.check("write lsp_custom_await.lts", fs.writeText(lspPath, lspSrc).ok);
+test.check("write lsp_custom_await.lts", (match fs.writeText(lspPath, lspSrc) { .ok(_) { true } .err(_) { false } }));
 var mut lSess := check.newCheckSession(root);
 comps := lsp.completeAt(mut lSess, lspPath, lspSrc, 14, 7);
 var hasAwait := false;
@@ -253,6 +253,7 @@ lsp := import "lite/compiler/lsp";
 lvm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { List } := import "type/list";
 { String } := import "type/string";

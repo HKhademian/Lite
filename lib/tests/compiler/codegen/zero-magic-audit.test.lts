@@ -5,76 +5,76 @@ libRoot := path.join(root, "lib");
 
 /* 1. `check.lt`: retired synthetic resumable types removed; transitive impl graph, real layout reflection & canonical identity present */
 chkRd := fs.readText(path.join(libRoot, "lite/compiler/check.lt"));
-test.check("read check.lt", chkRd.ok);
-test.check("check.lt has no TY_TASK_WAIT", not chkRd.text.contains("TY_TASK_WAIT"));
-test.check("check.lt has no TY_HOST_IN", not chkRd.text.contains("TY_HOST_IN"));
-test.check("check.lt uses implGraphReaches", chkRd.text.contains("implGraphReaches"));
-test.check("check.lt uses computeTypeLayout", chkRd.text.contains("computeTypeLayout"));
-test.check("check.lt has no isStdTypeOrInternalPath", not chkRd.text.contains("isStdTypeOrInternalPath"));
+test.check("read check.lt", (match chkRd { .ok(_) { true } .err(_) { false } }));
+test.check("check.lt has no TY_TASK_WAIT", not (chkRd else { "" }).contains("TY_TASK_WAIT"));
+test.check("check.lt has no TY_HOST_IN", not (chkRd else { "" }).contains("TY_HOST_IN"));
+test.check("check.lt uses implGraphReaches", (chkRd else { "" }).contains("implGraphReaches"));
+test.check("check.lt uses computeTypeLayout", (chkRd else { "" }).contains("computeTypeLayout"));
+test.check("check.lt has no isStdTypeOrInternalPath", not (chkRd else { "" }).contains("isStdTypeOrInternalPath"));
 
 /* 2. `lower-coro.lt`: retired synthetic TaskWait & Step constructors removed */
 coroRd := fs.readText(path.join(libRoot, "lite/compiler/lower-coro.lt"));
-test.check("read lower-coro.lt", coroRd.ok);
-test.check("lower-coro.lt has no ensureTaskWaitType", not coroRd.text.contains("ensureTaskWaitType"));
-test.check("lower-coro.lt has no ensureCoroStepType", not coroRd.text.contains("ensureCoroStepType"));
+test.check("read lower-coro.lt", (match coroRd { .ok(_) { true } .err(_) { false } }));
+test.check("lower-coro.lt has no ensureTaskWaitType", not (coroRd else { "" }).contains("ensureTaskWaitType"));
+test.check("lower-coro.lt has no ensureCoroStepType", not (coroRd else { "" }).contains("ensureCoroStepType"));
 
 /* 3. `lower-call.lt`: retired hardcoded core/external/ds/gfx host tables & Array/List constructor fast paths removed */
 callRd := fs.readText(path.join(libRoot, "lite/compiler/lower-call.lt"));
-test.check("read lower-call.lt", callRd.ok);
-test.check("lower-call.lt has no core/file.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"core/file.lt\")"));
-test.check("lower-call.lt has no core/process.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"core/process.lt\")"));
-test.check("lower-call.lt has no core/time.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"core/time.lt\")"));
-test.check("lower-call.lt has no external/pool.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"external/pool.lt\")"));
-test.check("lower-call.lt has no ds/arena.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"ds/arena.lt\")"));
-test.check("lower-call.lt has no gfx/surface.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"gfx/surface.lt\")"));
-test.check("lower-call.lt has no Array.filled synthesis shortcut", not callRd.text.contains("cGenNm == \"Array\" and calleeNode.text == \"filled\""));
-test.check("lower-call.lt has no List.zeroed/filled synthesis shortcut", not callRd.text.contains("cGenNm == \"List\" and (calleeNode.text == \"zeroed\""));
-test.check("lower-call.lt has no hardcoded vmArenaCreate dispatch", not callRd.text.contains("nmV == \"vmArenaCreate\""));
-test.check("lower-call.lt has no hardcoded core/time epochNs dispatch", not callRd.text.contains("modPath.endsWith(\"core/time.lt\") and nmV == \"epochNs\""));
+test.check("read lower-call.lt", (match callRd { .ok(_) { true } .err(_) { false } }));
+test.check("lower-call.lt has no core/file.lt host table", not (callRd else { "" }).contains("tgtCoreMod.endsWith(\"core/file.lt\")"));
+test.check("lower-call.lt has no core/process.lt host table", not (callRd else { "" }).contains("tgtCoreMod.endsWith(\"core/process.lt\")"));
+test.check("lower-call.lt has no core/time.lt host table", not (callRd else { "" }).contains("tgtCoreMod.endsWith(\"core/time.lt\")"));
+test.check("lower-call.lt has no external/pool.lt host table", not (callRd else { "" }).contains("tgtCoreMod.endsWith(\"external/pool.lt\")"));
+test.check("lower-call.lt has no ds/arena.lt host table", not (callRd else { "" }).contains("tgtCoreMod.endsWith(\"ds/arena.lt\")"));
+test.check("lower-call.lt has no gfx/surface.lt host table", not (callRd else { "" }).contains("tgtCoreMod.endsWith(\"gfx/surface.lt\")"));
+test.check("lower-call.lt has no Array.filled synthesis shortcut", not (callRd else { "" }).contains("cGenNm == \"Array\" and calleeNode.text == \"filled\""));
+test.check("lower-call.lt has no List.zeroed/filled synthesis shortcut", not (callRd else { "" }).contains("cGenNm == \"List\" and (calleeNode.text == \"zeroed\""));
+test.check("lower-call.lt has no hardcoded vmArenaCreate dispatch", not (callRd else { "" }).contains("nmV == \"vmArenaCreate\""));
+test.check("lower-call.lt has no hardcoded core/time epochNs dispatch", not (callRd else { "" }).contains("modPath.endsWith(\"core/time.lt\") and nmV == \"epochNs\""));
 
 /* 3b. `lower.lt`, `validate.lt`, and `docgen.lt`: zero hardcoded container lists, intrinsic arity checks, internal re-export badges */
 lowRd := fs.readText(path.join(libRoot, "lite/compiler/lower.lt"));
 valRd := fs.readText(path.join(libRoot, "lite/compiler/validate.lt"));
 docRd := fs.readText(path.join(libRoot, "lite/docgen.lt"));
-test.check("lower.lt uses ownerDeclHasTypeParams", lowRd.ok and lowRd.text.contains("ownerDeclHasTypeParams"));
-test.check("validate.lt checks IntrinsicCall arity", valRd.ok and valRd.text.contains("IntrinsicCall \" + e.intrinsicOp.name + \" requires"));
-test.check("docgen.lt follows lite/intrinsic/ public re-exports", docRd.ok and docRd.text.contains("imp.specifier.startsWith(\"lite/intrinsic/\")"));
+test.check("lower.lt uses ownerDeclHasTypeParams", (match lowRd { .ok(_) { true } .err(_) { false } }) and (lowRd else { "" }).contains("ownerDeclHasTypeParams"));
+test.check("validate.lt checks IntrinsicCall arity", (match valRd { .ok(_) { true } .err(_) { false } }) and (valRd else { "" }).contains("IntrinsicCall \" + e.intrinsicOp.name + \" requires"));
+test.check("docgen.lt follows lite/intrinsic/ public re-exports", (match docRd { .ok(_) { true } .err(_) { false } }) and (docRd else { "" }).contains("imp.specifier.startsWith(\"lite/intrinsic/\")"));
 
 /* 4. `opt.lt`: post-inlining dead LMIR function elimination present */
 optRd := fs.readText(path.join(libRoot, "lite/compiler/opt.lt"));
-test.check("read opt.lt", optRd.ok);
-test.check("opt.lt has eliminateDeadLmirFns", optRd.text.contains("eliminateDeadLmirFns"));
+test.check("read opt.lt", (match optRd { .ok(_) { true } .err(_) { false } }));
+test.check("opt.lt has eliminateDeadLmirFns", (optRd else { "" }).contains("eliminateDeadLmirFns"));
 
 /* 5. `type/resumable.lt`: real default-arg aliases and zero #intrinsic */
 resRd := fs.readText(path.join(libRoot, "type/resumable.lt"));
-test.check("read type/resumable.lt", resRd.ok);
-test.check("resumable.lt defines Gen with default R = Unit", resRd.text.contains("Gen := alias<Y: Type, R: Type = Unit>"));
-test.check("resumable.lt defines Flow with default R = Unit", resRd.text.contains("Flow := alias<T: Type, R: Type = Unit>"));
-test.check("resumable.lt has zero #intrinsic", not resRd.text.contains("#intrinsic"));
+test.check("read type/resumable.lt", (match resRd { .ok(_) { true } .err(_) { false } }));
+test.check("resumable.lt defines Gen with default R = Unit", (resRd else { "" }).contains("Gen := alias<Y: Type, R: Type = Unit>"));
+test.check("resumable.lt defines Flow with default R = Unit", (resRd else { "" }).contains("Flow := alias<T: Type, R: Type = Unit>"));
+test.check("resumable.lt has zero #intrinsic", not (resRd else { "" }).contains("#intrinsic"));
 
 /* 6. `lite/intrinsic/meta.lt`, `type/meta.lt`, and `$preload.lt`: declared reflection metadata */
 metaIntRd := fs.readText(path.join(libRoot, "lite/intrinsic/meta.lt"));
 metaPubRd := fs.readText(path.join(libRoot, "type/meta.lt"));
 preRd := fs.readText(path.join(libRoot, "$preload.lt"));
-metaTypePropsOk := metaIntRd.ok and
-    metaIntRd.text.contains("Type<T: Type>.bitSize") and
-    metaIntRd.text.contains("Type<T: Type>.byteSize") and
-    metaIntRd.text.contains("Type<T: Type>.byteAlign");
+metaTypePropsOk := (match metaIntRd { .ok(_) { true } .err(_) { false } }) and
+    (metaIntRd else { "" }).contains("Type<T: Type>.bitSize") and
+    (metaIntRd else { "" }).contains("Type<T: Type>.byteSize") and
+    (metaIntRd else { "" }).contains("Type<T: Type>.byteAlign");
 test.check("lite/intrinsic/meta.lt declares Type<T>.bitSize/byteSize/byteAlign", metaTypePropsOk);
 test.check(
     "lite/intrinsic/meta.lt declares Enum.name/value",
-    metaIntRd.text.contains("Enum.name") and metaIntRd.text.contains("Enum.value")
+    (metaIntRd else { "" }).contains("Enum.name") and (metaIntRd else { "" }).contains("Enum.value")
 );
 test.check(
     "type/meta.lt re-exports lite/intrinsic/meta with zero #intrinsic",
-    metaPubRd.ok and metaPubRd.text.contains("lite/intrinsic/meta") and
-        not metaPubRd.text.contains("#intrinsic")
+    (match metaPubRd { .ok(_) { true } .err(_) { false } }) and (metaPubRd else { "" }).contains("lite/intrinsic/meta") and
+        not (metaPubRd else { "" }).contains("#intrinsic")
 );
-test.check("$preload.lt exports type/meta", preRd.ok and preRd.text.contains("type/meta"));
+test.check("$preload.lt exports type/meta", (match preRd { .ok(_) { true } .err(_) { false } }) and (preRd else { "" }).contains("type/meta"));
 
 /* 7. Plan 11 (`D6.2`): permanently ban retired demagic shortcuts across all compiler `.lt` modules */
 compDir := path.join(libRoot, "lite/compiler");
-compEntries := fs.listDir(compDir);
+compEntries := fs.listDir(compDir) else { [] };
 test.check("listDir lib/lite/compiler", compEntries.length > 0);
 bannedTokens: List<String> = [
     "#Vec",
@@ -116,92 +116,92 @@ bannedTokens: List<String> = [
 loop compEntries as ent {
     if ent.endsWith(".lt") or ent.endsWith(".lts") {
         srcRd := fs.readText(path.join(compDir, ent));
-        test.check("read compiler/" + ent, srcRd.ok);
+        test.check("read compiler/" + ent, (match srcRd { .ok(_) { true } .err(_) { false } }));
         loop bannedTokens as tok {
-            test.check("compiler/" + ent + " has no " + tok, not srcRd.text.contains(tok));
+            test.check("compiler/" + ent + " has no " + tok, not (srcRd else { "" }).contains(tok));
         }
     }
 }
-test.check("check.lt has no .Coro Resumable short-circuit", not chkRd.text.contains("eTd.name == \"Resumable\""));
-test.check("check.lt has no .Coro Awaitable short-circuit", not chkRd.text.contains("eTd.name == \"Awaitable\""));
-test.check("check.lt has no .Coro Yieldable short-circuit", not chkRd.text.contains("eTd.name == \"Yieldable\""));
+test.check("check.lt has no .Coro Resumable short-circuit", not (chkRd else { "" }).contains("eTd.name == \"Resumable\""));
+test.check("check.lt has no .Coro Awaitable short-circuit", not (chkRd else { "" }).contains("eTd.name == \"Awaitable\""));
+test.check("check.lt has no .Coro Yieldable short-circuit", not (chkRd else { "" }).contains("eTd.name == \"Yieldable\""));
 
 /* 8. Plan 13 (`K7.1`): permanently enforce retired `#protected`, bare interface-name lifecycle checks, and hardcoded stdlib fallbacks */
-test.check("check.lt has zero bare Init/Move interface-name check", not chkRd.text.contains("ifaceName == \"Init\""));
-test.check("check.lt has zero bare Copy interface-name check", not chkRd.text.contains("ifaceName == \"Copy\""));
-test.check("check.lt has zero bare Drop interface-name check", not chkRd.text.contains("ifaceName == \"Drop\""));
-test.check("check.lt has zero hardcoded type/list.lt fallback", not chkRd.text.contains("endsWith(\"type/list.lt\")"));
-test.check("check.lt has zero hardcoded type/slice.lt fallback", not chkRd.text.contains("endsWith(\"type/slice.lt\")"));
-test.check("check.lt has zero hardcoded type/option.lt fallback", not chkRd.text.contains("endsWith(\"type/option.lt\")"));
-test.check("check.lt has zero hardcoded type/error.lt fallback", not chkRd.text.contains("endsWith(\"type/error.lt\")"));
-test.check("check.lt has zero hardcoded type/step.lt fallback", not chkRd.text.contains("endsWith(\"type/step.lt\")"));
-test.check("check.lt has zero hardcoded type/resumable.lt fallback", not chkRd.text.contains("endsWith(\"type/resumable.lt\")"));
-test.check("check.lt routes defaults through lookupActiveDefaultBinding", chkRd.text.contains("lookupActiveDefaultBinding"));
+test.check("check.lt has zero bare Init/Move interface-name check", not (chkRd else { "" }).contains("ifaceName == \"Init\""));
+test.check("check.lt has zero bare Copy interface-name check", not (chkRd else { "" }).contains("ifaceName == \"Copy\""));
+test.check("check.lt has zero bare Drop interface-name check", not (chkRd else { "" }).contains("ifaceName == \"Drop\""));
+test.check("check.lt has zero hardcoded type/list.lt fallback", not (chkRd else { "" }).contains("endsWith(\"type/list.lt\")"));
+test.check("check.lt has zero hardcoded type/slice.lt fallback", not (chkRd else { "" }).contains("endsWith(\"type/slice.lt\")"));
+test.check("check.lt has zero hardcoded type/option.lt fallback", not (chkRd else { "" }).contains("endsWith(\"type/option.lt\")"));
+test.check("check.lt has zero hardcoded type/error.lt fallback", not (chkRd else { "" }).contains("endsWith(\"type/error.lt\")"));
+test.check("check.lt has zero hardcoded type/step.lt fallback", not (chkRd else { "" }).contains("endsWith(\"type/step.lt\")"));
+test.check("check.lt has zero hardcoded type/resumable.lt fallback", not (chkRd else { "" }).contains("endsWith(\"type/resumable.lt\")"));
+test.check("check.lt routes defaults through lookupActiveDefaultBinding", (chkRd else { "" }).contains("lookupActiveDefaultBinding"));
 
 ltRd := fs.readText(path.join(libRoot, "lite/compiler/lower-types.lt"));
-test.check("lower-types.lt has zero hardcoded type/list.lt lookup", ltRd.ok and not ltRd.text.contains("\"type/list.lt\""));
-test.check("lower-types.lt has zero hardcoded type/slice.lt lookup", not ltRd.text.contains("\"type/slice.lt\""));
-test.check("lower-call.lt has zero hardcoded type/option.lt lookup", not callRd.text.contains("\"type/option.lt\""));
-test.check("lower-call.lt has zero hardcoded type/error.lt lookup", not callRd.text.contains("\"type/error.lt\""));
-test.check("lower-coro.lt has zero hardcoded type/step.lt lookup", not coroRd.text.contains("\"type/step.lt\""));
+test.check("lower-types.lt has zero hardcoded type/list.lt lookup", (match ltRd { .ok(_) { true } .err(_) { false } }) and not (ltRd else { "" }).contains("\"type/list.lt\""));
+test.check("lower-types.lt has zero hardcoded type/slice.lt lookup", not (ltRd else { "" }).contains("\"type/slice.lt\""));
+test.check("lower-call.lt has zero hardcoded type/option.lt lookup", not (callRd else { "" }).contains("\"type/option.lt\""));
+test.check("lower-call.lt has zero hardcoded type/error.lt lookup", not (callRd else { "" }).contains("\"type/error.lt\""));
+test.check("lower-coro.lt has zero hardcoded type/step.lt lookup", not (coroRd else { "" }).contains("\"type/step.lt\""));
 astRd := fs.readText(path.join(libRoot, "lite/compiler/ast.lt"));
 test.check(
     "ast.lt retired all hardcoded ATTR_* string constants (Topic 006 / Tier 4)",
-    astRd.ok and not astRd.text.contains("ATTR_")
+    (match astRd { .ok(_) { true } .err(_) { false } }) and not (astRd else { "" }).contains("ATTR_")
 );
 attrsIntRd := fs.readText(path.join(libRoot, "lite/intrinsic/attrs.lt"));
 test.check(
     "lite/intrinsic/attrs.lt declares Attribute & RepeatableAttribute",
-    attrsIntRd.ok and attrsIntRd.text.contains("pub Attribute :=") and
-        attrsIntRd.text.contains("pub RepeatableAttribute :=")
+    (match attrsIntRd { .ok(_) { true } .err(_) { false } }) and (attrsIntRd else { "" }).contains("pub Attribute :=") and
+        (attrsIntRd else { "" }).contains("pub RepeatableAttribute :=")
 );
 lspRd := fs.readText(path.join(libRoot, "lite/compiler/lsp.lt"));
 test.check(
     "lsp.lt retired hardcoded lifecycle name string list",
-    lspRd.ok and not lspRd.text.contains("d.name == \"Init\"")
+    (match lspRd { .ok(_) { true } .err(_) { false } }) and not (lspRd else { "" }).contains("d.name == \"Init\"")
 );
 test.check(
     "lsp.lt retired hardcoded Raw* completion string list",
-    not lspRd.text.contains("symName == \"RawString\"")
+    not (lspRd else { "" }).contains("symName == \"RawString\"")
 );
 
 /* 9. Topic 009: permanently ban RawSoA & OpSoa* intrinsics and enforce pure-Lite single-slab SoA<R> */
 intrIdRd := fs.readText(path.join(libRoot, "lite/intrinsic/id.lt"));
 intrContRd := fs.readText(path.join(libRoot, "lite/intrinsic/containers.lt"));
 soaRd := fs.readText(path.join(libRoot, "type/soa.lt"));
-test.check("lite/intrinsic/id.lt retired TypeRawSoA and OpSoa*", intrIdRd.ok and not intrIdRd.text.contains("TypeRawSoA") and not intrIdRd.text.contains("OpSoa"));
-test.check("lite/intrinsic/containers.lt retired RawSoA and soa*", intrContRd.ok and not intrContRd.text.contains("RawSoA") and not intrContRd.text.contains("OpSoa"));
-soaPureOk := soaRd.ok and
-    soaRd.text.contains("pub SoA := record<") and
-    not soaRd.text.contains("#intrinsic") and
-    not soaRd.text.contains("RawSoA");
+test.check("lite/intrinsic/id.lt retired TypeRawSoA and OpSoa*", (match intrIdRd { .ok(_) { true } .err(_) { false } }) and not (intrIdRd else { "" }).contains("TypeRawSoA") and not (intrIdRd else { "" }).contains("OpSoa"));
+test.check("lite/intrinsic/containers.lt retired RawSoA and soa*", (match intrContRd { .ok(_) { true } .err(_) { false } }) and not (intrContRd else { "" }).contains("RawSoA") and not (intrContRd else { "" }).contains("OpSoa"));
+soaPureOk := (match soaRd { .ok(_) { true } .err(_) { false } }) and
+    (soaRd else { "" }).contains("pub SoA := record<") and
+    not (soaRd else { "" }).contains("#intrinsic") and
+    not (soaRd else { "" }).contains("RawSoA");
 test.check("type/soa.lt is pure-Lite single-slab record with zero #intrinsic", soaPureOk);
-metaFieldOk := metaIntRd.text.contains("pub FieldOf :=") and
-    metaIntRd.text.contains("pub FieldType :=") and
-    metaIntRd.text.contains("pub fieldOffset :=") and
-    metaIntRd.text.contains("pub MapFields :=");
+metaFieldOk := (metaIntRd else { "" }).contains("pub FieldOf :=") and
+    (metaIntRd else { "" }).contains("pub FieldType :=") and
+    (metaIntRd else { "" }).contains("pub fieldOffset :=") and
+    (metaIntRd else { "" }).contains("pub MapFields :=");
 test.check("lite/intrinsic/meta.lt declares FieldOf/FieldType/fieldOffset/MapFields", metaFieldOk);
 
 /* 10. Topic 011 Sub-Wave 11A: zero dead WASM coll rt, zero skip-lists/Play renames in lower.lt,
        zero #host helpers, policy-backed stdlib ownership, public core/target, typed core/io variadics */
 test.check("emit-wasm-rt-coll.lt deleted", fs.kind(path.join(libRoot, "lite/compiler/emit-wasm-rt-coll.lt")) == fs.FILE_KIND_MISSING);
 test.check("core/target.lt exists", fs.kind(path.join(libRoot, "core/target.lt")) == fs.FILE_KIND_FILE);
-test.check("lower.lt retired isHostSkipMod", not lowRd.text.contains("isHostSkipMod"));
-test.check("lower.lt retired isStaticGfx", not lowRd.text.contains("isStaticGfx"));
-test.check("lower.lt retired registerBuiltinTypeMods", not lowRd.text.contains("registerBuiltinTypeMods"));
-test.check("lower.lt retired isIncludedModuleAll", not lowRd.text.contains("isIncludedModuleAll"));
-test.check("lower.lt retired isDemandedCodecModule", not lowRd.text.contains("isDemandedCodecModule"));
-test.check("lower.lt retired isIntCoreDecl", not lowRd.text.contains("isIntCoreDecl"));
-test.check("lower.lt retired shouldLowerNonEntryDecl", not lowRd.text.contains("shouldLowerNonEntryDecl"));
-test.check("lower.lt retired isErrorCoreFn", not lowRd.text.contains("isErrorCoreFn"));
-test.check("lower.lt retired Play __lite_play_ rename magic", not lowRd.text.contains("__lite_play_"));
-test.check("lower.lt uses computeReachableDecls", lowRd.text.contains("computeReachableDecls"));
-test.check("check.lt retired isHostDecl/isHostFnLit", not chkRd.text.contains("isHostDecl") and not chkRd.text.contains("isHostFnLit"));
-test.check("lower.lt retired isHostFnLit", not lowRd.text.contains("isHostFnLit"));
+test.check("lower.lt retired isHostSkipMod", not (lowRd else { "" }).contains("isHostSkipMod"));
+test.check("lower.lt retired isStaticGfx", not (lowRd else { "" }).contains("isStaticGfx"));
+test.check("lower.lt retired registerBuiltinTypeMods", not (lowRd else { "" }).contains("registerBuiltinTypeMods"));
+test.check("lower.lt retired isIncludedModuleAll", not (lowRd else { "" }).contains("isIncludedModuleAll"));
+test.check("lower.lt retired isDemandedCodecModule", not (lowRd else { "" }).contains("isDemandedCodecModule"));
+test.check("lower.lt retired isIntCoreDecl", not (lowRd else { "" }).contains("isIntCoreDecl"));
+test.check("lower.lt retired shouldLowerNonEntryDecl", not (lowRd else { "" }).contains("shouldLowerNonEntryDecl"));
+test.check("lower.lt retired isErrorCoreFn", not (lowRd else { "" }).contains("isErrorCoreFn"));
+test.check("lower.lt retired Play __lite_play_ rename magic", not (lowRd else { "" }).contains("__lite_play_"));
+test.check("lower.lt uses computeReachableDecls", (lowRd else { "" }).contains("computeReachableDecls"));
+test.check("check.lt retired isHostDecl/isHostFnLit", not (chkRd else { "" }).contains("isHostDecl") and not (chkRd else { "" }).contains("isHostFnLit"));
+test.check("lower.lt retired isHostFnLit", not (lowRd else { "" }).contains("isHostFnLit"));
 accRd := fs.readText(path.join(libRoot, "lite/compiler/access.lt"));
-test.check("access.lt exports isStdlibPackageModule", accRd.ok and accRd.text.contains("pub isStdlibPackageModule :="));
+test.check("access.lt exports isStdlibPackageModule", (match accRd { .ok(_) { true } .err(_) { false } }) and (accRd else { "" }).contains("pub isStdlibPackageModule :="));
 ioRd := fs.readText(path.join(libRoot, "core/io.lt"));
-test.check("core/io.lt types output/outputLine as ...values: Formattable", ioRd.ok and ioRd.text.contains("pub output := fn(...values: Formattable)") and ioRd.text.contains("pub outputLine := fn(...values: Formattable)"));
+test.check("core/io.lt types output/outputLine as ...values: Formattable", (match ioRd { .ok(_) { true } .err(_) { false } }) and (ioRd else { "" }).contains("pub output := fn(...values: Formattable)") and (ioRd else { "" }).contains("pub outputLine := fn(...values: Formattable)"));
 
 /* 11. Topic 011 Sub-Wave 11B: zero scalar/SIMD interceptors, shrunk LMIR Binary/Unary, zero host math helpers, zero circular ops.lt impls */
 banned11B: List<String> = [
@@ -225,25 +225,25 @@ loop compEntries as ent {
     if ent.endsWith(".lt") or ent.endsWith(".lts") {
         srcRd := fs.readText(path.join(compDir, ent));
         loop banned11B as tok {
-            test.check("compiler/" + ent + " has no 11B retired " + tok, not srcRd.text.contains(tok));
+            test.check("compiler/" + ent + " has no 11B retired " + tok, not (srcRd else { "" }).contains(tok));
         }
     }
 }
 lvmRtRd := fs.readText(path.join(libRoot, "lite/vm/lvm-rt.lt"));
-test.check("lvm-rt.lt retired lvmFloorDiv/lvmFloorRem/lvmIntPow/lvmFloatPow", lvmRtRd.ok and
-        not lvmRtRd.text.contains("lvmFloorDiv") and
-        not lvmRtRd.text.contains("lvmFloorRem") and
-        not lvmRtRd.text.contains("lvmIntPow") and
-        not lvmRtRd.text.contains("lvmFloatPow"));
+test.check("lvm-rt.lt retired lvmFloorDiv/lvmFloorRem/lvmIntPow/lvmFloatPow", (match lvmRtRd { .ok(_) { true } .err(_) { false } }) and
+        not (lvmRtRd else { "" }).contains("lvmFloorDiv") and
+        not (lvmRtRd else { "" }).contains("lvmFloorRem") and
+        not (lvmRtRd else { "" }).contains("lvmIntPow") and
+        not (lvmRtRd else { "" }).contains("lvmFloatPow"));
 lmirRd := fs.readText(path.join(libRoot, "lite/compiler/lmir.lt"));
-test.check("lmir.lt shrank LmirBinaryOp to { None; And; Or; }", lmirRd.ok and
-        lmirRd.text.contains("pub LmirBinaryOp := enum {\n    None;\n    And;\n    Or;\n};"));
+test.check("lmir.lt shrank LmirBinaryOp to { None; And; Or; }", (match lmirRd { .ok(_) { true } .err(_) { false } }) and
+        (lmirRd else { "" }).contains("pub LmirBinaryOp := enum {\n    None;\n    And;\n    Or;\n};"));
 test.check("lmir.lt shrank LmirUnaryOp to { None; Not; }",
-    lmirRd.text.contains("pub LmirUnaryOp := enum {\n    None;\n    Not;\n};"));
+    (lmirRd else { "" }).contains("pub LmirUnaryOp := enum {\n    None;\n    Not;\n};"));
 opsRd := fs.readText(path.join(libRoot, "type/ops.lt"));
-test.check("type/ops.lt exports RawComparable and has zero circular impls", opsRd.ok and
-        opsRd.text.contains("pub RawComparable :=") and
-        not opsRd.text.contains("impl Number as Plus"));
+test.check("type/ops.lt exports RawComparable and has zero circular impls", (match opsRd { .ok(_) { true } .err(_) { false } }) and
+        (opsRd else { "" }).contains("pub RawComparable :=") and
+        not (opsRd else { "" }).contains("impl Number as Plus"));
 
 /* 12. Stage 11C permanent zero-bypass indexing, iteration, literal, formatting & pure-Lite String guards. */
 banned11C: List<String> = [
@@ -274,28 +274,28 @@ loop compEntries as ent {
     if ent.endsWith(".lt") or ent.endsWith(".lts") {
         srcRd := fs.readText(path.join(compDir, ent));
         loop banned11C as tok {
-            test.check("compiler/" + ent + " has no 11C retired " + tok, not srcRd.text.contains(tok));
+            test.check("compiler/" + ent + " has no 11C retired " + tok, not (srcRd else { "" }).contains(tok));
         }
     }
 }
 strRd := fs.readText(path.join(libRoot, "type/string.lt"));
-test.check("type/string.lt has zero #extern(\"lite_host\", \"str_*\")", strRd.ok and
-        not strRd.text.contains("#extern(\"lite_host\", \"str_"));
+test.check("type/string.lt has zero #extern(\"lite_host\", \"str_*\")", (match strRd { .ok(_) { true } .err(_) { false } }) and
+        not (strRd else { "" }).contains("#extern(\"lite_host\", \"str_"));
 iterRd := fs.readText(path.join(libRoot, "type/iterable.lt"));
-test.check("type/iterable.lt provides blanket Iterator -> RawIterator bridge and ArrayIter", iterRd.ok and
-        iterRd.text.contains("impl<T: Type> Iterator<T> as IntrRawIterator<T>") and
-        iterRd.text.contains("pub ArrayIter :="));
+test.check("type/iterable.lt provides blanket Iterator -> RawIterator bridge and ArrayIter", (match iterRd { .ok(_) { true } .err(_) { false } }) and
+        (iterRd else { "" }).contains("impl<T: Type> Iterator<T> as IntrRawIterator<T>") and
+        (iterRd else { "" }).contains("pub ArrayIter :="));
 litRd := fs.readText(path.join(libRoot, "type/literal.lt"));
-test.check("type/literal.lt has zero magic cast<Self>(raw) or hollow _ := len stubs", litRd.ok and
-        not litRd.text.contains("cast<Self>(raw)") and
-        not litRd.text.contains("cast<Int>(raw)") and
-        not litRd.text.contains("cast<Bool>(raw)") and
-        not litRd.text.contains("cast<Float>(raw)") and
-        not litRd.text.contains("cast<String>(raw)") and
-        not litRd.text.contains("_ := len;"));
+test.check("type/literal.lt has zero magic cast<Self>(raw) or hollow _ := len stubs", (match litRd { .ok(_) { true } .err(_) { false } }) and
+        not (litRd else { "" }).contains("cast<Self>(raw)") and
+        not (litRd else { "" }).contains("cast<Int>(raw)") and
+        not (litRd else { "" }).contains("cast<Bool>(raw)") and
+        not (litRd else { "" }).contains("cast<Float>(raw)") and
+        not (litRd else { "" }).contains("cast<String>(raw)") and
+        not (litRd else { "" }).contains("_ := len;"));
 intrId11cRd := fs.readText(path.join(libRoot, "lite/intrinsic/id.lt"));
-test.check("lite/intrinsic/id.lt retired unused Lit.Record", intrId11cRd.ok and
-        not intrId11cRd.text.contains("Lit.Record"));
+test.check("lite/intrinsic/id.lt retired unused Lit.Record", (match intrId11cRd { .ok(_) { true } .err(_) { false } }) and
+        not (intrId11cRd else { "" }).contains("Lit.Record"));
 
 /* 13. Wave 15 (11D + Topic 014 + Topic 015) permanent zero-magic & zero-bypass guards. */
 bannedWave15: List<String> = [
@@ -349,25 +349,25 @@ loop compEntries as ent {
     if ent.endsWith(".lt") or ent.endsWith(".lts") {
         srcRd := fs.readText(path.join(compDir, ent));
         loop bannedWave15 as tok {
-            test.check("compiler/" + ent + " has no Wave 15 retired " + tok, not srcRd.text.contains(tok));
+            test.check("compiler/" + ent + " has no Wave 15 retired " + tok, not (srcRd else { "" }).contains(tok));
         }
     }
 }
-test.check("check.lt uses isCanonicalRecvParam (zero \"self\" name heuristics)", chkRd.text.contains("isCanonicalRecvParam"));
-test.check("check.lt uses isMemberSugarableOnInstance", chkRd.text.contains("isMemberSugarableOnInstance"));
-test.check("lower.lt uses ensureOptionRawForType and ensureResultRawForType", lowRd.ok and lowRd.text.contains("ensureOptionRawForType") and lowRd.text.contains("ensureResultRawForType"));
+test.check("check.lt uses isCanonicalRecvParam (zero \"self\" name heuristics)", (chkRd else { "" }).contains("isCanonicalRecvParam"));
+test.check("check.lt uses isMemberSugarableOnInstance", (chkRd else { "" }).contains("isMemberSugarableOnInstance"));
+test.check("lower.lt uses ensureOptionRawForType and ensureResultRawForType", (match lowRd { .ok(_) { true } .err(_) { false } }) and (lowRd else { "" }).contains("ensureOptionRawForType") and (lowRd else { "" }).contains("ensureResultRawForType"));
 
 /* 14. Wave 15.5 (Topic 023) permanent zero-magic & retirement guards. */
 taskCoreRd := fs.readText(path.join(libRoot, "core/task.lt"));
-test.check("core/task.lt retired pub runSync", taskCoreRd.ok and not taskCoreRd.text.contains("pub runSync"));
+test.check("core/task.lt retired pub runSync", (match taskCoreRd { .ok(_) { true } .err(_) { false } }) and not (taskCoreRd else { "" }).contains("pub runSync"));
 intrCoroRd := fs.readText(path.join(libRoot, "lite/intrinsic/coro.lt"));
-test.check("lite/intrinsic/coro.lt keeps syncParkWait module-private (not pub)", intrCoroRd.ok and intrCoroRd.text.contains("syncParkWait :=") and not intrCoroRd.text.contains("pub syncParkWait"));
+test.check("lite/intrinsic/coro.lt keeps syncParkWait module-private (not pub)", (match intrCoroRd { .ok(_) { true } .err(_) { false } }) and (intrCoroRd else { "" }).contains("syncParkWait :=") and not (intrCoroRd else { "" }).contains("pub syncParkWait"));
 syncableRd := fs.readText(path.join(libRoot, "type/syncable.lt"));
-test.check("type/syncable.lt is pure Lite with zero #intrinsic", syncableRd.ok and not syncableRd.text.contains("#intrinsic"));
+test.check("type/syncable.lt is pure Lite with zero #intrinsic", (match syncableRd { .ok(_) { true } .err(_) { false } }) and not (syncableRd else { "" }).contains("#intrinsic"));
 resumableRd := fs.readText(path.join(libRoot, "type/resumable.lt"));
-test.check("type/resumable.lt exports pub Syncable alias", resumableRd.ok and resumableRd.text.contains("pub Syncable :="));
+test.check("type/resumable.lt exports pub Syncable alias", (match resumableRd { .ok(_) { true } .err(_) { false } }) and (resumableRd else { "" }).contains("pub Syncable :="));
 sugarRd := fs.readText(path.join(libRoot, "type/sugar.lt"));
-test.check("type/sugar.lt binds Flow as FlowSugar", sugarRd.ok and sugarRd.text.contains("FlowSugar"));
+test.check("type/sugar.lt binds Flow as FlowSugar", (match sugarRd { .ok(_) { true } .err(_) { false } }) and (sugarRd else { "" }).contains("FlowSugar"));
 bannedTopic023: List<String> = [
     "== \"Task\"",
     "== \"Flow\"",
@@ -378,7 +378,7 @@ loop compEntries as ent {
     if ent.endsWith(".lt") or ent.endsWith(".lts") {
         srcRd := fs.readText(path.join(compDir, ent));
         loop bannedTopic023 as tok {
-            test.check("compiler/" + ent + " has no hardcoded Topic 023 name " + tok, not srcRd.text.contains(tok));
+            test.check("compiler/" + ent + " has no hardcoded Topic 023 name " + tok, not (srcRd else { "" }).contains(tok));
         }
     }
 }

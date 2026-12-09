@@ -183,8 +183,8 @@ if ccInfo.available {
     test.check("c empty Rc.get NullPointerPanic", cEmptyGet.stderr.contains("NullPointerPanic:"));
 
     tmpRes := fs.makeTempDir("lite-phase5-");
-    test.check("tmpDir: " + tmpRes.error, tmpRes.ok);
-    tmpDir := tmpRes.path;
+    test.check("tmpDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    tmpDir := (tmpRes else { "" });
 
     rcCFile := path.join(tmpDir, "rc_mem.c");
     rcBinVm := path.join(tmpDir, "rc_mem_vm");

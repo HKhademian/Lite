@@ -32,7 +32,7 @@ verifyThreeBackends := fn(label: String, wsDir: String, entryPath: String, expec
     test.check(label + " emitC ok: " + cRes.error, cRes.ok);
     cPath := path.join(wsDir, label + ".c");
     binPath := path.join(wsDir, label + ".bin");
-    test.check(label + " write C", fs.writeText(cPath, cRes.code).ok);
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     ccR := runProc(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir);
     test.checkInt(label + " cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
     cRun := runProc(binPath, [], wsDir);
@@ -46,7 +46,7 @@ verifyThreeBackends := fn(label: String, wsDir: String, entryPath: String, expec
     wRes := emitWasm.emitWasm(lmW);
     test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
     wasmPath := path.join(wsDir, label + ".wasm");
-    test.check(label + " write wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
     runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
     wRun := runProc(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root);
     test.checkInt(label + " wasm run: " + wRun.stderr, 0, wRun.status);
@@ -72,8 +72,8 @@ expectReject := fn(label: String, filePath: String, src: String, expectedSubstr:
 };
 
 tmpRes := fs.makeTempDir("lite-m3-param-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 solverPath := path.join(wsDir, "solver.lt");
 modAPath := path.join(wsDir, "mod_a.lt");
@@ -154,10 +154,10 @@ appSrc := [
     ""
 ].join("\n");
 
-test.check("write solver.lt", fs.writeText(solverPath, solverSrc).ok);
-test.check("write mod_a.lt", fs.writeText(modAPath, modASrc).ok);
-test.check("write mod_b.lt", fs.writeText(modBPath, modBSrc).ok);
-test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write solver.lt", (match fs.writeText(solverPath, solverSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write mod_a.lt", (match fs.writeText(modAPath, modASrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write mod_b.lt", (match fs.writeText(modBPath, modBSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* Expected calculation:
    s4f.BITS = 16 -> hA = 16 (shared hits = 16)
@@ -276,6 +276,7 @@ lvm := import "lite/compiler/lvm";
 parser := import "lite/compiler/parser";
 docgen := import "lite/docgen";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

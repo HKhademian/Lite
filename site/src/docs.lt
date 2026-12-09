@@ -46,7 +46,8 @@ pub relativeHref := fn(fromOutPath: String, toOutPath: String): String {
 listSortedMdInDir := fn(dirPath: String): List<String> {
     mut out: List<String> = [];
     if fs.kind(dirPath) =!= fs.FILE_KIND_DIR { return out; }
-    loop fs.listDir(dirPath).sort() as name {
+    entries := fs.listDir(dirPath) else { return out; };
+    loop entries.sort() as name {
         full := path.join(dirPath, name);
         if fs.kind(full) == fs.FILE_KIND_FILE and name.endsWith(".md") {
             mut out.pushBack(name);
@@ -80,12 +81,11 @@ claimOutPath := fn(usedOut: mut Set<String>, preferred: String): String {
 
 loadVerifiedDocsSet := fn(rootDir: String): Set<String> {
     mut out: Set<String>;
-    cfg := fs.readText(path.join(rootDir, "config/documentation.json"));
-    if not cfg.ok { return out; }
-    entries := json.findField(cfg.text, 0, "verifiedExamples");
+    cfgText := fs.readText(path.join(rootDir, "config/documentation.json")) else { return out; };
+    entries := json.findField(cfgText, 0, "verifiedExamples");
     if not entries.found { return out; }
-    loop json.arrayOffsets(cfg.text, entries.valuePos) as entry {
-        doc := json.readFieldString(cfg.text, entry, "document");
+    loop json.arrayOffsets(cfgText, entries.valuePos) as entry {
+        doc := json.readFieldString(cfgText, entry, "document");
         if doc.found and doc.ok { mut out.add(doc.value); }
     }
     out
@@ -100,9 +100,7 @@ verifiedExampleBadge := fn(fromPath: String, verified: Bool): String {
 loadSnippetsJson := fn(rootDir: String): String {
     cfgPath := path.join(rootDir, "config/documentation.json");
     if fs.kind(cfgPath) =!= fs.FILE_KIND_FILE { return "[]"; }
-    cfgRead := fs.readText(cfgPath);
-    if not cfgRead.ok { return "[]"; }
-    cfgJson := cfgRead.text;
+    cfgJson := fs.readText(cfgPath) else { return "[]"; };
     snF := json.findField(cfgJson, 0, "snippets");
     if not snF.found { return "[]"; }
     mut entries: List<String> = [];
@@ -404,9 +402,10 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
             + ",\"hasVerifiedExample\":" + (if metaVerified[mi] { "true" } else { "false" }) + "}");
         mut mapJson.pushBack("{\"sourcePath\":" + json.quoteString(src) + ",\"outPath\":" + json.quoteString(outPath) + "}");
         if includeRendered {
-            rRead := fs.readText(path.join(rootDir, src));
-            if not rRead.ok { return (ok = false, jsonText = "", error = src + ": " + rRead.error); }
-            (mut renderedJson).pushBack(mdHtml.renderMarkdownJson(rRead.text, src));
+            mdText := fs.readText(path.join(rootDir, src)) else(e) {
+                return (ok = false, jsonText = "", error = src + ": " + e.format());
+            };
+            (mut renderedJson).pushBack(mdHtml.renderMarkdownJson(mdText, src));
         }
         mi = mi + 1;
     }

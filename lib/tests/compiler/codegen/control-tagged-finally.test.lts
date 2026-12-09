@@ -28,8 +28,8 @@ assertRejectsTarget := fn(compilerPath: String, label: String, cases: List<(bad:
 
 /* partial conditionals default declarations to zero and skip false assignments */
 partialFeatureRes := fs.readText(path.join(root, "language/verifications/features/control/branching/partial-conditionals.lts"));
-test.check("read partial-conditionals.lts", partialFeatureRes.ok);
-host.assertCompileRun(root, tsComp, "partial-cond feature", partialFeatureRes.text, "0\n[]\n10\n3\n");
+test.check("read partial-conditionals.lts", (match partialFeatureRes { .ok(_) { true } .err(_) { false } }));
+host.assertCompileRun(root, tsComp, "partial-cond feature", (partialFeatureRes else { "" }), "0\n[]\n10\n3\n");
 
 partialRich := [
     "io := import \"core/io\";",
@@ -657,8 +657,8 @@ loop loopMetaCOk as okSrc {
 
 /* construct-level finally cleanup, LIFO unwinding, barriers, and failure precedence */
 finFeatureRes := fs.readText(path.join(root, "language/verifications/features/control/unwinding/finally-cleanup.lts"));
-test.check("read finally-cleanup.lts", finFeatureRes.ok);
-finFeatComp := host.compileStdin(root, tsComp, finFeatureRes.text, "");
+test.check("read finally-cleanup.lts", (match finFeatureRes { .ok(_) { true } .err(_) { false } }));
+finFeatComp := host.compileStdin(root, tsComp, (finFeatureRes else { "" }), "");
 test.checkInt("finally-feature compile", 0, finFeatComp.status);
 test.check("finally-feature omits declare const process", not finFeatComp.stdout.contains("declare const process"));
 test.check("finally-feature omits abruptToken", not finFeatComp.stdout.contains("lite$abruptToken"));

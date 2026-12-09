@@ -129,10 +129,10 @@ pub parseComponentTag := fn(tag: String): (ok: Bool, component: String, version:
 
 readIgniterVersion := fn(rootDir: String): (ok: Bool, version: String, error: String) {
     pkgRead := fs.readText(path.join(rootDir, "igniter/package.json"));
-    if not pkgRead.ok {
-        return (ok = false, version = "", error = pkgRead.error);
+    if not (match pkgRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, version = "", error = (match pkgRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    ver := json.readFieldString(pkgRead.text, 0, "version");
+    ver := json.readFieldString((pkgRead else { "" }), 0, "version");
     if not ver.found or not ver.ok or not isValidSemver(ver.value) {
         return (ok = false, version = "", error = "invalid igniter package version");
     }
@@ -146,16 +146,16 @@ pub selectComponentRelease := fn(rootDir: String, tag: String): (ok: Bool, hasTa
         return (ok = false, hasTag = false, component = "", version = "", error = igniterRes.error);
     }
     verRead := fs.readText(path.join(rootDir, "config/versions.json"));
-    if not verRead.ok {
-        return (ok = false, hasTag = false, component = "", version = "", error = verRead.error);
+    if not (match verRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, hasTag = false, component = "", version = "", error = (match verRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    verValid := json.validate(verRead.text);
+    verValid := json.validate((verRead else { "" }));
     if not verValid.ok {
         return (ok = false, hasTag = false, component = "", version = "", error = verValid.error);
     }
 
     components := allComponents();
-    keys := json.objectKeys(verRead.text, 0);
+    keys := json.objectKeys((verRead else { "" }), 0);
     loop keys as key {
         if key == "igniter" or not components.contains(key) {
             return (ok = false, hasTag = false, component = "", version = "", error = "unknown versions.json component: " + key);
@@ -182,14 +182,14 @@ pub selectComponentRelease := fn(rootDir: String, tag: String): (ok: Bool, hasTa
             assigned = true;
             val = igniterRes.version;
         } else {
-            field := json.findField(verRead.text, 0, component);
+            field := json.findField((verRead else { "" }), 0, component);
             if not field.found {
                 return (ok = false, hasTag = false, component = "", version = "", error = "versions.json: invalid or missing " + component + " version");
             }
-            if verRead.text.startsWithAt(field.valuePos, "null") {
+            if (verRead else { "" }).startsWithAt(field.valuePos, "null") {
                 assigned = false;
             } else {
-                strRes := json.readStringAt(verRead.text, field.valuePos);
+                strRes := json.readStringAt((verRead else { "" }), field.valuePos);
                 if not strRes.ok or not isValidSemver(strRes.value) {
                     return (ok = false, hasTag = false, component = "", version = "", error = "versions.json: invalid or missing " + component + " version");
                 }
@@ -224,18 +224,18 @@ pub versionsJson := fn(rootDir: String): (ok: Bool, jsonText: String, error: Str
     igniterRes := readIgniterVersion(rootDir);
     if not igniterRes.ok { return (ok = false, jsonText = "", error = igniterRes.error); }
     verRead := fs.readText(path.join(rootDir, "config/versions.json"));
-    if not verRead.ok { return (ok = false, jsonText = "", error = verRead.error); }
+    if not (match verRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, jsonText = "", error = (match verRead { .ok(_) { "" } .err(e) { e.format() } })); }
 
     mut entries: List<String> = [];
     loop allComponents() as component {
         if component == "igniter" {
             mut entries.pushBack("\"igniter\":" + json.quoteString(igniterRes.version));
         } else {
-            field := json.findField(verRead.text, 0, component);
-            if verRead.text.startsWithAt(field.valuePos, "null") {
+            field := json.findField((verRead else { "" }), 0, component);
+            if (verRead else { "" }).startsWithAt(field.valuePos, "null") {
                 mut entries.pushBack(json.quoteString(component) + ":null");
             } else {
-                strRes := json.readStringAt(verRead.text, field.valuePos);
+                strRes := json.readStringAt((verRead else { "" }), field.valuePos);
                 mut entries.pushBack(json.quoteString(component) + ":" + json.quoteString(strRes.value));
             }
         }
@@ -354,8 +354,8 @@ pub formatComponentVersionsJson := fn(rootDir: String, indent: String): (ok: Boo
         return (ok = false, jsonText = "", error = igniterRes.error);
     }
     verRead := fs.readText(path.join(rootDir, "config/versions.json"));
-    if not verRead.ok {
-        return (ok = false, jsonText = "", error = verRead.error);
+    if not (match verRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, jsonText = "", error = (match verRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
     components := allComponents();
     mut entries: List<String> = [];
@@ -363,14 +363,14 @@ pub formatComponentVersionsJson := fn(rootDir: String, indent: String): (ok: Boo
         if component == "igniter" {
             mut entries.pushBack(indent + "  \"igniter\": " + json.quoteString(igniterRes.version));
         } else {
-            field := json.findField(verRead.text, 0, component);
+            field := json.findField((verRead else { "" }), 0, component);
             if not field.found {
                 return (ok = false, jsonText = "", error = "missing version for " + component);
             }
-            if verRead.text.startsWithAt(field.valuePos, "null") {
+            if (verRead else { "" }).startsWithAt(field.valuePos, "null") {
                 mut entries.pushBack(indent + "  " + json.quoteString(component) + ": null");
             } else {
-                strRes := json.readStringAt(verRead.text, field.valuePos);
+                strRes := json.readStringAt((verRead else { "" }), field.valuePos);
                 if not strRes.ok {
                     return (ok = false, jsonText = "", error = "invalid version for " + component);
                 }

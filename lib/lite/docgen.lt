@@ -449,16 +449,15 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
 /** Recursively collects exported symbols and returns the module summary for `modFile`, expanding relative `pub import` and `pub { ... } := import` edges without cycles. */
 collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
     if ancestors.has(modFile) { return ""; }
-    readRes := fs.readText(modFile);
-    if not readRes.ok { return ""; }
+    srcText := fs.readText(modFile) else { return ""; };
 
     var mut nextAncestors := ancestors;
     mut nextAncestors.add(modFile);
 
-    m := parser.parseSource(modFile, readRes.text);
+    m := parser.parseSource(modFile, srcText);
     mut directNames: List<String> = [];
     mut directJsons: List<String> = [];
-    moduleSummary := extractModuleSymbolsFromAst(readRes.text, m, mut directNames, mut directJsons);
+    moduleSummary := extractModuleSymbolsFromAst(srcText, m, mut directNames, mut directJsons);
 
     mut seenNames: Set<String>;
     var di := 0;
@@ -522,7 +521,7 @@ pub extractAllModulesJson := fn(rootDir: String): String {
     loop namespaces as ns {
         nsDir := path.join(rootDir, "lib/" + ns);
         if fs.kind(nsDir) == fs.FILE_KIND_DIR {
-            entries := fs.listDir(nsDir);
+            entries := fs.listDir(nsDir) else { [] };
             loop entries as entryName {
                 if entryName.endsWith(".lt") {
                     fullPath := path.join(nsDir, entryName);

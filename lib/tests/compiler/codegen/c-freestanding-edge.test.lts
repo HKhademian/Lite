@@ -118,8 +118,8 @@ test.check("zero unguarded hosted libc calls", not sawUnguardedLibc);
 
 if ccInfo.available {
     tmpRes := fs.makeTempDir("lite-wasm-edge-");
-    test.check("create temp dir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("create temp dir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     /* 1. Native hosted strict C11 compile (without -lm) + TS stdout parity. */
     cFile := path.join(workDir, "prog.c");
@@ -128,12 +128,12 @@ if ccInfo.available {
     errLog := path.join(workDir, "cc.err");
     runOut := path.join(workDir, "run.out");
     runErr := path.join(workDir, "run.err");
-    test.check("write prog.c", fs.writeText(cFile, cOut).ok);
-    nCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cFile, "-o", exeFile], workDir, emptyEnv(), 30000, emptyBytes(), outLog, errLog);
-    test.check("native cc ok: " + fs.readText(errLog).text, nCcRes.error == "" and nCcRes.status == 0);
-    cRun := proc.runBytes(exeFile, emptyEnv(), workDir, emptyEnv(), 10000, stdinSample.utf8Encode(), runOut, runErr);
-    test.checkInt("c edge prog native status: " + fs.readText(runErr).text, 0, cRun.status);
-    test.checkText("c vs ts edge prog stdout parity", tsRun.stdout, fs.readText(runOut).text);
+    test.check("write prog.c", (match fs.writeText(cFile, cOut) { .ok(_) { true } .err(_) { false } }));
+    nCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cFile, "-o", exeFile], workDir, emptyEnv(), 30000, "".bytes(), outLog, errLog);
+    test.check("native cc ok: " + (fs.readText(errLog) else { "" }), nCcRes.error == "" and nCcRes.status == 0);
+    cRun := proc.runBytes(exeFile, emptyEnv(), workDir, emptyEnv(), 10000, stdinSample.bytes(), runOut, runErr);
+    test.checkInt("c edge prog native status: " + (fs.readText(runErr) else { "" }), 0, cRun.status);
+    test.checkText("c vs ts edge prog stdout parity", tsRun.stdout, (fs.readText(runOut) else { "" }));
 
     /* 2. Full emitted C file compiles cleanly as a standalone -D__wasm__ object file with ZERO hosted libc headers. */
     wasmFullC := [
@@ -144,9 +144,9 @@ if ccInfo.available {
     ].join("\n");
     wasmFile := path.join(workDir, "edge_wasm.c");
     objFile := path.join(workDir, "edge_wasm.o");
-    test.check("write edge_wasm.c", fs.writeText(wasmFile, wasmFullC).ok);
-    wCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-c", wasmFile, "-o", objFile], workDir, emptyEnv(), 30000, emptyBytes(), outLog, errLog);
-    test.check("full emitted C compiles cleanly under -D__wasm__: " + fs.readText(errLog).text, wCcRes.error == "" and wCcRes.status == 0);
+    test.check("write edge_wasm.c", (match fs.writeText(wasmFile, wasmFullC) { .ok(_) { true } .err(_) { false } }));
+    wCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-c", wasmFile, "-o", objFile], workDir, emptyEnv(), 30000, "".bytes(), outLog, errLog);
+    test.check("full emitted C compiles cleanly under -D__wasm__: " + (fs.readText(errLog) else { "" }), wCcRes.error == "" and wCcRes.status == 0);
     _rm := fs.remove(workDir);
 }
 

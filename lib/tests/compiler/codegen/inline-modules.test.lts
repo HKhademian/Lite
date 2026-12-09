@@ -31,7 +31,7 @@ verifyThreeBackends := fn(label: String, wsDir: String, entryPath: String, expec
     test.check(label + " emitC ok: " + cRes.error, cRes.ok);
     cPath := path.join(wsDir, label + ".c");
     binPath := path.join(wsDir, label + ".bin");
-    test.check(label + " write C", fs.writeText(cPath, cRes.code).ok);
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     ccR := runProc(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir);
     test.checkInt(label + " cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
     cRun := runProc(binPath, [], wsDir);
@@ -45,7 +45,7 @@ verifyThreeBackends := fn(label: String, wsDir: String, entryPath: String, expec
     wRes := emitWasm.emitWasm(lmW);
     test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
     wasmPath := path.join(wsDir, label + ".wasm");
-    test.check(label + " write wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
     runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
     wRun := runProc(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root);
     test.checkInt(label + " wasm run: " + wRun.stderr, 0, wRun.status);
@@ -71,8 +71,8 @@ expectReject := fn(label: String, filePath: String, src: String, expectedSubstr:
 };
 
 tmpRes := fs.makeTempDir("lite-m2-inline-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 /* Multi-file setup: lib_mod.lt exports an inline module + nested sub-module */
 libPath := path.join(wsDir, "lib_mod.lt");
@@ -129,8 +129,8 @@ appSrc := [
     ""
 ].join("\n");
 
-test.check("write lib_mod.lt", fs.writeText(libPath, libSrc).ok);
-test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write lib_mod.lt", (match fs.writeText(libPath, libSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* Expected calculation:
    fVal = localNs.compute(4):
@@ -218,6 +218,7 @@ lsp := import "lite/compiler/lsp";
 lvm := import "lite/compiler/lvm";
 parser := import "lite/compiler/parser";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

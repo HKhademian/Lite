@@ -12,16 +12,16 @@ cComp := selC.path;
 
 runComp := fn(compPath: String, extraArgs: List<String>, src: String, name: String): (status: Int, stdout: String, stderr: String) {
     tmp := fs.makeTempDir("lite-fmt-dir-");
-    test.check("makeTempDir", tmp.ok);
-    outF := path.join(tmp.path, "out.txt");
-    errF := path.join(tmp.path, "err.txt");
+    test.check("makeTempDir", (match tmp { .ok(_) { true } .err(_) { false } }));
+    outF := path.join((tmp else { "" }), "out.txt");
+    errF := path.join((tmp else { "" }), "err.txt");
     mut argv: List<String> = [compPath, "--stdin", "--name", name];
     loop extraArgs as a { mut argv.pushBack(a); }
     emptyEnv: List<String> = [];
-    res := proc.runBytes(proc.execPath(), argv, root, emptyEnv, 30000, src.utf8Encode(), outF, errF);
-    outTxt := fs.readText(outF).text;
-    errTxt := fs.readText(errF).text;
-    _rm := fs.remove(tmp.path);
+    res := proc.runBytes(proc.execPath(), argv, root, emptyEnv, 30000, src.bytes(), outF, errF);
+    outTxt := (fs.readText(outF) else { "" });
+    errTxt := (fs.readText(errF) else { "" });
+    _rm := fs.remove((tmp else { "" }));
     (status = res.status, stdout = outTxt, stderr = errTxt)
 };
 
@@ -104,20 +104,20 @@ test.check("c lines emits #line directive", cLines.stdout.contains("#line 2 \"lo
 
 if ccInfo.available {
     tmpC := fs.makeTempDir("lite-line-cc-");
-    test.check("makeTempDir cc", tmpC.ok);
-    cFile := path.join(tmpC.path, "mapped.c");
-    exeFile := path.join(tmpC.path, "mapped");
-    outFile := path.join(tmpC.path, "out.txt");
-    errFile := path.join(tmpC.path, "err.txt");
+    test.check("makeTempDir cc", (match tmpC { .ok(_) { true } .err(_) { false } }));
+    cFile := path.join((tmpC else { "" }), "mapped.c");
+    exeFile := path.join((tmpC else { "" }), "mapped");
+    outFile := path.join((tmpC else { "" }), "out.txt");
+    errFile := path.join((tmpC else { "" }), "err.txt");
     _w := fs.writeText(cFile, cLines.stdout);
     emptyEnv: List<String> = [];
     emptyIn: List<Int> = [];
-    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cFile, "-o", exeFile], tmpC.path, emptyEnv, 30000, emptyIn, outFile, errFile);
-    test.checkInt("cc #line strict compile: " + fs.readText(errFile).text, 0, ccRes.status);
-    runRes := proc.runBytes(exeFile, emptyEnv, tmpC.path, emptyEnv, 10000, emptyIn, outFile, errFile);
+    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cFile, "-o", exeFile], (tmpC else { "" }), emptyEnv, 30000, emptyIn, outFile, errFile);
+    test.checkInt("cc #line strict compile: " + (fs.readText(errFile) else { "" }), 0, ccRes.status);
+    runRes := proc.runBytes(exeFile, emptyEnv, (tmpC else { "" }), emptyEnv, 10000, emptyIn, outFile, errFile);
     test.checkInt("cc #line run status", 0, runRes.status);
-    test.checkText("cc #line run stdout", "0\n1\n2\n3\n", fs.readText(outFile).text);
-    _rmC := fs.remove(tmpC.path);
+    test.checkText("cc #line run stdout", "0\n1\n2\n3\n", (fs.readText(outFile) else { "" }));
+    _rmC := fs.remove((tmpC else { "" }));
 }
 
 /* 6. Binding-position accumulator loop unwrapping + multi-line formatting of remaining IIFEs */

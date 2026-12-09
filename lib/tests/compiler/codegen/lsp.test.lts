@@ -19,26 +19,26 @@ hasCompletionLabel := fn(items: List<lsp.LspCompletion>, label: String): Bool {
 
 runCmdWithStdin := fn(args: List<String>, stdinText: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-lsp-cmd-");
-    test.check("makeTempDir cmd: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
+    test.check("makeTempDir cmd: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
     mut fullArgs: List<String> = [liteBin];
     loop args as a {
         mut fullArgs.pushBack(a);
     }
     emptyEnv: List<String> = [];
-    res := proc.runBytes(nodeBin, fullArgs, root, emptyEnv, 60000, stdinText.utf8Encode(), outPath, errPath);
+    res := proc.runBytes(nodeBin, fullArgs, root, emptyEnv, 60000, stdinText.bytes(), outPath, errPath);
     test.check("proc.runBytes error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
 /* Set up a multi-file temporary workspace for semantic & CLI LSP checks */
 tmpRes := fs.makeTempDir("lite-lsp-ws-");
-test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir ws: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 mathPath := path.join(wsDir, "math_mod.lt");
 mainPath := path.join(wsDir, "main.lts");
@@ -90,8 +90,8 @@ mainSrc := [
     ""
 ].join("\n");
 
-test.check("write math_mod.lt", fs.writeText(mathPath, mathSrc).ok);
-test.check("write main.lts", fs.writeText(mainPath, mainSrc).ok);
+test.check("write math_mod.lt", (match fs.writeText(mathPath, mathSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write main.lts", (match fs.writeText(mainPath, mainSrc) { .ok(_) { true } .err(_) { false } }));
 
 var mut sess := check.newCheckSession(root);
 
@@ -162,7 +162,7 @@ vaultMainSrc := [
     "x := v.",
     ""
 ].join("\n");
-test.check("write vault_main.lts", fs.writeText(vaultMainPath, vaultMainSrc).ok);
+test.check("write vault_main.lts", (match fs.writeText(vaultMainPath, vaultMainSrc) { .ok(_) { true } .err(_) { false } }));
 compVault := lsp.completeAt(mut sess, vaultMainPath, vaultMainSrc, 3, 8);
 test.check("comp v. includes pub field label", hasCompletionLabel(compVault, "label"));
 test.check("comp v. hides private field secretPin", not hasCompletionLabel(compVault, "secretPin"));
@@ -217,7 +217,7 @@ customSrc := "/* Header. */\n\nb := import \"./b\";\na := import \"core/io\";\n\
 customFormatted := lsp.formatSourceOpts(customSrc, customFmtOpts);
 test.checkText("formatSourceOpts respects FormatOptions", "f := fn(): Int {\n  1\n};\n\na := import \"core/io\";\nb := import \"./b\";\n\n/* Header. */\n", customFormatted);
 customDocPath := path.join(wsDir, "custom_fmt.lts");
-test.check("write custom_fmt.lts", fs.writeText(customDocPath, customSrc).ok);
+test.check("write custom_fmt.lts", (match fs.writeText(customDocPath, customSrc) { .ok(_) { true } .err(_) { false } }));
 fmtReq := "{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString("file://" + customDocPath) + "},\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}";
 fmtReply := lsp.handleLspMessageWithOpts(mut sess, fmtReq, wsDir, customFmtOpts);
 test.check("LSP formatting with custom FormatOptions applies indentWidth=2 and bottom imports", fmtReply.hasReply and fmtReply.replyJson.contains("  1\\n") and fmtReply.replyJson.contains("/* Header. */"));
@@ -260,7 +260,7 @@ mainUri := "file://" + mainPath;
 mathUri := "file://" + mathPath;
 messyPath := path.join(wsDir, "messy.lts");
 messyUri := "file://" + messyPath;
-test.check("write messy.lts", fs.writeText(messyPath, messySrc).ok);
+test.check("write messy.lts", (match fs.writeText(messyPath, messySrc) { .ok(_) { true } .err(_) { false } }));
 rpcTranscript :=
 lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":\"file://" + root + "\",\"capabilities\":{}}}") +
     lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}") +
@@ -303,7 +303,7 @@ pqSrc :=
     "{ PriorityQueue, IntPriorityQueue } := import \"ds/heap\";\n" +
     "a: PriorityQueue<Int, String>.Entry = PriorityQueue<Int, String>.Entry { priority = 1, item = \"a\" };\n" +
     "b: IntPriorityQueue.Entry = IntPriorityQueue.Entry { priority = 2, item = 1 };\n";
-test.check("write pq_owned.lts", fs.writeText(pqPath, pqSrc).ok);
+test.check("write pq_owned.lts", (match fs.writeText(pqPath, pqSrc) { .ok(_) { true } .err(_) { false } }));
 defPqEntry := lsp.definitionAt(mut sess, pqPath, pqSrc, 4, 32);
 test.check("def PriorityQueue<Int, String>.Entry found (file=" + defPqEntry.file + ")", defPqEntry.found and defPqEntry.file.endsWith("lib/ds/heap.lt"));
 defAliasEntry := lsp.definitionAt(mut sess, pqPath, pqSrc, 5, 22);
@@ -331,9 +331,9 @@ useModPath := path.join(wsDir, "use_summaries.lts");
 hdrModSrc := "/* Shared geometry helpers. */\n\n{ Int } := import \"type/int\";\n\n/** Doubles an int. */\npub dbl := fn(x: Int): Int { x * 2 };\n";
 ftrModSrc := "/** Doubles an int. */\npub dbl := fn(x: Int): Int { x * 2 };\n\n{ Int } := import \"type/int\";\n\n/* Shared geometry helpers. */\n";
 useModSrc := "hMod := import \"./hdr_summary\";\nfMod := import \"./ftr_summary\";\nv1 := hMod.dbl(2);\nv2 := fMod.dbl(3);\n";
-test.check("write hdr_summary.lt", fs.writeText(hdrModPath, hdrModSrc).ok);
-test.check("write ftr_summary.lt", fs.writeText(ftrModPath, ftrModSrc).ok);
-test.check("write use_summaries.lts", fs.writeText(useModPath, useModSrc).ok);
+test.check("write hdr_summary.lt", (match fs.writeText(hdrModPath, hdrModSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write ftr_summary.lt", (match fs.writeText(ftrModPath, ftrModSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write use_summaries.lts", (match fs.writeText(useModPath, useModSrc) { .ok(_) { true } .err(_) { false } }));
 hovHdrDecl := lsp.hoverAt(mut sess, useModPath, useModSrc, 1, 2);
 hovFtrDecl := lsp.hoverAt(mut sess, useModPath, useModSrc, 2, 2);
 hovHdrUse := lsp.hoverAt(mut sess, useModPath, useModSrc, 3, 8);
@@ -375,8 +375,8 @@ spUseSrc := "{ Int } := import \"type/int\";\n" +
     "    b := f.x;\n" +
     "    a + b\n" +
     "};\n";
-test.check("write sp_base.lt", fs.writeText(spBasePath, spBaseSrc).ok);
-test.check("write sp_use.lts", fs.writeText(spUsePath, spUseSrc).ok);
+test.check("write sp_base.lt", (match fs.writeText(spBasePath, spBaseSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write sp_use.lts", (match fs.writeText(spUsePath, spUseSrc) { .ok(_) { true } .err(_) { false } }));
 spDiags := lsp.diagnosticsForFile(mut sess, spUsePath, spUseSrc);
 test.checkInt("sp_use diagnostics == 0", 0, spDiags.length);
 hovProm := lsp.hoverAt(mut sess, spUsePath, spUseSrc, 4, 12);

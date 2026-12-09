@@ -21,14 +21,14 @@ var lexOk := 0;
 var parseOk := 0;
 loop files as absPath {
     rd := fs.readText(absPath);
-    test.check("read " + absPath, rd.ok);
-    lx := lexer.tokenize(rd.text);
+    test.check("read " + absPath, (match rd { .ok(_) { true } .err(_) { false } }));
+    lx := lexer.tokenize((rd else { "" }));
     test.check("lex " + absPath + ": " + lx.error, lx.ok);
     lexOk += 1;
-    ps := parser.parseSource(absPath, rd.text);
+    ps := parser.parseSource(absPath, (rd else { "" }));
     test.check("parse " + absPath + ": " + ps.error, ps.ok);
     parseOk += 1;
-    test.check("no importFlatAll in " + absPath, not rd.text.contains("importFlatAll"));
+    test.check("no importFlatAll in " + absPath, not (rd else { "" }).contains("importFlatAll"));
 }
 
 test.checkInt("all files lexed", files.length, lexOk);

@@ -78,22 +78,22 @@ test.check("emits lt_math_isfinite", cOut.contains("lt_math_isfinite("));
 if ccInfo.available {
     /* Compile strictly WITHOUT -lm to prove zero libm dependency. */
     tmpRes := fs.makeTempDir("lite-fmt-math-test-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     cPath := path.join(workDir, "prog.c");
     exePath := path.join(workDir, "prog");
-    test.check("write prog.c", fs.writeText(cPath, cOut).ok);
+    test.check("write prog.c", (match fs.writeText(cPath, cOut) { .ok(_) { true } .err(_) { false } }));
     ccOut := path.join(workDir, "cc.out");
     ccErr := path.join(workDir, "cc.err");
-    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
-    test.check("cc no-libm ok: " + fs.readText(ccErr).text, ccRes.error == "" and ccRes.status == 0);
+    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath], workDir, emptyEnv(), 30000, "".bytes(), ccOut, ccErr);
+    test.check("cc no-libm ok: " + (fs.readText(ccErr) else { "" }), ccRes.error == "" and ccRes.status == 0);
 
     runOut := path.join(workDir, "run.out");
     runErr := path.join(workDir, "run.err");
-    ran := proc.runBytes(exePath, emptyEnv(), workDir, emptyEnv(), 10000, stdinSample.utf8Encode(), runOut, runErr);
-    test.checkInt("c freestanding fmt/math run status: " + fs.readText(runErr).text, 0, ran.status);
-    test.checkText("c freestanding fmt/math parity", tsRun.stdout, fs.readText(runOut).text);
+    ran := proc.runBytes(exePath, emptyEnv(), workDir, emptyEnv(), 10000, stdinSample.bytes(), runOut, runErr);
+    test.checkInt("c freestanding fmt/math run status: " + (fs.readText(runErr) else { "" }), 0, ran.status);
+    test.checkText("c freestanding fmt/math parity", tsRun.stdout, (fs.readText(runOut) else { "" }));
 
     _rm := fs.remove(workDir);
 }
@@ -101,7 +101,7 @@ if ccInfo.available {
 /* POSIX directory listing emits lt_sort instead of qsort. */
 dirProg := "fs := import \"core/file\"; io := import \"core/io\"; io.outputLine(fs.listDir(\"/nonexistent-dir-check-not-called\").length);";
 if false { _ := dirProg; }
-dirComp := host.compileStdin(root, cComp, "fs := import \"core/file\"; io := import \"core/io\"; xs := fs.listDir(\".\"); io.outputLine(xs.length >= 0);", "");
+dirComp := host.compileStdin(root, cComp, "fs := import \"core/file\"; io := import \"core/io\"; xs := fs.listDir(\".\") else { [] }; io.outputLine(xs.length >= 0);", "");
 test.checkInt("c dir list compile ok: " + dirComp.stderr, 0, dirComp.status);
 test.check("POSIX listDir uses lt_sort", dirComp.stdout.contains("lt_sort("));
 test.check("POSIX listDir omits qsort", not dirComp.stdout.contains("qsort("));

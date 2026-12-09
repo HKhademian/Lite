@@ -28,34 +28,34 @@ runTargetArtifact := fn(label: String, tsCode: String, cCode: String, expectedOu
         return;
     }
     tmpDir := fs.makeTempDir("lite-p16-run-");
-    test.check(label + " makeTempDir", tmpDir.ok);
-    cPath := path.join(tmpDir.path, "prog.c");
-    test.check(label + " write prog.c", fs.writeText(cPath, cCode).ok);
+    test.check(label + " makeTempDir", (match tmpDir { .ok(_) { true } .err(_) { false } }));
+    cPath := path.join((tmpDir else { "" }), "prog.c");
+    test.check(label + " write prog.c", (match fs.writeText(cPath, cCode) { .ok(_) { true } .err(_) { false } }));
 
-    vmBin := path.join(tmpDir.path, "prog_vm");
-    ccVmOut := path.join(tmpDir.path, "cc_vm.out");
-    ccVmErr := path.join(tmpDir.path, "cc_vm.err");
-    ccVm := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", vmBin, "-lm"], tmpDir.path, [], 30000, emptyBytes(), ccVmOut, ccVmErr);
-    test.checkInt(label + " cc vm: " + fs.readText(ccVmErr).text, 0, ccVm.status);
-    runVmOut := path.join(tmpDir.path, "run_vm.out");
-    runVmErr := path.join(tmpDir.path, "run_vm.err");
-    runVm := proc.runBytes(vmBin, [], tmpDir.path, ["LITE_CHECK_LEAKS=1"], 10000, emptyBytes(), runVmOut, runVmErr);
-    test.checkInt(label + " vm status: " + fs.readText(runVmErr).text, 0, runVm.status);
-    test.checkText(label + " vm stderr", "", fs.readText(runVmErr).text);
-    test.checkText(label + " vm stdout parity", expectedOut, fs.readText(runVmOut).text);
+    vmBin := path.join((tmpDir else { "" }), "prog_vm");
+    ccVmOut := path.join((tmpDir else { "" }), "cc_vm.out");
+    ccVmErr := path.join((tmpDir else { "" }), "cc_vm.err");
+    ccVm := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", vmBin, "-lm"], (tmpDir else { "" }), [], 30000, "".bytes(), ccVmOut, ccVmErr);
+    test.checkInt(label + " cc vm: " + (fs.readText(ccVmErr) else { "" }), 0, ccVm.status);
+    runVmOut := path.join((tmpDir else { "" }), "run_vm.out");
+    runVmErr := path.join((tmpDir else { "" }), "run_vm.err");
+    runVm := proc.runBytes(vmBin, [], (tmpDir else { "" }), ["LITE_CHECK_LEAKS=1"], 10000, "".bytes(), runVmOut, runVmErr);
+    test.checkInt(label + " vm status: " + (fs.readText(runVmErr) else { "" }), 0, runVm.status);
+    test.checkText(label + " vm stderr", "", (fs.readText(runVmErr) else { "" }));
+    test.checkText(label + " vm stdout parity", expectedOut, (fs.readText(runVmOut) else { "" }));
 
-    sanBin := path.join(tmpDir.path, "prog_san");
-    ccSanOut := path.join(tmpDir.path, "cc_san.out");
-    ccSanErr := path.join(tmpDir.path, "cc_san.err");
-    ccSan := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", cPath, "-o", sanBin, "-lm"], tmpDir.path, [], 30000, emptyBytes(), ccSanOut, ccSanErr);
-    test.checkInt(label + " cc san: " + fs.readText(ccSanErr).text, 0, ccSan.status);
-    runSanOut := path.join(tmpDir.path, "run_san.out");
-    runSanErr := path.join(tmpDir.path, "run_san.err");
-    runSan := proc.runBytes(sanBin, [], tmpDir.path, ["LITE_CHECK_LEAKS=1"], 10000, emptyBytes(), runSanOut, runSanErr);
-    test.checkInt(label + " san status: " + fs.readText(runSanErr).text, 0, runSan.status);
-    test.checkText(label + " san stderr", "", fs.readText(runSanErr).text);
-    test.checkText(label + " san stdout parity", expectedOut, fs.readText(runSanOut).text);
-    _ := fs.remove(tmpDir.path);
+    sanBin := path.join((tmpDir else { "" }), "prog_san");
+    ccSanOut := path.join((tmpDir else { "" }), "cc_san.out");
+    ccSanErr := path.join((tmpDir else { "" }), "cc_san.err");
+    ccSan := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", cPath, "-o", sanBin, "-lm"], (tmpDir else { "" }), [], 30000, "".bytes(), ccSanOut, ccSanErr);
+    test.checkInt(label + " cc san: " + (fs.readText(ccSanErr) else { "" }), 0, ccSan.status);
+    runSanOut := path.join((tmpDir else { "" }), "run_san.out");
+    runSanErr := path.join((tmpDir else { "" }), "run_san.err");
+    runSan := proc.runBytes(sanBin, [], (tmpDir else { "" }), ["LITE_CHECK_LEAKS=1"], 10000, "".bytes(), runSanOut, runSanErr);
+    test.checkInt(label + " san status: " + (fs.readText(runSanErr) else { "" }), 0, runSan.status);
+    test.checkText(label + " san stderr", "", (fs.readText(runSanErr) else { "" }));
+    test.checkText(label + " san stdout parity", expectedOut, (fs.readText(runSanOut) else { "" }));
+    _ := fs.remove((tmpDir else { "" }));
 };
 
 runAll := fn(label: String, src: String, expectedOut: String): Unit {
@@ -78,9 +78,9 @@ compileProjFile := fn(compPath: String, workDir: String, entryRel: String, outFi
         mut args.pushBack("--trace-json");
         mut args.pushBack(traceFile);
     }
-    res := proc.runBytes(host.nodeExecPath(), args, workDir, [], 60000, compStdin.utf8Encode(), compOut, compErr);
+    res := proc.runBytes(host.nodeExecPath(), args, workDir, [], 60000, compStdin.bytes(), compOut, compErr);
     test.check("compileProjFile error: " + res.error, res.error == "");
-    host.RunOutput { status = res.status, stdout = fs.readText(compOut).text, stderr = fs.readText(compErr).text }
+    host.RunOutput { status = res.status, stdout = (fs.readText(compOut) else { "" }), stderr = (fs.readText(compErr) else { "" }) }
 };
 
 expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
@@ -92,10 +92,10 @@ expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 
 expectRejectProjBoth := fn(label: String, files: List<(name: String, content: String)>, entryName: String, expectedMsg: String): Unit {
     dirRes := fs.makeTempDir("lite-p16-rej-");
-    test.check(label + " makeTempDir", dirRes.ok);
-    dir := dirRes.path;
+    test.check(label + " makeTempDir", (match dirRes { .ok(_) { true } .err(_) { false } }));
+    dir := (dirRes else { "" });
     loop files as f {
-        test.check(label + " write " + f.name, fs.writeText(path.join(dir, f.name), f.content).ok);
+        test.check(label + " write " + f.name, (match fs.writeText(path.join(dir, f.name), f.content) { .ok(_) { true } .err(_) { false } }));
     }
     tsRes := compileProjFile(tsComp, dir, entryName, path.join(dir, "out.ts"), "", "");
     test.check(label + " ts expected failure, got 0", tsRes.status =!= 0);
@@ -111,8 +111,8 @@ expectRejectProjBoth := fn(label: String, files: List<(name: String, content: St
 /* 1. Stage-1 .lt pure module initializers, helper chains, var/mut containers, Record/List/Array/Map/Set/Union/Result/Enum, and imported CT constants. */
 {
     dirRes := fs.makeTempDir("lite-p16-s1-");
-    test.check("s1 makeTempDir", dirRes.ok);
-    dir := dirRes.path;
+    test.check("s1 makeTempDir", (match dirRes { .ok(_) { true } .err(_) { false } }));
+    dir := (dirRes else { "" });
     pureLt :=
     "pub Config := record { width: Int; height: Int; labels: List<String>; counts: [Int; 3]; }\n" +
         "pub Shape := enum { empty; rect(Int, Int); }\n" +
@@ -182,8 +182,8 @@ expectRejectProjBoth := fn(label: String, files: List<(name: String, content: St
         "io.outputLine(mutStats + \",grid=\" + grid.length.toText() + \":\" + grid[5].toText());\n" +
         "io.outputLine(\"rt=\" + pm.square(grid.length + 1).toText());\n";
 
-    test.check("s1 write pure_mod.lt", fs.writeText(path.join(dir, "pure_mod.lt"), pureLt).ok);
-    test.check("s1 write main.lts", fs.writeText(path.join(dir, "main.lts"), entryLts).ok);
+    test.check("s1 write pure_mod.lt", (match fs.writeText(path.join(dir, "pure_mod.lt"), pureLt) { .ok(_) { true } .err(_) { false } }));
+    test.check("s1 write main.lts", (match fs.writeText(path.join(dir, "main.lts"), entryLts) { .ok(_) { true } .err(_) { false } }));
 
     tsOutP := path.join(dir, "out.ts");
     tsRes := compileProjFile(tsComp, dir, "main.lts", tsOutP, "", "");
@@ -193,7 +193,7 @@ expectRejectProjBoth := fn(label: String, files: List<(name: String, content: St
         cOutP := path.join(dir, "out.c");
         cRes := compileProjFile(cComp, dir, "main.lts", cOutP, "", "");
         test.checkInt("s1 c compile: " + cRes.stderr, 0, cRes.status);
-        cOutText = fs.readText(cOutP).text;
+        cOutText = (fs.readText(cOutP) else { "" });
     }
     expectedS1 :=
     "shape=6x9\n" +
@@ -202,7 +202,7 @@ expectRejectProjBoth := fn(label: String, files: List<(name: String, content: St
         "uni=big,half=3,bad=-1\n" +
         "mut=121,tags=4,bucket=100,grid=6:41\n" +
         "rt=49\n";
-    runTargetArtifact("stage1-lt-pure", fs.readText(tsOutP).text, cOutText, expectedS1);
+    runTargetArtifact("stage1-lt-pure", (fs.readText(tsOutP) else { "" }), cOutText, expectedS1);
     _ := fs.remove(dir);
 }
 
@@ -226,13 +226,13 @@ runAll("dual-stage-and-speculative",
 /* 3. Explicit comptime { ... } reading compile-time stdin while runtime program receives empty stdin. */
 {
     dirRes := fs.makeTempDir("lite-p16-stdin-");
-    test.check("ct-stdin makeTempDir", dirRes.ok);
-    dir := dirRes.path;
+    test.check("ct-stdin makeTempDir", (match dirRes { .ok(_) { true } .err(_) { false } }));
+    dir := (dirRes else { "" });
     src :=
     "io := import \"core/io\";\n" +
         "baked := comptime { io.inputInt() };\n" +
         "io.outputLine(\"baked=\" + baked.toText());\n";
-    test.check("ct-stdin write main.lts", fs.writeText(path.join(dir, "main.lts"), src).ok);
+    test.check("ct-stdin write main.lts", (match fs.writeText(path.join(dir, "main.lts"), src) { .ok(_) { true } .err(_) { false } }));
 
     tsOutP := path.join(dir, "out.ts");
     tsRes := compileProjFile(tsComp, dir, "main.lts", tsOutP, "", "42\n");
@@ -242,19 +242,19 @@ runAll("dual-stage-and-speculative",
         cOutP := path.join(dir, "out.c");
         cRes := compileProjFile(cComp, dir, "main.lts", cOutP, "", "42\n");
         test.checkInt("ct-stdin c compile: " + cRes.stderr, 0, cRes.status);
-        cOutText = fs.readText(cOutP).text;
+        cOutText = (fs.readText(cOutP) else { "" });
     }
-    runTargetArtifact("comptime-stdin", fs.readText(tsOutP).text, cOutText, "baked=42\n");
+    runTargetArtifact("comptime-stdin", (fs.readText(tsOutP) else { "" }), cOutText, "baked=42\n");
     _ := fs.remove(dir);
 }
 
 /* 4. Explicit comptime { fs.readText } -> owned Record + delete-before-run verification + --trace-json dep hash & rebuild invalidation. */
 {
     dirRes := fs.makeTempDir("lite-p16-file-");
-    test.check("ct-file makeTempDir", dirRes.ok);
-    dir := dirRes.path;
+    test.check("ct-file makeTempDir", (match dirRes { .ok(_) { true } .err(_) { false } }));
+    dir := (dirRes else { "" });
     dataPath := path.join(dir, "config.txt");
-    test.check("ct-file write config v1", fs.writeText(dataPath, "alpha\nbeta\ngamma\n").ok);
+    test.check("ct-file write config v1", (match fs.writeText(dataPath, "alpha\nbeta\ngamma\n") { .ok(_) { true } .err(_) { false } }));
 
     src :=
     "fs := import \"core/file\";\n" +
@@ -263,22 +263,25 @@ runAll("dual-stage-and-speculative",
         "cfg := comptime {\n" +
         "    r := fs.readText(\"config.txt\");\n" +
         "    mut outLines: List<String> = [];\n" +
-        "    if r.ok {\n" +
-        "        loop r.text.split(\"\\n\") as ln {\n" +
-        "            t := ln.trim();\n" +
-        "            if t =!= \"\" { mut outLines.pushBack(t); }\n" +
+        "    match r {\n" +
+        "        .ok(txt) {\n" +
+        "            loop txt.split(\"\\n\") as ln {\n" +
+        "                t := ln.trim();\n" +
+        "                if t =!= \"\" { mut outLines.pushBack(t); }\n" +
+        "            }\n" +
         "        }\n" +
+        "        .err(_) { }\n" +
         "    }\n" +
         "    ParsedCfg { lines = outLines, count = outLines.length }\n" +
         "};\n" +
         "io.outputLine(\"count=\" + cfg.count.toText() + \",first=\" + cfg.lines[0] + \",last=\" + cfg.lines[2]);\n";
-    test.check("ct-file write main.lts", fs.writeText(path.join(dir, "main.lts"), src).ok);
+    test.check("ct-file write main.lts", (match fs.writeText(path.join(dir, "main.lts"), src) { .ok(_) { true } .err(_) { false } }));
 
     tsOutP := path.join(dir, "out.ts");
     tsTraceP := path.join(dir, "trace.ts.json");
     tsRes := compileProjFile(tsComp, dir, "main.lts", tsOutP, tsTraceP, "");
     test.checkInt("ct-file ts compile: " + tsRes.stderr, 0, tsRes.status);
-    tsTrace1 := fs.readText(tsTraceP).text;
+    tsTrace1 := (fs.readText(tsTraceP) else { "" });
     test.check("trace json contains config.txt & comptime:true", tsTrace1.contains("config.txt") and tsTrace1.contains("\"comptime\":true"));
 
     var cOutText1 := "";
@@ -287,32 +290,32 @@ runAll("dual-stage-and-speculative",
         cTraceP := path.join(dir, "trace.c.json");
         cRes := compileProjFile(cComp, dir, "main.lts", cOutP, cTraceP, "");
         test.checkInt("ct-file c compile: " + cRes.stderr, 0, cRes.status);
-        cTrace1 := fs.readText(cTraceP).text;
+        cTrace1 := (fs.readText(cTraceP) else { "" });
         test.check("c trace json contains config.txt & comptime:true", cTrace1.contains("config.txt") and cTrace1.contains("\"comptime\":true"));
-        cOutText1 = fs.readText(cOutP).text;
+        cOutText1 = (fs.readText(cOutP) else { "" });
     }
-    tsOutText1 := fs.readText(tsOutP).text;
+    tsOutText1 := (fs.readText(tsOutP) else { "" });
 
     /* Delete data file before execution to prove value was baked into artifacts */
-    test.check("remove config.txt before run", fs.remove(dataPath).ok);
+    test.check("remove config.txt before run", (match fs.remove(dataPath) { .ok(_) { true } .err(_) { false } }));
     runTargetArtifact("comptime-file-baked-v1", tsOutText1, cOutText1, "count=3,first=alpha,last=gamma\n");
 
     /* Recreate modified data file -> trace SHA-256 must differ and rebuild produces updated output */
-    test.check("write config v2", fs.writeText(dataPath, "one\ntwo\nthree\nfour\n").ok);
+    test.check("write config v2", (match fs.writeText(dataPath, "one\ntwo\nthree\nfour\n") { .ok(_) { true } .err(_) { false } }));
     tsOutP2 := path.join(dir, "out2.ts");
     tsTraceP2 := path.join(dir, "trace2.ts.json");
     tsRes2 := compileProjFile(tsComp, dir, "main.lts", tsOutP2, tsTraceP2, "");
     test.checkInt("ct-file v2 ts compile: " + tsRes2.stderr, 0, tsRes2.status);
-    tsTrace2 := fs.readText(tsTraceP2).text;
+    tsTrace2 := (fs.readText(tsTraceP2) else { "" });
     test.check("trace json hash invalidated after edit", tsTrace2 =!= tsTrace1);
     var cOutText2 := "";
     if ccProbe.available {
         cOutP2 := path.join(dir, "out2.c");
         cRes2 := compileProjFile(cComp, dir, "main.lts", cOutP2, "", "");
         test.checkInt("ct-file v2 c compile: " + cRes2.stderr, 0, cRes2.status);
-        cOutText2 = fs.readText(cOutP2).text;
+        cOutText2 = (fs.readText(cOutP2) else { "" });
     }
-    runTargetArtifact("comptime-file-baked-v2", fs.readText(tsOutP2).text, cOutText2, "count=4,first=one,last=three\n");
+    runTargetArtifact("comptime-file-baked-v2", (fs.readText(tsOutP2) else { "" }), cOutText2, "count=4,first=one,last=three\n");
     _ := fs.remove(dir);
 }
 
@@ -326,7 +329,7 @@ runAll("handled-and-untaken-failure",
         "};\n" +
         "v1 := comptime {\n" +
         "    missing := fs.readText(\"/nonexistent/__lite_missing_p16__.txt\");\n" +
-        "    a := if missing.ok { 1 } else { 10 };\n" +
+        "    a := match missing { .ok(_) { 1 } .err(_) { 10 } };\n" +
         "    b := mightFail(true) else(err) { if err == \"boom\" { 20 } else { 0 } };\n" +
         "    c := if false { loop true { } 0 } else { 99 };\n" +
         "    a + b + c\n" +
@@ -346,7 +349,7 @@ expectRejectProjBoth("bare-lt-wrapper-fn",
     "main.lts", "comptime { ... }");
 
 expectRejectProjBoth("bare-lt-readText",
-    [(name = "bad.lt", content = "fs := import \"core/file\";\npub X := fs.readText(\"nope.txt\").ok;\n"),
+    [(name = "bad.lt", content = "fs := import \"core/file\";\npub X := match fs.readText(\"nope.txt\") { .ok(_) { true } .err(_) { false } };\n"),
         (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
     "main.lts", "comptime { ... }");
 
@@ -368,7 +371,7 @@ expectRejectBoth("runtime-local-in-generic-int-arg",
     "expected comptime Int value");
 
 expectRejectBoth("non-materializable-writer",
-    "io := import \"core/io\";\nw := comptime { io.Writer.buffer() };\nio.outputLine(\"x\");\n",
+    "io := import \"core/io\";\nfs := import \"core/file\";\nw := comptime { fs.openRead(\"lite.lt\") };\nio.outputLine(\"x\");\n",
     "cannot be materialized");
 
 expectRejectBoth("non-materializable-slice",

@@ -77,13 +77,13 @@ test.check("pure-set has zero set_i64_ host symbols", not dump.contains("set_i64
 cRes := emitC.emitC(lm, false);
 test.check("pure-set emitC ok: " + cRes.error, cRes.ok);
 tmpRes := fs.makeTempDir("lite-pure-set-");
-test.check("pure-set tmpDir ok", tmpRes.ok);
-cPath := path.join(tmpRes.path, "set.c");
-binPath := path.join(tmpRes.path, "set");
-test.check("pure-set write C", fs.writeText(cPath, cRes.code).ok);
-ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+test.check("pure-set tmpDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+cPath := path.join((tmpRes else { "" }), "set.c");
+binPath := path.join((tmpRes else { "" }), "set");
+test.check("pure-set write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], (tmpRes else { "" }), emptyEnv, true, "");
 test.checkInt("pure-set C11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
-cRun := proc.run(binPath, [], tmpRes.path, emptyEnv, true, "");
+cRun := proc.run(binPath, [], (tmpRes else { "" }), emptyEnv, true, "");
 test.checkInt("pure-set C11 exit 0", 0, cRun.status);
 test.checkText("pure-set C11 output", expected, cRun.stdout);
 
@@ -94,8 +94,8 @@ lmW := lower.lowerProject(mut sessW, virt, lower.wasm32Profile(), true);
 test.check("pure-set wasm lower ok: " + lmW.error, lmW.ok);
 wRes := emitWasm.emitWasm(lmW);
 test.check("pure-set wasm emit ok: " + wRes.error, wRes.ok);
-wPath := path.join(tmpRes.path, "set.wasm");
-test.check("pure-set write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+wPath := path.join((tmpRes else { "" }), "set.wasm");
+test.check("pure-set write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("pure-set wasm run ok: " + wRun.stderr, 0, wRun.status);
@@ -108,7 +108,7 @@ vmRes := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 2000000, []);
 test.check("pure-set vm run ok: " + vmRes.error, vmRes.ok);
 test.checkText("pure-set vm output", expected, vmRes.stdout);
 
-_rm := fs.remove(tmpRes.path);
+_rm := fs.remove((tmpRes else { "" }));
 test.done("pure-set");
 
 fs := import "core/file";
@@ -123,6 +123,7 @@ lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";

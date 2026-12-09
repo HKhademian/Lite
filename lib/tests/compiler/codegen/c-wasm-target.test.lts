@@ -57,13 +57,13 @@ tsRun := host.compileCheckRunWithInput(root, tsComp, richProg, "", stdinTxt, emp
 test.checkInt("ts richProg status: " + tsRun.stderr, 0, tsRun.status);
 
 tmpRes := fs.makeTempDir("lite-wasm-target-");
-test.check("create temp dir: " + tmpRes.error, tmpRes.ok);
-workDir := tmpRes.path;
+test.check("create temp dir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+workDir := (tmpRes else { "" });
 
 richLts := path.join(workDir, "rich.lts");
 wasmOut := path.join(workDir, "rich.wasm");
 wasiOut := path.join(workDir, "rich.wasi.wasm");
-test.check("write rich.lts", fs.writeText(richLts, richProg).ok);
+test.check("write rich.lts", (match fs.writeText(richLts, richProg) { .ok(_) { true } .err(_) { false } }));
 
 makeBuildOpts := fn(scriptPath: String, outPath: String, plat: builder.TargetPlatform): builder.BuildOptions {
     def := builder.defaultBuildOptions(scriptPath);
@@ -150,7 +150,7 @@ wasmRunnerCode := [
     "process.stderr.write(Buffer.concat(errChunks));",
     "process.exit(rc);"
 ].join("\n");
-test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, wasmRunnerCode).ok);
+test.check("write run_wasm.mjs", (match fs.writeText(wasmRunnerJs, wasmRunnerCode) { .ok(_) { true } .err(_) { false } }));
 
 wasiRunnerJs := path.join(workDir, "run_wasi.mjs");
 wasiRunnerCode := [
@@ -164,26 +164,26 @@ wasiRunnerCode := [
     "const rc = wasi.start(inst);",
     "process.exit(rc | 0);"
 ].join("\n");
-test.check("write run_wasi.mjs", fs.writeText(wasiRunnerJs, wasiRunnerCode).ok);
+test.check("write run_wasi.mjs", (match fs.writeText(wasiRunnerJs, wasiRunnerCode) { .ok(_) { true } .err(_) { false } }));
 
 nodeBin := host.nodeExecPath();
 runOut := path.join(workDir, "out.log");
 runErr := path.join(workDir, "err.log");
 
 /* 1. Freestanding wasm32 execution + TS parity */
-wasmRun := proc.runBytes(nodeBin, [wasmRunnerJs, "run", wasmOut, stdinTxt], workDir, emptyEnv(), 30000, emptyBytes(), runOut, runErr);
-test.checkInt("wasm richProg exit status: " + fs.readText(runErr).text, 0, wasmRun.status);
-test.checkText("wasm vs ts richProg stdout parity", tsRun.stdout, fs.readText(runOut).text);
+wasmRun := proc.runBytes(nodeBin, [wasmRunnerJs, "run", wasmOut, stdinTxt], workDir, emptyEnv(), 30000, "".bytes(), runOut, runErr);
+test.checkInt("wasm richProg exit status: " + (fs.readText(runErr) else { "" }), 0, wasmRun.status);
+test.checkText("wasm vs ts richProg stdout parity", tsRun.stdout, (fs.readText(runOut) else { "" }));
 
 /* 2. Freestanding wasm32 Tier 1 lt_wasm_alloc/lt_wasm_free exports */
-wasmAlloc := proc.runBytes(nodeBin, [wasmRunnerJs, "alloc", wasmOut], workDir, emptyEnv(), 30000, emptyBytes(), runOut, runErr);
-test.checkInt("wasm alloc export status: " + fs.readText(runErr).text, 0, wasmAlloc.status);
-test.checkText("wasm alloc export output", "alloc_ok", fs.readText(runOut).text);
+wasmAlloc := proc.runBytes(nodeBin, [wasmRunnerJs, "alloc", wasmOut], workDir, emptyEnv(), 30000, "".bytes(), runOut, runErr);
+test.checkInt("wasm alloc export status: " + (fs.readText(runErr) else { "" }), 0, wasmAlloc.status);
+test.checkText("wasm alloc export output", "alloc_ok", (fs.readText(runOut) else { "" }));
 
 /* 3. WASI preview 1 execution + TS parity */
-wasiRun := proc.runBytes(nodeBin, [wasiRunnerJs, wasiOut], workDir, emptyEnv(), 30000, stdinTxt.utf8Encode(), runOut, runErr);
-test.checkInt("wasi richProg exit status: " + fs.readText(runErr).text, 0, wasiRun.status);
-test.checkText("wasi vs ts richProg stdout parity", tsRun.stdout, fs.readText(runOut).text);
+wasiRun := proc.runBytes(nodeBin, [wasiRunnerJs, wasiOut], workDir, emptyEnv(), 30000, stdinTxt.bytes(), runOut, runErr);
+test.checkInt("wasi richProg exit status: " + (fs.readText(runErr) else { "" }), 0, wasiRun.status);
+test.checkText("wasi vs ts richProg stdout parity", tsRun.stdout, (fs.readText(runOut) else { "" }));
 
 /* 4. WASI preview 1 CLI args forwarding via io.inputArgs() */
 argsProg := [
@@ -194,12 +194,12 @@ argsProg := [
 ].join("\n");
 argsLts := path.join(workDir, "args.lts");
 argsWasi := path.join(workDir, "args.wasi.wasm");
-test.check("write args.lts", fs.writeText(argsLts, argsProg).ok);
+test.check("write args.lts", (match fs.writeText(argsLts, argsProg) { .ok(_) { true } .err(_) { false } }));
 argsBuild := builder.buildScript(makeBuildOpts(argsLts, argsWasi, builder.TargetPlatform.Wasi));
 test.check("build args.lts wasi: " + argsBuild.error + argsBuild.stderr, argsBuild.ok and argsBuild.status == 0);
-argsRun := proc.runBytes(nodeBin, [wasiRunnerJs, argsWasi, "alpha", "beta"], workDir, emptyEnv(), 30000, emptyBytes(), runOut, runErr);
-test.checkInt("wasi args status: " + fs.readText(runErr).text, 0, argsRun.status);
-test.checkText("wasi args stdout", "2 alpha beta\n", fs.readText(runOut).text);
+argsRun := proc.runBytes(nodeBin, [wasiRunnerJs, argsWasi, "alpha", "beta"], workDir, emptyEnv(), 30000, "".bytes(), runOut, runErr);
+test.checkInt("wasi args status: " + (fs.readText(runErr) else { "" }), 0, argsRun.status);
+test.checkText("wasi args stdout", "2 alpha beta\n", (fs.readText(runOut) else { "" }));
 
 /* 5. Runtime panic propagation on both wasm and wasi */
 panicProg := [
@@ -212,19 +212,19 @@ panicProg := [
 panicLts := path.join(workDir, "panic.lts");
 panicWasm := path.join(workDir, "panic.wasm");
 panicWasi := path.join(workDir, "panic.wasi.wasm");
-test.check("write panic.lts", fs.writeText(panicLts, panicProg).ok);
+test.check("write panic.lts", (match fs.writeText(panicLts, panicProg) { .ok(_) { true } .err(_) { false } }));
 pwBuild := builder.buildScript(makeBuildOpts(panicLts, panicWasm, builder.TargetPlatform.Wasm));
 test.check("build panic wasm: " + pwBuild.error + pwBuild.stderr, pwBuild.ok and pwBuild.status == 0);
 pwiBuild := builder.buildScript(makeBuildOpts(panicLts, panicWasi, builder.TargetPlatform.Wasi));
 test.check("build panic wasi: " + pwiBuild.error + pwiBuild.stderr, pwiBuild.ok and pwiBuild.status == 0);
 
-pwRun := proc.runBytes(nodeBin, [wasmRunnerJs, "run", panicWasm], workDir, emptyEnv(), 30000, emptyBytes(), runOut, runErr);
+pwRun := proc.runBytes(nodeBin, [wasmRunnerJs, "run", panicWasm], workDir, emptyEnv(), 30000, "".bytes(), runOut, runErr);
 test.check("wasm panic non-zero exit", pwRun.status =!= 0);
-test.check("wasm panic diagnostic", fs.readText(runErr).text.contains("BoundPanic"));
+test.check("wasm panic diagnostic", (fs.readText(runErr) else { "" }).contains("BoundPanic"));
 
-pwiRun := proc.runBytes(nodeBin, [wasiRunnerJs, panicWasi], workDir, emptyEnv(), 30000, emptyBytes(), runOut, runErr);
+pwiRun := proc.runBytes(nodeBin, [wasiRunnerJs, panicWasi], workDir, emptyEnv(), 30000, "".bytes(), runOut, runErr);
 test.check("wasi panic exit 1", pwiRun.status == 1);
-test.check("wasi panic diagnostic", fs.readText(runErr).text.contains("BoundPanic"));
+test.check("wasi panic diagnostic", (fs.readText(runErr) else { "" }).contains("BoundPanic"));
 
 _rm := fs.remove(workDir);
 io.outputLine("c-wasm-target: ok");

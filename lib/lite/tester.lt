@@ -91,28 +91,26 @@ pub runTestFile := fn(ctx: project.ResolvedContext, testPath: String, useLvm: Bo
             error = comp.error, durationMs = time.monotonicNs() / 1000000 - t0
         };
     }
-    tmpRes := fs.makeTempDir("lite-tester-");
-    if not tmpRes.ok {
+    tmpDir := fs.makeTempDir("lite-tester-") else(e) {
         return TestCaseResult {
             ok = false, path = absTest, stdout = "", stderr = "",
-            error = "makeTempDir failed: " + tmpRes.error, durationMs = time.monotonicNs() / 1000000 - t0
+            error = "makeTempDir failed: " + e.format(), durationMs = time.monotonicNs() / 1000000 - t0
         };
-    }
-    cPath := path.join(tmpRes.path, "test.c");
-    binPath := path.join(tmpRes.path, "test.bin");
-    wr := fs.writeText(cPath, comp.output);
-    if not wr.ok {
-        _rm := fs.remove(tmpRes.path);
+    };
+    cPath := path.join(tmpDir, "test.c");
+    binPath := path.join(tmpDir, "test.bin");
+    fs.writeText(cPath, comp.output) else(e) {
+        _rm := fs.remove(tmpDir);
         return TestCaseResult {
             ok = false, path = absTest, stdout = "", stderr = "",
-            error = "write C failed: " + wr.error, durationMs = time.monotonicNs() / 1000000 - t0
+            error = "write C failed: " + e.format(), durationMs = time.monotonicNs() / 1000000 - t0
         };
-    }
+    };
     ccBin := resolveCcBin();
     emptyEnv: List<String> = [];
-    ccRes := proc.run(ccBin, ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+    ccRes := proc.run(ccBin, ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
-        _rm := fs.remove(tmpRes.path);
+        _rm := fs.remove(tmpDir);
         errMsg := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr };
         return TestCaseResult {
             ok = false, path = absTest, stdout = ccRes.stdout, stderr = ccRes.stderr,
@@ -121,7 +119,7 @@ pub runTestFile := fn(ctx: project.ResolvedContext, testPath: String, useLvm: Bo
     }
     runDir := if ctx.project.rootDir =!= "" { ctx.project.rootDir } else { path.parentDir(absTest) };
     runRes := proc.run(binPath, [], runDir, emptyEnv, true, "");
-    _rm := fs.remove(tmpRes.path);
+    _rm := fs.remove(tmpDir);
     ok := runRes.error == "" and runRes.status == 0;
     errText := if runRes.error =!= "" {
         runRes.error

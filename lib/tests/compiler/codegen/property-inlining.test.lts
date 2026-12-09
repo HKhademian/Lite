@@ -16,8 +16,8 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-o3-inl-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 irSrc := [
     "io := import \"core/io\";",
@@ -71,7 +71,7 @@ irSrc := [
 ].join("\n");
 
 irPath := path.join(wsDir, "inline_check.lts");
-test.check("write inline_check.lts", fs.writeText(irPath, irSrc).ok);
+test.check("write inline_check.lts", (match fs.writeText(irPath, irSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* 1. Dump post-opt LMIR and assert 0 residual calls for all inlined properties, and preserved calls for #inline(.Never) */
 lmirRes := host.compileFile(cComp, wsDir, ["--stdlib", path.join(root, "lib"), "--dump-lmir", irPath]);

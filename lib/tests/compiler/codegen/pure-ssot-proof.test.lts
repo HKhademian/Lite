@@ -27,13 +27,13 @@ runAllThreeBackends := fn(label: String, entryFile: String, srcText: String, ovP
     cRes := emitC.emitC(lm, false);
     test.check(label + " emitC ok: " + cRes.error, cRes.ok);
     tmpRes := fs.makeTempDir("lite-d43-" + label + "-");
-    test.check(label + " tmpDir ok", tmpRes.ok);
-    cPath := path.join(tmpRes.path, "prog.c");
-    binPath := path.join(tmpRes.path, "prog");
-    test.check(label + " write C", fs.writeText(cPath, cRes.code).ok);
-    ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+    test.check(label + " tmpDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    cPath := path.join((tmpRes else { "" }), "prog.c");
+    binPath := path.join((tmpRes else { "" }), "prog");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], (tmpRes else { "" }), emptyEnv, true, "");
     test.checkInt(label + " C11 -O3 -Werror build ok: " + ccRes.stderr, 0, ccRes.status);
-    runC := proc.run(binPath, [], tmpRes.path, emptyEnv, true, "");
+    runC := proc.run(binPath, [], (tmpRes else { "" }), emptyEnv, true, "");
     test.checkInt(label + " C11 exit 0: " + runC.stderr, 0, runC.status);
     test.checkText(label + " C11 stdout", expectedStdout, runC.stdout);
 
@@ -47,8 +47,8 @@ runAllThreeBackends := fn(label: String, entryFile: String, srcText: String, ovP
     test.check(label + " wasm lower ok: " + lmW.error, lmW.ok);
     wRes := emitWasm.emitWasm(lmW);
     test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
-    wasmPath := path.join(tmpRes.path, "prog.wasm");
-    test.check(label + " write wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    wasmPath := path.join((tmpRes else { "" }), "prog.wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
     runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
     runW := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
     test.checkInt(label + " Direct .wasm exit 0: " + runW.stderr, 0, runW.status);
@@ -61,16 +61,16 @@ runAllThreeBackends := fn(label: String, entryFile: String, srcText: String, ovP
     test.check(label + " LVM run ok: " + vmRes.error, vmRes.ok);
     test.checkText(label + " LVM stdout", expectedStdout, vmRes.stdout);
 
-    _rm := fs.remove(tmpRes.path);
+    _rm := fs.remove((tmpRes else { "" }));
 };
 
 /* --- Proof 1: Virtual-file mutation of `lib/type/list.lt` (`List<T>.indexOf`) --- */
 listPath := path.join(root, "lib/type/list.lt");
 origList := fs.readText(listPath);
-test.check("read lib/type/list.lt ok", origList.ok);
+test.check("read lib/type/list.lt ok", (match origList { .ok(_) { true } .err(_) { false } }));
 listMarker := "if values.uncheckedGet(i) == target { return i; }";
-test.check("list.lt contains indexOf hit line", origList.text.contains(listMarker));
-mutListText := origList.text.replaceAll(listMarker, "if values.uncheckedGet(i) == target { return i + 100; }");
+test.check("list.lt contains indexOf hit line", (origList else { "" }).contains(listMarker));
+mutListText := (origList else { "" }).replaceAll(listMarker, "if values.uncheckedGet(i) == target { return i + 100; }");
 
 listProbeSrc := [
     "io := import \"core/io\";",
@@ -86,10 +86,10 @@ runAllThreeBackends("ssot-list-mut", path.join(root, "$__d43_list_mut.lts"), lis
 /* --- Proof 2: Virtual-file mutation of `lib/type/string.lt` (`String.trim`) --- */
 strPath := path.join(root, "lib/type/string.lt");
 origStr := fs.readText(strPath);
-test.check("read lib/type/string.lt ok", origStr.ok);
+test.check("read lib/type/string.lt ok", (match origStr { .ok(_) { true } .err(_) { false } }));
 strMarker := "pub String.trim := fn(source: Self): Self {";
-test.check("string.lt contains trim method", origStr.text.contains(strMarker));
-mutStrText := origStr.text.replaceAll(strMarker, "pub String.trim := fn(source: Self): Self {\n    return \"[MUT:\" + source + \"]\";");
+test.check("string.lt contains trim method", (origStr else { "" }).contains(strMarker));
+mutStrText := (origStr else { "" }).replaceAll(strMarker, "pub String.trim := fn(source: Self): Self {\n    return \"[MUT:\" + source + \"]\";");
 
 strProbeSrc := [
     "io := import \"core/io\";",
@@ -153,6 +153,7 @@ lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";

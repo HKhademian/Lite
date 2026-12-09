@@ -24,14 +24,14 @@ emptyEnv := fn(): List<String> {
 
 runCmd := fn(exe: String, args: List<String>, cwd: String, envOver: List<String>, stdinStr: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-cli-cmd-");
-    test.check("runCmd makeTempDir", tmpRes.ok);
-    outP := path.join(tmpRes.path, "out");
-    errP := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, envOver, 180000, stdinStr.utf8Encode(), outP, errP);
+    test.check("runCmd makeTempDir", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outP := path.join((tmpRes else { "" }), "out");
+    errP := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, envOver, 180000, stdinStr.bytes(), outP, errP);
     test.check("runCmd error: " + res.error, res.error == "");
-    outText := fs.readText(outP).text;
-    errText := fs.readText(errP).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outP) else { "" });
+    errText := (fs.readText(errP) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -54,8 +54,8 @@ loop labels as label {
 
 /* 2. CLI routing: lite compile, lite-compile-c, lite check, lite help, lite docs */
 tmpCmdRes := fs.makeTempDir("litec-");
-test.check("tmpCmdRes ok", tmpCmdRes.ok);
-cmdDir := tmpCmdRes.path;
+test.check("tmpCmdRes ok", (match tmpCmdRes { .ok(_) { true } .err(_) { false } }));
+cmdDir := (tmpCmdRes else { "" });
 samplePath := path.join(cmdDir, "sample.lts");
 _ws1 := fs.writeText(samplePath, "io := import \"core/io\"; io.outputLine(42);\n");
 

@@ -22,20 +22,20 @@ badNative := compRel.parseCompilerReleaseArgs(["native", "dist/unused"]);
 test.checkBool("reject native missing sources", false, badNative.ok);
 
 tmpRes := fs.makeTempDir("lite-comp-rel-test-");
-test.checkBool("temp dir ok", true, tmpRes.ok);
-relPath := path.join(tmpRes.path, "release.json");
+test.checkBool("temp dir ok", true, (match tmpRes { .ok(_) { true } .err(_) { false } }));
+relPath := path.join((tmpRes else { "" }), "release.json");
 sampleRel := "{\"schemaVersion\":2,\"label\":\"snapshot-0123456789ab\",\"releasedComponent\":null,\"commit\":\"0123456789abcdef0123456789abcdef01234567\",\"programs\":[]}\n";
 _wr := fs.writeText(relPath, sampleRel);
 valOk := compRel.validateReleaseJsonText(relPath, root);
 test.checkBool("valid snapshot release.json ok", true, valOk.ok);
 test.checkText("valid snapshot label", "snapshot-0123456789ab", valOk.label);
 
-badRelPath := path.join(tmpRes.path, "bad-release.json");
+badRelPath := path.join((tmpRes else { "" }), "bad-release.json");
 _wb := fs.writeText(badRelPath, "{\"schemaVersion\":1,\"label\":\"bad\",\"releasedComponent\":null,\"commit\":\"short\",\"programs\":[]}\n");
 valBad := compRel.validateReleaseJsonText(badRelPath, root);
 test.checkBool("reject v1 schema", false, valBad.ok);
 
-_rm := fs.remove(tmpRes.path);
+_rm := fs.remove((tmpRes else { "" }));
 test.done("util-compiler-release");
 
 fs := import "core/file";

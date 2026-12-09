@@ -120,8 +120,8 @@ run := fn(rawArgs: List<String>): Unit {
     }
     if outPath =!= "" {
         wr := fs.writeText(outPath, exp.text);
-        if not wr.ok {
-            io.errorLine("lite config: " + wr.error);
+        if not (match wr { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite config: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
     } else {

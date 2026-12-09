@@ -16,8 +16,8 @@ checkerDriverRel := "compiler/tests/checker/checker-dump.lts";
 declDriver := host.prepareDriver(root, sel.path, parserDeclRel);
 declSrc := fs.readText(path.join(root, "compiler/tests/parser/declarations.lts"));
 declExp := fs.readText(path.join(root, "compiler/tests/parser/declarations.nodes"));
-test.check("read declarations fixture", declSrc.ok and declExp.ok);
-host.assertDriver(declDriver, "declarations", declSrc.text, 0, declExp.text, "");
+test.check("read declarations fixture", (match declSrc { .ok(_) { true } .err(_) { false } }) and (match declExp { .ok(_) { true } .err(_) { false } }));
+host.assertDriver(declDriver, "declarations", (declSrc else { "" }), 0, (declExp else { "" }), "");
 host.assertDriver(declDriver, "bad decl 1", "x := ;", 2, "", "1:6: expected an expression\n");
 host.assertDriver(declDriver, "bad decl 2", "x := a.;", 2, "", "1:8: expected a field name after .\n");
 host.disposeDriver(declDriver);
@@ -26,8 +26,8 @@ host.disposeDriver(declDriver);
 progDriver := host.prepareDriver(root, sel.path, parserProgRel);
 progSrc := fs.readText(path.join(root, "compiler/tests/parser/program.lts"));
 progExp := fs.readText(path.join(root, "compiler/tests/parser/program.nodes"));
-test.check("read program fixture", progSrc.ok and progExp.ok);
-host.assertDriver(progDriver, "program", progSrc.text, 0, progExp.text, "");
+test.check("read program fixture", (match progSrc { .ok(_) { true } .err(_) { false } }) and (match progExp { .ok(_) { true } .err(_) { false } }));
+host.assertDriver(progDriver, "program", (progSrc else { "" }), 0, (progExp else { "" }), "");
 
 /* Lite parser rejects unsupported constructs by name */
 unsupSrc: List<String> = ["match x { _ => 1 }", "record Foo {}", "import x;", "finally { }"];
@@ -47,8 +47,8 @@ loop ui < 4 {
 typesDriver := host.prepareDriver(root, sel.path, parserTypesRel);
 typesSrc := fs.readText(path.join(root, "compiler/tests/parser/types.lts"));
 typesExp := fs.readText(path.join(root, "compiler/tests/parser/types.nodes"));
-test.check("read types fixture", typesSrc.ok and typesExp.ok);
-host.assertDriver(typesDriver, "types fixture", typesSrc.text, 0, typesExp.text, "");
+test.check("read types fixture", (match typesSrc { .ok(_) { true } .err(_) { false } }) and (match typesExp { .ok(_) { true } .err(_) { false } }));
+host.assertDriver(typesDriver, "types fixture", (typesSrc else { "" }), 0, (typesExp else { "" }), "");
 badTypesSrc: List<String> = [
     "x := 1;",
     "Bad := alias List<;",

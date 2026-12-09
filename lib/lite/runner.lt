@@ -456,38 +456,35 @@ pub runScript := fn(opts: RunOptions): RunResult {
     }
     emptyEnv: List<String> = [];
 
-    tempDir := fs.makeTempDir("lite-run-");
-    if not tempDir.ok {
-        return failRun(1, "lite run: " + tempDir.error, "");
-    }
+    tempDirPath := fs.makeTempDir("lite-run-") else(e) {
+        return failRun(1, "lite run: " + e.format(), "");
+    };
 
     var compileInput := opts.scriptPath;
     if opts.play.enabled {
-        srcRead := fs.readText(opts.scriptPath);
-        if not srcRead.ok {
-            fs.remove(tempDir.path);
-            return failRun(1, "lite run: " + srcRead.error, "");
-        }
-        canvasAlias := findModuleAlias(srcRead.text, "gfx/canvas");
+        srcText := fs.readText(opts.scriptPath) else(e) {
+            _ := fs.remove(tempDirPath);
+            return failRun(1, "lite run: " + e.format(), "");
+        };
+        canvasAlias := findModuleAlias(srcText, "gfx/canvas");
         if canvasAlias =!= "" {
             resolvedCapture := if opts.play.capturePath == "" { "" } else { path.resolve(proc.cwd(), opts.play.capturePath) };
             wrapped := buildPlayWrapper(
-                srcRead.text, canvasAlias, opts.play.scale, opts.play.fps, opts.play.uncap,
+                srcText, canvasAlias, opts.play.scale, opts.play.fps, opts.play.uncap,
                 opts.play.debugHud, opts.play.showBar, opts.play.startFullscreen, resolvedCapture
             );
-            wrappedPath := path.join(tempDir.path, "play-entry.lts");
-            wRes := fs.writeText(wrappedPath, wrapped);
-            if not wRes.ok {
-                fs.remove(tempDir.path);
-                return failRun(1, "lite run: " + wRes.error, "");
-            }
+            wrappedPath := path.join(tempDirPath, "play-entry.lts");
+            fs.writeText(wrappedPath, wrapped) else(e) {
+                _ := fs.remove(tempDirPath);
+                return failRun(1, "lite run: " + e.format(), "");
+            };
             compileInput = wrappedPath;
         }
     }
 
     base := path.baseName(opts.scriptPath);
     baseNoExt := base.slice(0, base.length - 4);
-    cArtifact := path.join(tempDir.path, baseNoExt + ".c");
+    cArtifact := path.join(tempDirPath, baseNoExt + ".c");
     mut compileArgs: List<String> = ["--emit=c"];
     if root =!= "" {
         mut compileArgs.pushBack("--root");
@@ -508,11 +505,11 @@ pub runScript := fn(opts: RunOptions): RunResult {
         proc.run(sel.path, compileArgs, "", emptyEnv, true, "")
     };
     if compiled.error =!= "" {
-        fs.remove(tempDir.path);
+        _ := fs.remove(tempDirPath);
         return failRun(1, "lite run: " + compiled.error, "");
     }
     if compiled.status =!= 0 {
-        fs.remove(tempDir.path);
+        _ := fs.remove(tempDirPath);
         return failRun(compiled.status, "", compiled.stderr);
     }
 
@@ -521,8 +518,8 @@ pub runScript := fn(opts: RunOptions): RunResult {
         mut runEnv.pushBack("LITE_CANVAS_HEADLESS=1");
     }
 
-    cRead := fs.readText(cArtifact);
-    binPath := path.join(tempDir.path, baseNoExt);
+    cText := fs.readText(cArtifact) else { "" };
+    binPath := path.join(tempDirPath, baseNoExt);
     mut ccArgs: List<String> = ["-std=c11", "-O1", cArtifact, "-o", binPath];
     if opts.freestanding {
         mut ccArgs.pushBack("-ffreestanding");
@@ -536,19 +533,19 @@ pub runScript := fn(opts: RunOptions): RunResult {
     } else if (if opts.explicitDebugSet { opts.explicitDebugVal } else { opts.debugPreset }) {
         mut ccArgs.pushBack("-g");
     }
-    if proc.platform() == "darwin" and cRead.ok and cRead.text.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
+    if proc.platform() == "darwin" and cText.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("Cocoa");
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("CoreGraphics");
     }
-    ccRes := proc.run("cc", ccArgs, tempDir.path, emptyEnv, true, "");
+    ccRes := proc.run("cc", ccArgs, tempDirPath, emptyEnv, true, "");
     if ccRes.error =!= "" {
-        fs.remove(tempDir.path);
+        _ := fs.remove(tempDirPath);
         return failRun(1, "lite run: cc failed: " + ccRes.error, "");
     }
     if ccRes.status =!= 0 {
-        fs.remove(tempDir.path);
+        _ := fs.remove(tempDirPath);
         return failRun(ccRes.status, "", ccRes.stderr);
     }
     var cStatus := 0;
@@ -562,7 +559,7 @@ pub runScript := fn(opts: RunOptions): RunResult {
         }
         break;
     }
-    fs.remove(tempDir.path);
+    _ := fs.remove(tempDirPath);
     if cErr =!= "" {
         return failRun(1, "lite run: " + cErr, "");
     }
@@ -587,26 +584,26 @@ pub runProject := fn(ctx: project.ResolvedContext, entryOverride: String, script
     if not comp.ok {
         return failRun(2, comp.error, "");
     }
-    tmpDir := fs.makeTempDir("lite-proj-run-");
-    if not tmpDir.ok { return failRun(1, "makeTempDir failed: " + tmpDir.error, ""); }
-    cFile := path.join(tmpDir.path, "run.c");
-    binFile := path.join(tmpDir.path, "run.bin");
-    wr := fs.writeText(cFile, comp.output);
-    if not wr.ok {
-        _rm := fs.remove(tmpDir.path);
-        return failRun(1, "cannot write " + cFile + ": " + wr.error, "");
-    }
+    tmpDirPath := fs.makeTempDir("lite-proj-run-") else(e) {
+        return failRun(1, "makeTempDir failed: " + e.format(), "");
+    };
+    cFile := path.join(tmpDirPath, "run.c");
+    binFile := path.join(tmpDirPath, "run.bin");
+    fs.writeText(cFile, comp.output) else(e) {
+        _rm := fs.remove(tmpDirPath);
+        return failRun(1, "cannot write " + cFile + ": " + e.format(), "");
+    };
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     emptyEnv: List<String> = [];
-    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cFile, "-o", binFile], tmpDir.path, emptyEnv, true, "");
+    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cFile, "-o", binFile], tmpDirPath, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
-        _rm := fs.remove(tmpDir.path);
+        _rm := fs.remove(tmpDirPath);
         return failRun(if ccRes.status =!= 0 { ccRes.status } else { 1 }, ccRes.error, ccRes.stderr);
     }
     runCwd := if ctx.project.rootDir =!= "" { ctx.project.rootDir } else { path.parentDir(absEntry) };
     execRes := proc.run(binFile, scriptArgs, runCwd, emptyEnv, false, "");
-    _rm := fs.remove(tmpDir.path);
+    _rm := fs.remove(tmpDirPath);
     if execRes.error =!= "" {
         return failRun(1, execRes.error, "");
     }

@@ -11,8 +11,8 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 tmpRes := fs.makeTempDir("lite-default-tparams-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 appPath := path.join(wsDir, "default_tparams_app.lts");
 appSrc := [
@@ -74,7 +74,7 @@ appSrc := [
     "run();",
     ""
 ].join("\n");
-test.check("write default_tparams_app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write default_tparams_app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 expectedOut := "b1=15 b2=7:ok p1=7 p2=hi:9 dr=42:abc da=2 tg=11 cv=42 m=40:15:s\n";
 
@@ -90,7 +90,7 @@ cRes := emitC.emitC(lmod, false);
 test.check("emitC ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "app.c");
 binPath := path.join(wsDir, "app");
-test.check("write app.c", fs.writeText(cPath, cRes.code).ok);
+test.check("write app.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 emptyEnv: List<String> = [];
 ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
 test.checkInt("cc -std=c11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
@@ -105,7 +105,7 @@ test.check("lower wasm32: " + lmodW.error, lmodW.ok);
 wRes := emitWasm.emitWasm(lmodW);
 test.check("emitWasm: " + wRes.error, wRes.ok);
 wasmPath := path.join(wsDir, "app.wasm");
-test.check("write app.wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+test.check("write app.wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("Direct WASM exit 0: " + wRun.stderr, 0, wRun.status);
@@ -120,7 +120,7 @@ test.checkText("LiteVM stdout matches C11", expectedOut, vmRes.stdout);
 /* 5. Negative check 1: required type param after defaulted type param rejected */
 badPath1 := path.join(wsDir, "bad_non_trailing_default.lts");
 badSrc1 := "{ Int } := import \"type/int\";\nBadRec := record<A = Int, B> { a: A; b: B; };\n";
-test.check("write bad1", fs.writeText(badPath1, badSrc1).ok);
+test.check("write bad1", (match fs.writeText(badPath1, badSrc1) { .ok(_) { true } .err(_) { false } }));
 var mut bSess1 := check.newCheckSession(root);
 bChk1 := check.checkProject(mut bSess1, badPath1, .ActiveAll);
 test.check("non-trailing default rejected: " + bChk1.error, not bChk1.ok and bChk1.error.indexOf("cannot follow a defaulted", 0) >= 0);
@@ -128,7 +128,7 @@ test.check("non-trailing default rejected: " + bChk1.error, not bChk1.ok and bCh
 /* 6. Negative check 2: too many type args rejected */
 badPath2 := path.join(wsDir, "bad_arity_too_many.lts");
 badSrc2 := "{ Int } := import \"type/int\";\nBox := record<A, B = Int> { a: A; b: B; };\nx: Box<Int, Int, Int> = Box<Int, Int> { a = 1, b = 2 };\n";
-test.check("write bad2", fs.writeText(badPath2, badSrc2).ok);
+test.check("write bad2", (match fs.writeText(badPath2, badSrc2) { .ok(_) { true } .err(_) { false } }));
 var mut bSess2 := check.newCheckSession(root);
 bChk2 := check.checkProject(mut bSess2, badPath2, .ActiveAll);
 test.check("too many type args rejected: " + bChk2.error, not bChk2.ok and bChk2.error.indexOf("expects 1..2", 0) >= 0);
@@ -136,7 +136,7 @@ test.check("too many type args rejected: " + bChk2.error, not bChk2.ok and bChk2
 /* 7. Negative check 3: too few module template args rejected */
 badPath3 := path.join(wsDir, "bad_mod_arity.lts");
 badSrc3 := "{ Int } := import \"type/int\";\nM := module<A: Int, B: Int = 2> { pub v := A + B; };\nBadM := alias M<>;\n";
-test.check("write bad3", fs.writeText(badPath3, badSrc3).ok);
+test.check("write bad3", (match fs.writeText(badPath3, badSrc3) { .ok(_) { true } .err(_) { false } }));
 var mut bSess3 := check.newCheckSession(root);
 bChk3 := check.checkProject(mut bSess3, badPath3, .ActiveAll);
 test.check("too few module args rejected: " + bChk3.error, not bChk3.ok and bChk3.error.indexOf("expects 1..2", 0) >= 0);
@@ -154,5 +154,6 @@ lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { List } := import "type/list";
 { String } := import "type/string";

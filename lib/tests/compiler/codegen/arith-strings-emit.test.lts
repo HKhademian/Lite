@@ -23,7 +23,7 @@ if ccInfo.available {
 }
 
 /* restricted C compiler emits the readable reference and sequences reports */
-ref42C := fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c")).text;
+ref42C := (fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c")) else { "" });
 c42 := host.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(42);", "");
 test.checkInt("c 42", 0, c42.status);
 test.checkText("c 42 out", ref42C, c42.stdout);
@@ -45,7 +45,7 @@ cPreamble +
 test.checkText("c seq out", expCSeq, cSeq.stdout);
 
 /* Lite-written TS emitter produces a deterministic readable reference with no extra source */
-ref42Ts := fs.readText(path.join(root, "compiler/tests/references/generated/report-42.ts")).text;
+ref42Ts := (fs.readText(path.join(root, "compiler/tests/references/generated/report-42.ts")) else { "" });
 ts42 := host.compileStdin(root, tsComp, "io := import \"core/io\"; io.outputLine(42);", "");
 ts42b := host.compileStdin(root, tsComp, "io := import \"core/io\"; io.outputLine(42);", "");
 test.checkInt("ts 42", 0, ts42.status);

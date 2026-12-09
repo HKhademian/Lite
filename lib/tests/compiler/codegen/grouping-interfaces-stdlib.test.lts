@@ -13,8 +13,8 @@ ccProbe := host.probeCc();
 
 compileAndRunCAsan := fn(cCode: String, cc: String): host.RunOutput {
     tmpRes := fs.makeTempDir("lite-stage4-casan-");
-    test.check("makeTempDir asan", tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("makeTempDir asan", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
     cPath := path.join(workDir, "artifact.c");
     exePath := path.join(workDir, "artifact");
     _wc := fs.writeText(cPath, cCode);
@@ -23,17 +23,17 @@ compileAndRunCAsan := fn(cCode: String, cc: String): host.RunOutput {
     emptyStrs: List<String> = [];
     emptyBytes: List<Int> = [];
     ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", cPath, "-o", exePath, "-lm"];
-    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyStrs, 30000, emptyBytes, ccOut, ccErr);
+    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyStrs, 30000, "".bytes(), ccOut, ccErr);
     if ccRes.status =!= 0 {
-        msg := fs.readText(ccErr).text;
+        msg := (fs.readText(ccErr) else { "" });
         _rmCc := fs.remove(workDir);
         test.check("ASan cc failed: " + msg, false);
     }
     runOut := path.join(workDir, "run.stdout");
     runErr := path.join(workDir, "run.stderr");
-    ran := proc.runBytes(exePath, emptyStrs, workDir, emptyStrs, 10000, emptyBytes, runOut, runErr);
-    outText := fs.readText(runOut).text;
-    errText := fs.readText(runErr).text;
+    ran := proc.runBytes(exePath, emptyStrs, workDir, emptyStrs, 10000, "".bytes(), runOut, runErr);
+    outText := (fs.readText(runOut) else { "" });
+    errText := (fs.readText(runErr) else { "" });
     _rm := fs.remove(workDir);
     host.RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
@@ -74,7 +74,7 @@ standaloneMods: List<String> = [
     "lib/type/cloneable.lt",
 ];
 loop standaloneMods as modPath {
-    modSrc := fs.readText(path.join(root, modPath)).text;
+    modSrc := (fs.readText(path.join(root, modPath)) else { "" });
     tsChk := host.compileStdin(root, tsComp, modSrc, modPath);
     test.checkInt(modPath + " standalone ts: " + tsChk.stderr, 0, tsChk.status);
     if ccProbe.available {

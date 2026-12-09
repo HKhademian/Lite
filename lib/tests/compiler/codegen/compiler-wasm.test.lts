@@ -13,8 +13,8 @@ test.check("build live C compiler: " + builtC.error, builtC.ok);
 cComp := builtC.path;
 
 tmpRes := fs.makeTempDir("lite-compiler-wasm-");
-test.check("create temp dir: " + tmpRes.error, tmpRes.ok);
-workDir := tmpRes.path;
+test.check("create temp dir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+workDir := (tmpRes else { "" });
 
 compilerWasm := path.join(workDir, "compiler.wasm");
 compilerRootRel := "lib/lite/compiler/root.lts";
@@ -37,12 +37,12 @@ test.check("node_crd.wasm exists", fs.kind(outNodeWasm) == fs.FILE_KIND_FILE);
 wRun2 := proc.run("node", [hostScript, compilerWasm, "--emit=wat", "--root", root, gymSolRel, "-o", outNodeWat], root, emptyEnv(), true, "");
 test.checkInt("Node FS compiler.wasm --emit=wat: " + wRun2.stderr, 0, wRun2.status);
 watRead := fs.readText(outNodeWat);
-test.check("node_crd.wat contains module", watRead.ok and watRead.text.contains("(module"));
+test.check("node_crd.wat contains module", (match watRead { .ok(_) { true } .err(_) { false } }) and (watRead else { "" }).contains("(module"));
 
 wRun3 := proc.run("node", [hostScript, compilerWasm, "--emit=c", "--root", root, gymSolRel, "-o", outNodeC], root, emptyEnv(), true, "");
 test.checkInt("Node FS compiler.wasm --emit=c: " + wRun3.stderr, 0, wRun3.status);
 cRead := fs.readText(outNodeC);
-test.check("node_crd.c contains lt_entry_main", cRead.ok and cRead.text.contains("lt_entry_main"));
+test.check("node_crd.c contains lt_entry_main", (match cRead { .ok(_) { true } .err(_) { false } }) and (cRead else { "" }).contains("lt_entry_main"));
 
 /* 2. Browser Worker Virtual FS: site/wasm-runtime.ts compiles multi-module + Gym workout to .wasm and runs it */
 vfsDriver := path.join(workDir, "verify_compiler_vfs.mjs");
@@ -74,6 +74,7 @@ vfsDriverCode := [
     "};",
     "for (const ns of ['lite/intrinsic', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) addTree('lib/' + ns);",
     "vfiles.set('/project/lib/$preload.lt', fs.readFileSync(path.join(rootDir, 'lib/$preload.lt'), 'utf8'));",
+    "vfiles.set('/project/lib/$context.lt', fs.readFileSync(path.join(rootDir, 'lib/$context.lt'), 'utf8'));",
     "vfiles.set('/project/lib/lite.lt', fs.readFileSync(path.join(rootDir, 'lib/lite.lt'), 'utf8'));",
     "vfiles.set('/project/math.lt', 'pub mulAdd := fn(a: Int, b: Int, c: Int): Int { a * b + c };');",
     "vfiles.set('/project/app.lts', 'io := import \"core/io\"; math := import \"./math\"; io.outputLine(math.mulAdd(6, 7, 5));');",
@@ -95,7 +96,7 @@ vfsDriverCode := [
     "assert.equal(e2.stdout, 'end=21 adapted=42\\n');",
     "console.log('COMPILER_VFS_OK');"
 ].join("\n");
-test.check("write verify_compiler_vfs.mjs", fs.writeText(vfsDriver, vfsDriverCode).ok);
+test.check("write verify_compiler_vfs.mjs", (match fs.writeText(vfsDriver, vfsDriverCode) { .ok(_) { true } .err(_) { false } }));
 
 rtTmpPath := path.join(workDir, "wasm-runtime.mjs");
 vfsRun := proc.run("node", [vfsDriver, root, compilerWasm, outNodeWasm, path.join(root, gymSolRel), rtTmpPath], workDir, emptyEnv(), true, "");

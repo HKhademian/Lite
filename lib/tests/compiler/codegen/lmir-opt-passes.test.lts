@@ -13,14 +13,14 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-opt2-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -184,10 +184,10 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     wr := emitWasm.emitWasm(lm);
     test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length > 0);
     tmpDir := fs.makeTempDir("lite-opt2-run-");
-    test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
-    wasmPath := path.join(tmpDir.path, "opt_passes.wasm");
-    test.check("write wasm", fs.writeBytes(wasmPath, wr.bytes).ok);
-    runnerPath := path.join(tmpDir.path, "run-wasm.mjs");
+    test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
+    wasmPath := path.join((tmpDir else { "" }), "opt_passes.wasm");
+    test.check("write wasm", testBytes.writeIntBytesOk(wasmPath, wr.bytes));
+    runnerPath := path.join((tmpDir else { "" }), "run-wasm.mjs");
     runnerSrc :=
     "import { readFileSync } from 'node:fs';\n" +
         "import { wasmRuntimeJs } from '" + path.join(root, "site/wasm-runtime.ts") + "';\n" +
@@ -197,7 +197,7 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
         "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
         "const res = await runDirectWasm(bytes);\n" +
         "process.stdout.write(res.stdout);\n";
-    test.check("write wasm runner", fs.writeText(runnerPath, runnerSrc).ok);
+    test.check("write wasm runner", (match fs.writeText(runnerPath, runnerSrc) { .ok(_) { true } .err(_) { false } }));
     wasmRun := runProc(nodeBin, ["--no-warnings", runnerPath, wasmPath], root);
     test.check("Direct .wasm exit 0 (stderr=" + wasmRun.stderr + ")", wasmRun.status == 0);
     test.checkText("Direct .wasm stdout == LiteVM stdout", expectedOut, wasmRun.stdout);
@@ -209,24 +209,24 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     test.check("native64 lowers: " + lmC.error, lmC.ok);
     cr := emitC.emitC(lmC, false);
     test.check("C11 emits: " + cr.error, cr.ok);
-    cPath := path.join(tmpDir.path, "opt_passes.c");
-    test.check("write C", fs.writeText(cPath, cr.code).ok);
+    cPath := path.join((tmpDir else { "" }), "opt_passes.c");
+    test.check("write C", (match fs.writeText(cPath, cr.code) { .ok(_) { true } .err(_) { false } }));
 
-    binO0 := path.join(tmpDir.path, "opt_o0");
+    binO0 := path.join((tmpDir else { "" }), "opt_o0");
     ccO0 := runProc(ccBin, ["-std=c11", "-O0", "-Wall", "-Wextra", "-Werror", cPath, "-o", binO0], root);
     test.check("cc -O0 ok: " + ccO0.stderr, ccO0.status == 0);
     runO0 := runProc(binO0, [], root);
     test.check("C11 -O0 exit 0", runO0.status == 0);
     test.checkText("C11 -O0 stdout == expected", expectedOut, runO0.stdout);
 
-    binO3 := path.join(tmpDir.path, "opt_o3");
+    binO3 := path.join((tmpDir else { "" }), "opt_o3");
     ccO3 := runProc(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binO3], root);
     test.check("cc -O3 ok: " + ccO3.stderr, ccO3.status == 0);
     runO3 := runProc(binO3, [], root);
     test.check("C11 -O3 exit 0", runO3.status == 0);
     test.checkText("C11 -O3 stdout == expected", expectedOut, runO3.stdout);
 
-    _rm := fs.remove(tmpDir.path);
+    _rm := fs.remove((tmpDir else { "" }));
 }
 
 /* 2. Step 2.3.1: Generalized non-adjacent CopyCall+DropCall -> Move elision. */
@@ -266,6 +266,7 @@ lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";

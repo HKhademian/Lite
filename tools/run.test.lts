@@ -5,15 +5,15 @@ test.check("repo root found", root =!= "");
 
 runNode := fn(args: List<String>, envOver: List<String>): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-run-test-");
-    test.check("runNode makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
+    test.check("runNode makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
     emptyBytes: List<Int> = [];
-    res := proc.runBytes(project.nodeExecPath(), args, root, envOver, 60000, emptyBytes, outPath, errPath);
+    res := proc.runBytes(project.nodeExecPath(), args, root, envOver, 60000, "".bytes(), outPath, errPath);
     test.check("runNode process error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -21,25 +21,25 @@ emptyEnv: List<String> = [];
 
 /* 1. lite run executes a script from a temporary artifact and removes the directory */
 scratchRes := fs.makeTempDir("lite-run-probe-");
-test.check("makeTempDir scratch: " + scratchRes.error, scratchRes.ok);
-scratch := scratchRes.path;
+test.check("makeTempDir scratch: " + (match scratchRes { .ok(_) { "" } .err(e) { e.format() } }), (match scratchRes { .ok(_) { true } .err(_) { false } }));
+scratch := (scratchRes else { "" });
 run1 := runNode(
     [path.join(root, "bin/lite-run"), "language/examples/io/process/script-arguments.lts", "hello"],
     ["TMPDIR=" + scratch]
 );
 test.checkInt("lite-run status: " + run1.stderr, 0, run1.status);
 test.checkText("lite-run stdout", "hello\n", run1.stdout);
-remaining := fs.listDir(scratch);
+remaining := fs.listDir(scratch) else { [] };
 test.checkInt("temporary run directory was not removed", 0, remaining.length);
 _rmScratch := fs.remove(scratch);
 
 /* 2. lite compile, check and run resolve top-level Lite source imports */
 dirRes := fs.makeTempDir("lite-import-command-");
-test.check("makeTempDir import dir: " + dirRes.error, dirRes.ok);
-dir := dirRes.path;
+test.check("makeTempDir import dir: " + (match dirRes { .ok(_) { "" } .err(e) { e.format() } }), (match dirRes { .ok(_) { true } .err(_) { false } }));
+dir := (dirRes else { "" });
 mainPath := path.join(dir, "main.lts");
-test.check("write main.lts", fs.writeText(mainPath, "lib := import \"./lib.lts\";\nio := import \"core/io\";\nio.outputLine(lib.answer);\n").ok);
-test.check("write lib.lts", fs.writeText(path.join(dir, "lib.lts"), "pub answer := 42;\n").ok);
+test.check("write main.lts", (match fs.writeText(mainPath, "lib := import \"./lib.lts\";\nio := import \"core/io\";\nio.outputLine(lib.answer);\n") { .ok(_) { true } .err(_) { false } }));
+test.check("write lib.lts", (match fs.writeText(path.join(dir, "lib.lts"), "pub answer := 42;\n") { .ok(_) { true } .err(_) { false } }));
 
 comp := runNode([path.join(root, "bin/lite-compile-c"), mainPath], emptyEnv);
 test.checkInt("lite-compile-c status: " + comp.stderr, 0, comp.status);

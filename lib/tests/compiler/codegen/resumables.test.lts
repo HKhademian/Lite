@@ -14,8 +14,8 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 tmpRes := fs.makeTempDir("lite-c3-resumables-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 appPath := path.join(wsDir, "resumables_app.lts");
 appSrc := [
@@ -217,7 +217,7 @@ appSrc := [
     "runAll();"
 ].join("\n");
 
-test.check("write resumables_app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write resumables_app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 expectedOut := "t0=true,13,true gen=24,ok coro=false,false,true,112 nest=10,IN,OUT, try=12,-99,FP,FP, anf=123,LC1C2R hof=20 cap=23 do=BODY,DO,\n";
 
@@ -236,7 +236,7 @@ cRes := emitC.emitC(lm, false);
 test.check("C3 emitC ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "resumables_app.c");
 binPath := path.join(wsDir, "resumables_app.bin");
-test.check("C3 write C", fs.writeText(cPath, cRes.code).ok);
+test.check("C3 write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 emptyEnv: List<String> = [];
 ccR := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
 test.checkInt("C3 cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
@@ -251,7 +251,7 @@ test.check("C3 lower wasm32 ok: " + lmW.error, lmW.ok);
 wRes := emitWasm.emitWasm(lmW);
 test.check("C3 emitWasm ok: " + wRes.error, wRes.ok);
 wPath := path.join(wsDir, "resumables_app.wasm");
-test.check("C3 write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("C3 write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("C3 wasm run: " + wRun.stderr, 0, wRun.status);
@@ -277,5 +277,6 @@ lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { List } := import "type/list";
 { String } := import "type/string";

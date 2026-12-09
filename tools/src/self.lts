@@ -135,16 +135,16 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
 
     tDir := toolchain.toolchainsDir();
     mk := fs.makeDir(tDir);
-    if not mk.ok {
-        io.errorLine("lite self update: " + mk.error);
+    if not (match mk { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite self update: " + (match mk { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
     dest := path.join(tDir, targetChannel);
     emptyEnv: List<String> = [];
     _rmOld := proc.run("rm", ["-rf", dest], "", emptyEnv, true, "");
     lnRes := fs.symlink(srcDir, dest);
-    if not lnRes.ok {
-        io.errorLine("lite self update: " + lnRes.error);
+    if not (match lnRes { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite self update: " + (match lnRes { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
     wr := toolchain.writeDefaultToolchainName(targetChannel);

@@ -74,8 +74,8 @@ checkTestImportHygiene := fn(rootDir: String): Unit {
     mut bad: List<String> = [];
     loop files as f {
         rd := fs.readText(f);
-        if not rd.ok { continue; }
-        src := rd.text;
+        if not (match rd { .ok(_) { true } .err(_) { false } }) { continue; }
+        src := (rd else { "" });
         if src.contains("selectCompilerPath(root, \"ts\")") or src.contains("selectCompilerPath(rootDir, \"ts\")") or src.contains("buildCompiler(root, \"ts\")") or src.contains("lite-compile-ts") {
             mut bad.pushBack(path.relative(rootDir, f) + ": invokes retired v1 \"ts\" compiler target (migrate to v2 C11/WASM/LiteVM via \"lite/test-host\")");
         }
@@ -108,10 +108,10 @@ run := fn(rawArgs: List<String>): Unit {
 
     docCfgPath := path.join(rootDir, "config/documentation.json");
     docCfgRead := fs.readText(docCfgPath);
-    if not docCfgRead.ok {
-        failDoctor("config/documentation.json: " + docCfgRead.error);
+    if not (match docCfgRead { .ok(_) { true } .err(_) { false } }) {
+        failDoctor("config/documentation.json: " + (match docCfgRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    docCfgValid := json.validate(docCfgRead.text);
+    docCfgValid := json.validate((docCfgRead else { "" }));
     if not docCfgValid.ok {
         failDoctor("config/documentation.json: " + docCfgValid.error);
     }
@@ -123,10 +123,10 @@ run := fn(rawArgs: List<String>): Unit {
 
     registryVscode := project.readComponentVersion("vscode");
     editorPkgRead := fs.readText(path.join(rootDir, "editors/vscode/package.json"));
-    if not editorPkgRead.ok {
-        failDoctor("editors/vscode/package.json: " + editorPkgRead.error);
+    if not (match editorPkgRead { .ok(_) { true } .err(_) { false } }) {
+        failDoctor("editors/vscode/package.json: " + (match editorPkgRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    editorVer := json.readFieldString(editorPkgRead.text, 0, "version");
+    editorVer := json.readFieldString((editorPkgRead else { "" }), 0, "version");
     if not editorVer.found or not editorVer.ok {
         failDoctor("editors/vscode/package.json: missing version");
     }
@@ -135,22 +135,22 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     lockRead := fs.readText(path.join(rootDir, "editors/vscode/package-lock.json"));
-    if not lockRead.ok {
-        failDoctor("editors/vscode/package-lock.json: " + lockRead.error);
+    if not (match lockRead { .ok(_) { true } .err(_) { false } }) {
+        failDoctor("editors/vscode/package-lock.json: " + (match lockRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    lockVer := json.readFieldString(lockRead.text, 0, "version");
+    lockVer := json.readFieldString((lockRead else { "" }), 0, "version");
     if not lockVer.found or not lockVer.ok or lockVer.value =!= editorVer.value {
         failDoctor("editor lockfile version differs");
     }
-    pkgsField := json.findField(lockRead.text, 0, "packages");
+    pkgsField := json.findField((lockRead else { "" }), 0, "packages");
     if not pkgsField.found {
         failDoctor("editor lockfile package version differs");
     }
-    rootPkgField := json.findField(lockRead.text, pkgsField.valuePos, "");
+    rootPkgField := json.findField((lockRead else { "" }), pkgsField.valuePos, "");
     if not rootPkgField.found {
         failDoctor("editor lockfile package version differs");
     }
-    rootPkgVer := json.readFieldString(lockRead.text, rootPkgField.valuePos, "version");
+    rootPkgVer := json.readFieldString((lockRead else { "" }), rootPkgField.valuePos, "version");
     if not rootPkgVer.found or not rootPkgVer.ok or rootPkgVer.value =!= editorVer.value {
         failDoctor("editor lockfile package version differs");
     }

@@ -22,14 +22,14 @@ ccProbe := host.probeCc();
 
 /* 1. Multi-package $context.lt isolation + full feature matrix */
 pkgTmp := fs.makeTempDir("lite-p10-pkgs-");
-test.check("makeTempDir pkgs", pkgTmp.ok);
+test.check("makeTempDir pkgs", (match pkgTmp { .ok(_) { true } .err(_) { false } }));
 
-depADir := path.join(pkgTmp.path, "dep_a");
-depBDir := path.join(pkgTmp.path, "dep_b");
+depADir := path.join((pkgTmp else { "" }), "dep_a");
+depBDir := path.join((pkgTmp else { "" }), "dep_b");
 _mkA := fs.makeDir(depADir);
 _mkB := fs.makeDir(depBDir);
 
-_wCtxRoot := fs.writeText(path.join(pkgTmp.path, "$context.lt"), [
+_wCtxRoot := fs.writeText(path.join((pkgTmp else { "" }), "$context.lt"), [
     "iface := import \"core/logger\";",
     "",
     "pub MemLog := record { entries: List<String>; };",
@@ -162,10 +162,10 @@ mainPkgSrc := [
     "main();"
 ].join("\n");
 
-mainPkgPath := path.join(pkgTmp.path, "main.lts");
+mainPkgPath := path.join((pkgTmp else { "" }), "main.lts");
 _wPkgMain := fs.writeText(mainPkgPath, mainPkgSrc);
 
-tsPkgCompile := host.compileFile(tsComp, pkgTmp.path, [mainPkgPath]);
+tsPkgCompile := host.compileFile(tsComp, (pkgTmp else { "" }), [mainPkgPath]);
 test.checkInt("phase10 full TS compile: " + tsPkgCompile.stderr, 0, tsPkgCompile.status);
 tsPkgRun := host.checkAndRunC(root, tsPkgCompile.stdout);
 expectedPkgOutStr := [
@@ -183,7 +183,7 @@ expectedPkgOutStr := [
 test.checkText("phase10 full TS stdout", expectedPkgOutStr, tsPkgRun.stdout);
 
 if ccProbe.available {
-    cPkgCompile := host.compileFile(cComp, pkgTmp.path, [mainPkgPath]);
+    cPkgCompile := host.compileFile(cComp, (pkgTmp else { "" }), [mainPkgPath]);
     test.checkInt("phase10 full C compile: " + cPkgCompile.stderr, 0, cPkgCompile.status);
     cCode := cPkgCompile.stdout;
     test.check("C emits lt_ctx_ projection struct", cCode.contains("lt_ctx_"));
@@ -195,30 +195,30 @@ if ccProbe.available {
 
     /* Sanitized ASan/UBSan run */
     sanTmp := fs.makeTempDir("lite-p10-san-");
-    test.check("makeTempDir san", sanTmp.ok);
-    sanCPath := path.join(sanTmp.path, "p10.c");
-    sanExe := path.join(sanTmp.path, "p10");
+    test.check("makeTempDir san", (match sanTmp { .ok(_) { true } .err(_) { false } }));
+    sanCPath := path.join((sanTmp else { "" }), "p10.c");
+    sanExe := path.join((sanTmp else { "" }), "p10");
     _ws := fs.writeText(sanCPath, cCode);
-    sanCcOut := path.join(sanTmp.path, "cc.out");
-    sanCcErr := path.join(sanTmp.path, "cc.err");
-    sanCc := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", sanCPath, "-o", sanExe, "-lm"], sanTmp.path, emptyEnv(), 30000, emptyBytes(), sanCcOut, sanCcErr);
-    test.check("phase10 san cc: " + fs.readText(sanCcErr).text, sanCc.status == 0);
-    sanOut := path.join(sanTmp.path, "run.out");
-    sanErr := path.join(sanTmp.path, "run.err");
-    sanRun := proc.runBytes(sanExe, emptyEnv(), sanTmp.path, emptyEnv(), 15000, emptyBytes(), sanOut, sanErr);
-    test.checkInt("phase10 ASan/UBSan exit 0: " + fs.readText(sanErr).text, 0, sanRun.status);
-    test.checkText("phase10 ASan/UBSan stdout == TS stdout", tsPkgRun.stdout, fs.readText(sanOut).text);
-    _rmSan := fs.remove(sanTmp.path);
+    sanCcOut := path.join((sanTmp else { "" }), "cc.out");
+    sanCcErr := path.join((sanTmp else { "" }), "cc.err");
+    sanCc := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", sanCPath, "-o", sanExe, "-lm"], (sanTmp else { "" }), emptyEnv(), 30000, "".bytes(), sanCcOut, sanCcErr);
+    test.check("phase10 san cc: " + (fs.readText(sanCcErr) else { "" }), sanCc.status == 0);
+    sanOut := path.join((sanTmp else { "" }), "run.out");
+    sanErr := path.join((sanTmp else { "" }), "run.err");
+    sanRun := proc.runBytes(sanExe, emptyEnv(), (sanTmp else { "" }), emptyEnv(), 15000, "".bytes(), sanOut, sanErr);
+    test.checkInt("phase10 ASan/UBSan exit 0: " + (fs.readText(sanErr) else { "" }), 0, sanRun.status);
+    test.checkText("phase10 ASan/UBSan stdout == TS stdout", tsPkgRun.stdout, (fs.readText(sanOut) else { "" }));
+    _rmSan := fs.remove((sanTmp else { "" }));
 }
-badPkgCallPath := path.join(pkgTmp.path, "bad-pkg-call.lts");
+badPkgCallPath := path.join((pkgTmp else { "" }), "bad-pkg-call.lts");
 _wBadPkg := fs.writeText(badPkgCallPath, [
     "depA := import \"./dep_a/mod\";",
     "main := fn(): String { depA.readPkgTag() };"
     ].join("\n"));
-badPkgRes := host.compileFile(tsComp, pkgTmp.path, [badPkgCallPath]);
+badPkgRes := host.compileFile(tsComp, (pkgTmp else { "" }), [badPkgCallPath]);
 test.check("reject outside-package call missing dep_a context default: " + badPkgRes.stderr,
     badPkgRes.status =!= 0 and badPkgRes.stderr.contains("missing context pkgTag"));
-_rmPkgs := fs.remove(pkgTmp.path);
+_rmPkgs := fs.remove((pkgTmp else { "" }));
 
 /* 2. Static generic context inference with zero vtable overhead */
 staticCtxSrc := [

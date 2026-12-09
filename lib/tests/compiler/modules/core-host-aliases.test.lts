@@ -12,8 +12,8 @@ cComp := selC.path;
 
 /* core integer operations are available through a module alias */
 userFixtureTmp := fs.makeTempDir("lite-host-alias-user-");
-test.check("makeTempDir userFixture", userFixtureTmp.ok);
-userFixtureDir := fs.realPath(userFixtureTmp.path).path;
+test.check("makeTempDir userFixture", (match userFixtureTmp { .ok(_) { true } .err(_) { false } }));
+userFixtureDir := (fs.realPath((userFixtureTmp else { "" })) else { "" });
 coreIntName := path.join(userFixtureDir, "core-int-alias.lts");
 coreIntSrc :=
 "io := import \"core/io\"; integer := import \"type/int\";\n" +
@@ -46,13 +46,13 @@ test.checkText("host io alias stderr", "host error\n", hostIoRun.stderr);
 
 /* core host identities reject forged declarations and retain target boundaries */
 tmpForgeRes := fs.makeTempDir("lite-core-host-unbound-");
-test.check("makeTempDir forge", tmpForgeRes.ok);
-forgeDir := fs.realPath(tmpForgeRes.path).path;
+test.check("makeTempDir forge", (match tmpForgeRes { .ok(_) { true } .err(_) { false } }));
+forgeDir := (fs.realPath((tmpForgeRes else { "" })) else { "" });
 unboundSource := path.join(forgeDir, "io.lts");
 unboundApp := path.join(forgeDir, "app.lts");
 _wf1 := fs.writeText(unboundSource, "pub output := fn(...values): Unit;\n");
 _wf2 := fs.writeText(unboundApp, "io := import \"./io.lts\"; io.output(1, \"x\");\n");
-host.assertCompileErrorContainsNamed(root, tsComp, "unbound host decl", fs.readText(unboundApp).text, unboundApp, "require #host;");
+host.assertCompileErrorContainsNamed(root, tsComp, "unbound host decl", (fs.readText(unboundApp) else { "" }), unboundApp, "require #host;");
 _rmForge := fs.remove(forgeDir);
 
 host.assertCompileErrorContainsNamed(root, tsComp, "mismatched host abi", "{ String } := import \"type/string\";\npub output := fn(...values): String #host;", "lib/core/io.lt", "#host declarations are only allowed");
@@ -83,13 +83,13 @@ test.check("qualified output order no partial line", not evalOrderRun.stdout.con
 
 /* namespace imports expose immutable public values but keep private values local */
 tmpValRes := fs.makeTempDir("lite-import-values-");
-test.check("makeTempDir import-values", tmpValRes.ok);
-valDir := fs.realPath(tmpValRes.path).path;
+test.check("makeTempDir import-values", (match tmpValRes { .ok(_) { true } .err(_) { false } }));
+valDir := (fs.realPath((tmpValRes else { "" })) else { "" });
 valRoot := path.join(valDir, "app.lts");
 valMath := path.join(valDir, "math.lts");
 _wv1 := fs.writeText(valRoot, "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.answer);\n");
 _wv2 := fs.writeText(valMath, "privateBase := 21; pub answer := privateBase * 2;\n");
-host.assertCompileRunNamed(root, tsComp, "import public value", fs.readText(valRoot).text, valRoot, "42\n");
+host.assertCompileRunNamed(root, tsComp, "import public value", (fs.readText(valRoot) else { "" }), valRoot, "42\n");
 host.assertCompileErrorContainsNamed(root, tsComp, "import private value rejected", "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.privateBase);", valRoot, "unknown module member math.privateBase");
 host.assertCompileErrorContainsNamed(root, tsComp, "import value reassignment rejected", "math := import \"./math.lts\"; math.answer = 43;", valRoot, "module members are immutable");
 _rmVal := fs.remove(valDir);

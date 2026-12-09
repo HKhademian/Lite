@@ -18,8 +18,8 @@ fixtureNames: List<String> = ["tokens", "symbols", "comments", "strings", "int"]
 loop fixtureNames as name {
     src := fs.readText(path.join(root, "compiler/tests/lexer/" + name + ".lts"));
     exp := fs.readText(path.join(root, "compiler/tests/lexer/" + name + ".tokens"));
-    test.check("read fixture " + name, src.ok and exp.ok);
-    host.assertDriver(lexerDriver, "lexer fixture " + name, src.text, 0, exp.text, "");
+    test.check("read fixture " + name, (match src { .ok(_) { true } .err(_) { false } }) and (match exp { .ok(_) { true } .err(_) { false } }));
+    host.assertDriver(lexerDriver, "lexer fixture " + name, (src else { "" }), 0, (exp else { "" }), "");
 }
 
 /* Lite lexer rejects malformed lexical input with positioned diagnostics */

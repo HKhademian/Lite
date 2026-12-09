@@ -226,7 +226,7 @@ if ccIfProbe.available {
 }
 actionIfC := host.compileStdin(root, cComp, "io := import \"core/io\"; if true { io.outputLine(1); } else { io.outputLine(2); }\n", "");
 test.checkInt("action if C status", 0, actionIfC.status);
-refAct42C := fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c")).text;
+refAct42C := (fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c")) else { "" });
 actMainIdx := refAct42C.indexOf("int main(void) {\n", 0);
 actWasmIdx := refAct42C.indexOf("#if defined(__wasm__) && defined(LITE_WASI)", actMainIdx);
 actWasmFooter := if actWasmIdx >= 0 { refAct42C.slice(actWasmIdx, refAct42C.length) } else { "" };

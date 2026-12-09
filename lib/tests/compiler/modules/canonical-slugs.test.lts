@@ -23,8 +23,8 @@ fnBlock := fn(code: String, name: String): String {
 
 /* import order invariance and module-addition locality avoid module-index churn */
 tmpOrdRes := fs.makeTempDir("lite-vcs-import-order-");
-test.check("makeTempDir import-order", tmpOrdRes.ok);
-realDir := fs.realPath(tmpOrdRes.path).path;
+test.check("makeTempDir import-order", (match tmpOrdRes { .ok(_) { true } .err(_) { false } }));
+realDir := (fs.realPath((tmpOrdRes else { "" })) else { "" });
 aPath := path.join(realDir, "a.lts");
 bPath := path.join(realDir, "b.lts");
 cPath := path.join(realDir, "c.lts");
@@ -78,8 +78,8 @@ _rmOrd := fs.remove(realDir);
 
 /* path-based module slugs prevent collisions between underscore, hyphen, and slash paths on TS and C */
 tmpSlugRes := fs.makeTempDir("lite-slug-collision-");
-test.check("makeTempDir slug-collision", tmpSlugRes.ok);
-slugDir := fs.realPath(tmpSlugRes.path).path;
+test.check("makeTempDir slug-collision", (match tmpSlugRes { .ok(_) { true } .err(_) { false } }));
+slugDir := (fs.realPath((tmpSlugRes else { "" })) else { "" });
 _mkSub := fs.makeDir(path.join(slugDir, "a"));
 _ws1 := fs.writeText(path.join(slugDir, "a_b.lts"), "pub val := 1;\npub tag := fn(): Int { val }\n");
 _ws2 := fs.writeText(path.join(slugDir, "a-b.lts"), "pub val := 2;\npub tag := fn(): Int { val }\n");

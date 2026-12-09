@@ -7,14 +7,14 @@ releaseBin := path.join(root, "bin/lite-release");
 
 runCmd := fn(exe: String, args: List<String>, cwd: String, envOver: List<String>, stdinText: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-rel-cmd-");
-    test.check("runCmd makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, envOver, 180000, stdinText.utf8Encode(), outPath, errPath);
+    test.check("runCmd makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, envOver, 180000, stdinText.bytes(), outPath, errPath);
     test.check("runCmd process error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -197,28 +197,28 @@ test.check("language verify --all", languageNotes.indexOf("lite verify --all --n
 
 /* 3. prepareRelease packages a clean checkout into a verified archive with matching manifest, notes, and SHA256SUMS */
 workRes := fs.makeTempDir("lite-release-test-");
-test.check("work makeTempDir", workRes.ok);
-work := workRes.path;
+test.check("work makeTempDir", (match workRes { .ok(_) { true } .err(_) { false } }));
+work := (workRes else { "" });
 repo := path.join(work, "repo");
 output := path.join(work, "out");
 extracted := path.join(work, "extracted");
-test.check("mkdir repo", fs.makeDir(repo).ok);
-test.check("mkdir extracted", fs.makeDir(extracted).ok);
+test.check("mkdir repo", (match fs.makeDir(repo) { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir extracted", (match fs.makeDir(extracted) { .ok(_) { true } .err(_) { false } }));
 
 if fs.kind(path.join(root, ".git")) =!= fs.FILE_KIND_MISSING {
     archivePath := path.join(work, "head.tar");
     errPath := path.join(work, "archive.err");
     emptyEnv: List<String> = [];
     emptyBytes: List<Int> = [];
-    archRes := proc.runBytes("git", ["archive", "--format=tar", "HEAD"], root, emptyEnv, 180000, emptyBytes, archivePath, errPath);
+    archRes := proc.runBytes("git", ["archive", "--format=tar", "HEAD"], root, emptyEnv, 180000, "".bytes(), archivePath, errPath);
     test.check("git archive error: " + archRes.error, archRes.error == "");
-    test.checkInt("git archive status: " + fs.readText(errPath).text, 0, archRes.status);
+    test.checkInt("git archive status: " + (fs.readText(errPath) else { "" }), 0, archRes.status);
     _u := runCmdOk("tar", ["-xf", archivePath, "-C", repo], work);
 } else {
     topSkip: List<String> = [".git", "node_modules", "dist", ".cache"];
     nestedSkip: List<String> = ["node_modules"];
     cpRes := path.copyFiltered(root, repo, topSkip, nestedSkip);
-    test.check("copyFiltered: " + cpRes.error, cpRes.ok);
+    test.check("copyFiltered: " + (match cpRes { .ok(_) { "" } .err(e) { e.format() } }), (match cpRes { .ok(_) { true } .err(_) { false } }));
 }
 
 _g1 := runCmdOk("git", ["init", "-q"], repo);
@@ -230,8 +230,8 @@ head := runCmdOk("git", ["rev-parse", "HEAD"], repo).trim();
 
 _prep := runReleaseTool([output], repo, "");
 manifestRead := fs.readText(path.join(output, "manifest.json"));
-test.check("read manifest.json", manifestRead.ok);
-manifestText := manifestRead.text;
+test.check("read manifest.json", (match manifestRead { .ok(_) { true } .err(_) { false } }));
+manifestText := (manifestRead else { "" });
 
 headShort := head.slice(0, 12);
 archiveName := "lite-snapshot-" + headShort + ".tar.gz";
@@ -240,13 +240,13 @@ test.checkText("manifest.profile", "tools", json.readFieldString(manifestText, 0
 test.check("manifest.releasedComponent null", manifestText.indexOf("\"releasedComponent\": null", 0) >= 0 or manifestText.indexOf("\"releasedComponent\":null", 0) >= 0);
 test.check("archive exists", fs.kind(path.join(output, archiveName)) == fs.FILE_KIND_FILE);
 
-notesText := fs.readText(path.join(output, "RELEASE-NOTES.md")).text;
-sumsText := fs.readText(path.join(output, "SHA256SUMS")).text;
+notesText := (fs.readText(path.join(output, "RELEASE-NOTES.md")) else { "" });
+sumsText := (fs.readText(path.join(output, "SHA256SUMS")) else { "" });
 
 _ext := runCmdOk("tar", ["-xzf", path.join(output, archiveName), "-C", extracted], work);
-test.checkText("extracted RELEASE.json matches manifest.json", manifestText, fs.readText(path.join(extracted, "RELEASE.json")).text);
+test.checkText("extracted RELEASE.json matches manifest.json", manifestText, (fs.readText(path.join(extracted, "RELEASE.json")) else { "" }));
 
-outEntries := fs.listDir(output);
+outEntries := fs.listDir(output) else { [] };
 mut rawExpected: List<String> = [];
 loop outEntries as name {
     if name =!= "SHA256SUMS" {
@@ -266,18 +266,18 @@ loop sIdx < sumLines.length {
     fileName := line.slice(sepIdx + 2, line.length);
     test.checkText("SHA256SUMS file order", expectedFiles[sIdx], fileName);
     actualDigest := crypto.sha256File(path.join(output, fileName));
-    test.check("sha256File ok " + fileName, actualDigest.ok);
-    test.checkText("SHA256SUMS digest " + fileName, actualDigest.hex, digest);
+    test.check("sha256File ok " + fileName, (match actualDigest { .ok(_) { true } .err(_) { false } }));
+    test.checkText("SHA256SUMS digest " + fileName, (actualDigest else { "" }), digest);
     sIdx = sIdx + 1;
 }
 
 archDigestRes := crypto.sha256File(path.join(output, archiveName));
-test.check("archive sha256 ok", archDigestRes.ok);
+test.check("archive sha256 ok", (match archDigestRes { .ok(_) { true } .err(_) { false } }));
 manifestDigest := crypto.sha256Text(manifestText);
 test.check("notes heading", notesText.indexOf("# snapshot-" + headShort, 0) >= 0);
 test.check("notes commit", notesText.indexOf(head, 0) >= 0);
 test.check("notes archiveName", notesText.indexOf(archiveName, 0) >= 0);
-test.check("notes archiveDigest", notesText.indexOf(archDigestRes.hex, 0) >= 0);
+test.check("notes archiveDigest", notesText.indexOf((archDigestRes else { "" }), 0) >= 0);
 test.check("notes manifestDigest", notesText.indexOf(manifestDigest, 0) >= 0);
 test.check("notes Verification", notesText.indexOf("## Verification", 0) >= 0);
 test.check("notes Artifacts", notesText.indexOf("## Artifacts", 0) >= 0);

@@ -152,14 +152,14 @@ runBoth("block-scoped owned-member aliases inside do blocks without leakage or s
 
 /* 3. Cross-module barrel re-exports, aliased interfaces, casts, enum match, and pub owned-member aliases */
 tmpDir := fs.makeTempDir("lite-type-owned-stage6-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
+test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
 
-_wOrig := fs.writeText(path.join(tmpDir.path, "orig.lt"),
+_wOrig := fs.writeText(path.join((tmpDir else { "" }), "orig.lt"),
     "{ String } := import \"type/string\";\n" +
         "pub OrigIface := interface { label: fn(self: Self): String; };\n"
 );
 
-_wOwner := fs.writeText(path.join(tmpDir.path, "owner.lt"),
+_wOwner := fs.writeText(path.join((tmpDir else { "" }), "owner.lt"),
     "orig := import \"./orig\";\n" +
         "{ Int } := import \"type/int\";\n" +
         "pub Box := record<T: Type> { pub val: T; };\n" +
@@ -176,11 +176,11 @@ _wOwner := fs.writeText(path.join(tmpDir.path, "owner.lt"),
         "Box<T>.privOp := fn(self: Self): T { self.val };\n"
 );
 
-_wBarrel := fs.writeText(path.join(tmpDir.path, "barrel.lt"),
+_wBarrel := fs.writeText(path.join((tmpDir else { "" }), "barrel.lt"),
     "pub { Box, IntBox, mkIntBox, mkBoxV, intKind } := import \"./owner\";\n"
 );
 
-_wImpler := fs.writeText(path.join(tmpDir.path, "impler.lt"),
+_wImpler := fs.writeText(path.join((tmpDir else { "" }), "impler.lt"),
     "{ Box } := import \"./barrel\";\n" +
         "{ Int } := import \"type/int\";\n" +
         "{ String } := import \"type/string\";\n" +
@@ -190,10 +190,10 @@ _wImpler := fs.writeText(path.join(tmpDir.path, "impler.lt"),
         "};\n"
 );
 
-mainPath := path.join(tmpDir.path, "main.lts");
+mainPath := path.join((tmpDir else { "" }), "main.lts");
 
 runMultiBoth("barrel re-export of Box/IntBox, aliased interface conformance, cast, enum match, and pub owned-member aliases",
-    tmpDir.path,
+    (tmpDir else { "" }),
     mainPath,
     "{ OrigIface } := import \"./orig\";\n" +
         "{ Imp } := import \"./impler\";\n" +
@@ -238,14 +238,14 @@ expectRejectBoth("reject computed expression target in alias",
     "alias");
 
 expectRejectMultiBoth("reject aliasing private attached op across modules",
-    tmpDir.path,
+    (tmpDir else { "" }),
     mainPath,
     "{ Box } := import \"./owner\";\n" +
         "{ Int } := import \"type/int\";\n" +
         "bad := alias Box<Int>.privOp;\n",
     "has no associated type privOp");
 
-_rm := fs.remove(tmpDir.path);
+_rm := fs.remove((tmpDir else { "" }));
 test.done("type-owned-stage6");
 
 fs := import "core/file";

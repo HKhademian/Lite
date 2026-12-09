@@ -179,8 +179,8 @@ root := ".";
     tc := toolchain.discoverToolchain(proc.cwd(), "");
     test.check("discover toolchain", tc.ok);
     tmp := fs.makeTempDir("lite-k0-manifest-");
-    test.check("makeTempDir", tmp.ok);
-    if tc.ok and tmp.ok {
+    test.check("makeTempDir", (match tmp { .ok(_) { true } .err(_) { false } }));
+    if tc.ok and (match tmp { .ok(_) { true } .err(_) { false } }) {
         var mut p := proj.defineProject("k0-poly", "0.1.0", .Library, "src/lib.lt");
         p.target.wasmStackSize = 131072;
         p.restrictPaths = [
@@ -203,7 +203,7 @@ root := ".";
         loop i < fmts.length {
             exp := proj.exportManifest(false, emptyWs, true, p, fmts[i]);
             test.check("K0 export " + fmts[i] + ": " + exp.error, exp.ok);
-            d := path.join(tmp.path, "p-" + fmts[i]);
+            d := path.join((tmp else { "" }), "p-" + fmts[i]);
             _mk := fs.makeDir(d);
             _wr := fs.writeText(path.join(d, exts[i]), exp.text);
             ctx := proj.discoverContext(d, tc);
@@ -216,7 +216,7 @@ root := ".";
             i += 1;
         }
         /* Docgen skips restricted modules */
-        docDir := path.join(tmp.path, "doc-proj");
+        docDir := path.join((tmp else { "" }), "doc-proj");
         _mk1 := fs.makeDir(docDir);
         _mk2 := fs.makeDir(path.join(docDir, "src"));
         _mk3 := fs.makeDir(path.join(docDir, "src/internal"));
@@ -230,7 +230,7 @@ root := ".";
             docRes := docgen.extractProjectModulesJson(docCtx);
             test.check("docgen excludes restricted modules", docRes.ok and docRes.moduleCount == 1 and not docRes.jsonText.contains("hidden") and docRes.jsonText.contains("greet"));
         }
-        _rm := fs.remove(tmp.path);
+        _rm := fs.remove((tmp else { "" }));
     }
 }
 

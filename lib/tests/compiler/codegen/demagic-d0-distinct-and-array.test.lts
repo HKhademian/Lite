@@ -14,12 +14,12 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-d0-distinct-arr-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
@@ -73,7 +73,7 @@ checkAllBackends("fixed-array-compound-assign", "arr_compound.lts", [
 
 /* 4. Reject invalid `Array.filled<Int, 8>(7)` */
 negFp := path.join(wsDir, "neg_arr_filled.lts");
-test.check("write neg_arr_filled.lts", fs.writeText(negFp, "arr := Array.filled<Int, 8>(7);\n").ok);
+test.check("write neg_arr_filled.lts", (match fs.writeText(negFp, "arr := Array.filled<Int, 8>(7);\n") { .ok(_) { true } .err(_) { false } }));
 negRes := host.compileFile(cComp, wsDir, ["--root", root, negFp]);
 test.check("Array.filled<Int, 8>(7) rejected", negRes.status =!= 0);
 

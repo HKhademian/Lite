@@ -1,12 +1,7 @@
 /** CLI entrypoint generating `/learn/` section pages, payloads, and search entries JSON (`site/learn-pages.ts`). */
 
 run := fn(): Unit {
-    stdinRes := io.Reader.stdin().readAllText();
-    if not stdinRes.ok {
-        io.errorLine(stdinRes.error);
-        io.exit(1);
-    }
-    res := siteLearn.buildLearnPayloadJson(stdinRes.text);
+    res := siteLearn.buildLearnPayloadJson(io.inputAll(""));
     if not res.ok {
         io.errorLine(res.error);
         io.exit(1);

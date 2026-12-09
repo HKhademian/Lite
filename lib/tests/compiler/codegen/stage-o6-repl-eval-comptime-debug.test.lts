@@ -13,8 +13,8 @@ ccBin := ccInfo.cc;
 emptyEnv: List<String> = [];
 
 tmpRes := fs.makeTempDir("lite-stage-o6-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 /* --- O6.2a: Sandboxed runtime eval(...) --- */
 ev1 := evalMod.evalWithLimits("2 + 3 * 4", 50000, 1048576, root);
@@ -51,7 +51,7 @@ ctRecSrc := [
     "outputLine(\"ct=\" + CFG.x.toText() + \":\" + CFG.y.toText() + \":\" + CFG.inner.a.toText() + \":\" + CFG.inner.tag);",
     ""
 ].join("\n");
-test.check("write o6_comptime_rec.lts", fs.writeText(ctRecPath, ctRecSrc).ok);
+test.check("write o6_comptime_rec.lts", (match fs.writeText(ctRecPath, ctRecSrc) { .ok(_) { true } .err(_) { false } }));
 expectedCt := "ct=91:182:42:ok\n";
 
 var mut sessCtC := check.newCheckSession(root);
@@ -78,7 +78,7 @@ lmCtW := lower.lowerProject(mut sessCtW, ctRecPath, lower.wasm32Profile(), true)
 wCt := emitWasm.emitWasm(lmCtW);
 test.check("O6 comptime record emitWasm ok: " + wCt.error, wCt.ok);
 wCtPath := path.join(wsDir, "o6_ct.wasm");
-_wCtW := fs.writeBytes(wCtPath, wCt.bytes);
+_wCtW := testBytes.writeIntBytes(wCtPath, wCt.bytes);
 runJsCt := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wCtPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 rCtW := proc.run(host.nodeExecPath(), ["--input-type=module", "-e", runJsCt], root, emptyEnv, true, "");
 test.checkInt("O6 comptime record wasm run: " + rCtW.stderr, 0, rCtW.status);
@@ -127,7 +127,7 @@ dbgProgSrc := [
     "outputLine(\"dbg=\" + res.toText());",
     ""
 ].join("\n");
-test.check("write o6_dbg_target.lts", fs.writeText(dbgProgPath, dbgProgSrc).ok);
+test.check("write o6_dbg_target.lts", (match fs.writeText(dbgProgPath, dbgProgSrc) { .ok(_) { true } .err(_) { false } }));
 dbgScript := [
     "break helper",
     "continue",
@@ -162,6 +162,7 @@ lvm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 evalMod := import "lite/eval";
 host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

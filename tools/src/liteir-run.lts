@@ -48,7 +48,7 @@ mainRun := fn(): Int {
 
     cwd := proc.cwd();
     absPath := if filePath.startsWith("/") or cwd == "" or cwd == "." { filePath } else { path.join(cwd, filePath) };
-    rawBytes := fs.readBytes(absPath);
+    rawBytes := streams.readIntBytes(absPath);
     if rawBytes.length == 0 {
         io.errorLine("liteir-run: cannot read or empty .lmir file: " + absPath);
         return 1;
@@ -115,3 +115,4 @@ lvmTypes := import "lite/vm/lvm-types";
 { List } := import "type/list";
 { Set } := import "type/set";
 { String } := import "type/string";
+streams := import "./internal/streams";

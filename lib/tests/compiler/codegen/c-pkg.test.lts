@@ -9,20 +9,20 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-cpkg-p-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
 tmpRes := fs.makeTempDir("lite-cpkg-ws-");
-test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir ws: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 appPath := path.join(wsDir, "app.lts");
 appSrc := [
@@ -87,7 +87,7 @@ appSrc := [
     "pub callHostMul := fn(x: Int): Int #export(\"callHostMul\") { hostMul2(x) };",
     ""
 ].join("\n");
-test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* 1. Lower to native64 LMIR and emit strict ISO C11 static library (`libapp.a` + `app.h`) */
 var mut sessC := check.newCheckSession(root);
@@ -103,8 +103,8 @@ aFile := path.join(wsDir, "libapp.a");
 drvFile := path.join(wsDir, "driver.c");
 drvBin := path.join(wsDir, "driver");
 
-test.check("write app.c", fs.writeText(cFile, cRes.code).ok);
-test.check("write app.h", fs.writeText(hFile, cRes.header).ok);
+test.check("write app.c", (match fs.writeText(cFile, cRes.code) { .ok(_) { true } .err(_) { false } }));
+test.check("write app.h", (match fs.writeText(hFile, cRes.header) { .ok(_) { true } .err(_) { false } }));
 
 ccObj := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-c", cFile, "-o", oFile], wsDir);
 test.checkInt("strict C11 compile app.c (" + ccObj.stderr + ")", 0, ccObj.status);
@@ -133,7 +133,7 @@ drvSrc := [
     "}",
     ""
 ].join("\n");
-test.check("write driver.c", fs.writeText(drvFile, drvSrc).ok);
+test.check("write driver.c", (match fs.writeText(drvFile, drvSrc) { .ok(_) { true } .err(_) { false } }));
 ccDrv := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", drvFile, aFile, "-o", drvBin], wsDir);
 test.checkInt("link driver against libapp.a (" + ccDrv.stderr + ")", 0, ccDrv.status);
 cRun := runProc(drvBin, [], wsDir);
@@ -147,8 +147,8 @@ wRes := emitWasm.emitWasm(lmW);
 test.check("emitWasm ok: " + wRes.error, wRes.ok);
 wasmFile := path.join(wsDir, "app.wasm");
 wasmJs := path.join(wsDir, "run-wasm.mjs");
-test.check("write app.wasm", fs.writeBytes(wasmFile, wRes.bytes).ok);
-test.check("write run-wasm.mjs", fs.writeText(wasmJs, [
+test.check("write app.wasm", testBytes.writeIntBytesOk(wasmFile, wRes.bytes));
+test.check("write run-wasm.mjs", (match fs.writeText(wasmJs, [
     "import fs from 'node:fs';",
     "const bytes = fs.readFileSync(process.argv[2]);",
     "const { instance } = await WebAssembly.instantiate(bytes, { host: { mul2: (x) => x * 2n } });",
@@ -167,7 +167,7 @@ test.check("write run-wasm.mjs", fs.writeText(wasmJs, [
     "console.log('greeting=' + gStr);",
     "console.log('hostMul=' + ex.callHostMul(7n));",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 wRun := runProc(nodeBin, [wasmJs, wasmFile], wsDir);
 test.checkInt("run wasm differential harness (" + wRun.stderr + ")", 0, wRun.status);
 test.checkText("Differential C11 libapp.a === Direct .wasm output", cRun.stdout, wRun.stdout);
@@ -176,14 +176,14 @@ test.checkText("Differential C11 libapp.a === Direct .wasm output", cRun.stdout,
 pkgDir := path.join(wsDir, "dist-pkg");
 m1 := pkg.buildLmirPackage(lmW, pkgDir, "apppkg");
 test.check("buildLmirPackage ok: " + m1.error, m1.ok);
-lmirBytes := fs.readBytes(m1.lmirPath);
+lmirBytes := testBytes.readIntBytes(m1.lmirPath);
 test.check("lmir binary header written", fs.kind(m1.lmirPath) == fs.FILE_KIND_FILE and lmirBytes.length >= 12 and lmirBytes[0] == 76 and lmirBytes[1] == 77 and lmirBytes[2] == 73 and lmirBytes[3] == 82);
 lmDecoded := lmir.decodeLmirBinary(lmirBytes);
 test.check("lmir binary round-trip ok: " + lmDecoded.error, lmDecoded.ok);
 test.checkText("lmir round-trip dump parity", lmir.dumpLmir(lmW), lmir.dumpLmir(lmDecoded));
-test.check("lti file written", fs.kind(m1.ltiPath) == fs.FILE_KIND_FILE and fs.readText(m1.ltiPath).text.contains("pub Point := record"));
-test.check("h file written", fs.kind(m1.hPath) == fs.FILE_KIND_FILE and fs.readText(m1.hPath).text.contains("LITE_GENERATED_H"));
-test.check("wit file written", fs.kind(m1.witPath) == fs.FILE_KIND_FILE and fs.readText(m1.witPath).text.contains("package lite:component;"));
+test.check("lti file written", fs.kind(m1.ltiPath) == fs.FILE_KIND_FILE and (fs.readText(m1.ltiPath) else { "" }).contains("pub Point := record"));
+test.check("h file written", fs.kind(m1.hPath) == fs.FILE_KIND_FILE and (fs.readText(m1.hPath) else { "" }).contains("LITE_GENERATED_H"));
+test.check("wit file written", fs.kind(m1.witPath) == fs.FILE_KIND_FILE and (fs.readText(m1.witPath) else { "" }).contains("package lite:component;"));
 
 m2 := pkg.buildWasmLibrary(lmW, pkgDir, "apppkg");
 test.check("buildWasmLibrary ok: " + m2.error, m2.ok);
@@ -231,24 +231,24 @@ nestedSrc := [
     "};",
     ""
 ].join("\n");
-test.check("write nested_arena.lts", fs.writeText(nestedPath, nestedSrc).ok);
+test.check("write nested_arena.lts", (match fs.writeText(nestedPath, nestedSrc) { .ok(_) { true } .err(_) { false } }));
 var mut sessN := check.newCheckSession(root);
 lmN := lower.lowerProject(mut sessN, nestedPath, lower.native64Profile(), true);
 test.check("lower nested_arena ok: " + lmN.error, lmN.ok);
 cN := emitC.emitC(lmN, true);
 test.check("emitC nested_arena ok: " + cN.error, cN.ok);
 test.check("emitC nested_arena passes lvalue & without compound-literal copy", cN.code.contains("(&(lt_v_p->m))"));
-test.check("write nested_arena.h", fs.writeText(path.join(wsDir, "nested_arena.h"), cN.header).ok);
-test.check("write nested_arena_lib.c", fs.writeText(path.join(wsDir, "nested_arena_lib.c"), cN.code).ok);
+test.check("write nested_arena.h", (match fs.writeText(path.join(wsDir, "nested_arena.h"), cN.header) { .ok(_) { true } .err(_) { false } }));
+test.check("write nested_arena_lib.c", (match fs.writeText(path.join(wsDir, "nested_arena_lib.c"), cN.code) { .ok(_) { true } .err(_) { false } }));
 nestedMainC := path.join(wsDir, "nested_main.c");
 nestedMainBin := path.join(wsDir, "nested_main");
-test.check("write nested_main.c", fs.writeText(nestedMainC, [
+test.check("write nested_main.c", (match fs.writeText(nestedMainC, [
     "#include <stdio.h>",
     "#include <stdint.h>",
     "#include \"nested_arena.h\"",
     "int main(void) { printf(\"%lld\\n\", (long long)nestedArenaTest()); return 0; }",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 ccN := runProc(ccBin, ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", nestedMainC, path.join(wsDir, "nested_arena_lib.c"), "-lm", "-o", nestedMainBin], wsDir);
 test.checkInt("compile nested_arena C (" + ccN.stderr + ")", 0, ccN.status);
 runN := runProc(nestedMainBin, [], wsDir);
@@ -273,6 +273,7 @@ lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 pkg := import "lite/compiler/pkg";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";

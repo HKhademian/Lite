@@ -326,11 +326,7 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if targetCount == 1 and targets[0] == "-" {
-        stdinRes := io.Reader.stdin().readAllText();
-        if not stdinRes.ok {
-            io.errorLine(stdinRes.error);
-            io.exit(1);
-        }
+        stdinText := io.inputAll("");
         ctx := liteProject.discoverContext(cwd, tc);
         baseOpts := if ctx.ok and not ctx.isEphemeral {
             formatter.formatOptionsFromConfig(ctx.project.format)
@@ -338,9 +334,9 @@ run := fn(rawArgs: List<String>): Unit {
             formatter.defaultFormatOptions()
         };
         opts := applyOverrides(baseOpts, ov);
-        output := formatter.formatLiteOpts(stdinRes.text, opts);
+        output := formatter.formatLiteOpts(stdinText, opts);
         if checkOnly {
-            if stdinRes.text == output { io.exit(0); } else { io.exit(1); }
+            if stdinText == output { io.exit(0); } else { io.exit(1); }
         }
         io.output(output);
         io.exit(0);

@@ -516,11 +516,11 @@ run := fn(rawArgs: List<String>): Unit {
                 srcText = io.inputAll();
             } else {
                 srcRead := fs.readText(target);
-                if not srcRead.ok {
-                    io.errorLine("lite check: " + srcRead.error);
+                if not (match srcRead { .ok(_) { true } .err(_) { false } }) {
+                    io.errorLine("lite check: " + (match srcRead { .ok(_) { "" } .err(e) { e.format() } }));
                     io.exit(1);
                 }
-                srcText = srcRead.text;
+                srcText = (srcRead else { "" });
             }
             lr := lexer.tokenize(srcText);
             io.output(lexer.dumpTokens(lr));
@@ -532,11 +532,11 @@ run := fn(rawArgs: List<String>): Unit {
                 srcText = io.inputAll();
             } else {
                 srcRead := fs.readText(target);
-                if not srcRead.ok {
-                    io.errorLine("lite check: " + srcRead.error);
+                if not (match srcRead { .ok(_) { true } .err(_) { false } }) {
+                    io.errorLine("lite check: " + (match srcRead { .ok(_) { "" } .err(e) { e.format() } }));
                     io.exit(1);
                 }
-                srcText = srcRead.text;
+                srcText = (srcRead else { "" });
             }
             m := parser.parseSource(target, srcText);
             io.output(parser.dumpAst(m));
@@ -564,11 +564,11 @@ run := fn(rawArgs: List<String>): Unit {
             check.setVirtualFile(mut sess, target, srcText);
         } else {
             srcRead := fs.readText(target);
-            if not srcRead.ok {
-                io.errorLine("lite check: " + srcRead.error);
+            if not (match srcRead { .ok(_) { true } .err(_) { false } }) {
+                io.errorLine("lite check: " + (match srcRead { .ok(_) { "" } .err(e) { e.format() } }));
                 io.exit(1);
             }
-            srcText = srcRead.text;
+            srcText = (srcRead else { "" });
         }
         if queryMode =!= "" {
             outJson := if queryMode == "complete" {
@@ -616,8 +616,8 @@ run := fn(rawArgs: List<String>): Unit {
             watText := emitWasm.emitWatWithOptions(lm, emitWasm.WasmEmitOptions { stackSizeBytes = effWasmStack });
             if outFile =!= "" {
                 wr := fs.writeText(outFile, watText);
-                if not wr.ok {
-                    io.errorLine("lite check: " + wr.error);
+                if not (match wr { .ok(_) { true } .err(_) { false } }) {
+                    io.errorLine("lite check: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
                     io.exit(1);
                 }
             } else {
@@ -637,10 +637,12 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             destPath := if outFile =!= "" { outFile } else { path.stem(target) + ".wasm" };
-            wr := fs.writeBytes(destPath, wRes.bytes);
-            if not wr.ok {
-                io.errorLine("lite check: " + wr.error);
-                io.exit(1);
+            match streams.writeIntBytes(destPath, wRes.bytes) {
+                .ok(_) { }
+                .err(e) {
+                    io.errorLine("lite check: " + e.format());
+                    io.exit(1);
+                }
             }
             io.exit(0);
         }
@@ -659,8 +661,8 @@ run := fn(rawArgs: List<String>): Unit {
                 bcText := litevm.serializeLvm(prog);
                 if outFile =!= "" {
                     wr := fs.writeText(outFile, bcText);
-                    if not wr.ok {
-                        io.errorLine("lite check: " + wr.error);
+                    if not (match wr { .ok(_) { true } .err(_) { false } }) {
+                        io.errorLine("lite check: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
                         io.exit(1);
                     }
                 } else {
@@ -726,8 +728,8 @@ run := fn(rawArgs: List<String>): Unit {
             }
             if outFile =!= "" {
                 wr := fs.writeText(outFile, emitted);
-                if not wr.ok {
-                    io.errorLine("lite check: " + wr.error);
+                if not (match wr { .ok(_) { true } .err(_) { false } }) {
+                    io.errorLine("lite check: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
                     io.exit(1);
                 }
             } else {
@@ -765,11 +767,11 @@ run := fn(rawArgs: List<String>): Unit {
             check.setVirtualFile(mut sess, target, srcText);
         } else {
             srcRead := fs.readText(target);
-            if not srcRead.ok {
-                io.errorLine("lite check: " + srcRead.error);
+            if not (match srcRead { .ok(_) { true } .err(_) { false } }) {
+                io.errorLine("lite check: " + (match srcRead { .ok(_) { "" } .err(e) { e.format() } }));
                 io.exit(1);
             }
-            srcText = srcRead.text;
+            srcText = (srcRead else { "" });
         }
         outJson := if queryMode == "complete" {
             lsp.completionsJson(lsp.completeAt(mut sess, target, srcText, queryLine, queryCol))
@@ -812,3 +814,4 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
+streams := import "./internal/streams";

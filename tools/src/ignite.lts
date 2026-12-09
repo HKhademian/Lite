@@ -76,7 +76,7 @@ isSha256Hex := fn(hex: String): Bool {
 /** Normalizes `absPath` to a repo-relative POSIX path under `canonRoot`. */
 toRepoRelPath := fn(canonRoot: String, absPath: String): String {
     rp := fs.realPath(absPath);
-    canon := if rp.ok { rp.path } else { path.normalize(absPath) };
+    canon := if (match rp { .ok(_) { true } .err(_) { false } }) { (rp else { "" }) } else { path.normalize(absPath) };
     prefix := if canonRoot.endsWith("/") { canonRoot } else { canonRoot + "/" };
     if canon.startsWith(prefix) {
         return canon.slice(prefix.length, canon.length);
@@ -90,23 +90,23 @@ readSeedInfo := fn(rootDir: String): (
 ) {
     seedFile := path.join(rootDir, "bootstrap/seed.ts");
     seedRead := fs.readText(seedFile);
-    if not seedRead.ok {
-        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: cannot read seed metadata: " + seedRead.error);
+    if not (match seedRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: cannot read seed metadata: " + (match seedRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    brace := seedRead.text.indexOf("{", 0);
+    brace := (seedRead else { "" }).indexOf("{", 0);
     if brace < 0 {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: invalid seed.ts object");
     }
-    ignField := json.readFieldString(seedRead.text, brace, "igniterSha256");
-    srcField := json.readFieldString(seedRead.text, brace, "sourceSha256");
-    cArtField := json.readFieldString(seedRead.text, brace, "cArtifactSha256");
-    wArtField := json.readFieldString(seedRead.text, brace, "wasmArtifactSha256");
+    ignField := json.readFieldString((seedRead else { "" }), brace, "igniterSha256");
+    srcField := json.readFieldString((seedRead else { "" }), brace, "sourceSha256");
+    cArtField := json.readFieldString((seedRead else { "" }), brace, "cArtifactSha256");
+    wArtField := json.readFieldString((seedRead else { "" }), brace, "wasmArtifactSha256");
     if not cArtField.found or not cArtField.ok or cArtField.value == "" {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: missing cArtifactSha256 in seed.ts");
     }
     seedCPath := path.join(rootDir, "bootstrap/compiler.c");
     cHash := crypto.sha256File(seedCPath);
-    if not cHash.ok or cHash.hex =!= cArtField.value {
+    if not (match cHash { .ok(_) { true } .err(_) { false } }) or (cHash else { "" }) =!= cArtField.value {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: bootstrap/compiler.c hash mismatch against seed.ts");
     }
     ignVal := if ignField.found and ignField.ok { ignField.value } else { "" };
@@ -143,15 +143,15 @@ markExecutable := fn(binPath: String): (ok: Bool, error: String) {
 ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: String, ccCmd: String, force: Bool): (ok: Bool, path: String, error: String) {
     bootDir := path.join(rootDir, "dist/bootstrap");
     mkRes := fs.makeDir(bootDir);
-    if not mkRes.ok {
-        return (ok = false, path = "", error = mkRes.error);
+    if not (match mkRes { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, path = "", error = (match mkRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
 
     trackedWasm := path.join(rootDir, "bootstrap/compiler.wasm");
     distWasm := path.join(bootDir, "compiler.wasm");
     if expectedWasmSha =!= "" and fs.kind(trackedWasm) == fs.FILE_KIND_FILE {
         curW := crypto.sha256File(distWasm);
-        if force or not curW.ok or curW.hex =!= expectedWasmSha {
+        if force or not (match curW { .ok(_) { true } .err(_) { false } }) or (curW else { "" }) =!= expectedWasmSha {
             _cpw := fs.copy(trackedWasm, distWasm);
         }
     }
@@ -160,13 +160,13 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
     provPath := path.join(bootDir, "litec.provenance.json");
     if not force and fs.kind(binPath) == fs.FILE_KIND_FILE and fs.kind(provPath) == fs.FILE_KIND_FILE {
         provRead := fs.readText(provPath);
-        if provRead.ok and json.validate(provRead.text).ok {
-            cShaF := json.readFieldString(provRead.text, 0, "compilerCSha256");
-            ccF := json.readFieldString(provRead.text, 0, "cc");
-            artF := json.readFieldString(provRead.text, 0, "artifactSha256");
+        if (match provRead { .ok(_) { true } .err(_) { false } }) and json.validate((provRead else { "" })).ok {
+            cShaF := json.readFieldString((provRead else { "" }), 0, "compilerCSha256");
+            ccF := json.readFieldString((provRead else { "" }), 0, "cc");
+            artF := json.readFieldString((provRead else { "" }), 0, "artifactSha256");
             if cShaF.found and cShaF.value == expectedCSha and ccF.found and ccF.value == ccCmd and artF.found and artF.ok {
                 diskH := crypto.sha256File(binPath);
-                if diskH.ok and diskH.hex == artF.value {
+                if (match diskH { .ok(_) { true } .err(_) { false } }) and (diskH else { "" }) == artF.value {
                     return (ok = true, path = binPath, error = "");
                 }
             }
@@ -175,32 +175,32 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
 
     seedCPath := path.join(rootDir, "bootstrap/compiler.c");
     tmpDir := fs.makeTempDir("lite-boot-litec-");
-    if not tmpDir.ok {
-        return (ok = false, path = "", error = tmpDir.error);
+    if not (match tmpDir { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, path = "", error = (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    tmpBin := path.join(tmpDir.path, "litec");
+    tmpBin := path.join((tmpDir else { "" }), "litec");
     emptyEnv: List<String> = [];
     ccArgs: List<String> = ["-std=c11", "-O1", seedCPath, "-o", tmpBin];
     ccRes := proc.run(ccCmd, ccArgs, rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
-        _rm := fs.remove(tmpDir.path);
+        _rm := fs.remove((tmpDir else { "" }));
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
         return (ok = false, path = "", error = "ignite: failed to compile dist/bootstrap/litec: " + detail);
     }
     cp := fs.copy(tmpBin, binPath);
-    _rm := fs.remove(tmpDir.path);
-    if not cp.ok {
-        return (ok = false, path = "", error = cp.error);
+    _rm := fs.remove((tmpDir else { "" }));
+    if not (match cp { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, path = "", error = (match cp { .ok(_) { "" } .err(e) { e.format() } }));
     }
     _ch := markExecutable(binPath);
     artHash := crypto.sha256File(binPath);
-    if not artHash.ok {
-        return (ok = false, path = "", error = artHash.error);
+    if not (match artHash { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, path = "", error = (match artHash { .ok(_) { "" } .err(e) { e.format() } }));
     }
     provJson := "{\n"
     + "  \"compilerCSha256\": " + json.quoteString(expectedCSha) + ",\n"
     + "  \"cc\": " + json.quoteString(ccCmd) + ",\n"
-    + "  \"artifactSha256\": " + json.quoteString(artHash.hex) + "\n"
+    + "  \"artifactSha256\": " + json.quoteString((artHash else { "" })) + "\n"
     + "}\n";
     _wr := fs.writeText(provPath, provJson);
     (ok = true, path = binPath, error = "")
@@ -209,7 +209,7 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
 /** Lists all `.lts` tool names under `tools/src/` sorted ASCII lexicographically. */
 listToolNames := fn(rootDir: String): List<String> {
     toolsDir := path.join(rootDir, "tools/src");
-    entries := fs.listDir(toolsDir);
+    entries := fs.listDir(toolsDir) else { [] };
     mut out: List<String> = [];
     loop entries as entry {
         if entry.endsWith(".lts") {
@@ -228,10 +228,10 @@ readValidProvenance := fn(rootDir: String, name: String, compilerArtifactSha: St
         return (valid = false, path = "", sha256 = "");
     }
     provRead := fs.readText(provPath);
-    if not provRead.ok or not json.validate(provRead.text).ok {
+    if not (match provRead { .ok(_) { true } .err(_) { false } }) or not json.validate((provRead else { "" })).ok {
         return (valid = false, path = "", sha256 = "");
     }
-    provText := provRead.text;
+    provText := (provRead else { "" });
     toolField := json.readFieldString(provText, 0, "tool");
     tgtField := json.readFieldString(provText, 0, "target");
     cArtField := json.readFieldString(provText, 0, "compilerArtifactSha256");
@@ -242,7 +242,7 @@ readValidProvenance := fn(rootDir: String, name: String, compilerArtifactSha: St
     if not artShaField.found or not artShaField.ok { return (valid = false, path = "", sha256 = ""); }
 
     artDisk := crypto.sha256File(artifactPath);
-    if not artDisk.ok or artDisk.hex =!= artShaField.value {
+    if not (match artDisk { .ok(_) { true } .err(_) { false } }) or (artDisk else { "" }) =!= artShaField.value {
         return (valid = false, path = "", sha256 = "");
     }
 
@@ -259,7 +259,7 @@ readValidProvenance := fn(rootDir: String, name: String, compilerArtifactSha: St
         if not validRelativePath(dp.value) or not isSha256Hex(dh.value) { return (valid = false, path = "", sha256 = ""); }
         if idx == 0 and dp.value =!= "tools/src/" + name + ".lts" { return (valid = false, path = "", sha256 = ""); }
         diskHash := crypto.sha256File(path.join(rootDir, dp.value));
-        if not diskHash.ok or diskHash.hex =!= dh.value {
+        if not (match diskHash { .ok(_) { true } .err(_) { false } }) or (diskHash else { "" }) =!= dh.value {
             return (valid = false, path = "", sha256 = "");
         }
         idx = idx + 1;
@@ -278,15 +278,15 @@ writeToolProvenanceFromDeps := fn(
 
     entryRel := toRepoRelPath(rootDir, canonSource);
     entryHash := crypto.sha256File(canonSource);
-    if not entryHash.ok {
-        return (ok = false, error = entryHash.error);
+    if not (match entryHash { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, error = (match entryHash { .ok(_) { "" } .err(e) { e.format() } }));
     }
     mut seenRel.add(entryRel);
-    (mut depJson).pushBack("    {\n      \"path\": " + json.quoteString(entryRel) + ",\n      \"sha256\": " + json.quoteString(entryHash.hex) + "\n    }");
+    (mut depJson).pushBack("    {\n      \"path\": " + json.quoteString(entryRel) + ",\n      \"sha256\": " + json.quoteString((entryHash else { "" })) + "\n    }");
 
     depsRead := fs.readText(depsFilePath);
-    if depsRead.ok {
-        lines := depsRead.text.split("\n");
+    if (match depsRead { .ok(_) { true } .err(_) { false } }) {
+        lines := (depsRead else { "" }).split("\n");
         loop lines as rawLine {
             trimmed := rawLine.trim();
             if trimmed == "" { continue; }
@@ -294,9 +294,9 @@ writeToolProvenanceFromDeps := fn(
             relDep := toRepoRelPath(rootDir, absDep);
             if not validRelativePath(relDep) or seenRel.has(relDep) { continue; }
             dHash := crypto.sha256File(absDep);
-            if not dHash.ok { continue; }
+            if not (match dHash { .ok(_) { true } .err(_) { false } }) { continue; }
             mut seenRel.add(relDep);
-            mut depJson.pushBack("    {\n      \"path\": " + json.quoteString(relDep) + ",\n      \"sha256\": " + json.quoteString(dHash.hex) + "\n    }");
+            mut depJson.pushBack("    {\n      \"path\": " + json.quoteString(relDep) + ",\n      \"sha256\": " + json.quoteString((dHash else { "" })) + "\n    }");
         }
     }
 
@@ -309,8 +309,8 @@ writeToolProvenanceFromDeps := fn(
     + "  \"artifactSha256\": " + json.quoteString(artSha) + ",\n"
     + "  \"dependencies\": [\n" + depJson.join(",\n") + "\n  ]\n}\n";
     wrProv := fs.writeText(provPath, provBody);
-    if not wrProv.ok {
-        return (ok = false, error = wrProv.error);
+    if not (match wrProv { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, error = (match wrProv { .ok(_) { "" } .err(e) { e.format() } }));
     }
     (ok = true, error = "")
 };
@@ -362,30 +362,30 @@ igniteSingleTool := fn(
     }
 
     tmpDir := fs.makeTempDir("lite-ignite-v2-");
-    if not tmpDir.ok {
-        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = tmpDir.error);
+    if not (match tmpDir { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    cOutPath := path.join(tmpDir.path, name + ".c");
-    depsPath := path.join(tmpDir.path, "deps.txt");
+    cOutPath := path.join((tmpDir else { "" }), name + ".c");
+    depsPath := path.join((tmpDir else { "" }), "deps.txt");
     emptyEnv: List<String> = [];
     compArgs: List<String> = ["--emit=c", "--root", rootDir, "--deps-out", depsPath, sourcePath, "-o", cOutPath];
     compRes := proc.run(litec.path, compArgs, rootDir, emptyEnv, true, "");
     if compRes.error =!= "" or compRes.status =!= 0 {
-        _rmTmp := fs.remove(tmpDir.path);
+        _rmTmp := fs.remove((tmpDir else { "" }));
         detail := if compRes.error =!= "" { compRes.error } else { compRes.stderr.trim() };
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = "ignite: v2 C11 compile failed for " + name + ": " + detail);
     }
 
     mkRes := fs.makeDir(distDir);
-    if not mkRes.ok {
-        _rmTmp := fs.remove(tmpDir.path);
-        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = mkRes.error);
+    if not (match mkRes { .ok(_) { true } .err(_) { false } }) {
+        _rmTmp := fs.remove((tmpDir else { "" }));
+        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = (match mkRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
 
     cRead := fs.readText(cOutPath);
-    tmpBin := path.join(tmpDir.path, name);
+    tmpBin := path.join((tmpDir else { "" }), name);
     mut ccArgs: List<String> = ["-std=c11", "-O1", cOutPath, "-o", tmpBin];
-    if proc.platform() == "darwin" and cRead.ok and cRead.text.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
+    if proc.platform() == "darwin" and (match cRead { .ok(_) { true } .err(_) { false } }) and (cRead else { "" }).contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("Cocoa");
         mut ccArgs.pushBack("-framework");
@@ -393,15 +393,15 @@ igniteSingleTool := fn(
     }
     ccRes := proc.run(ccCmd, ccArgs, rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
-        _rmTmp := fs.remove(tmpDir.path);
+        _rmTmp := fs.remove((tmpDir else { "" }));
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = "ignite: cc failed for " + name + ": " + detail);
     }
 
     mvRes := fs.copy(tmpBin, artifactPath);
-    if not mvRes.ok {
-        _rmTmp := fs.remove(tmpDir.path);
-        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = mvRes.error);
+    if not (match mvRes { .ok(_) { true } .err(_) { false } }) {
+        _rmTmp := fs.remove((tmpDir else { "" }));
+        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = (match mvRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
     _ch := markExecutable(artifactPath);
 
@@ -411,20 +411,20 @@ igniteSingleTool := fn(
     }
 
     artDisk := crypto.sha256File(artifactPath);
-    if not artDisk.ok {
-        _rmTmp := fs.remove(tmpDir.path);
-        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = artDisk.error);
+    if not (match artDisk { .ok(_) { true } .err(_) { false } }) {
+        _rmTmp := fs.remove((tmpDir else { "" }));
+        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = (match artDisk { .ok(_) { "" } .err(e) { e.format() } }));
     }
 
     rpSource := fs.realPath(sourcePath);
-    canonSource := if rpSource.ok { rpSource.path } else { sourcePath };
-    provRes := writeToolProvenanceFromDeps(rootDir, name, cCompilerSha, compilerSourceSha, artDisk.hex, canonSource, depsPath);
-    _rmTmp := fs.remove(tmpDir.path);
+    canonSource := if (match rpSource { .ok(_) { true } .err(_) { false } }) { (rpSource else { "" }) } else { sourcePath };
+    provRes := writeToolProvenanceFromDeps(rootDir, name, cCompilerSha, compilerSourceSha, (artDisk else { "" }), canonSource, depsPath);
+    _rmTmp := fs.remove((tmpDir else { "" }));
     if not provRes.ok {
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = provRes.error);
     }
 
-    (ok = true, path = artifactPath, target = "c", sha256 = artDisk.hex, rebuilt = true, error = "")
+    (ok = true, path = artifactPath, target = "c", sha256 = (artDisk else { "" }), rebuilt = true, error = "")
 };
 
 /** Runs an ignited native C11 tool binary with forwarded arguments and exits with its status. */
@@ -450,28 +450,28 @@ buildNativeIgniterC := fn(rootDir: String, cSha: String, wasmSha: String, ccCmd:
     binPath := path.join(bootDir, "igniter-c");
     srcPath := path.join(rootDir, "tools/src/ignite.lts");
     tmpDir := fs.makeTempDir("lite-build-igniter-c-");
-    if not tmpDir.ok {
-        return (ok = false, path = "", error = tmpDir.error);
+    if not (match tmpDir { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, path = "", error = (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    cOut := path.join(tmpDir.path, "igniter.c");
+    cOut := path.join((tmpDir else { "" }), "igniter.c");
     emptyEnv: List<String> = [];
     compRes := proc.run(litec.path, ["--emit=c", "--root", rootDir, srcPath, "-o", cOut], rootDir, emptyEnv, true, "");
     if compRes.error =!= "" or compRes.status =!= 0 {
-        _rm := fs.remove(tmpDir.path);
+        _rm := fs.remove((tmpDir else { "" }));
         detail := if compRes.error =!= "" { compRes.error } else { compRes.stderr.trim() };
         return (ok = false, path = "", error = "ignite: failed to emit C11 igniter: " + detail);
     }
-    tmpBin := path.join(tmpDir.path, "igniter-c");
+    tmpBin := path.join((tmpDir else { "" }), "igniter-c");
     ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cOut, "-o", tmpBin], rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
-        _rm := fs.remove(tmpDir.path);
+        _rm := fs.remove((tmpDir else { "" }));
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
         return (ok = false, path = "", error = "ignite: cc failed for igniter-c: " + detail);
     }
     cpRes := fs.copy(tmpBin, binPath);
-    _rm := fs.remove(tmpDir.path);
-    if not cpRes.ok {
-        return (ok = false, path = "", error = cpRes.error);
+    _rm := fs.remove((tmpDir else { "" }));
+    if not (match cpRes { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, path = "", error = (match cpRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
     _ch := markExecutable(binPath);
     (ok = true, path = binPath, error = "")
@@ -529,7 +529,7 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(1);
     }
     rpRoot := fs.realPath(rawRoot);
-    rootDir := if rpRoot.ok { rpRoot.path } else { rawRoot };
+    rootDir := if (match rpRoot { .ok(_) { true } .err(_) { false } }) { (rpRoot else { "" }) } else { rawRoot };
 
     entryPath := proc.entryPath();
     entryTool := toolForEntry(entryPath);
@@ -727,8 +727,8 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(1);
     }
     mkDistTools := fs.makeDir(path.join(rootDir, "dist/tools"));
-    if not mkDistTools.ok {
-        io.errorLine("ignite: " + mkDistTools.error);
+    if not (match mkDistTools { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("ignite: " + (match mkDistTools { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
 

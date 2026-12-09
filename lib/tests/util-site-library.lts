@@ -4,8 +4,8 @@ test.checkText("env play", "play", siteLib.detectSourceEnvironment("cv := import
 test.checkText("env universal", "universal", siteLib.detectSourceEnvironment("io := import \"core/io\";\n"));
 
 tmpRes := fs.makeTempDir("lite-site-lib-test-");
-test.checkBool("temp dir ok", true, tmpRes.ok);
-syn := tmpRes.path;
+test.checkBool("temp dir ok", true, (match tmpRes { .ok(_) { true } .err(_) { false } }));
+syn := (tmpRes else { "" });
 _d1 := fs.makeDir(path.join(syn, "language/examples/helpers"));
 _d2 := fs.makeDir(path.join(syn, "language/cases"));
 _d3 := fs.makeDir(path.join(syn, "language/learn/handbook"));
@@ -35,7 +35,7 @@ test.checkText("real repo err", "", realOut.error);
 test.checkBool("real repo ok", true, realOut.ok);
 test.checkBool("real repo has handbook hello-lite", true, realOut.jsonText.contains("\"slug\":\"hello-lite\""));
 
-_rm := fs.remove(tmpRes.path);
+_rm := fs.remove((tmpRes else { "" }));
 test.done("util-site-library");
 
 fs := import "core/file";

@@ -49,11 +49,11 @@ test.checkText("formatLiteOpts double-pass idempotent", layoutFmt1, layoutFmt2);
 test.check("isFormattedOpts true on formatted", formatter.isFormattedOpts(layoutFmt1, optsBottomFooter));
 
 tmpRes := fs.makeTempDir("lite-tooling-test-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpDir := (tmpRes else { "" });
 
 fmtSample := path.join(tmpDir, "fmt-sample.lts");
-test.check("write fmtSample", fs.writeText(fmtSample, rawUnfmt).ok);
+test.check("write fmtSample", (match fs.writeText(fmtSample, rawUnfmt) { .ok(_) { true } .err(_) { false } }));
 fmtCheck := formatter.formatFile(fmtSample, false);
 test.check("formatFile check detects unformatted", fmtCheck.ok and fmtCheck.changed);
 fmtWrite := formatter.formatFile(fmtSample, true);
@@ -82,7 +82,7 @@ webHtml := builder.buildWebHtml("Sample App", "console.log(1);");
 test.check("builder web html embeds canvas stage", webHtml.contains("<canvas id=\"lite-stage\"") and webHtml.contains("Sample App"));
 
 helloScript := path.join(tmpDir, "hello.lts");
-test.check("write helloScript", fs.writeText(helloScript, "io := import \"core/io\";\nio.outputLine(\"hello-lib\");\n").ok);
+test.check("write helloScript", (match fs.writeText(helloScript, "io := import \"core/io\";\nio.outputLine(\"hello-lib\");\n") { .ok(_) { true } .err(_) { false } }));
 
 runRes := runner.runScript(runner.defaultRunOptions(helloScript));
 test.check("runner runs helloScript on C11: " + runRes.error + runRes.stderr, runRes.ok and runRes.status == 0);

@@ -10,16 +10,16 @@ stdlibDir := path.join(root, "lib");
 defaultPreload := path.join(stdlibDir, "$preload.lt");
 
 preloadSrc := fs.readText(defaultPreload);
-test.check("read lib/$preload.lt", preloadSrc.ok);
-test.check("lib/$preload.lt exports type/resumable", preloadSrc.text.contains("pub import \"type/resumable\";"));
+test.check("read lib/$preload.lt", (match preloadSrc { .ok(_) { true } .err(_) { false } }));
+test.check("lib/$preload.lt exports type/resumable", (preloadSrc else { "" }).contains("pub import \"type/resumable\";"));
 
 tmpRes := fs.makeTempDir("lite-z0-preload-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 /* 1. Default preload project (uses lib/$preload.lt) resolves bare resumable types & interfaces */
 defPkg := path.join(wsDir, "default_pkg");
-test.check("mkdir default_pkg", fs.makeDir(defPkg).ok);
+test.check("mkdir default_pkg", (match fs.makeDir(defPkg) { .ok(_) { true } .err(_) { false } }));
 defFile := path.join(defPkg, "main.lts");
 defSrc := [
     "g := fn(): Gen<Int, String> { yield 1; \"ok\" };",
@@ -40,7 +40,7 @@ defSrc := [
     "};",
     ""
 ].join("\n");
-test.check("write default_pkg/main.lts", fs.writeText(defFile, defSrc).ok);
+test.check("write default_pkg/main.lts", (match fs.writeText(defFile, defSrc) { .ok(_) { true } .err(_) { false } }));
 emptyPkgs: Map<String, String> = [];
 var mut sessDef := check.newMultiRootCheckSession(defPkg, stdlibDir, emptyPkgs, defaultPreload);
 resDef := check.checkProject(mut sessDef, defFile, .ActiveAll);
@@ -48,9 +48,9 @@ test.check("default lib/$preload.lt resolves all resumable types/interfaces: " +
 
 /* 2. Empty preload project with explicit `type/resumable` import resolves cleanly */
 emptyPkg := path.join(wsDir, "empty_pkg");
-test.check("mkdir empty_pkg", fs.makeDir(emptyPkg).ok);
+test.check("mkdir empty_pkg", (match fs.makeDir(emptyPkg) { .ok(_) { true } .err(_) { false } }));
 emptyPre := path.join(emptyPkg, "$preload.lt");
-test.check("write empty $preload.lt", fs.writeText(emptyPre, "").ok);
+test.check("write empty $preload.lt", (match fs.writeText(emptyPre, "") { .ok(_) { true } .err(_) { false } }));
 expFile := path.join(emptyPkg, "main.lts");
 expSrc := [
     "{ Int } := import \"type/int\";",
@@ -66,7 +66,7 @@ expSrc := [
     "};",
     ""
 ].join("\n");
-test.check("write empty_pkg/main.lts", fs.writeText(expFile, expSrc).ok);
+test.check("write empty_pkg/main.lts", (match fs.writeText(expFile, expSrc) { .ok(_) { true } .err(_) { false } }));
 var mut sessExp := check.newMultiRootCheckSession(emptyPkg, stdlibDir, emptyPkgs, emptyPre);
 resExp := check.checkProject(mut sessExp, expFile, .ActiveAll);
 test.check("empty $preload.lt + explicit type/resumable import passes: " + resExp.error, resExp.ok);

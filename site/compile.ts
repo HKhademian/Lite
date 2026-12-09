@@ -296,7 +296,7 @@ function collectStdlibVfsFiles(root: string): Map<string, Uint8Array> {
   for (const ns of ['lite/intrinsic', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) {
     addTree(`lib/${ns}`);
   }
-  for (const single of ['lib/$preload.lt', 'lib/lite.lt']) {
+  for (const single of ['lib/$preload.lt', 'lib/$context.lt', 'lib/lite.lt']) {
     const abs = join(root, single);
     if (existsSync(abs)) vfs.set(`/project/${single}`, encoder.encode(readFileSync(abs, 'utf8')));
   }
@@ -508,7 +508,7 @@ export async function checkTrackedSeedStdlibCompat(root = rootDir): Promise<Seed
   const publicSpecs: string[] = [];
   for (const key of vfs.keys()) {
     if (!key.startsWith('/project/lib/') || !key.endsWith('.lt')) continue;
-    if (key === '/project/lib/$preload.lt' || key === '/project/lib/lite.lt') continue;
+    if (key === '/project/lib/$preload.lt' || key === '/project/lib/$context.lt' || key === '/project/lib/lite.lt') continue;
     if (key.startsWith('/project/lib/lite/intrinsic/') || key.includes('/internal/')) continue;
     publicSpecs.push(key.slice('/project/lib/'.length, -'.lt'.length));
   }

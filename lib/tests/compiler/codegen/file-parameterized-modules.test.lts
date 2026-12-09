@@ -17,8 +17,8 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-m2-file-param-mod-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 /* Shared helper module imported relatively by parameterized file modules */
 scaleModSrc := [
@@ -26,7 +26,7 @@ scaleModSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m2_scale.lt", fs.writeText(path.join(wsDir, "m2_scale.lt"), scaleModSrc).ok);
+test.check("write m2_scale.lt", (match fs.writeText(path.join(wsDir, "m2_scale.lt"), scaleModSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* F2 top-of-file parameterized file module */
 solverTopSrc := [
@@ -46,7 +46,7 @@ solverTopSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m2_solver_top.lt", fs.writeText(path.join(wsDir, "m2_solver_top.lt"), solverTopSrc).ok);
+test.check("write m2_solver_top.lt", (match fs.writeText(path.join(wsDir, "m2_solver_top.lt"), solverTopSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* F2 bottom-of-file parameterized file module */
 solverBotSrc := [
@@ -59,7 +59,7 @@ solverBotSrc := [
     "/* Trailing comment allowed after F2 footer */",
     ""
 ].join("\n");
-test.check("write m2_solver_bot.lt", fs.writeText(path.join(wsDir, "m2_solver_bot.lt"), solverBotSrc).ok);
+test.check("write m2_solver_bot.lt", (match fs.writeText(path.join(wsDir, "m2_solver_bot.lt"), solverBotSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* F1 braced parameterized file module with private helper + import outside braces */
 solverBracedSrc := [
@@ -72,7 +72,7 @@ solverBracedSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m2_solver_braced.lt", fs.writeText(path.join(wsDir, "m2_solver_braced.lt"), solverBracedSrc).ok);
+test.check("write m2_solver_braced.lt", (match fs.writeText(path.join(wsDir, "m2_solver_braced.lt"), solverBracedSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* F1 braced non-parameterized file module */
 nonParamBracedSrc := [
@@ -84,7 +84,7 @@ nonParamBracedSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m2_plain_braced.lt", fs.writeText(path.join(wsDir, "m2_plain_braced.lt"), nonParamBracedSrc).ok);
+test.check("write m2_plain_braced.lt", (match fs.writeText(path.join(wsDir, "m2_plain_braced.lt"), nonParamBracedSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* Second importer instantiating the same `(m2_solver_top, Int, 4)` to verify applicative identity */
 otherImporterSrc := [
@@ -93,7 +93,7 @@ otherImporterSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m2_other.lt", fs.writeText(path.join(wsDir, "m2_other.lt"), otherImporterSrc).ok);
+test.check("write m2_other.lt", (match fs.writeText(path.join(wsDir, "m2_other.lt"), otherImporterSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* Barrel spreading instantiated parameterized file module */
 spreadInstSrc := [
@@ -101,11 +101,11 @@ spreadInstSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m2_spread_inst.lt", fs.writeText(path.join(wsDir, "m2_spread_inst.lt"), spreadInstSrc).ok);
+test.check("write m2_spread_inst.lt", (match fs.writeText(path.join(wsDir, "m2_spread_inst.lt"), spreadInstSrc) { .ok(_) { true } .err(_) { false } }));
 
 checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
@@ -129,7 +129,7 @@ expectRejectAll := fn(
     expectedSubs: List<String>
 ): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
     loop expectedSubs as sub {

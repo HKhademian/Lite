@@ -12,12 +12,12 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-subwave-11a-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 checkSrcErr := fn(label: String, fileName: String, src: String, wantSub: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     var mut sess := check.newCheckSession(root);
     res := check.checkProject(mut sess, fp, check.CheckMode.ActiveAll);
     test.check(label + " must fail", not res.ok);
@@ -28,7 +28,7 @@ checkSrcErr := fn(label: String, fileName: String, src: String, wantSub: String)
 
 runAll3Backends := fn(label: String, fileName: String, src: String, expNative: String, expWasm: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     /* 1. C11 (-Werror) */
     var mut sessC := check.newCheckSession(root);
@@ -95,7 +95,7 @@ playSrc := [
     ""
 ].join("\n");
 playFp := path.join(wsDir, "t11a_play.lts");
-test.check("write t11a_play.lts", fs.writeText(playFp, playSrc).ok);
+test.check("write t11a_play.lts", (match fs.writeText(playFp, playSrc) { .ok(_) { true } .err(_) { false } }));
 var mut sessPlay := check.newCheckSession(root);
 lmPlay := lower.lowerProject(mut sessPlay, playFp, lower.wasm32Profile(), true);
 test.check("lower Play wasm32: " + lmPlay.error, lmPlay.ok);
@@ -115,7 +115,7 @@ unexpPlaySrc := [
     ""
 ].join("\n");
 unexpFp := path.join(wsDir, "t11a_unexp_play.lts");
-test.check("write t11a_unexp_play.lts", fs.writeText(unexpFp, unexpPlaySrc).ok);
+test.check("write t11a_unexp_play.lts", (match fs.writeText(unexpFp, unexpPlaySrc) { .ok(_) { true } .err(_) { false } }));
 var mut sessUnexp := check.newCheckSession(root);
 lmUnexp := lower.lowerProject(mut sessUnexp, unexpFp, lower.wasm32Profile(), true);
 test.check("lower non-exported onCanvasUpdate: " + lmUnexp.error, lmUnexp.ok);

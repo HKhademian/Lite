@@ -6,8 +6,8 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 tmpRes := fs.makeTempDir("lite-c14-streams-sync-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 appPath := path.join(wsDir, "streams_sync_app.lts");
 appSrc := [
@@ -233,7 +233,7 @@ appSrc := [
     "runAll();"
 ].join("\n");
 
-test.check("write streams_sync_app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write streams_sync_app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 expectedOut := "iter=6 wq=10,-1 can=true,77,true ex=2,1,1,0,2,102 st=36,4,false,true,33,33 ch=2,10,true,99,51,52 bc=8,8,1 sem=6,4,true,81,1 mtx=true,true atm=10,true,false,30,true,ready\n";
 
@@ -245,7 +245,7 @@ cRes := emitC.emitC(lm, false);
 test.check("C1.4 emitC ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "streams_sync_app.c");
 binPath := path.join(wsDir, "streams_sync_app.bin");
-test.check("C1.4 write C", fs.writeText(cPath, cRes.code).ok);
+test.check("C1.4 write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 emptyEnv: List<String> = [];
 ccR := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
 test.checkInt("C1.4 cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
@@ -259,7 +259,7 @@ test.check("C1.4 lower wasm32 ok: " + lmW.error, lmW.ok);
 wRes := emitWasm.emitWasm(lmW);
 test.check("C1.4 emitWasm ok: " + wRes.error, wRes.ok);
 wPath := path.join(wsDir, "streams_sync_app.wasm");
-test.check("C1.4 write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("C1.4 write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("C1.4 wasm run: " + wRun.stderr, 0, wRun.status);
@@ -282,5 +282,6 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { List } := import "type/list";
 { String } := import "type/string";

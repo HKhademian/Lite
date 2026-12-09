@@ -27,18 +27,18 @@ emptyBytes := fn(): List<Int> {
 /** Compiles and strictly typechecks `relSourcePath` once under an isolated temporary directory. */
 pub prepareDriver := fn(rootDir: String, compilerPath: String, relSourcePath: String): TestDriver {
     tmpRes := fs.makeTempDir("lite-driver-");
-    test.check("prepareDriver makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("prepareDriver makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     pkgRes := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-    test.check("prepareDriver package.json", pkgRes.ok);
+    test.check("prepareDriver package.json", (match pkgRes { .ok(_) { true } .err(_) { false } }));
 
     artifactPath := path.join(workDir, "driver.ts");
     compErr := path.join(workDir, "compile.stderr");
     comp := proc.runBytes(project.nodeExecPath(), [compilerPath, relSourcePath], rootDir, emptyEnv(), 60000, emptyBytes(), artifactPath, compErr);
     test.check("prepareDriver compiler error: " + comp.error, comp.error == "");
     test.checkInt("prepareDriver compile " + relSourcePath, 0, comp.status);
-    test.checkText("prepareDriver stderr " + relSourcePath, "", fs.readText(compErr).text);
+    test.checkText("prepareDriver stderr " + relSourcePath, "", (fs.readText(compErr) else { "" }));
 
     chk := cases.checkTsArtifactFileWithStatus(rootDir, artifactPath, path.join(workDir, "tsc"), 60000);
     test.check("prepareDriver tsc " + relSourcePath + ": " + chk.error, chk.ok);
@@ -65,9 +65,9 @@ pub runDriver := fn(driver: TestDriver, stdinText: String): RunOutput {
     test.check("runDriver process error: " + ran.error, ran.error == "");
     outRes := fs.readText(outPath);
     errRes := fs.readText(errPath);
-    test.check("runDriver stdout decode: " + outRes.error, outRes.ok);
-    test.check("runDriver stderr decode: " + errRes.error, errRes.ok);
-    RunOutput { status = ran.status, stdout = outRes.text, stderr = errRes.text }
+    test.check("runDriver stdout decode: " + (match outRes { .ok(_) { "" } .err(e) { e.format() } }), (match outRes { .ok(_) { true } .err(_) { false } }));
+    test.check("runDriver stderr decode: " + (match errRes { .ok(_) { "" } .err(e) { e.format() } }), (match errRes { .ok(_) { true } .err(_) { false } }));
+    RunOutput { status = ran.status, stdout = (outRes else { "" }), stderr = (errRes else { "" }) }
 };
 
 /** Runs `driver` on `stdinText` and asserts exact exit status, stdout, and stderr. */
@@ -89,8 +89,8 @@ pub compileStdinWithOpts := fn(
     extraCompilerArgs: List<String>
 ): RunOutput {
     tmpRes := fs.makeTempDir("lite-comp-");
-    test.check("compileStdin makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("compileStdin makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     rootTarget := if rootTargetOverride =!= "" {
         rootTargetOverride
@@ -110,10 +110,10 @@ pub compileStdinWithOpts := fn(
     }
     outPath := path.join(workDir, "out");
     errPath := path.join(workDir, "err");
-    res := proc.runBytes(if isJsComp { project.nodeExecPath() } else { compilerPath }, args, cwdDir, emptyEnv(), 60000, source.utf8Encode(), outPath, errPath);
+    res := proc.runBytes(if isJsComp { project.nodeExecPath() } else { compilerPath }, args, cwdDir, emptyEnv(), 60000, source.bytes(), outPath, errPath);
     test.check("compileStdin error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
     _rm := fs.remove(workDir);
     RunOutput { status = res.status, stdout = outText, stderr = errText }
 };
@@ -126,8 +126,8 @@ pub compileStdin := fn(rootDir: String, compilerPath: String, source: String, lo
 /** Invokes `compilerPath` directly with `args` inside `cwdDir`, capturing exit status, stdout, and stderr. */
 pub compileFile := fn(compilerPath: String, cwdDir: String, args: List<String>): RunOutput {
     tmpRes := fs.makeTempDir("lite-comp-file-");
-    test.check("compileFile makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("compileFile makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     isJsComp := compilerPath.endsWith(".ts") or compilerPath.endsWith(".js") or compilerPath.endsWith(".mjs");
     mut cmdArgs: List<String> = [];
@@ -139,8 +139,8 @@ pub compileFile := fn(compilerPath: String, cwdDir: String, args: List<String>):
     errPath := path.join(workDir, "err");
     res := proc.runBytes(if isJsComp { project.nodeExecPath() } else { compilerPath }, cmdArgs, cwdDir, emptyEnv(), 60000, emptyBytes(), outPath, errPath);
     test.check("compileFile error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
     _rm := fs.remove(workDir);
     RunOutput { status = res.status, stdout = outText, stderr = errText }
 };
@@ -151,15 +151,15 @@ pub PreparedTs := alias (workDir: String, artifactPath: String, runnerPath: Stri
 /** Strict-typechecks `tsCode` once in a temporary directory and prepares an isolated runner for repeated executions. */
 pub prepareTs := fn(rootDir: String, tsCode: String): PreparedTs {
     tmpRes := fs.makeTempDir("lite-run-ts-");
-    test.check("prepareTs makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("prepareTs makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     pkgRes := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-    test.check("prepareTs package.json", pkgRes.ok);
+    test.check("prepareTs package.json", (match pkgRes { .ok(_) { true } .err(_) { false } }));
 
     tsPath := path.join(workDir, "artifact.ts");
     wTs := fs.writeText(tsPath, tsCode);
-    test.check("prepareTs write artifact", wTs.ok);
+    test.check("prepareTs write artifact", (match wTs { .ok(_) { true } .err(_) { false } }));
 
     chk := cases.checkTsArtifactFileWithStatus(rootDir, tsPath, path.join(workDir, "tsc"), 60000);
     test.check("prepareTs tsc: " + chk.error, chk.ok);
@@ -181,8 +181,8 @@ pub runPreparedTsWithBytes := fn(prepared: PreparedTs, stdinBytes: List<Int>, ex
     errPath := path.join(prepared.workDir, "run.stderr");
     ran := proc.runBytes(project.nodeExecPath(), runArgs, prepared.workDir, emptyEnv(), 30000, stdinBytes, outPath, errPath);
     test.check("runPreparedTs error: " + ran.error, ran.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
     RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
 
@@ -299,15 +299,15 @@ pub findProcessContract := fn(contractsJson: String, sourceText: String, stdinTe
 /** Strict-typechecks generated `tsCode` via `cases.checkTsArtifactFileWithStatus` without executing it. */
 pub checkTsCode := fn(rootDir: String, tsCode: String): (ok: Bool, error: String) {
     tmpRes := fs.makeTempDir("lite-check-ts-");
-    test.check("checkTsCode makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("checkTsCode makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     pkgRes := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-    test.check("checkTsCode package.json", pkgRes.ok);
+    test.check("checkTsCode package.json", (match pkgRes { .ok(_) { true } .err(_) { false } }));
 
     tsPath := path.join(workDir, "artifact.ts");
     wTs := fs.writeText(tsPath, tsCode);
-    test.check("checkTsCode write artifact", wTs.ok);
+    test.check("checkTsCode write artifact", (match wTs { .ok(_) { true } .err(_) { false } }));
 
     chk := cases.checkTsArtifactFileWithStatus(rootDir, tsPath, path.join(workDir, "tsc"), 60000);
     _rm := fs.remove(workDir);
@@ -323,11 +323,11 @@ pub probeCc := fn(): (available: Bool, cc: String) {
     ccEnv := proc.envGet("CC");
     cc := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     tmpRes := fs.makeTempDir("lite-cc-probe-");
-    if not tmpRes.ok { return (available = false, cc = ""); }
-    outP := path.join(tmpRes.path, "out");
-    errP := path.join(tmpRes.path, "err");
-    res := proc.runBytes(cc, ["--version"], tmpRes.path, emptyEnv(), 10000, emptyBytes(), outP, errP);
-    _rm := fs.remove(tmpRes.path);
+    if not (match tmpRes { .ok(_) { true } .err(_) { false } }) { return (available = false, cc = ""); }
+    outP := path.join((tmpRes else { "" }), "out");
+    errP := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(cc, ["--version"], (tmpRes else { "" }), emptyEnv(), 10000, emptyBytes(), outP, errP);
+    _rm := fs.remove((tmpRes else { "" }));
     if res.error =!= "" or res.status =!= 0 {
         return (available = false, cc = "");
     }
@@ -337,13 +337,13 @@ pub probeCc := fn(): (available: Bool, cc: String) {
 /** Compiles C source `cCode` with `cc -std=c11 -Wall -Wextra -Werror` and runs the binary with `stdinText`. */
 pub compileAndRunC := fn(cCode: String, cc: String, stdinText: String): RunOutput {
     tmpRes := fs.makeTempDir("lite-run-c-");
-    test.check("compileAndRunC makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("compileAndRunC makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     cPath := path.join(workDir, "artifact.c");
     exePath := path.join(workDir, "artifact");
     wC := fs.writeText(cPath, cCode);
-    test.check("compileAndRunC write artifact.c", wC.ok);
+    test.check("compileAndRunC write artifact.c", (match wC { .ok(_) { true } .err(_) { false } }));
 
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
@@ -357,17 +357,17 @@ pub compileAndRunC := fn(cCode: String, cc: String, stdinText: String): RunOutpu
     ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
     test.check("compileAndRunC cc error: " + ccRes.error, ccRes.error == "");
     if ccRes.status =!= 0 {
-        msg := fs.readText(ccErr).text;
+        msg := (fs.readText(ccErr) else { "" });
         _rmCc := fs.remove(workDir);
         test.check("compileAndRunC cc failed: " + msg, false);
     }
 
     runOut := path.join(workDir, "run.stdout");
     runErr := path.join(workDir, "run.stderr");
-    ran := proc.runBytes(exePath, emptyEnv(), workDir, emptyEnv(), 10000, stdinText.utf8Encode(), runOut, runErr);
+    ran := proc.runBytes(exePath, emptyEnv(), workDir, emptyEnv(), 10000, stdinText.bytes(), runOut, runErr);
     test.check("compileAndRunC run error: " + ran.error, ran.error == "");
-    outText := fs.readText(runOut).text;
-    errText := fs.readText(runErr).text;
+    outText := (fs.readText(runOut) else { "" });
+    errText := (fs.readText(runErr) else { "" });
     _rm := fs.remove(workDir);
     RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
@@ -421,8 +421,8 @@ pub assertCompileRunTs := fn(rootDir: String, compilerPath: String, label: Strin
 /** Reads `compiler/tests/contracts/process.json` for recorded phase-driver expectations. */
 pub readProcessContracts := fn(rootDir: String): String {
     readRes := fs.readText(path.join(rootDir, "lib/tests/compiler/contracts/process.json"));
-    test.check("read process.json: " + readRes.error, readRes.ok);
-    readRes.text
+    test.check("read process.json: " + (match readRes { .ok(_) { "" } .err(e) { e.format() } }), (match readRes { .ok(_) { true } .err(_) { false } }));
+    (readRes else { "" })
 };
 
 /** Checks that `compiler/tests/contracts/process.json` records exact `(status, stdout, stderr)` for `driverRelPath` + `stdinText` without running `driver`. */
@@ -438,8 +438,8 @@ pub assertRecordedContract := fn(
     checkStreams: Bool
 ): (status: Int, stdout: String, stderr: String) {
     srcRes := fs.readText(path.join(rootDir, driverRelPath));
-    test.check("read driver source " + driverRelPath, srcRes.ok);
-    rec := findProcessContract(contractsJson, srcRes.text, stdinText);
+    test.check("read driver source " + driverRelPath, (match srcRes { .ok(_) { true } .err(_) { false } }));
+    rec := findProcessContract(contractsJson, (srcRes else { "" }), stdinText);
     test.check("recorded contract found for " + label, rec.found);
     test.checkInt(label + " contract status", expectedStatus, rec.status);
     if checkStreams {

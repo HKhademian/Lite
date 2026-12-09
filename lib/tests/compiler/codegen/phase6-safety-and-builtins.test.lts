@@ -17,12 +17,12 @@ emptyBytes: List<Int> = [];
 
 compileAndRunCSanitized := fn(cCode: String, cc: String): host.RunOutput {
     tmpRes := fs.makeTempDir("lite-run-csan-");
-    test.check("compileAndRunCSanitized makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("compileAndRunCSanitized makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
     cPath := path.join(workDir, "artifact.c");
     exePath := path.join(workDir, "artifact");
     wC := fs.writeText(cPath, cCode);
-    test.check("compileAndRunCSanitized write artifact.c", wC.ok);
+    test.check("compileAndRunCSanitized write artifact.c", (match wC { .ok(_) { true } .err(_) { false } }));
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
     ccArgs: List<String> = [
@@ -30,19 +30,19 @@ compileAndRunCSanitized := fn(cCode: String, cc: String): host.RunOutput {
         "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", "-fno-omit-frame-pointer", "-g",
         cPath, "-o", exePath, "-lm"
     ];
-    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOut, ccErr);
+    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv, 30000, "".bytes(), ccOut, ccErr);
     test.check("compileAndRunCSanitized cc error: " + ccRes.error, ccRes.error == "");
     if ccRes.status =!= 0 {
-        msg := fs.readText(ccErr).text;
+        msg := (fs.readText(ccErr) else { "" });
         _rmCc := fs.remove(workDir);
         test.check("compileAndRunCSanitized cc failed: " + msg, false);
     }
     runOut := path.join(workDir, "run.stdout");
     runErr := path.join(workDir, "run.stderr");
-    ran := proc.runBytes(exePath, emptyEnv, workDir, emptyEnv, 15000, emptyBytes, runOut, runErr);
+    ran := proc.runBytes(exePath, emptyEnv, workDir, emptyEnv, 15000, "".bytes(), runOut, runErr);
     test.check("compileAndRunCSanitized run error: " + ran.error, ran.error == "");
-    outText := fs.readText(runOut).text;
-    errText := fs.readText(runErr).text;
+    outText := (fs.readText(runOut) else { "" });
+    errText := (fs.readText(runErr) else { "" });
     _rm := fs.remove(workDir);
     host.RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
@@ -325,8 +325,8 @@ checkFault("List.copyBytes OOB pure faults", copyOobSrc, pureModes, "BoundPanic"
 
 /* 6. End-to-end CLI smoke check: ./bin/lite run --target c --sanitize and -O2 -fdebug-info */
 tmpCli := fs.makeTempDir("lite-p6-cli-");
-test.check("makeTempDir cli: " + tmpCli.error, tmpCli.ok);
-cliScript := path.join(tmpCli.path, "cli_check.lts");
+test.check("makeTempDir cli: " + (match tmpCli { .ok(_) { "" } .err(e) { e.format() } }), (match tmpCli { .ok(_) { true } .err(_) { false } }));
+cliScript := path.join((tmpCli else { "" }), "cli_check.lts");
 _wc := fs.writeText(cliScript, uncheckedValidSrc);
 cliSan := proc.run(path.join(root, "bin/lite"), ["run", "--target", "c", "--sanitize", cliScript], root, emptyEnv, true, "");
 test.check("CLI --target c --sanitize exits 0: " + cliSan.stderr, cliSan.status == 0);
@@ -334,7 +334,7 @@ test.checkText("CLI --target c --sanitize stdout", "77:88:true:false:-7:-6\n", c
 cliDbg := proc.run(path.join(root, "bin/lite"), ["run", "--target", "c", "-O2", "-fdebug-info", cliScript], root, emptyEnv, true, "");
 test.check("CLI --target c -O2 -fdebug-info exits 0: " + cliDbg.stderr, cliDbg.status == 0);
 test.checkText("CLI --target c -O2 -fdebug-info stdout", "77:88:true:false:-7:-6\n", cliDbg.stdout);
-_rmCli := fs.remove(tmpCli.path);
+_rmCli := fs.remove((tmpCli else { "" }));
 io.outputLine("phase6-safety-and-builtins: ok");
 
 fs := import "core/file";

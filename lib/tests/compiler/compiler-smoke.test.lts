@@ -8,43 +8,43 @@ test.check("select C compiler: " + sel.error, sel.ok);
 test.check("compiler path is non-empty", sel.path =!= "");
 
 tmpRes := fs.makeTempDir("lite-compiler-smoke-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-work := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+work := (tmpRes else { "" });
 
 goodSrc := "io := import \"core/io\";\nadd := fn(a: Int, b: Int): Int { a + b };\nio.outputLine(add(19, 23));\n";
 goodPath := path.join(work, "good.lts");
 wGood := fs.writeText(goodPath, goodSrc);
-test.check("write good.lts", wGood.ok);
+test.check("write good.lts", (match wGood { .ok(_) { true } .err(_) { false } }));
 
 emptyEnv: List<String> = [];
 emptyBytes: List<Int> = [];
 goodOut := path.join(work, "good.c");
 goodErr := path.join(work, "good.err");
-compGood := proc.runBytes(sel.path, ["--emit=c", "--root", root, goodPath, "-o", goodOut], root, emptyEnv, 30000, emptyBytes, "", goodErr);
-test.checkInt("compile good.lts exit: " + fs.readText(goodErr).text, 0, compGood.status);
+compGood := proc.runBytes(sel.path, ["--emit=c", "--root", root, goodPath, "-o", goodOut], root, emptyEnv, 30000, "".bytes(), "", goodErr);
+test.checkInt("compile good.lts exit: " + (fs.readText(goodErr) else { "" }), 0, compGood.status);
 
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 goodBin := path.join(work, "good");
 ccErr := path.join(work, "cc.err");
-ccRes := proc.runBytes(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", goodOut, "-o", goodBin], work, emptyEnv, 30000, emptyBytes, "", ccErr);
-test.checkInt("cc good.c exit: " + fs.readText(ccErr).text, 0, ccRes.status);
+ccRes := proc.runBytes(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", goodOut, "-o", goodBin], work, emptyEnv, 30000, "".bytes(), "", ccErr);
+test.checkInt("cc good.c exit: " + (fs.readText(ccErr) else { "" }), 0, ccRes.status);
 
 runOut := path.join(work, "run.stdout");
 runErr := path.join(work, "run.stderr");
 emptyArgs: List<String> = [];
-ranGood := proc.runBytes(goodBin, emptyArgs, work, emptyEnv, 30000, emptyBytes, runOut, runErr);
+ranGood := proc.runBytes(goodBin, emptyArgs, work, emptyEnv, 30000, "".bytes(), runOut, runErr);
 test.checkInt("run good exit", 0, ranGood.status);
-test.checkText("run good stdout", "42\n", fs.readText(runOut).text);
+test.checkText("run good stdout", "42\n", (fs.readText(runOut) else { "" }));
 
 badPath := path.join(work, "bad.lts");
 wBad := fs.writeText(badPath, "x: Int = \"oops\";\n");
-test.check("write bad.lts", wBad.ok);
+test.check("write bad.lts", (match wBad { .ok(_) { true } .err(_) { false } }));
 badOut := path.join(work, "bad.c");
 badErr := path.join(work, "bad.err");
-compBad := proc.runBytes(sel.path, ["--emit=c", "--root", root, badPath, "-o", badOut], root, emptyEnv, 30000, emptyBytes, "", badErr);
+compBad := proc.runBytes(sel.path, ["--emit=c", "--root", root, badPath, "-o", badOut], root, emptyEnv, 30000, "".bytes(), "", badErr);
 test.check("reject bad.lts non-zero exit", compBad.status =!= 0);
-test.check("reject bad.lts mentions error", fs.readText(badErr).text.trim() =!= "");
+test.check("reject bad.lts mentions error", (fs.readText(badErr) else { "" }).trim() =!= "");
 
 _rm := fs.remove(work);
 

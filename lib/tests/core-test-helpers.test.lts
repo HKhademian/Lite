@@ -23,14 +23,14 @@ test.checkEndsWith("endsWith empty", "lite", "");
 cwd := proc.cwd();
 runBin := path.join(cwd, "dist/tools/run");
 tmpRes := fs.makeTempDir("lite-core-test-helpers-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpDir := (tmpRes else { "" });
 emptyEnv: List<String> = [];
 
 expectFail := fn(label: String, body: String, expectedSnippet: String): Unit {
     fp := path.join(tmpDir, label + ".lts");
     src := "test := import \"core/test\";\n" + body + "\n";
-    test.check("write " + label, fs.writeText(fp, src).ok);
+    test.check("write " + label, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     res := proc.run(runBin, [fp], cwd, emptyEnv, true, "");
     test.checkInt(label + " exit code", 2, res.status);
     test.checkContains(label + " stderr", res.stderr, expectedSnippet);

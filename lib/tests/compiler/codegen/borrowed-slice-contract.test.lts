@@ -65,16 +65,16 @@ host.assertCompileErrorContains(root, cComp, "tuple_slice_return_rejected", [
 
 /* 3c. Cross-module user function returning sliceLib.Slice<Int> is rejected. */
 tmpRes := fs.makeTempDir("lite-borrowed-slice-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpRoot := fs.realPath(tmpRes.path).path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpRoot := (fs.realPath((tmpRes else { "" })) else { "" });
 badMod := path.join(tmpRoot, "bad_slice.lt");
-test.check("write bad_slice.lt", fs.writeText(badMod, [
+test.check("write bad_slice.lt", (match fs.writeText(badMod, [
     "{ Int } := import \"type/int\";",
     "sliceLib := import \"type/slice\";",
     "pub bad := fn(): sliceLib.Slice<Int> { xs: List<Int> = [1, 2]; xs[0..1] };",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 badApp := path.join(tmpRoot, "main.lts");
-test.check("write main.lts", fs.writeText(badApp, "m := import \"./bad_slice\";\n_ := m.bad();\n").ok);
+test.check("write main.lts", (match fs.writeText(badApp, "m := import \"./bad_slice\";\n_ := m.bad();\n") { .ok(_) { true } .err(_) { false } }));
 rBad := host.compileFile(cComp, root, [badApp]);
 test.check("cross_mod_slice_return_rejected (" + rBad.stderr + ")", rBad.status =!= 0 and rBad.stderr.contains("borrowed Slice<T> cannot escape via function return type"));
 _rmTmp := fs.remove(tmpRoot);

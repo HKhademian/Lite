@@ -40,7 +40,8 @@ pub detectSourceEnvironment := fn(source: String): String {
 walkFilesWithSuffix := fn(absDir: String, relBase: String, suffix: String): List<String> {
     mut out: List<String> = [];
     if fs.kind(absDir) =!= fs.FILE_KIND_DIR { return out; }
-    names := fs.listDir(absDir).sort();
+    rawNames := fs.listDir(absDir) else { return out; };
+    names := rawNames.sort();
     loop names as name {
         full := path.join(absDir, name);
         rel := relBase + "/" + name;
@@ -129,7 +130,7 @@ collectRelativeModulesJson := fn(
                         resolvedRel := posixJoinAndNormalize(curDir, spec);
                         fullPath := path.join(rootDir, resolvedRel);
                         if fs.kind(fullPath) == fs.FILE_KIND_FILE {
-                            modText := fs.readText(fullPath).text;
+                            modText := fs.readText(fullPath) else { "" };
                             ident := hostModuleIdentity(hostIds, hostTexts, modText);
                             entryJson := json.quoteString(spec) + ":{\"path\":" + json.quoteString(resolvedRel)
                             + ",\"display\":" + json.quoteString(resolvedRel)
@@ -301,10 +302,10 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
     mut hostTexts: List<String> = [];
     var hi := 0;
     loop hi < hostSpecIds.length {
-        hRead := fs.readText(path.join(rootDir, hostSpecPaths[hi]));
-        if hRead.ok {
+        hText := fs.readText(path.join(rootDir, hostSpecPaths[hi])) else { "" };
+        if hText =!= "" {
             mut hostIds.pushBack(hostSpecIds[hi]);
-            mut hostTexts.pushBack(hRead.text);
+            mut hostTexts.pushBack(hText);
         }
         hi = hi + 1;
     }
@@ -324,15 +325,14 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
             stdinR := json.readFieldString(trimmedSamples, sp, "stdin");
             stdinVal := if stdinR.found and stdinR.ok { stdinR.value } else { "" };
             argsList := challenges.readStringArray(trimmedSamples, sp, "args");
-            srcRead := fs.readText(path.join(rootDir, relFile));
-            if not srcRead.ok {
-                return (ok = false, jsonText = "", error = "missing sample file " + relFile + ": " + srcRead.error);
-            }
+            srcText := fs.readText(path.join(rootDir, relFile)) else(e) {
+                return (ok = false, jsonText = "", error = "missing sample file " + relFile + ": " + e.format());
+            };
             isPlay := relFile.startsWith("samples/graphics/") or relFile.startsWith("samples/games/") or relFile.startsWith("samples/3d/");
             slug := nextAvailableSlug(mut usedSamples, sid);
             mut items.pushBack(buildItemJson(
                 "sample/" + slug, slug, "sample", if isPlay { "Play" } else { "Sample" }, ttl,
-                relFile, srcRead.text, stdinVal, argsList, "", "", sid
+                relFile, srcText, stdinVal, argsList, "", "", sid
             ));
         }
     }
@@ -351,7 +351,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
         isShowcase := relFile.startsWith("language/showcases/");
         preferred := if isShowcase { "showcase-" + base } else { base };
         slug := nextAvailableSlug(mut usedExamples, preferred);
-        src := fs.readText(path.join(rootDir, relFile)).text;
+        src := fs.readText(path.join(rootDir, relFile)) else { "" };
         extraJson := collectRelativeModulesJson(rootDir, hostIds, hostTexts, relFile, src);
         envVal := detectSourceEnvironment(src);
         mut items.pushBack(buildItemJson(
@@ -363,7 +363,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
     loop walkFilesWithSuffix(path.join(rootDir, "language/cases"), "language/cases", ".lts") as relFile {
         base := posixBasename(relFile, ".lts");
         slug := nextAvailableSlug(mut usedCases, base);
-        src := fs.readText(path.join(rootDir, relFile)).text;
+        src := fs.readText(path.join(rootDir, relFile)) else { "" };
         badge := if base.startsWith("reject-") { "Reject Case" } else { "Case" };
         mut items.pushBack(buildItemJson(
             "case/" + slug, slug, "case", badge, slugToTitle(relFile), relFile, src, "", emptyArgs, "", "", ""
@@ -372,7 +372,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
 
     learnPath := path.join(rootDir, "language/learn/catalog.json");
     if fs.kind(learnPath) == fs.FILE_KIND_FILE {
-        lText := fs.readText(learnPath).text;
+        lText := fs.readText(learnPath) else { "" };
         tracksF := json.findField(lText, 0, "tracks");
         tOffsets := json.arrayOffsets(lText, tracksF.valuePos);
         tCount := tOffsets.length;
@@ -397,7 +397,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
                 envVal := if envR.found and envR.ok { envR.value } else { "universal" };
                 argsList := challenges.readStringArray(lText, lp, "args");
                 slug := nextAvailableSlug(mut usedPieces, lSlug);
-                src := fs.readText(path.join(rootDir, srcFile)).text;
+                src := fs.readText(path.join(rootDir, srcFile)) else { "" };
                 extraJson := collectRelativeModulesJson(rootDir, hostIds, hostTexts, srcFile, src);
                 mut items.pushBack(buildItemJson(
                     "piece/" + slug, slug, "piece", if kindV == "tutorial" { "Tutorial" } else { "Lesson" },
@@ -409,7 +409,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
 
     gymPath := path.join(rootDir, "language/gym/catalog.json");
     if fs.kind(gymPath) == fs.FILE_KIND_FILE {
-        gText := fs.readText(gymPath).text;
+        gText := fs.readText(gymPath) else { "" };
         exF := json.findField(gText, 0, "exercises");
         loop json.arrayOffsets(gText, exF.valuePos) as ep {
             gSlug := json.readFieldString(gText, ep, "slug").value;
@@ -430,7 +430,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
                 firstArgs = challenges.readStringArray(gText, fcPos, "args");
             }
             slug := nextAvailableSlug(mut usedPieces, "gym-" + gSlug);
-            src := fs.readText(path.join(rootDir, starterFile)).text;
+            src := fs.readText(path.join(rootDir, starterFile)) else { "" };
             mut items.pushBack(buildItemJson(
                 "piece/" + slug, slug, "piece", if gMode == "drill" { "Drill" } else { "Workout" },
                 gTitle + " (Starter)", starterFile, src, firstStdin, firstArgs, "", "", ""
@@ -440,7 +440,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
 
     hbDir := path.join(rootDir, "language/learn/handbook");
     loop walkFilesWithSuffix(hbDir, "language/learn/handbook", ".md") as relPath {
-        raw := fs.readText(path.join(rootDir, relPath)).text;
+        raw := fs.readText(path.join(rootDir, relPath)) else { "" };
         norm := challenges.collapseCrLf(raw);
         lines := norm.split("\n");
         chapterSlug := posixBasename(relPath, ".md");

@@ -107,10 +107,10 @@ pub validateStream := fn(
             return (ok = false, sha256 = "", kind = "", error = label + ".file missing: " + fullFile);
         }
         fHash := crypto.sha256File(fullFile);
-        if not fHash.ok {
-            return (ok = false, sha256 = "", kind = "", error = label + ".file hash failed: " + fHash.error);
+        if not (match fHash { .ok(_) { true } .err(_) { false } }) {
+            return (ok = false, sha256 = "", kind = "", error = label + ".file hash failed: " + (match fHash { .ok(_) { "" } .err(e) { e.format() } }));
         }
-        digest = "sha256:" + fHash.hex;
+        digest = "sha256:" + (fHash else { "" });
     }
 
     hashField := json.findField(source, streamPos, "hash");
@@ -137,6 +137,55 @@ pub validateStream := fn(
     (ok = true, sha256 = digest, kind = form, error = "")
 }
 
+/** Converts raw bytes (`List<Byte>`) into `0..255` integer values (`List<Int>`). */
+pub bytesToInts := fn(raw: List<Byte>): List<Int> {
+    mut out: List<Int> = [];
+    var i := 0;
+    loop i < raw.length {
+        mut out.pushBack(cast<Int>(raw[i]));
+        i = i + 1;
+    }
+    out
+};
+
+/** Converts `0..255` integer values (`List<Int>`) into raw bytes (`List<Byte>`). */
+pub intsToBytes := fn(raw: List<Int>): List<Byte> {
+    mut out: List<Byte> = [];
+    var i := 0;
+    loop i < raw.length {
+        mut out.pushBack(cast<Byte>(raw[i]));
+        i = i + 1;
+    }
+    out
+};
+
+/** Reads raw file bytes at `filePath` as `0..255` integers (empty list on error). */
+pub readIntBytes := fn(filePath: String): List<Int> {
+    raw := fs.readBytes(filePath) else { return []; };
+    bytesToInts(raw)
+};
+
+/** Writes `0..255` integer bytes to `filePath`. */
+pub writeIntBytes := fn(filePath: String, data: List<Int>): Unit ! Error {
+    raw := intsToBytes(data);
+    fs.writeBytes(filePath, raw.slice(0, raw.length))
+};
+
+/** Runs `command` with `0..255` integer stdin bytes, returning `(status, error)`. */
+pub runIntBytes := fn(
+    command: String,
+    args: List<String>,
+    cwd: String,
+    envPairs: List<String>,
+    timeoutMs: Int,
+    stdinData: List<Int>,
+    stdoutPath: String,
+    stderrPath: String,
+): (status: Int, error: String) {
+    raw := intsToBytes(stdinData);
+    proc.runBytes(command, args, cwd, envPairs, timeoutMs, raw.slice(0, raw.length), stdoutPath, stderrPath)
+};
+
 /** Reads the raw `0..255` byte list of a validated stream descriptor at `streamPos`. */
 pub readStreamBytes := fn(source: String, streamPos: Int, directory: String): List<Int> {
     if json.findField(source, streamPos, "text").found {
@@ -148,7 +197,7 @@ pub readStreamBytes := fn(source: String, streamPos: Int, directory: String): Li
         return collectBytesArray(source, bField.valuePos);
     }
     fRes := json.readFieldString(source, streamPos, "file");
-    fs.readBytes(path.resolve(directory, fRes.value))
+    readIntBytes(path.resolve(directory, fRes.value))
 }
 
 /** Returns true when `left` and `right` contain identical byte sequences. */
@@ -166,9 +215,13 @@ pub equalBytes := fn(left: List<Int>, right: List<Int>): Bool {
 crypto := import "core/crypto";
 fs := import "core/file";
 path := import "core/path";
+proc := import "core/process";
 json := import "data/json";
 { Bool } := import "type/bool";
+{ Error } := import "type/error";
 { Int } := import "type/int";
 list := import "type/list";
 { List } := import "type/list";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

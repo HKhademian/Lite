@@ -188,10 +188,9 @@ pub compileSource := fn(source: String, opts: CompileOptions): CompileResult {
 pub compileFile := fn(filePath: String, opts: CompileOptions): CompileResult {
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
-    readRes := fs.readText(filePath);
-    if not readRes.ok {
-        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = filePath + ": " + readRes.error, modules = emptyMods };
-    }
+    srcText := fs.readText(filePath) else(e) {
+        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = filePath + ": " + e.format(), modules = emptyMods };
+    };
     resolvedName := if opts.logicalName == "" or opts.logicalName == "input.lts" { filePath } else { opts.logicalName };
     effectiveOpts := CompileOptions {
         target = opts.target,
@@ -199,7 +198,7 @@ pub compileFile := fn(filePath: String, opts: CompileOptions): CompileResult {
         projectRoot = opts.projectRoot,
         cwd = opts.cwd
     };
-    compileSource(readRes.text, effectiveOpts)
+    compileSource(srcText, effectiveOpts)
 };
 
 fs := import "core/file";

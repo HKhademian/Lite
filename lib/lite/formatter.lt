@@ -106,17 +106,15 @@ pub isFormatted := fn(source: String): Bool {
 
 /** Formats `filePath` on disk using `opts`, writing back when `write` is true and content changed. */
 pub formatFileOpts := fn(filePath: String, opts: fmtCore.FormatOptions, write: Bool): FormatFileResult {
-    readRes := fs.readText(filePath);
-    if not readRes.ok {
-        return FormatFileResult { ok = false, path = filePath, changed = false, formatted = "", error = readRes.error };
-    }
-    after := fmtCore.formatLiteOpts(readRes.text, opts);
-    changed := readRes.text =!= after;
+    srcText := fs.readText(filePath) else(e) {
+        return FormatFileResult { ok = false, path = filePath, changed = false, formatted = "", error = e.format() };
+    };
+    after := fmtCore.formatLiteOpts(srcText, opts);
+    changed := srcText =!= after;
     if changed and write {
-        writeRes := fs.writeText(filePath, after);
-        if not writeRes.ok {
-            return FormatFileResult { ok = false, path = filePath, =changed, formatted = after, error = writeRes.error };
-        }
+        fs.writeText(filePath, after) else(e) {
+            return FormatFileResult { ok = false, path = filePath, =changed, formatted = after, error = e.format() };
+        };
     }
     FormatFileResult { ok = true, path = filePath, =changed, formatted = after, error = "" }
 };

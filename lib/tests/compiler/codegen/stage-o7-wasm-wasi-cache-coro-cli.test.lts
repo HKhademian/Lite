@@ -11,8 +11,8 @@ test.check("repo root found", root =!= "");
 nodeBin := host.nodeExecPath();
 
 tmpR := fs.makeTempDir("lite-stage-o7-");
-test.check("create temp dir: " + tmpR.error, tmpR.ok);
-workDir := tmpR.path;
+test.check("create temp dir: " + (match tmpR { .ok(_) { "" } .err(e) { e.format() } }), (match tmpR { .ok(_) { true } .err(_) { false } }));
+workDir := (tmpR else { "" });
 
 /* =========================================================================
    1. O7.1: Direct .wasm ABI, cabi_realloc, real WIT, and wasm-bindgen glue
@@ -53,7 +53,7 @@ abiSrc := [
 ].join("\n");
 
 abiLts := path.join(workDir, "abi_o7.lts");
-test.check("write abi_o7.lts", fs.writeText(abiLts, abiSrc).ok);
+test.check("write abi_o7.lts", (match fs.writeText(abiLts, abiSrc) { .ok(_) { true } .err(_) { false } }));
 var mut abiSess := check.newCheckSession(root);
 abiLm := lower.lowerProject(mut abiSess, abiLts, lower.wasm32Profile(), true);
 test.check("lower abi_o7: " + abiLm.error, abiLm.ok);
@@ -76,12 +76,12 @@ abiWasmPath := path.join(workDir, "abi_o7.wasm");
 abiJsPath := path.join(workDir, "abi_o7.js");
 abiDtsPath := path.join(workDir, "abi_o7.d.ts");
 abiWitPath := path.join(workDir, "abi_o7.wit");
-test.check("write abi_o7.wasm", fs.writeBytes(abiWasmPath, abiWasmRes.bytes).ok);
-test.check("write abi_o7.js", fs.writeText(abiJsPath, wasmBindgen.generateJsGlue(abiJson, "abi_o7.wasm")).ok);
-test.check("write abi_o7.d.ts", fs.writeText(abiDtsPath, wasmBindgen.generateDts(abiJson)).ok);
-test.check("write abi_o7.wit", fs.writeText(abiWitPath, wasmBindgen.generateWit(abiJson, "abi_o7")).ok);
+test.check("write abi_o7.wasm", testBytes.writeIntBytesOk(abiWasmPath, abiWasmRes.bytes));
+test.check("write abi_o7.js", (match fs.writeText(abiJsPath, wasmBindgen.generateJsGlue(abiJson, "abi_o7.wasm")) { .ok(_) { true } .err(_) { false } }));
+test.check("write abi_o7.d.ts", (match fs.writeText(abiDtsPath, wasmBindgen.generateDts(abiJson)) { .ok(_) { true } .err(_) { false } }));
+test.check("write abi_o7.wit", (match fs.writeText(abiWitPath, wasmBindgen.generateWit(abiJson, "abi_o7")) { .ok(_) { true } .err(_) { false } }));
 
-dtsTxt := fs.readText(abiDtsPath).text;
+dtsTxt := (fs.readText(abiDtsPath) else { "" });
 test.check("d.ts has LitePanicError", dtsTxt.contains("export class LitePanicError"));
 test.check("d.ts has instantiate", dtsTxt.contains("export function instantiate("));
 
@@ -122,7 +122,7 @@ abiDriverCode := [
     "api.raw.lt_wasm_free(p2, 64, 8);",
     "console.log('O7_1_OK');"
 ].join("\n");
-test.check("write test_abi.mjs", fs.writeText(abiDriver, abiDriverCode).ok);
+test.check("write test_abi.mjs", (match fs.writeText(abiDriver, abiDriverCode) { .ok(_) { true } .err(_) { false } }));
 abiNodeR := proc.run(nodeBin, [abiDriver, abiJsPath], workDir, emptyEnv, true, "");
 test.checkInt("O7.1 node abi status: " + abiNodeR.stderr + abiNodeR.stdout, 0, abiNodeR.status);
 test.check("O7.1 node abi output", abiNodeR.stdout.contains("O7_1_OK"));
@@ -144,13 +144,13 @@ wasiSrc := [
 ].join("\n");
 wasiLts := path.join(workDir, "wasi_o7.lts");
 wasiWasmPath := path.join(workDir, "wasi_o7.wasm");
-test.check("write wasi_o7.lts", fs.writeText(wasiLts, wasiSrc).ok);
+test.check("write wasi_o7.lts", (match fs.writeText(wasiLts, wasiSrc) { .ok(_) { true } .err(_) { false } }));
 var mut wasiSess := check.newCheckSession(root);
 wasiLm := lower.lowerProject(mut wasiSess, wasiLts, lower.wasiProfile(), true);
 test.check("lower wasi_o7: " + wasiLm.error, wasiLm.ok);
 wasiBin := emitWasm.emitWasm(wasiLm);
 test.check("emitWasm wasi_o7: " + wasiBin.error, wasiBin.ok);
-test.check("write wasi_o7.wasm", fs.writeBytes(wasiWasmPath, wasiBin.bytes).ok);
+test.check("write wasi_o7.wasm", testBytes.writeIntBytesOk(wasiWasmPath, wasiBin.bytes));
 
 wasiDriver := path.join(workDir, "test_wasi.mjs");
 wasiDriverCode := [
@@ -166,7 +166,7 @@ wasiDriverCode := [
     "const rc = wasi.start(inst);",
     "assert.equal(rc, 0);"
 ].join("\n");
-test.check("write test_wasi.mjs", fs.writeText(wasiDriver, wasiDriverCode).ok);
+test.check("write test_wasi.mjs", (match fs.writeText(wasiDriver, wasiDriverCode) { .ok(_) { true } .err(_) { false } }));
 wasiNodeR := proc.run(nodeBin, [wasiDriver, wasiWasmPath], workDir, emptyEnv, true, "hello_wasi\n");
 test.checkInt("O7.2 standalone WASI exit: " + wasiNodeR.stderr + wasiNodeR.stdout, 0, wasiNodeR.status);
 test.check("O7.2 standalone WASI stdout", wasiNodeR.stdout.contains("WASI_O7 hello_wasi 2 x1:y2 true true"));
@@ -180,8 +180,8 @@ appFile := path.join(workDir, "app_o7.lts");
 depSrc1 := "{ Int } := import \"type/int\";\npub compute := fn(x: Int): Int { x + 1 };\n";
 depSrc2 := "{ Int } := import \"type/int\";\npub compute := fn(x: Int): Int { x + 2 };\n";
 appSrc := "dep := import \"./dep_o7\";\n{ Int } := import \"type/int\";\npub val: Int = dep.compute(40);\n";
-test.check("write dep_o7.lt", fs.writeText(depFile, depSrc1).ok);
-test.check("write app_o7.lts", fs.writeText(appFile, appSrc).ok);
+test.check("write dep_o7.lt", (match fs.writeText(depFile, depSrc1) { .ok(_) { true } .err(_) { false } }));
+test.check("write app_o7.lts", (match fs.writeText(appFile, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 var mut lspSess := check.newCheckSession(root);
 st1 := lsp.diagnosticsWithCacheStats(mut lspSess, appFile, appSrc);
@@ -190,7 +190,7 @@ st2 := lsp.diagnosticsWithCacheStats(mut lspSess, appFile, appSrc);
 test.check("O7.3 LSP repeat check hit", st2.checkHits > st1.checkHits);
 
 /* Body-only edit in dep_o7.lt keeps identical pub interface -> early cutoff! */
-test.check("update dep_o7 body", fs.writeText(depFile, depSrc2).ok);
+test.check("update dep_o7 body", (match fs.writeText(depFile, depSrc2) { .ok(_) { true } .err(_) { false } }));
 st3 := lsp.diagnosticsWithCacheStats(mut lspSess, appFile, appSrc);
 test.checkInt("O7.3 body-only edit diagnostics empty", 0, st3.diagnostics.length);
 test.check("O7.3 early cutoff hit on body-only dep edit", st3.earlyCutoffHits > st2.earlyCutoffHits);
@@ -216,20 +216,20 @@ test.check("O7.3 fresh session hits persisted disk cache", stFresh.checkHits >= 
 genPkgDir := path.join(workDir, "pkg_mode1");
 genLibSrc := "{ Int } := import \"type/int\";\npub id := fn<T: Type>(x: T): T { x };\npub addOne := fn(n: Int): Int #export() { n + 1 };\n";
 genLibFile := path.join(workDir, "genlib.lt");
-test.check("write genlib.lt", fs.writeText(genLibFile, genLibSrc).ok);
+test.check("write genlib.lt", (match fs.writeText(genLibFile, genLibSrc) { .ok(_) { true } .err(_) { false } }));
 var mut genSess := check.newCheckSession(root);
 genLm := lower.lowerProject(mut genSess, genLibFile, lower.native64Profile(), true);
 test.check("lower genlib: " + genLm.error, genLm.ok);
 m1Res := pkg.buildLmirPackageWithSource(genLm, genLibFile, genLibSrc, genPkgDir, "genlib");
 test.check("Mode 1 buildLmirPackageWithSource: " + m1Res.error, m1Res.ok);
-ltiTxt := fs.readText(m1Res.ltiPath).text;
+ltiTxt := (fs.readText(m1Res.ltiPath) else { "" });
 test.check("Mode 1 .lti retains generic template fn<T>", ltiTxt.contains("pub id := fn<T: Type>"));
 test.check("Mode 1 .lmir binary exists", fs.kind(m1Res.lmirPath) == fs.FILE_KIND_FILE);
 
 /* Downstream import via .lmir specifier resolves sibling .lti cleanly */
 consumerFile := path.join(genPkgDir, "consumer.lts");
 consumerSrc := "g := import \"./genlib.lmir\";\n{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\nx: Int = g.id<Int>(42);\ns: String = g.id<String>(\"ok\");\n";
-test.check("write consumer.lts", fs.writeText(consumerFile, consumerSrc).ok);
+test.check("write consumer.lts", (match fs.writeText(consumerFile, consumerSrc) { .ok(_) { true } .err(_) { false } }));
 var mut consSess := check.newCheckSession(root);
 consChk := check.checkProject(mut consSess, consumerFile, check.CheckMode.ActiveAll);
 test.check("Mode 1 .lmir import type-checks generics: " + consChk.error, consChk.ok);
@@ -238,7 +238,7 @@ test.check("Mode 1 .lmir import type-checks generics: " + consChk.error, consChk
 natPkgDir := path.join(workDir, "pkg_mode2");
 natSrc := "{ Int } := import \"type/int\";\npub mulAdd := fn(a: Int, b: Int): Int #export() { a * b + 7 };\n";
 natFile := path.join(workDir, "natlib.lt");
-test.check("write natlib.lt", fs.writeText(natFile, natSrc).ok);
+test.check("write natlib.lt", (match fs.writeText(natFile, natSrc) { .ok(_) { true } .err(_) { false } }));
 var mut natSess := check.newCheckSession(root);
 natLm := lower.lowerProject(mut natSess, natFile, lower.native64Profile(), true);
 test.check("lower natlib: " + natLm.error, natLm.ok);
@@ -251,7 +251,7 @@ test.check("Mode 2 shared binary exists", fs.kind(m2Shared.binPath) == fs.FILE_K
 
 cMainPath := path.join(natPkgDir, "c_caller.c");
 cMainSrc := "#include <stdio.h>\n#include \"natlib.h\"\nint main(void) { printf(\"NAT=%lld\\n\", (long long)mulAdd(5, 7)); return 0; }\n";
-test.check("write c_caller.c", fs.writeText(cMainPath, cMainSrc).ok);
+test.check("write c_caller.c", (match fs.writeText(cMainPath, cMainSrc) { .ok(_) { true } .err(_) { false } }));
 cExePath := path.join(natPkgDir, "c_caller");
 ccLink := proc.run("cc", ["-std=c11", cMainPath, m2Static.binPath, "-o", cExePath], natPkgDir, emptyEnv, true, "");
 test.checkInt("Mode 2 C link against libnatlib.a: " + ccLink.stderr, 0, ccLink.status);
@@ -292,7 +292,7 @@ coroSrc := [
     "}"
 ].join("\n");
 coroFile := path.join(workDir, "coro_o7.lts");
-test.check("write coro_o7.lts", fs.writeText(coroFile, coroSrc).ok);
+test.check("write coro_o7.lts", (match fs.writeText(coroFile, coroSrc) { .ok(_) { true } .err(_) { false } }));
 var mut coroSess := check.newCheckSession(root);
 coroLm := lower.lowerProject(mut coroSess, coroFile, lower.native64Profile(), true);
 test.check("lower coro_o7: " + coroLm.error, coroLm.ok);
@@ -444,7 +444,7 @@ w2 := manifest.WorkspaceConfig.decodeJson(wJson) else(_e) { manifest.defaultWork
 test.checkText("O7.5 WorkspaceConfig round-trip name", "demo-ws", w2.name);
 test.checkInt("O7.5 WorkspaceConfig round-trip members", 2, w2.members.length);
 
-ccSrc := fs.readText(path.join(root, "tools/src/compile-c.lts")).text;
+ccSrc := (fs.readText(path.join(root, "tools/src/compile-c.lts")) else { "" });
 test.check("O7.5 compile-c.lts has zero findRepoRoot fallback", not ccSrc.contains("findRepoRoot("));
 
 _rm := fs.remove(workDir);
@@ -471,6 +471,7 @@ validate := import "lite/compiler/validate";
 manifest := import "lite/manifest";
 host := import "lite/test-host";
 wasmBindgen := import "lite/wasm-bindgen";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

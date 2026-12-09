@@ -8,14 +8,14 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-anf-p-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -149,11 +149,11 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     cRes := emitC.emitC(lmN, false);
     test.check("C11 emits: " + cRes.error, cRes.ok);
     tmpRes := fs.makeTempDir("lite-anf-c-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    cPath := path.join(tmpRes.path, "anf.c");
-    binO0 := path.join(tmpRes.path, "anf_o0");
-    binO3 := path.join(tmpRes.path, "anf_o3");
-    test.check("write anf.c", fs.writeText(cPath, cRes.code).ok);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    cPath := path.join((tmpRes else { "" }), "anf.c");
+    binO0 := path.join((tmpRes else { "" }), "anf_o0");
+    binO3 := path.join((tmpRes else { "" }), "anf_o3");
+    test.check("write anf.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     cc0 := runProc(ccBin, ["-std=c11", "-O0", "-Wall", "-Wextra", "-Werror", cPath, "-o", binO0], root);
     test.checkInt("cc -O0 status: " + cc0.stderr, 0, cc0.status);
     cc3 := runProc(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binO3], root);
@@ -174,9 +174,9 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     test.check("wasm32 validates", vrW.ok);
     wRes := emitWasm.emitWasm(lmW);
     test.check("wasm emits: " + wRes.error, wRes.ok);
-    wPath := path.join(tmpRes.path, "anf.wasm");
-    test.check("write anf.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
-    runnerPath := path.join(tmpRes.path, "run_wasm.mjs");
+    wPath := path.join((tmpRes else { "" }), "anf.wasm");
+    test.check("write anf.wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    runnerPath := path.join((tmpRes else { "" }), "run_wasm.mjs");
     runnerJs :=
     "import { readFileSync } from 'node:fs';\n" +
         "import { wasmRuntimeJs } from '" + path.join(root, "site/wasm-runtime.ts") + "';\n" +
@@ -186,12 +186,12 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
         "if (!validateWasm(bytes)) { console.error('WebAssembly.validate failed'); process.exit(2); }\n" +
         "const res = await runDirectWasm(bytes);\n" +
         "process.stdout.write(res.stdout);\n";
-    test.check("write run_wasm.mjs", fs.writeText(runnerPath, runnerJs).ok);
+    test.check("write run_wasm.mjs", (match fs.writeText(runnerPath, runnerJs) { .ok(_) { true } .err(_) { false } }));
     rw := runProc(nodeBin, ["--no-warnings", runnerPath, wPath], root);
     test.checkInt("run Direct WASM status: " + rw.stderr, 0, rw.status);
     test.checkText("Direct WASM eval-order output", expected, rw.stdout);
 
-    _rm := fs.remove(tmpRes.path);
+    _rm := fs.remove((tmpRes else { "" }));
 }
 
 fs := import "core/file";
@@ -206,6 +206,7 @@ lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";

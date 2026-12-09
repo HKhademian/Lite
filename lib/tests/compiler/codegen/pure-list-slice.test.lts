@@ -107,13 +107,13 @@ test.check("pure-list-slice emitC ok: " + cRes.error, cRes.ok);
 test.check("pure-list-slice C11 has zero lt_list_i64", not cRes.code.contains("lt_list_i64"));
 test.check("pure-list-slice C11 has zero lt_buf_hdr", not cRes.code.contains("lt_buf_hdr"));
 tmpRes := fs.makeTempDir("lite-pure-list-");
-test.check("pure-list-slice tmpDir ok", tmpRes.ok);
-cPath := path.join(tmpRes.path, "list.c");
-binPath := path.join(tmpRes.path, "list");
-test.check("pure-list-slice write C", fs.writeText(cPath, cRes.code).ok);
-ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+test.check("pure-list-slice tmpDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+cPath := path.join((tmpRes else { "" }), "list.c");
+binPath := path.join((tmpRes else { "" }), "list");
+test.check("pure-list-slice write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], (tmpRes else { "" }), emptyEnv, true, "");
 test.checkInt("pure-list-slice C11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
-cRun := proc.run(binPath, [], tmpRes.path, emptyEnv, true, "");
+cRun := proc.run(binPath, [], (tmpRes else { "" }), emptyEnv, true, "");
 test.checkInt("pure-list-slice C11 exit 0", 0, cRun.status);
 test.checkText("pure-list-slice C11 output", expected, cRun.stdout);
 
@@ -124,8 +124,8 @@ lmW := lower.lowerProject(mut sessW, virt, lower.wasm32Profile(), true);
 test.check("pure-list-slice wasm lower ok: " + lmW.error, lmW.ok);
 wRes := emitWasm.emitWasm(lmW);
 test.check("pure-list-slice wasm emit ok: " + wRes.error, wRes.ok);
-wPath := path.join(tmpRes.path, "list.wasm");
-test.check("pure-list-slice write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+wPath := path.join((tmpRes else { "" }), "list.wasm");
+test.check("pure-list-slice write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("pure-list-slice wasm run ok: " + wRun.stderr, 0, wRun.status);
@@ -153,12 +153,12 @@ loop pi < panicCases.length {
     test.check("pure-list-slice panic lower " + pc.label + ": " + lmP.error, lmP.ok);
     cResP := emitC.emitC(lmP, false);
     test.check("pure-list-slice panic emitC " + pc.label + ": " + cResP.error, cResP.ok);
-    cPathP := path.join(tmpRes.path, "panic_" + pc.label + ".c");
-    binPathP := path.join(tmpRes.path, "panic_" + pc.label);
-    test.check("pure-list-slice panic write C " + pc.label, fs.writeText(cPathP, cResP.code).ok);
-    ccResP := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPathP, "-o", binPathP], tmpRes.path, emptyEnv, true, "");
+    cPathP := path.join((tmpRes else { "" }), "panic_" + pc.label + ".c");
+    binPathP := path.join((tmpRes else { "" }), "panic_" + pc.label);
+    test.check("pure-list-slice panic write C " + pc.label, (match fs.writeText(cPathP, cResP.code) { .ok(_) { true } .err(_) { false } }));
+    ccResP := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPathP, "-o", binPathP], (tmpRes else { "" }), emptyEnv, true, "");
     test.checkInt("pure-list-slice panic C11 build " + pc.label + ": " + ccResP.stderr, 0, ccResP.status);
-    cRunP := proc.run(binPathP, [], tmpRes.path, emptyEnv, true, "");
+    cRunP := proc.run(binPathP, [], (tmpRes else { "" }), emptyEnv, true, "");
     test.checkInt("pure-list-slice panic C11 exit 1 " + pc.label, 1, cRunP.status);
     test.check("pure-list-slice panic C11 stderr " + pc.label + ": " + cRunP.stderr, cRunP.stderr.contains(pc.needle));
     progVP := litevm.compileLmirToLvm(lmP);
@@ -169,7 +169,7 @@ loop pi < panicCases.length {
     pi += 1;
 }
 
-_rm := fs.remove(tmpRes.path);
+_rm := fs.remove((tmpRes else { "" }));
 test.done("pure-list-slice");
 
 fs := import "core/file";
@@ -184,6 +184,7 @@ lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 validate := import "lite/compiler/validate";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";

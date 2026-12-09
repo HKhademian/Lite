@@ -58,15 +58,15 @@ parseTopOrMethodFnName := fn(line: String): (ok: Bool, indent: String, name: Str
 
 /* 1. Max function length <= 250 lines across compiler `.lt` modules */
 compDir := path.join(libRoot, "lite/compiler");
-compList := fs.listDir(compDir);
+compList := fs.listDir(compDir) else { [] };
 test.check("listDir lib/lite/compiler", compList.length > 0);
 var totalFns := 0;
 var maxSeenLines := 0;
 loop compList as ent {
     if not ent.endsWith(".lt") { continue; }
     rd := fs.readText(path.join(compDir, ent));
-    test.check("read compiler/" + ent, rd.ok);
-    lines := rd.text.split("\n");
+    test.check("read compiler/" + ent, (match rd { .ok(_) { true } .err(_) { false } }));
+    lines := (rd else { "" }).split("\n");
     var i := 0;
     loop i < lines.length {
         hdr := parseTopOrMethodFnName(lines[i]);
@@ -97,7 +97,7 @@ test.check("max compiler function length <= 250", maxSeenLines <= MAX_FN_LINES);
 
 /* 2. Zero unannotated bare `#extern;` declarations across all non-test `lib/` files */
 checkNoBareExternDir := fn(dirPath: String, relPrefix: String): Unit {
-    entries := fs.listDir(dirPath);
+    entries := fs.listDir(dirPath) else { [] };
     loop entries as ent {
         if ent == "tests" and relPrefix == "" { continue; }
         full := path.join(dirPath, ent);
@@ -106,8 +106,8 @@ checkNoBareExternDir := fn(dirPath: String, relPrefix: String): Unit {
             checkNoBareExternDir(full, rel);
         } else if ent.endsWith(".lt") or ent.endsWith(".lts") {
             rd := fs.readText(full);
-            test.check("read lib/" + rel, rd.ok);
-            test.check("lib/" + rel + " has no bare #extern;", not rd.text.contains("#extern;"));
+            test.check("read lib/" + rel, (match rd { .ok(_) { true } .err(_) { false } }));
+            test.check("lib/" + rel + " has no bare #extern;", not (rd else { "" }).contains("#extern;"));
         }
     }
 };

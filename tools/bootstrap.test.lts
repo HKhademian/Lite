@@ -2,22 +2,22 @@
 
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
-root := fs.realPath(rawRoot).path;
+root := (fs.realPath(rawRoot) else { "" });
 
 CmdResult := alias (status: Int, stdout: String, stderr: String);
 
 runCmd := fn(args: List<String>): CmdResult {
     tmpRes := fs.makeTempDir("lite-boot-test-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
     emptyEnv: List<String> = [];
     emptyBytes: List<Int> = [];
-    res := proc.runBytes(project.nodeExecPath(), args, root, emptyEnv, 60000, emptyBytes, outPath, errPath);
+    res := proc.runBytes(project.nodeExecPath(), args, root, emptyEnv, 60000, "".bytes(), outPath, errPath);
     test.check("process error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 

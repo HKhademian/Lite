@@ -177,8 +177,8 @@ run := fn(rawArgs: List<String>): Unit {
     textOut := if dumpMode { lvm.dumpLvm(prog) } else { lvm.serializeLvm(prog) };
     if outPath =!= "" {
         wr := fs.writeText(outPath, textOut);
-        if not wr.ok {
-            io.errorLine("lite-compile-lvm: " + wr.error);
+        if not (match wr { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite-compile-lvm: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
     } else {

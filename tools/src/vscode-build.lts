@@ -3,8 +3,8 @@
 buildExtensionFile := fn(extRoot: String, distDir: String, name: String): (ok: Bool, error: String) {
     srcPath := path.join(extRoot, "src/" + name + ".ts");
     srcRead := fs.readText(srcPath);
-    if not srcRead.ok { return (ok = false, error = srcRead.error); }
-    stripped := extTs.stripTypes(srcRead.text);
+    if not (match srcRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, error = (match srcRead { .ok(_) { "" } .err(e) { e.format() } })); }
+    stripped := extTs.stripTypes((srcRead else { "" }));
     if not stripped.ok { return (ok = false, error = stripped.error); }
     jsText := if name == "extension" {
         stripped.code
@@ -14,7 +14,7 @@ buildExtensionFile := fn(extRoot: String, distDir: String, name: String): (ok: B
         stripped.code
     };
     wRes := fs.writeText(path.join(distDir, name + ".js"), jsText);
-    if not wRes.ok { return (ok = false, error = wRes.error); }
+    if not (match wRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, error = (match wRes { .ok(_) { "" } .err(e) { e.format() } })); }
     (ok = true, error = "")
 };
 
@@ -27,8 +27,8 @@ run := fn(): Int {
     extRoot := path.join(root, "editors/vscode");
     distDir := path.join(root, "dist/vscode");
     mkRes := fs.makeDir(distDir);
-    if not mkRes.ok {
-        io.errorLine(mkRes.error);
+    if not (match mkRes { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match mkRes { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
     names: List<String> = ["helpers", "lsp-client", "extension"];

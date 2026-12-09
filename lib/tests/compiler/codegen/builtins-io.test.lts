@@ -229,10 +229,10 @@ loop diagExitCases as dc {
 
 /* C compiler preserves report-42 baseline output and executes scalar functions */
 ref42C := fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c"));
-test.check("read report-42.c", ref42C.ok);
+test.check("read report-42.c", (match ref42C { .ok(_) { true } .err(_) { false } }));
 c42 := host.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(42);", "");
 test.checkInt("c 42 status", 0, c42.status);
-test.checkText("c 42 output", ref42C.text, c42.stdout);
+test.checkText("c 42 output", (ref42C else { "" }), c42.stdout);
 test.checkText("c 42 stderr", "", c42.stderr);
 cIdSrc := "io := import \"core/io\"; f := fn (x: Int): Int { return x; }\nio.outputLine(f(42));\n";
 if ccInfo.available {

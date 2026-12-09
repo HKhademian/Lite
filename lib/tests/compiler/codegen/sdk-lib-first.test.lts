@@ -8,10 +8,10 @@ activeTc := tc.discoverToolchain(proc.cwd(), "");
 test.check("discover active toolchain: " + activeTc.error, activeTc.ok);
 
 tmpRes := fs.makeTempDir("lite-w2-sdk-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-appDir := path.join(tmpRes.path, "demo-sdk-app");
-test.check("mkdir src", fs.makeDir(path.join(appDir, "src")).ok);
-test.check("mkdir tests", fs.makeDir(path.join(appDir, "tests")).ok);
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+appDir := path.join((tmpRes else { "" }), "demo-sdk-app");
+test.check("mkdir src", (match fs.makeDir(path.join(appDir, "src")) { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir tests", (match fs.makeDir(path.join(appDir, "tests")) { .ok(_) { true } .err(_) { false } }));
 
 manifest :=
 "{\n" +
@@ -23,7 +23,7 @@ manifest :=
     "  \"target\": { \"platform\": \"native\", \"optLevel\": \"O1\", \"outDir\": \"dist\" },\n" +
     "  \"test\": { \"dir\": \"tests\", \"pattern\": \"*.test.lts\", \"timeoutMs\": 30000 }\n" +
     "}\n";
-test.check("write lite.json", fs.writeText(path.join(appDir, "lite.json"), manifest).ok);
+test.check("write lite.json", (match fs.writeText(path.join(appDir, "lite.json"), manifest) { .ok(_) { true } .err(_) { false } }));
 
 mathSrc :=
 "/** Adds two numbers cleanly. */\n" +
@@ -32,20 +32,20 @@ mathSrc :=
     "n + 1\n" +
     "};\n";
 mathPath := path.join(appDir, "src/math.lt");
-test.check("write src/math.lt", fs.writeText(mathPath, mathSrc).ok);
+test.check("write src/math.lt", (match fs.writeText(mathPath, mathSrc) { .ok(_) { true } .err(_) { false } }));
 
 mainSrc :=
 "io := import \"core/io\";\n" +
     "m := import \"./math\";\n" +
     "io.outputLine(\"sdk=\" + m.addOne(41).toText());\n";
 mainPath := path.join(appDir, "src/main.lts");
-test.check("write src/main.lts", fs.writeText(mainPath, mainSrc).ok);
+test.check("write src/main.lts", (match fs.writeText(mainPath, mainSrc) { .ok(_) { true } .err(_) { false } }));
 
 testSrc :=
 "test := import \"core/test\";\n" +
     "m := import \"../src/math\";\n" +
     "test.checkInt(\"addOne(41)\", 42, m.addOne(41));\n";
-test.check("write tests/math.test.lts", fs.writeText(path.join(appDir, "tests/math.test.lts"), testSrc).ok);
+test.check("write tests/math.test.lts", (match fs.writeText(path.join(appDir, "tests/math.test.lts"), testSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* 1. Discover project context */
 ctx := proj.discoverContext(appDir, activeTc);
@@ -106,7 +106,7 @@ test.check("compileInContext Wasm ok: " + wRes.error, wRes.ok and wRes.bytes.len
 watRes := comp.compileInContext(ctx, "", .Wat);
 test.check("compileInContext Wat ok: " + watRes.error, watRes.ok and watRes.output.contains("(module"));
 
-_rm := fs.remove(tmpRes.path);
+_rm := fs.remove((tmpRes else { "" }));
 
 fs := import "core/file";
 path := import "core/path";

@@ -20,7 +20,7 @@ typeFiles := path.collectFiles(root, [typeDir], ".lt", [], false);
 test.check("collected lib/type modules", typeFiles.length >= 25);
 
 extractTypeDeps := fn(filePath: String): List<String> {
-    src := fs.readText(filePath).text;
+    src := (fs.readText(filePath) else { "" });
     dir := path.parentDir(filePath);
     mut deps: List<String> = [];
     loop src.split("\n") as rawLine {
@@ -91,8 +91,8 @@ test.checkText("lib/type has zero import cycles", "", cycleDesc);
 
 /* Compile a unified entrypoint importing every lib/type module on both TS and C11. */
 tmpRes := fs.makeTempDir("lite-host-reloc-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpRoot := fs.realPath(tmpRes.path).path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpRoot := (fs.realPath((tmpRes else { "" })) else { "" });
 
 allApp := path.join(tmpRoot, "all_types.lts");
 mut allLines: List<String> = ["io := import \"core/io\";"];
@@ -105,7 +105,7 @@ loop typeFiles as tf {
 }
 mut allLines.pushBack("xs: List<Int> = [1, 1, 2];");
 mut allLines.pushBack("io.outputLine(true.toText(), (42).toText(), [\"a\", \"b\"].join(\",\"), xs.counts().size);");
-test.check("write all_types.lts", fs.writeText(allApp, allLines.join("\n")).ok);
+test.check("write all_types.lts", (match fs.writeText(allApp, allLines.join("\n")) { .ok(_) { true } .err(_) { false } }));
 
 allTraceTs := path.join(tmpRoot, "all_ts.trace.json");
 allTraceC := path.join(tmpRoot, "all_c.trace.json");
@@ -120,17 +120,17 @@ test.checkInt("all_types C compile: " + allCompC.stderr, 0, allCompC.status);
 allRunC := host.compileAndRunC(allCompC.stdout, cc, "");
 test.checkInt("all_types C run: " + allRunC.stderr, 0, allRunC.status);
 test.checkText("all_types C stdout", "true 42 a,b 2\n", allRunC.stdout);
-test.check("all_types TS trace includes formattable", fs.readText(allTraceTs).text.contains("lib/type/formattable.lt"));
-test.check("all_types C trace includes formattable", fs.readText(allTraceC).text.contains("lib/type/formattable.lt"));
+test.check("all_types TS trace includes formattable", (fs.readText(allTraceTs) else { "" }).contains("lib/type/formattable.lt"));
+test.check("all_types C trace includes formattable", (fs.readText(allTraceC) else { "" }).contains("lib/type/formattable.lt"));
 
 /* 2. Relocate a #host type + mirrored builtin provider into a nested module behind a public facade on TS and C11. */
 pkgDir := path.join(tmpRoot, "reloc_pkg");
-test.check("mkdir reloc_pkg", fs.makeDir(pkgDir).ok);
-test.check("mkdir reloc_pkg/detail", fs.makeDir(path.join(pkgDir, "detail")).ok);
-test.check("mkdir reloc_pkg/builtin/detail", fs.makeDir(path.join(pkgDir, "builtin/detail")).ok);
-test.check("mkdir reloc_pkg/pub", fs.makeDir(path.join(pkgDir, "pub")).ok);
+test.check("mkdir reloc_pkg", (match fs.makeDir(pkgDir) { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir reloc_pkg/detail", (match fs.makeDir(path.join(pkgDir, "detail")) { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir reloc_pkg/builtin/detail", (match fs.makeDir(path.join(pkgDir, "builtin/detail")) { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir reloc_pkg/pub", (match fs.makeDir(path.join(pkgDir, "pub")) { .ok(_) { true } .err(_) { false } }));
 
-test.check("write nested host module", fs.writeText(path.join(pkgDir, "detail/flag.lt"), [
+test.check("write nested host module", (match fs.writeText(path.join(pkgDir, "detail/flag.lt"), [
     "{ Bool } := import \"type/bool\";",
     "{ String } := import \"type/string\";",
     "_fmt := import \"type/formattable\";",
@@ -145,9 +145,9 @@ test.check("write nested host module", fs.writeText(path.join(pkgDir, "detail/fl
     "        if self { \"FLAG:on\" } else { \"FLAG:off\" }",
     "    };",
     "};",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
-test.check("write mirrored nested provider", fs.writeText(path.join(pkgDir, "builtin/detail/flag.lt"), [
+test.check("write mirrored nested provider", (match fs.writeText(path.join(pkgDir, "builtin/detail/flag.lt"), [
     "host := import \"lite/host\";",
     "invertFast := fn(me: Flag): Flag {",
     "    if me == Flag.fromBool(true) { Flag.fromBool(false) } else { Flag.fromBool(true) }",
@@ -164,15 +164,15 @@ test.check("write mirrored nested provider", fs.writeText(path.join(pkgDir, "bui
     "        impls = [],",
     "    }",
     "};",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
-test.check("write public facade", fs.writeText(path.join(pkgDir, "pub/flag.lt"), [
+test.check("write public facade", (match fs.writeText(path.join(pkgDir, "pub/flag.lt"), [
     "pub { Flag, Toggleable } := import \"../detail/flag\";",
     "pub import \"../detail/flag\";",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
 relocApp := path.join(pkgDir, "main.lts");
-test.check("write reloc main.lts", fs.writeText(relocApp, [
+test.check("write reloc main.lts", (match fs.writeText(relocApp, [
     "io := import \"core/io\";",
     "ns := import \"./pub/flag\";",
     "{ Flag, Toggleable } := import \"./pub/flag\";",
@@ -182,7 +182,7 @@ test.check("write reloc main.lts", fs.writeText(relocApp, [
     "c := a.invert();",
     "showTog := fn(v: Toggleable): String { v.label() };",
     "io.outputLine(a.label(), b.label(), a == b, c == b, showTog(a), showTog(c));",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
 relocCompTs := host.compileFile(tsComp, root, [relocApp]);
 test.checkInt("reloc TS compile: " + relocCompTs.stderr, 0, relocCompTs.status);

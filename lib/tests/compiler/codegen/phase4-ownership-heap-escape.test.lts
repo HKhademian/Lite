@@ -215,8 +215,8 @@ test.check("c emits Scope Data Stack rewind", cOut.contains("lt_vm_arena_rewind(
 
 if ccInfo.available {
     tmpRes := fs.makeTempDir("lite-phase4-");
-    test.check("tmpDir: " + tmpRes.error, tmpRes.ok);
-    tmpDir := tmpRes.path;
+    test.check("tmpDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    tmpDir := (tmpRes else { "" });
 
     featCFile := path.join(tmpDir, "feat.c");
     featBinVm := path.join(tmpDir, "feat_vm");

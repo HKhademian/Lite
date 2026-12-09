@@ -222,9 +222,9 @@ runBoth("generic-distinct-record-cow", mutDistRecSrc, "5 6\n");
 
 /* 3. Cross-module pub generic record/distinct/enum/alias referencing private module types and transitive pub type-ops. */
 tmpDir := file.makeTempDir("lite-gen-types-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
-libPath := tmpDir.path + "/libmod.lts";
-appPath := tmpDir.path + "/app.lts";
+test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
+libPath := (tmpDir else { "" }) + "/libmod.lts";
+appPath := (tmpDir else { "" }) + "/app.lts";
 
 libSrc :=
 "Secret := record { code: Int; }\n" +
@@ -255,19 +255,19 @@ appSrc :=
 _w1 := file.writeText(libPath, libSrc);
 _w2 := file.writeText(appPath, appSrc);
 
-tsModComp := host.compileFile(tsComp, tmpDir.path, [appPath]);
+tsModComp := host.compileFile(tsComp, (tmpDir else { "" }), [appPath]);
 test.checkInt("cross-mod generic types ts compile: " + tsModComp.stderr, 0, tsModComp.status);
 tsModRes := host.checkAndRunC(root, tsModComp.stdout);
 test.checkInt("cross-mod generic types ts status: " + tsModRes.stderr, 0, tsModRes.status);
 test.checkText("cross-mod generic types ts stdout", "data 0 3 17 Mode<String>.Safe 2\n", tsModRes.stdout);
 if ccInfo.available {
-    cModComp := host.compileFile(cComp, tmpDir.path, [appPath]);
+    cModComp := host.compileFile(cComp, (tmpDir else { "" }), [appPath]);
     test.checkInt("cross-mod generic types c compile: " + cModComp.stderr, 0, cModComp.status);
     cModRes := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
     test.checkInt("cross-mod generic types c status: " + cModRes.stderr, 0, cModRes.status);
     test.checkText("cross-mod generic types c stdout parity", tsModRes.stdout, cModRes.stdout);
 }
-_rm := file.remove(tmpDir.path);
+_rm := file.remove((tmpDir else { "" }));
 
 /* 4. Rejections across TS and C11. */
 expectRejectBoth("missing-type-args",

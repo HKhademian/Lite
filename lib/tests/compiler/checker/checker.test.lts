@@ -16,8 +16,8 @@ checkerDriver := host.prepareDriver(root, sel.path, checkerRel);
 /* Lite checker collects value bindings and rejects unsupported duplicate symbols */
 symSrc := fs.readText(path.join(root, "compiler/tests/checker/symbols.lts"));
 symExp := fs.readText(path.join(root, "compiler/tests/checker/symbols.symbols"));
-test.check("read symbols fixture", symSrc.ok and symExp.ok);
-host.assertDriver(checkerDriver, "symbols exact", symSrc.text, 0, symExp.text, "");
+test.check("read symbols fixture", (match symSrc { .ok(_) { true } .err(_) { false } }) and (match symExp { .ok(_) { true } .err(_) { false } }));
+host.assertDriver(checkerDriver, "symbols exact", (symSrc else { "" }), 0, (symExp else { "" }), "");
 
 badCheckCases: List<String> = [
     "f := fn(a: Int): Int { a }\nf := fn(): Int { 1 }\n",

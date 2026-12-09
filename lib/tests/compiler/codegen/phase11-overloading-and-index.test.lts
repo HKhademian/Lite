@@ -22,9 +22,9 @@ ccProbe := host.probeCc();
 
 /* 1. Multi-module + comprehensive Phase 11 feature matrix */
 p11Tmp := fs.makeTempDir("lite-p11-");
-test.check("makeTempDir p11", p11Tmp.ok);
+test.check("makeTempDir p11", (match p11Tmp { .ok(_) { true } .err(_) { false } }));
 
-modOvPath := path.join(p11Tmp.path, "mod_ov.lt");
+modOvPath := path.join((p11Tmp else { "" }), "mod_ov.lt");
 _wModOv := fs.writeText(modOvPath, [
     "pub extOver := fn(x: Int): String { \"pub-int:\" + x.toText() };",
     "extOver := fn(s: String): String { \"priv-str:\" + s };",
@@ -218,10 +218,10 @@ mainSrc := [
     "main();"
 ].join("\n");
 
-mainPath := path.join(p11Tmp.path, "main.lts");
+mainPath := path.join((p11Tmp else { "" }), "main.lts");
 _wMain := fs.writeText(mainPath, mainSrc);
 
-tsCompile := host.compileFile(tsComp, p11Tmp.path, [mainPath]);
+tsCompile := host.compileFile(tsComp, (p11Tmp else { "" }), [mainPath]);
 test.checkInt("phase11 full TS compile: " + tsCompile.stderr, 0, tsCompile.status);
 tsRun := host.checkAndRunC(root, tsCompile.stdout);
 test.checkInt("phase11 full TS check+run: " + tsRun.stderr, 0, tsRun.status);
@@ -247,39 +247,39 @@ expectedOut := [
 test.checkText("phase11 full TS stdout", expectedOut, tsRun.stdout);
 
 if ccProbe.available {
-    cCompile := host.compileFile(cComp, p11Tmp.path, [mainPath]);
+    cCompile := host.compileFile(cComp, (p11Tmp else { "" }), [mainPath]);
     test.checkInt("phase11 full C compile: " + cCompile.stderr, 0, cCompile.status);
     cRun := host.compileAndRunC(cCompile.stdout, ccProbe.cc, "");
     test.checkInt("phase11 full C11 -Werror exit 0: " + cRun.stderr, 0, cRun.status);
     test.checkText("phase11 full C11 stdout == TS stdout", tsRun.stdout, cRun.stdout);
 
     sanTmp := fs.makeTempDir("lite-p11-san-");
-    test.check("makeTempDir san", sanTmp.ok);
-    sanCPath := path.join(sanTmp.path, "p11.c");
-    sanExe := path.join(sanTmp.path, "p11");
+    test.check("makeTempDir san", (match sanTmp { .ok(_) { true } .err(_) { false } }));
+    sanCPath := path.join((sanTmp else { "" }), "p11.c");
+    sanExe := path.join((sanTmp else { "" }), "p11");
     _ws := fs.writeText(sanCPath, cCompile.stdout);
-    sanCcOut := path.join(sanTmp.path, "cc.out");
-    sanCcErr := path.join(sanTmp.path, "cc.err");
-    sanCc := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", sanCPath, "-o", sanExe, "-lm"], sanTmp.path, emptyEnv(), 30000, emptyBytes(), sanCcOut, sanCcErr);
-    test.check("phase11 san cc: " + fs.readText(sanCcErr).text, sanCc.status == 0);
-    sanOut := path.join(sanTmp.path, "run.out");
-    sanErr := path.join(sanTmp.path, "run.err");
-    sanRun := proc.runBytes(sanExe, emptyEnv(), sanTmp.path, emptyEnv(), 15000, emptyBytes(), sanOut, sanErr);
-    test.checkInt("phase11 ASan/UBSan exit 0: " + fs.readText(sanErr).text, 0, sanRun.status);
-    test.checkText("phase11 ASan/UBSan stdout == TS stdout", tsRun.stdout, fs.readText(sanOut).text);
-    _rmSan := fs.remove(sanTmp.path);
+    sanCcOut := path.join((sanTmp else { "" }), "cc.out");
+    sanCcErr := path.join((sanTmp else { "" }), "cc.err");
+    sanCc := proc.runBytes(ccProbe.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", sanCPath, "-o", sanExe, "-lm"], (sanTmp else { "" }), emptyEnv(), 30000, "".bytes(), sanCcOut, sanCcErr);
+    test.check("phase11 san cc: " + (fs.readText(sanCcErr) else { "" }), sanCc.status == 0);
+    sanOut := path.join((sanTmp else { "" }), "run.out");
+    sanErr := path.join((sanTmp else { "" }), "run.err");
+    sanRun := proc.runBytes(sanExe, emptyEnv(), (sanTmp else { "" }), emptyEnv(), 15000, "".bytes(), sanOut, sanErr);
+    test.checkInt("phase11 ASan/UBSan exit 0: " + (fs.readText(sanErr) else { "" }), 0, sanRun.status);
+    test.checkText("phase11 ASan/UBSan stdout == TS stdout", tsRun.stdout, (fs.readText(sanOut) else { "" }));
+    _rmSan := fs.remove((sanTmp else { "" }));
 }
 
 /* Selective pub visibility: non-pub extOver must remain invisible outside mod_ov */
-privOvPath := path.join(p11Tmp.path, "bad-priv-ov.lts");
+privOvPath := path.join((p11Tmp else { "" }), "bad-priv-ov.lts");
 _wPriv := fs.writeText(privOvPath, [
     "ov := import \"./mod_ov\";",
     "main := fn(): String { ov.extOver(\"nope\") };"
     ].join("\n"));
-privOvRes := host.compileFile(tsComp, p11Tmp.path, [privOvPath]);
+privOvRes := host.compileFile(tsComp, (p11Tmp else { "" }), [privOvPath]);
 test.check("reject calling non-pub module overload: " + privOvRes.stderr,
     privOvRes.status =!= 0);
-_rmP11 := fs.remove(p11Tmp.path);
+_rmP11 := fs.remove((p11Tmp else { "" }));
 
 /* 2. Compile-time rejection matrix */
 host.assertCompileErrorContains(root, tsComp, "reject duplicate identical function",

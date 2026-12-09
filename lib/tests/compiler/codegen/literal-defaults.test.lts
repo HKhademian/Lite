@@ -15,8 +15,8 @@ test.check("cc available", ccProbe.available);
 cc := ccProbe.cc;
 
 tmpRes := fs.makeTempDir("lite-literal-defaults-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpRoot := fs.realPath(tmpRes.path).path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpRoot := (fs.realPath((tmpRes else { "" })) else { "" });
 
 runDual := fn(label: String, opts: List<String>, entryPath: String, expectedOut: String): Unit {
     mut args: List<String> = [];
@@ -52,10 +52,10 @@ assertFailDual := fn(label: String, opts: List<String>, entryPath: String, sub: 
 
 /* 1. Local unrelated type named Int or Float does not control untyped numeric literals. */
 shadowDir := path.join(tmpRoot, "shadow_pkg");
-test.check("mkdir shadow", fs.makeDir(shadowDir).ok);
-test.check("write empty preload", fs.writeText(path.join(shadowDir, "$preload.lt"), "").ok);
+test.check("mkdir shadow", (match fs.makeDir(shadowDir) { .ok(_) { true } .err(_) { false } }));
+test.check("write empty preload", (match fs.writeText(path.join(shadowDir, "$preload.lt"), "") { .ok(_) { true } .err(_) { false } }));
 shadowApp := path.join(shadowDir, "app.lts");
-test.check("write shadow app", fs.writeText(shadowApp, [
+test.check("write shadow app", (match fs.writeText(shadowApp, [
     "io := import \"core/io\";",
     "{ String } := import \"type/string\";",
     "{ Int32, Int64 } := import \"type/int\";",
@@ -70,38 +70,38 @@ test.check("write shadow app", fs.writeText(shadowApp, [
     "f := 2.0;",
     "ct := comptime { 10 + 5 };",
     "io.outputLine(rec.label, frec.tag, takes64(n), takesF64(f), ct);",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 emptyOpts: List<String> = [];
 runDual("local Int record does not hijack default", emptyOpts, shadowApp, "shadow fshadow 42 2.5 15\n");
 
 /* Same source fails Int32 bounds when --default-int Int32 is explicitly configured (still ignores local Int record). */
 shadowOverApp := path.join(shadowDir, "over.lts");
-test.check("write shadow overflow", fs.writeText(shadowOverApp, [
+test.check("write shadow overflow", (match fs.writeText(shadowOverApp, [
     "{ String } := import \"type/string\";",
     "Int := record { label: String; };",
     "_r := Int { label = \"shadow\" };",
     "x := 5000000000;",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 assertFailDual("explicit --default-int Int32 overrides unrelated Int record", ["--default-int", "Int32"], shadowOverApp, "outside Int32 range");
 
 /* 2. Absent configured defaults (--default-int none, --default-float none): contextual literals succeed; untyped fail. */
 noneCtxApp := path.join(shadowDir, "none_ctx.lts");
-test.check("write none_ctx.lts", fs.writeText(noneCtxApp, [
+test.check("write none_ctx.lts", (match fs.writeText(noneCtxApp, [
     "io := import \"core/io\";",
     "{ Int32 } := import \"type/int\";",
     "{ Float32 } := import \"type/float\";",
     "x: Int32 = 1 + 2;",
     "y: Float32 = 1.5 + 2.5;",
     "io.outputLine(cast<Int32>(x), y);",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 runDual("absent default allows contextual numeric literals", ["--default-int", "none", "--default-float", "none"], noneCtxApp, "3 4\n");
 
 noneUntypedInt := path.join(shadowDir, "none_int.lts");
-test.check("write none_int.lts", fs.writeText(noneUntypedInt, "x := 42;\n").ok);
+test.check("write none_int.lts", (match fs.writeText(noneUntypedInt, "x := 42;\n") { .ok(_) { true } .err(_) { false } }));
 assertFailDual("absent int default rejects untyped int", ["--default-int=none"], noneUntypedInt, "untyped integer literal requires a configured default");
 
 noneUntypedFloat := path.join(shadowDir, "none_float.lts");
-test.check("write none_float.lts", fs.writeText(noneUntypedFloat, "y := 1.5;\n").ok);
+test.check("write none_float.lts", (match fs.writeText(noneUntypedFloat, "y := 1.5;\n") { .ok(_) { true } .err(_) { false } }));
 assertFailDual("absent float default rejects untyped float", ["--default-float=none"], noneUntypedFloat, "untyped float literal requires a configured default");
 
 /* Invalid --default-int / --default-float flags fail cleanly. */
@@ -110,7 +110,7 @@ assertFailDual("invalid --default-float rejected", ["--default-float", "BogusFlo
 
 /* 3. Numeric identity across Int, Int64, and renamed SignedInt64 imports in overload & provider dispatch. */
 idApp := path.join(tmpRoot, "num_id.lts");
-test.check("write num_id.lts", fs.writeText(idApp, [
+test.check("write num_id.lts", (match fs.writeText(idApp, [
     "io := import \"core/io\";",
     "{ Int, Int64, S64 = SignedInt64 } := import \"type/int\";",
     "{ String } := import \"type/string\";",
@@ -120,20 +120,20 @@ test.check("write num_id.lts", fs.writeText(idApp, [
     "b: Int64 = 8;",
     "c: S64 = 9;",
     "io.outputLine(pick(a), pick(b), pick(c), Int.toText(7), Int64.toText(8), S64.toText(9));",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 runDual("numeric identity across aliases and overloads", emptyOpts, idApp, "i64:7 i64:8 i64:9 7 8 9\n");
 
 /* 4. Custom package with empty $preload.lt and custom numeric provider compiles numeric code without loading lib/type/int.lt. */
 custDir := path.join(tmpRoot, "cust_num_pkg");
-test.check("mkdir custDir", fs.makeDir(custDir).ok);
-test.check("mkdir cust/builtin/custom", fs.makeDir(path.join(custDir, "builtin/custom")).ok);
-test.check("mkdir cust/custom", fs.makeDir(path.join(custDir, "custom")).ok);
-test.check("write cust preload", fs.writeText(path.join(custDir, "$preload.lt"), "").ok);
-test.check("write custom/ops.lt", fs.writeText(path.join(custDir, "custom/ops.lt"), [
+test.check("mkdir custDir", (match fs.makeDir(custDir) { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir cust/builtin/custom", (match fs.makeDir(path.join(custDir, "builtin/custom")) { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir cust/custom", (match fs.makeDir(path.join(custDir, "custom")) { .ok(_) { true } .err(_) { false } }));
+test.check("write cust preload", (match fs.writeText(path.join(custDir, "$preload.lt"), "") { .ok(_) { true } .err(_) { false } }));
+test.check("write custom/ops.lt", (match fs.writeText(path.join(custDir, "custom/ops.lt"), [
     "pub Num := distinct #host;",
     "pub inc := fn(x: Num): Num #host;",
-    ].join("\n")).ok);
-test.check("write builtin/custom/ops.lt", fs.writeText(path.join(custDir, "builtin/custom/ops.lt"), [
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
+test.check("write builtin/custom/ops.lt", (match fs.writeText(path.join(custDir, "builtin/custom/ops.lt"), [
     "host := import \"lite/host\";",
     "incFast := fn(x: Num): Num { cast<Num>(42) };",
     "pub provider := fn(): host.ModuleProvider {",
@@ -144,21 +144,21 @@ test.check("write builtin/custom/ops.lt", fs.writeText(path.join(custDir, "built
     "        impls = [],",
     "    }",
     "};",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 custNumApp := path.join(custDir, "app.lts");
-test.check("write cust num app", fs.writeText(custNumApp, [
+test.check("write cust num app", (match fs.writeText(custNumApp, [
     "ops := import \"./custom/ops\";",
     "sum := 1 + 2;",
     "_ := ops.inc(cast<ops.Num>(sum));",
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 custTsTrace := path.join(tmpRoot, "cust_num_ts.trace.json");
 custCTrace := path.join(tmpRoot, "cust_num_c.trace.json");
 runDual("custom numeric provider without lib/type/int", ["--default-int", "Int32", "--trace-json", custTsTrace], custNumApp, "");
 /* Check trace JSON directly via separate C compile for C trace too */
 rCustC := host.compileFile(cComp, root, ["--default-int", "Int32", "--trace-json", custCTrace, custNumApp]);
 test.checkInt("cust num C compile", 0, rCustC.status);
-test.check("cust TS trace does not load lib/type/int.lt", not fs.readText(custTsTrace).text.contains("lib/type/int.lt"));
-test.check("cust C trace does not load lib/type/int.lt", not fs.readText(custCTrace).text.contains("lib/type/int.lt"));
+test.check("cust TS trace does not load lib/type/int.lt", not (fs.readText(custTsTrace) else { "" }).contains("lib/type/int.lt"));
+test.check("cust C trace does not load lib/type/int.lt", not (fs.readText(custCTrace) else { "" }).contains("lib/type/int.lt"));
 
 _rmTmp := fs.remove(tmpRoot);
 test.done("literal-defaults");

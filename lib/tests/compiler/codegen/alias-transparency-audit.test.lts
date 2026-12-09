@@ -7,15 +7,15 @@ emptyEnv: List<String> = [];
 stdPreload := path.join(root, "lib/$preload.lt");
 
 tmpRes := fs.makeTempDir("lite-u1-alias-audit-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 runC11Backend := fn(name: String, mC: lmir.LmirModule, wantOut: String): Unit {
     cRes := emitC.emitC(mC, false);
     test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
     cPath := path.join(wsDir, name + ".c");
     binPath := path.join(wsDir, name + ".bin");
-    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    test.check("write " + name + ".c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     flags := ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath];
     cc := proc.run(ccBin, flags, wsDir, emptyEnv, true, "");
     test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
@@ -35,7 +35,7 @@ runWasmBackend := fn(name: String, projDir: String, entryPath: String, wantOut: 
     wRes := emitWasm.emitWasm(mW);
     test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
     wasmPath := path.join(wsDir, name + ".wasm");
-    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    test.check("write " + name + ".wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
     runJs := "import { readFileSync } from 'node:fs';"
     + " import { runLiteWasm } from './site/compile.ts';"
     + " const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\")));"
@@ -65,7 +65,7 @@ runAll3 := fn(name: String, projDir: String, entryPath: String, wantOut: String)
 
 expectCheckFail := fn(name: String, projDir: String, src: String, wantSub: String): Unit {
     srcPath := path.join(projDir, name + ".lts");
-    test.check("write " + name, fs.writeText(srcPath, src).ok);
+    test.check("write " + name, (match fs.writeText(srcPath, src) { .ok(_) { true } .err(_) { false } }));
     emptyPkgs: Map<String, String> = [];
     libDir := path.join(root, "lib");
     var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
@@ -89,7 +89,7 @@ canonSrc := [
     ""
 ].join("\n");
 canonPath := path.join(wsDir, "canon_ident.lts");
-test.check("write canon_ident.lts", fs.writeText(canonPath, canonSrc).ok);
+test.check("write canon_ident.lts", (match fs.writeText(canonPath, canonSrc) { .ok(_) { true } .err(_) { false } }));
 emptyPkgsC: Map<String, String> = [];
 var mut sessC := check.newMultiRootCheckSession(wsDir, path.join(root, "lib"), emptyPkgsC, stdPreload);
 resC := check.checkProject(mut sessC, canonPath, .ActiveAll);
@@ -129,13 +129,13 @@ valAliasSrc := [
     ""
 ].join("\n");
 valAliasPath := path.join(wsDir, "val_alias.lts");
-test.check("write val_alias.lts", fs.writeText(valAliasPath, valAliasSrc).ok);
+test.check("write val_alias.lts", (match fs.writeText(valAliasPath, valAliasSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("value-alias-transparency", wsDir, valAliasPath, "9 9 9 2 20 14\n");
 
 /* 3. Multi-module inherent ops vs scoped extensions + private-target re-export (3 backends). */
 extTmp := fs.makeTempDir("lite-u1-ext-");
-test.check("makeTempDir ext: " + extTmp.error, extTmp.ok);
-extDir := extTmp.path;
+test.check("makeTempDir ext: " + (match extTmp { .ok(_) { "" } .err(e) { e.format() } }), (match extTmp { .ok(_) { true } .err(_) { false } }));
+extDir := (extTmp else { "" });
 
 vecBaseSrc := [
     "pub Vec := record<T: Type, N: Int> { pub data: [T; N]; };",
@@ -144,7 +144,7 @@ vecBaseSrc := [
     "pub IVec2.baseTag := fn(v: Self): Int { v.data[0] * 10 + v.data[1] };",
     ""
 ].join("\n");
-test.check("write vec_base.lt", fs.writeText(path.join(extDir, "vec_base.lt"), vecBaseSrc).ok);
+test.check("write vec_base.lt", (match fs.writeText(path.join(extDir, "vec_base.lt"), vecBaseSrc) { .ok(_) { true } .err(_) { false } }));
 
 vecExtSrc := [
     "pub { Vec, IVec2 } := import \"./vec_base\";",
@@ -158,7 +158,7 @@ vecExtSrc := [
     "MyVec.secret := fn(v: Self): Int { _u := v; 999 };",
     ""
 ].join("\n");
-test.check("write vec_ext.lt", fs.writeText(path.join(extDir, "vec_ext.lt"), vecExtSrc).ok);
+test.check("write vec_ext.lt", (match fs.writeText(path.join(extDir, "vec_ext.lt"), vecExtSrc) { .ok(_) { true } .err(_) { false } }));
 
 privReexpSrc := [
     "PrivRec := record { pub pubVal: Int; hiddenVal: Int; };",
@@ -168,7 +168,7 @@ privReexpSrc := [
     "pub makeRec := fn(a: Int, b: Int): PubRec { PrivRec { pubVal = a, hiddenVal = b } };",
     ""
 ].join("\n");
-test.check("write priv_reexp.lt", fs.writeText(path.join(extDir, "priv_reexp.lt"), privReexpSrc).ok);
+test.check("write priv_reexp.lt", (match fs.writeText(path.join(extDir, "priv_reexp.lt"), privReexpSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* 3a. Selective import `{ MyVec } := import "./vec_ext"` activates all matching `Vec<Int, 2>` pub extensions on `MyVec`, `IVec2`, and `Vec<Int, 2>`! */
 selOkSrc := [
@@ -184,7 +184,7 @@ selOkSrc := [
     ""
 ].join("\n");
 selOkPath := path.join(extDir, "sel_ok.lts");
-test.check("write sel_ok.lts", fs.writeText(selOkPath, selOkSrc).ok);
+test.check("write sel_ok.lts", (match fs.writeText(selOkPath, selOkSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("selective-ext-and-reexport", extDir, selOkPath, "2 62 8 4 12 77 77 5 107\n");
 
 /* 3b. Namespace import `ext := import "./vec_ext"` activates all pub extensions. */
@@ -196,7 +196,7 @@ nsOkSrc := [
     ""
 ].join("\n");
 nsOkPath := path.join(extDir, "ns_ok.lts");
-test.check("write ns_ok.lts", fs.writeText(nsOkPath, nsOkSrc).ok);
+test.check("write ns_ok.lts", (match fs.writeText(nsOkPath, nsOkSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("namespace-ext-activation", extDir, nsOkPath, "12 6 27 77\n");
 
 /* 4. Negative audits: isolation, private fields/ops, collisions with file:line, permission non-upgrade, cycles, boundaries. */
@@ -291,6 +291,7 @@ lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 lsp := import "lite/compiler/lsp";
 lvm := import "lite/compiler/lvm";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";

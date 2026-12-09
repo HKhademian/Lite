@@ -116,11 +116,11 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
     var resolvedSrc := "";
     if fromUrl =!= "" {
         tmpR := fs.makeTempDir("lite-tc-fetch-");
-        if not tmpR.ok {
-            io.errorLine("lite toolchain install: " + tmpR.error);
+        if not (match tmpR { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite toolchain install: " + (match tmpR { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
-        fetchedTmp = tmpR.path;
+        fetchedTmp = (tmpR else { "" });
         arcPath := path.join(fetchedTmp, "release.tar.gz");
         emptyEnvF: List<String> = [];
         dl := proc.run("curl", ["-fsSL", fromUrl, "-o", arcPath], fetchedTmp, emptyEnvF, true, "");
@@ -157,8 +157,8 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
 
     tDir := toolchain.toolchainsDir();
     mk := fs.makeDir(tDir);
-    if not mk.ok {
-        io.errorLine("lite toolchain install: " + mk.error);
+    if not (match mk { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite toolchain install: " + (match mk { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
     dest := path.join(tDir, name);
@@ -166,13 +166,13 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
 
     if copyMode {
         mkDest := fs.makeDir(dest);
-        if not mkDest.ok {
-            io.errorLine("lite toolchain install: " + mkDest.error);
+        if not (match mkDest { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite toolchain install: " + (match mkDest { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
         cpLib := fs.copy(path.join(resolvedSrc, "lib"), path.join(dest, "lib"));
-        if not cpLib.ok {
-            io.errorLine("lite toolchain install: failed copying lib: " + cpLib.error);
+        if not (match cpLib { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite toolchain install: failed copying lib: " + (match cpLib { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
         if fs.kind(path.join(resolvedSrc, "bin")) == fs.FILE_KIND_DIR {
@@ -185,8 +185,8 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
         _wrV := fs.writeText(path.join(dest, "VERSION"), srcTc.version + "\n");
     } else {
         lnRes := fs.symlink(resolvedSrc, dest);
-        if not lnRes.ok {
-            io.errorLine("lite toolchain install: failed linking " + resolvedSrc + " -> " + dest + ": " + lnRes.error);
+        if not (match lnRes { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite toolchain install: failed linking " + resolvedSrc + " -> " + dest + ": " + (match lnRes { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
     }
@@ -334,14 +334,14 @@ cmdWrapper := fn(rawArgs: List<String>): Unit {
     + "exec lite \"$@\"\n";
 
     mk := fs.makeDir(targetDir);
-    if not mk.ok {
-        io.errorLine("lite toolchain wrapper: " + mk.error);
+    if not (match mk { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite toolchain wrapper: " + (match mk { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
     outPath := path.join(targetDir, "litew");
     wr := fs.writeText(outPath, script);
-    if not wr.ok {
-        io.errorLine("lite toolchain wrapper: " + wr.error);
+    if not (match wr { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite toolchain wrapper: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
     emptyEnv: List<String> = [];

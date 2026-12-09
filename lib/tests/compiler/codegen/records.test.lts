@@ -138,8 +138,8 @@ host.assertCompileRun(root, tsComp, "empty fn body still Unit", unitBodySrc, "ok
 
 /* Cross-module pub record and field defaults */
 tmpRes := fs.makeTempDir("lite-rec-mod-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-modDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+modDir := (tmpRes else { "" });
 modA := "pub Address := record {\n" +
     "    city: String = \"Tehran\";\n" +
     "    code: Int = 99;\n" +

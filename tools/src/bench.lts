@@ -22,7 +22,7 @@ computeToolingHash := fn(rootDir: String): String {
         dirPath := path.join(rootDir, prefix);
         ext := if prefix == "tools/src/" { ".lts" } else if prefix == "tools/src/internal/" { ".lt" } else { ".ts" };
         if fs.kind(dirPath) == fs.FILE_KIND_DIR {
-            entries := fs.listDir(dirPath);
+            entries := fs.listDir(dirPath) else { [] };
             loop entries as entry {
                 full := path.join(dirPath, entry);
                 if entry.endsWith(ext) and fs.kind(full) == fs.FILE_KIND_FILE {
@@ -34,8 +34,9 @@ computeToolingHash := fn(rootDir: String): String {
                         mut digestBytes.pushBack(b);
                     }
                     (mut digestBytes).pushBack(0);
-                    loop fs.readBytes(full) as b {
-                        mut digestBytes.pushBack(b);
+                    rawB := fs.readBytes(full) else { [] };
+                    loop rawB as b {
+                        mut digestBytes.pushBack(cast<Int>(b));
                     }
                 }
             }
@@ -201,8 +202,8 @@ run := fn(rawArgs: List<String>): Unit {
     toolingHash := computeToolingHash(root);
 
     mkOut := fs.makeDir(path.parentDir(output));
-    if not mkOut.ok {
-        io.errorLine(mkOut.error);
+    if not (match mkOut { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match mkOut { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
     if fs.kind(output) =!= fs.FILE_KIND_MISSING {
@@ -222,8 +223,8 @@ run := fn(rawArgs: List<String>): Unit {
     + "}\n";
 
     wrote := fs.writeText(output, report);
-    if not wrote.ok {
-        io.errorLine(wrote.error);
+    if not (match wrote { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match wrote { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
     io.outputLine("Wrote " + resultCount.toText() + " benchmark results to " + output);

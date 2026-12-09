@@ -15,7 +15,10 @@ src :=
     "fs := import \"core/file\";\n" +
     "proc := import \"core/process\";\n" +
     "crypto := import \"core/crypto\";\n" +
+    "reader := import \"core/reader\";\n" +
+    "stream := import \"core/stream\";\n" +
     "time := import \"core/time\";\n" +
+    "writer := import \"core/writer\";\n" +
     "listLib := import \"type/list\";\n" +
     "\n" +
     "/* 1. type/string Unicode round-trip */\n" +
@@ -27,39 +30,40 @@ src :=
     "bad := String.fromCodePoints([-1]);\n" +
     "io.outputLine(bad.ok);\n" +
     "\n" +
-    "/* 2. core/io buffer streams */\n" +
-    "bw := io.Writer.buffer();\n" +
-    "w1 := bw.writeText(\"hello \");\n" +
-    "w2 := bw.writeText(\"streams\");\n" +
+    "/* 2. core/reader + core/writer buffer streams */\n" +
+    "mut bw := writer.ByteWriter.create();\n" +
+    "w1 := stream.writeTextSync(mut bw, \"hello \");\n" +
+    "w2 := stream.writeTextSync(mut bw, \"streams\");\n" +
     "wt := bw.text();\n" +
-    "io.outputLine(w1.ok and w2.ok and wt.ok);\n" +
-    "io.outputLine(wt.text);\n" +
-    "bw.clear();\n" +
-    "io.outputLine(bw.text().text);\n" +
+    "io.outputLine((match w1 { .ok(_) { true } .err(_) { false } }) and (match w2 { .ok(_) { true } .err(_) { false } }) and (match wt { .ok(_) { true } .err(_) { false } }));\n" +
+    "io.outputLine(wt else { \"\" });\n" +
+    "mut bw.clear();\n" +
+    "io.outputLine(bw.text() else { \"\" });\n" +
     "\n" +
-    "br := io.Reader.fromBytes([65, 66, 67]);\n" +
-    "rt := br.readAllText();\n" +
-    "io.outputLine(rt.ok);\n" +
-    "io.outputLine(rt.text);\n" +
+    "mut br := reader.ByteReader.fromText(\"ABC\");\n" +
+    "rt := stream.readAllTextSync(mut br);\n" +
+    "io.outputLine(match rt { .ok(_) { true } .err(_) { false } });\n" +
+    "io.outputLine(rt else { \"\" });\n" +
     "\n" +
     "/* 3. core/file temp dir, write/read, listDir, copy, realPath, remove */\n" +
     "td := fs.makeTempDir(\"lite-c7-test-\");\n" +
-    "io.outputLine(td.ok);\n" +
-    "p1 := td.path + \"/a.txt\";\n" +
-    "p2 := td.path + \"/b.txt\";\n" +
+    "io.outputLine(match td { .ok(_) { true } .err(_) { false } });\n" +
+    "tdPath := td else { \"\" };\n" +
+    "p1 := tdPath + \"/a.txt\";\n" +
+    "p2 := tdPath + \"/b.txt\";\n" +
     "wr := fs.writeText(p1, \"alpha-123\");\n" +
     "rd := fs.readText(p1);\n" +
     "cp := fs.copy(p1, p2);\n" +
     "rp := fs.realPath(p1);\n" +
-    "io.outputLine(wr.ok and rd.ok and cp.ok and rp.ok);\n" +
-    "io.outputLine(rd.text);\n" +
+    "io.outputLine((match wr { .ok(_) { true } .err(_) { false } }) and (match rd { .ok(_) { true } .err(_) { false } }) and (match cp { .ok(_) { true } .err(_) { false } }) and (match rp { .ok(_) { true } .err(_) { false } }));\n" +
+    "io.outputLine(rd else { \"\" });\n" +
     "io.outputLine(fs.kind(p1));\n" +
-    "io.outputLine(fs.kind(td.path));\n" +
-    "io.outputLine(fs.kind(td.path + \"/missing\"));\n" +
-    "io.outputLine(fs.listDir(td.path));\n" +
-    "rm := fs.remove(td.path);\n" +
-    "io.outputLine(rm.ok);\n" +
-    "io.outputLine(fs.kind(td.path));\n" +
+    "io.outputLine(fs.kind(tdPath));\n" +
+    "io.outputLine(fs.kind(tdPath + \"/missing\"));\n" +
+    "io.outputLine(fs.listDir(tdPath) else { [] });\n" +
+    "rm := fs.remove(tdPath);\n" +
+    "io.outputLine(match rm { .ok(_) { true } .err(_) { false } });\n" +
+    "io.outputLine(fs.kind(tdPath));\n" +
     "\n" +
     "/* 4. core/process queries & pure-Lite core/crypto */\n" +
     "io.outputLine(proc.cwd() =!= \"\");\n" +

@@ -145,8 +145,8 @@ run := fn(rawArgs: List<String>): Unit {
         wat := emitWasm.emitWat(lm);
         if outPath =!= "" {
             wr := fs.writeText(outPath, wat);
-            if not wr.ok {
-                io.errorLine("lite-compile-wasm: " + wr.error);
+            if not (match wr { .ok(_) { true } .err(_) { false } }) {
+                io.errorLine("lite-compile-wasm: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
                 io.exit(1);
             }
         } else {
@@ -161,10 +161,12 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
     dest := if outPath =!= "" { outPath } else { path.stem(absSource) + ".wasm" };
-    wr := fs.writeBytes(dest, wRes.bytes);
-    if not wr.ok {
-        io.errorLine("lite-compile-wasm: " + wr.error);
-        io.exit(1);
+    match streams.writeIntBytes(dest, wRes.bytes) {
+        .ok(_) { }
+        .err(e) {
+            io.errorLine("lite-compile-wasm: " + e.format());
+            io.exit(1);
+        }
     }
 };
 
@@ -185,3 +187,4 @@ toolchain := import "lite/toolchain";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";
+streams := import "./internal/streams";

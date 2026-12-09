@@ -240,10 +240,10 @@ validateRegistry := fn(rootDir: String): (ok: Bool, text: String, error: String)
     verDir := path.join(rootDir, "language/verifications");
     regPath := path.join(verDir, "features.json");
     regRead := fs.readText(regPath);
-    if not regRead.ok {
-        return (ok = false, text = "", error = regRead.error);
+    if not (match regRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, text = "", error = (match regRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    src := regRead.text;
+    src := (regRead else { "" });
     validJson := json.validate(src);
     if not validJson.ok or json.kindAt(src, 0) =!= .Object {
         return (ok = false, text = "", error = "language/verifications/features.json: expected an object");
@@ -337,8 +337,8 @@ validateManifestText := fn(rootDir: String, file: String, expectedKind: String, 
 ) {
     label := path.relative(rootDir, file);
     readRes := fs.readText(file);
-    if not readRes.ok { return failManifestText(label + ": " + readRes.error); }
-    src := readRes.text;
+    if not (match readRes { .ok(_) { true } .err(_) { false } }) { return failManifestText(label + ": " + (match readRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    src := (readRes else { "" });
     validJson := json.validate(src);
     if not validJson.ok or json.kindAt(src, 0) =!= .Object {
         return failManifestText(label + ": expected an object");
@@ -554,7 +554,7 @@ countSourcesIn := fn(rootDir: String, relDir: String): Int {
 };
 
 readManifestSourceName := fn(file: String): String {
-    srcText := fs.readText(file).text;
+    srcText := (fs.readText(file) else { "" });
     sf := json.findField(srcText, 0, "source");
     fRes := json.readFieldString(srcText, sf.valuePos, "file");
     if fRes.found { fRes.value } else { "(inline text)" }
@@ -604,8 +604,8 @@ runCoverage := fn(rootDir: String, featureIds: List<String>): Int {
 resolveCompilerBuild := fn(rootDir: String): (ok: Bool, compilerPath: String, seedArtifact: String, metaJson: String, error: String) {
     seedRead := fs.readText(path.join(rootDir, "bootstrap/seed.ts"));
     var seedArtifact := "compiler.c";
-    if seedRead.ok {
-        artRes := json.readFieldString(seedRead.text, seedRead.text.indexOf("{", 0), "artifact");
+    if (match seedRead { .ok(_) { true } .err(_) { false } }) {
+        artRes := json.readFieldString((seedRead else { "" }), (seedRead else { "" }).indexOf("{", 0), "artifact");
         if artRes.found and artRes.ok { seedArtifact = artRes.value; }
     }
     built := compilerBuild.buildCompiler(rootDir, "c");
@@ -642,15 +642,15 @@ computeRuntimeHash := fn(rootDir: String, compilerDeps: List<String>): (ok: Bool
             return (ok = false, hex = "", error = "missing runtime hash file: " + rel);
         }
         hStatic := crypto.sha256File(full);
-        if not hStatic.ok { return (ok = false, hex = "", error = hStatic.error); }
-        (mut parts).pushBack("[" + json.quoteString(rel) + "," + json.quoteString(hStatic.hex) + "]");
+        if not (match hStatic { .ok(_) { true } .err(_) { false } }) { return (ok = false, hex = "", error = (match hStatic { .ok(_) { "" } .err(e) { e.format() } })); }
+        (mut parts).pushBack("[" + json.quoteString(rel) + "," + json.quoteString((hStatic else { "" })) + "]");
     }
     mut depParts: List<String> = [];
     loop compilerDeps as dep {
         full := path.join(rootDir, dep);
         hRes := crypto.sha256File(full);
-        if not hRes.ok { return (ok = false, hex = "", error = hRes.error); }
-        (mut depParts).pushBack("[" + json.quoteString(dep) + "," + json.quoteString(hRes.hex) + "]");
+        if not (match hRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, hex = "", error = (match hRes { .ok(_) { "" } .err(e) { e.format() } })); }
+        (mut depParts).pushBack("[" + json.quoteString(dep) + "," + json.quoteString((hRes else { "" })) + "]");
     }
     (mut parts).pushBack("[" + depParts.join(",") + "]");
     mut parts.pushBack(proc.runtimeVersion());
@@ -661,17 +661,17 @@ loadVerifyCache := fn(cacheFile: String, enabled: Bool): Set<String> {
     mut passed: Set<String>;
     if not enabled or fs.kind(cacheFile) =!= fs.FILE_KIND_FILE { return passed; }
     readRes := fs.readText(cacheFile);
-    if not readRes.ok or not json.validate(readRes.text).ok or json.kindAt(readRes.text, 0) =!= .Object {
+    if not (match readRes { .ok(_) { true } .err(_) { false } }) or not json.validate((readRes else { "" })).ok or json.kindAt((readRes else { "" }), 0) =!= .Object {
         return passed;
     }
-    verRes := json.readFieldInt(readRes.text, 0, "version");
+    verRes := json.readFieldInt((readRes else { "" }), 0, "version");
     if not verRes.found or not verRes.ok or verRes.value =!= 1 { return passed; }
-    passedField := json.findField(readRes.text, 0, "passed");
-    if not passedField.found or json.kindAt(readRes.text, passedField.valuePos) =!= .Object {
+    passedField := json.findField((readRes else { "" }), 0, "passed");
+    if not passedField.found or json.kindAt((readRes else { "" }), passedField.valuePos) =!= .Object {
         return passed;
     }
-    loop json.objectKeys(readRes.text, passedField.valuePos) as key {
-        val := json.readFieldBool(readRes.text, passedField.valuePos, key);
+    loop json.objectKeys((readRes else { "" }), passedField.valuePos) as key {
+        val := json.readFieldBool((readRes else { "" }), passedField.valuePos, key);
         if val.found and val.ok and val.value {
             mut passed.add(key);
         }
@@ -681,7 +681,7 @@ loadVerifyCache := fn(cacheFile: String, enabled: Bool): Set<String> {
 
 saveVerifyCache := fn(cacheFile: String, passedKeys: Set<String>): Unit {
     mkRes := fs.makeDir(path.parentDir(cacheFile));
-    if not mkRes.ok { return; }
+    if not (match mkRes { .ok(_) { true } .err(_) { false } }) { return; }
     mut entries: List<String> = [];
     loop passedKeys as k {
         mut entries.pushBack(json.quoteString(k) + ":true");
@@ -762,8 +762,8 @@ runParallelShards := fn(
     mut passedKeys: Set<String> = passedKeysIn;
     workerCount := if uncachedManifests < workerBudget { uncachedManifests } else { workerBudget };
     shardTmp := fs.makeTempDir("lite-verify-shards-");
-    if not shardTmp.ok {
-        io.errorLine("lite verify: " + shardTmp.error);
+    if not (match shardTmp { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite verify: " + (match shardTmp { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
 
@@ -792,7 +792,7 @@ runParallelShards := fn(
         mut wArgs.pushBack("\"1\"");
         mut wArgs.pushBack("\"--shard\"");
         mut wArgs.pushBack(json.quoteString(w.toText() + "/" + workerCount.toText()));
-        resFile := path.join(shardTmp.path, "shard-" + w.toText() + ".json");
+        resFile := path.join((shardTmp else { "" }), "shard-" + w.toText() + ".json");
         mut wArgs.pushBack("\"--shard-result\"");
         mut wArgs.pushBack(json.quoteString(resFile));
 
@@ -805,7 +805,7 @@ runParallelShards := fn(
     poolRaw := pool.runPoolJson(workerCmds, workerArgsJson, rootDir, workerCount);
     poolOffsets := json.arrayOffsets(poolRaw, 0);
     if poolOffsets.length =!= workerCount {
-        _rmErr := fs.remove(shardTmp.path);
+        _rmErr := fs.remove((shardTmp else { "" }));
         io.errorLine("lite verify: parallel worker pool returned malformed result count");
         return 1;
     }
@@ -839,20 +839,20 @@ runParallelShards := fn(
         var shardFailures := 0;
         var hasShardReport := false;
         shardRead := fs.readText(shardResultFiles[idx]);
-        if shardRead.ok and json.validate(shardRead.text).ok and json.kindAt(shardRead.text, 0) == .Object {
+        if (match shardRead { .ok(_) { true } .err(_) { false } }) and json.validate((shardRead else { "" })).ok and json.kindAt((shardRead else { "" }), 0) == .Object {
             hasShardReport = true;
-            execRes := json.readFieldInt(shardRead.text, 0, "executed");
+            execRes := json.readFieldInt((shardRead else { "" }), 0, "executed");
             if execRes.found and execRes.ok { executed = executed + execRes.value; }
-            cachRes := json.readFieldInt(shardRead.text, 0, "cached");
+            cachRes := json.readFieldInt((shardRead else { "" }), 0, "cached");
             if cachRes.found and cachRes.ok { cached = cached + cachRes.value; }
-            failRes := json.readFieldInt(shardRead.text, 0, "failures");
+            failRes := json.readFieldInt((shardRead else { "" }), 0, "failures");
             if failRes.found and failRes.ok { shardFailures = failRes.value; }
             failures = failures + shardFailures;
-            loop readStringArrayField(shardRead.text, 0, "added") as ak {
+            loop readStringArrayField((shardRead else { "" }), 0, "added") as ak {
                 mut passedKeys.add(ak);
                 cacheDirty = true;
             }
-            loop readStringArrayField(shardRead.text, 0, "removed") as rk {
+            loop readStringArrayField((shardRead else { "" }), 0, "removed") as rk {
                 _rmk := mut passedKeys.remove(rk);
                 cacheDirty = true;
             }
@@ -869,7 +869,7 @@ runParallelShards := fn(
         idx = idx + 1;
     }
 
-    _rmTmp := fs.remove(shardTmp.path);
+    _rmTmp := fs.remove((shardTmp else { "" }));
     if cacheDirty and cache {
         saveVerifyCache(cacheFile, passedKeys);
     }
@@ -1043,7 +1043,7 @@ formatStreamJson := fn(srcText: String, streamPos: Int, baseDir: String, indent:
     h := "sha256:" + crypto.sha256Bytes(actualBytes);
     if streamPos >= 0 and json.findField(srcText, streamPos, "file").found {
         f := json.readFieldString(srcText, streamPos, "file").value;
-        _w := fs.writeBytes(path.resolve(baseDir, f), actualBytes);
+        _w := streams.writeIntBytes(path.resolve(baseDir, f), actualBytes);
         return "{\n" + indent + "  \"file\": " + json.quoteString(f) + ",\n" + indent + "  \"hash\": " + json.quoteString(h) + "\n" + indent + "}";
     }
     if streamPos >= 0 and json.findField(srcText, streamPos, "bytes").found {
@@ -1149,29 +1149,29 @@ compileManifestArtifactOpt := fn(
     emptyEnv: List<String> = [];
     compArgs: List<String> = ["--emit=c", "--stdin", "--name", absRootPath, "--root", rootDir, "-O" + lvText];
     startNs := time.monotonicNs();
-    compiled := proc.runBytes(compilerPath, compArgs, rootDir, emptyEnv, 0, sourceText.utf8Encode(), outCPath, errPath);
+    compiled := proc.runBytes(compilerPath, compArgs, rootDir, emptyEnv, 0, sourceText.bytes(), outCPath, errPath);
     elapsedNs := time.monotonicNs() - startNs;
     if compiled.error =!= "" {
         return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = 0, error = compiled.error);
     }
     if compiled.status =!= 0 {
         errRead := fs.readText(errPath);
-        diag := if errRead.ok { errRead.text.trim() } else { "compilation error" };
+        diag := if (match errRead { .ok(_) { true } .err(_) { false } }) { (errRead else { "" }).trim() } else { "compilation error" };
         return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = 0, error = "compiler -O" + lvText + " exited " + compiled.status.toText() + ": " + diag);
     }
-    emittedBytes := fs.readBytes(outCPath).length;
+    emittedBytes := streams.readIntBytes(outCPath).length;
     outBinPath := path.join(workDir, "program-O" + lvText);
     ccOutPath := path.join(workDir, "cc-O" + lvText + ".stdout");
     ccErrPath := path.join(workDir, "cc-O" + lvText + ".stderr");
     emptyBytes: List<Int> = [];
     ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O" + lvText, outCPath, "-o", outBinPath];
-    ccRes := proc.runBytes(ccBin, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOutPath, ccErrPath);
+    ccRes := streams.runIntBytes(ccBin, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOutPath, ccErrPath);
     if ccRes.error =!= "" {
         return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = emittedBytes, error = ccRes.error);
     }
     if ccRes.status =!= 0 {
         errRead := fs.readText(ccErrPath);
-        diag := if errRead.ok { errRead.text.trim() } else { "cc error" };
+        diag := if (match errRead { .ok(_) { true } .err(_) { false } }) { (errRead else { "" }).trim() } else { "cc error" };
         return (ok = false, artifactPath = "", compileNs = elapsedNs, emittedBytes = emittedBytes, error = "cc -O" + lvText + " exited " + ccRes.status.toText() + ":\n" + diag);
     }
     (ok = true, artifactPath = outBinPath, compileNs = elapsedNs, emittedBytes = emittedBytes, error = "")
@@ -1231,13 +1231,13 @@ compileManifestArtifactC := fn(
     errCPath := path.join(workDir, "compile-c.stderr");
     emptyEnv: List<String> = [];
     compArgs: List<String> = ["--emit=c", "--stdin", "--name", absRootPath, "--root", rootDir, "-O1"];
-    compiled := proc.runBytes(cCompilerPath, compArgs, rootDir, emptyEnv, 0, sourceText.utf8Encode(), outCPath, errCPath);
+    compiled := proc.runBytes(cCompilerPath, compArgs, rootDir, emptyEnv, 0, sourceText.bytes(), outCPath, errCPath);
     if compiled.error =!= "" {
         return (ok = false, binaryPath = "", error = compiled.error);
     }
     if compiled.status =!= 0 {
         errRead := fs.readText(errCPath);
-        diag := if errRead.ok { errRead.text.trim() } else { "C compilation error" };
+        diag := if (match errRead { .ok(_) { true } .err(_) { false } }) { (errRead else { "" }).trim() } else { "C compilation error" };
         return (ok = false, binaryPath = "", error = "C compiler exited " + compiled.status.toText() + ": " + diag);
     }
     outBinPath := path.join(workDir, "program-c");
@@ -1245,13 +1245,13 @@ compileManifestArtifactC := fn(
     ccErrPath := path.join(workDir, "cc.stderr");
     emptyBytes: List<Int> = [];
     ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", outCPath, "-o", outBinPath];
-    ccRes := proc.runBytes(ccBin, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOutPath, ccErrPath);
+    ccRes := streams.runIntBytes(ccBin, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOutPath, ccErrPath);
     if ccRes.error =!= "" {
         return (ok = false, binaryPath = "", error = ccRes.error);
     }
     if ccRes.status =!= 0 {
         errRead := fs.readText(ccErrPath);
-        diag := if errRead.ok { errRead.text.trim() } else { "cc error" };
+        diag := if (match errRead { .ok(_) { true } .err(_) { false } }) { (errRead else { "" }).trim() } else { "cc error" };
         return (ok = false, binaryPath = "", error = "cc -std=c11 -Wall -Wextra -Werror exited " + ccRes.status.toText() + ":\n" + diag);
     }
     (ok = true, binaryPath = outBinPath, error = "")
@@ -1264,7 +1264,7 @@ runCArtifactScenario := fn(
     outPath := path.join(workDir, "run-c-" + idx.toText() + ".stdout");
     errPath := path.join(workDir, "run-c-" + idx.toText() + ".stderr");
     emptyEnv: List<String> = [];
-    res := proc.runBytes(binaryPath, scenarioArgs, workDir, emptyEnv, 10000, stdinBytes, outPath, errPath);
+    res := streams.runIntBytes(binaryPath, scenarioArgs, workDir, emptyEnv, 10000, stdinBytes, outPath, errPath);
     if res.error =!= "" {
         return (ok = false, outPath = outPath, errPath = errPath, exitCode = res.status, error = res.error);
     }
@@ -1281,13 +1281,13 @@ compileManifestArtifact := fn(
     errPath := path.join(workDir, "compile.stderr");
     emptyEnv: List<String> = [];
     compArgs: List<String> = [compilerPath, "--stdin", "--name", displayName, "--root", absRootPath];
-    compiled := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 0, sourceText.utf8Encode(), outTsPath, errPath);
+    compiled := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 0, sourceText.bytes(), outTsPath, errPath);
     if compiled.error =!= "" {
         return (ok = false, artifactPath = "", error = compiled.error);
     }
     if compiled.status =!= 0 {
         errRead := fs.readText(errPath);
-        diag := if errRead.ok { errRead.text.trim() } else { "compilation error" };
+        diag := if (match errRead { .ok(_) { true } .err(_) { false } }) { (errRead else { "" }).trim() } else { "compilation error" };
         return (ok = false, artifactPath = "", error = "compiler exited " + compiled.status.toText() + ": " + diag);
     }
     tsChecked := cases.checkTsArtifactFile(rootDir, outTsPath, path.join(workDir, "tsc"));
@@ -1295,8 +1295,8 @@ compileManifestArtifact := fn(
         return (ok = false, artifactPath = "", error = "generated TS failed strict checking:\n" + tsChecked.error);
     }
     wPkg := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-    if not wPkg.ok {
-        return (ok = false, artifactPath = "", error = wPkg.error);
+    if not (match wPkg { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, artifactPath = "", error = (match wPkg { .ok(_) { "" } .err(e) { e.format() } }));
     }
     (ok = true, artifactPath = outTsPath, error = "")
 };
@@ -1314,7 +1314,7 @@ runArtifactScenario := fn(
     outPath := path.join(workDir, "run-" + idx.toText() + ".stdout");
     errPath := path.join(workDir, "run-" + idx.toText() + ".stderr");
     emptyEnv: List<String> = [];
-    res := proc.runBytes(project.nodeExecPath(), runArgs, workDir, emptyEnv, 10000, stdinBytes, outPath, errPath);
+    res := streams.runIntBytes(project.nodeExecPath(), runArgs, workDir, emptyEnv, 10000, stdinBytes, outPath, errPath);
     if res.error =!= "" {
         return (ok = false, outPath = outPath, errPath = errPath, exitCode = -1, error = "generated TS artifact failed: " + res.error);
     }
@@ -1403,7 +1403,7 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
             if not invalidateAll {
                 loop collectKindManifests(rootDir, KIND_FEATURE) as fFile {
                     relMan := path.relative(rootDir, fFile);
-                    fText := fs.readText(fFile).text;
+                    fText := (fs.readText(fFile) else { "" });
                     fId := json.readFieldString(fText, 0, "id").value;
                     sf := json.findField(fText, 0, "source");
                     sFileRes := json.readFieldString(fText, sf.valuePos, "file");
@@ -1449,7 +1449,7 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                 } else {
                     sourceField := json.findField(mText, 0, "source");
                     sourceBytes := if meta.hasSourceFile {
-                        fs.readBytes(meta.sourcePath)
+                        streams.readIntBytes(meta.sourcePath)
                     } else {
                         streams.readStreamBytes(mText, sourceField.valuePos, mDir)
                     };
@@ -1509,7 +1509,7 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                     failuresBefore := failures;
                     sourceField := json.findField(mText, 0, "source");
                     sourceBytes := if meta.hasSourceFile {
-                        fs.readBytes(meta.sourcePath)
+                        streams.readIntBytes(meta.sourcePath)
                     } else {
                         streams.readStreamBytes(mText, sourceField.valuePos, mDir)
                     };
@@ -1538,11 +1538,11 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                         mut pedanticArtifacts: List<String> = [];
                         if needsArtifact {
                             tmpRes := fs.makeTempDir("lite-verify-");
-                            if not tmpRes.ok {
+                            if not (match tmpRes { .ok(_) { true } .err(_) { false } }) {
                                 compileOk = false;
-                                compileError = tmpRes.error;
+                                compileError = (match tmpRes { .ok(_) { "" } .err(e) { e.format() } });
                             } else {
-                                workDir = tmpRes.path;
+                                workDir = (tmpRes else { "" });
                                 if opts.pedantic {
                                     pedanticManifests = pedanticManifests + 1;
                                     var lv := 0;
@@ -1659,8 +1659,8 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                                                 io.outputLine("FAIL " + lvLabel + ": " + ran.error);
                                                 allLevelsOk = false;
                                             } else {
-                                                stdoutBytes := fs.readBytes(ran.outPath);
-                                                stderrBytes := fs.readBytes(ran.errPath);
+                                                stdoutBytes := streams.readIntBytes(ran.outPath);
+                                                stderrBytes := streams.readIntBytes(ran.errPath);
                                                 if lv == 0 {
                                                     baseOutBytes = stdoutBytes;
                                                     baseErrBytes = stderrBytes;
@@ -1715,8 +1715,8 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                                             }
                                             failures = failures + 1;
                                         } else {
-                                            stdoutBytes := fs.readBytes(ran.outPath);
-                                            stderrBytes := fs.readBytes(ran.errPath);
+                                            stdoutBytes := streams.readIntBytes(ran.outPath);
+                                            stderrBytes := streams.readIntBytes(ran.errPath);
                                             if opts.update {
                                                 updatedScenarios[sName] = formatUpdatedScenarioJson(mText, sPos, mDir, stdoutBytes, stderrBytes, ran.exitCode);
                                             } else {
@@ -1769,8 +1769,8 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
                             }
                             newManifest := formatUpdatedManifestJson(mText, sourceHash, finalScenarios);
                             wMan := fs.writeText(mFile, newManifest);
-                            if not wMan.ok {
-                                io.errorLine("lite verify: " + wMan.error);
+                            if not (match wMan { .ok(_) { true } .err(_) { false } }) {
+                                io.errorLine("lite verify: " + (match wMan { .ok(_) { "" } .err(e) { e.format() } }));
                                 return 1;
                             }
                             io.outputLine("updated " + path.relative(rootDir, mFile));

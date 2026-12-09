@@ -24,11 +24,12 @@ test.checkText("sha512 abc", "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a
 paritySrc := [
     "crypto := import \"core/crypto\";",
     "io := import \"core/io\";",
+    "reader := import \"core/reader\";",
     "a1000 := \"a\".repeat(1000);",
-    "rdr := io.Reader.fromText(\"abc\");",
-    "rHash := crypto.sha256Reader(rdr);",
-    "_ := rdr.close();",
-    "io.outputLine(rHash.ok, rHash.hex);",
+    "mut rdr := reader.ByteReader.fromText(\"abc\");",
+    "rHash := crypto.sha256Reader(mut rdr);",
+    "_ := mut rdr.close();",
+    "io.outputLine(match rHash { .ok(_) { true } .err(_) { false } }, rHash else { \"\" });",
     "io.outputLine(crypto.sha256Text(\"\"));",
     "io.outputLine(crypto.sha256Text(\"abc\"));",
     "io.outputLine(crypto.sha256Bytes([]));",
@@ -78,8 +79,8 @@ test.checkText("c pure sha output", expectedOut, cRun.stdout);
 
 /* 4. Benchmark 1 MB pure-Lite SHA-256 at C11 -O3. */
 benchDirRes := fs.makeTempDir("lite-pure-sha-bench-");
-test.check("temp dir created: " + benchDirRes.error, benchDirRes.ok);
-benchDir := benchDirRes.path;
+test.check("temp dir created: " + (match benchDirRes { .ok(_) { "" } .err(e) { e.format() } }), (match benchDirRes { .ok(_) { true } .err(_) { false } }));
+benchDir := (benchDirRes else { "" });
 benchSrc := [
     "crypto := import \"core/crypto\";",
     "io := import \"core/io\";",

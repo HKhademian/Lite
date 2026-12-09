@@ -192,9 +192,9 @@ runBoth("owner method signatures referencing Option<Self.Entry> and Self.Visitor
 
 /* 5. Cross-module pub nested ops + rejection of attaching op to foreign module's attached nominal */
 tmpDir := fs.makeTempDir("lite-type-owned-nested-ops-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
+test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
 
-_wDefs := fs.writeText(path.join(tmpDir.path, "defs.lt"),
+_wDefs := fs.writeText(path.join((tmpDir else { "" }), "defs.lt"),
     "{ Int } := import \"type/int\";\n" +
         "{ String } := import \"type/string\";\n" +
         "{ List } := import \"type/list\";\n" +
@@ -206,10 +206,10 @@ _wDefs := fs.writeText(path.join(tmpDir.path, "defs.lt"),
         "TestType1<T>.SubRec<U>.secretOp := fn(self: Self): T { self.first };\n"
 );
 
-mainPath := path.join(tmpDir.path, "main.lts");
+mainPath := path.join((tmpDir else { "" }), "main.lts");
 
 runMultiBoth("cross-module pub multi-segment attached ops",
-    tmpDir.path,
+    (tmpDir else { "" }),
     mainPath,
     "defsNs := import \"./defs\";\n" +
         "{ TestType1, TTST1 } := import \"./defs\";\n" +
@@ -221,14 +221,14 @@ runMultiBoth("cross-module pub multi-segment attached ops",
     "9 3 5 7\n");
 
 expectRejectMultiBoth("cannot attach operation to unknown type",
-    tmpDir.path,
+    (tmpDir else { "" }),
     mainPath,
     "{ Int } := import \"type/int\";\n" +
         "{ String } := import \"type/string\";\n" +
         "UnknownOwner<Int>.SubRec<String>.extOp := fn(self: Self): Int { self.first };\n",
     "cannot attach operation to unknown type");
 
-_rm := fs.remove(tmpDir.path);
+_rm := fs.remove((tmpDir else { "" }));
 
 fs := import "core/file";
 path := import "core/path";

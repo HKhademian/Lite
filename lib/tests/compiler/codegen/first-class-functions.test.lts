@@ -12,8 +12,8 @@ cComp := selC.path;
 
 /* first-class non-capturing function values, callable types, contextual inference, self recursion, and DCE work in TS */
 tmpFn := fs.makeTempDir("lite-fn-values-");
-test.check("fn-values makeTempDir", tmpFn.ok);
-fnDir := tmpFn.path;
+test.check("fn-values makeTempDir", (match tmpFn { .ok(_) { true } .err(_) { false } }));
+fnDir := (tmpFn else { "" });
 _wOps := fs.writeText(path.join(fnDir, "ops.lts"), [
     "helper := fn(n: Int): Int { n * 2 };",
     "pub double := fn(x: Int): Int { helper(x) };",
@@ -86,9 +86,9 @@ appFnSrc := [
 ].join("\n");
 _wApp := fs.writeText(appFnPath, appFnSrc);
 realAppPath := fs.realPath(appFnPath);
-test.check("fn-values realPath", realAppPath.ok);
+test.check("fn-values realPath", (match realAppPath { .ok(_) { true } .err(_) { false } }));
 
-appComp := host.compileStdin(root, tsComp, appFnSrc, realAppPath.path);
+appComp := host.compileStdin(root, tsComp, appFnSrc, (realAppPath else { "" }));
 test.checkInt("fn-values compile: " + appComp.stderr, 0, appComp.status);
 test.check("fn-values prunes unusedPub", not appComp.stdout.contains("unusedPub"));
 appRun := host.checkAndRunC(root, appComp.stdout);

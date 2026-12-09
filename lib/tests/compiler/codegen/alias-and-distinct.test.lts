@@ -162,8 +162,8 @@ runBoth("distinct-and-cast", distinctSrc,
 
 /* 3. Cross-module `pub alias`, `pub distinct`, and `pub` type-attached op. */
 tmpModRes := file.makeTempDir("lite-alias-dist-mod-");
-test.check("makeTempDir: " + tmpModRes.error, tmpModRes.ok);
-tmpModDir := tmpModRes.path;
+test.check("makeTempDir: " + (match tmpModRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpModRes { .ok(_) { true } .err(_) { false } }));
+tmpModDir := (tmpModRes else { "" });
 modHelperPath := tmpModDir + "/ids.lt";
 modMainPath := tmpModDir + "/main.lts";
 
@@ -182,8 +182,8 @@ modMainSrc :=
     "b2: ids.AliasBadge = b1;\n" +
     "io.outputLine(b1.label(), cast<Int>(b2));\n";
 
-test.check("write ids.lt", file.writeText(modHelperPath, modHelperSrc).ok);
-test.check("write main.lts", file.writeText(modMainPath, modMainSrc).ok);
+test.check("write ids.lt", (match file.writeText(modHelperPath, modHelperSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write main.lts", (match file.writeText(modMainPath, modMainSrc) { .ok(_) { true } .err(_) { false } }));
 
 tsModComp := host.compileFile(tsComp, tmpModDir, [modMainPath]);
 test.checkInt("module ts compile status: " + tsModComp.stderr, 0, tsModComp.status);
@@ -260,13 +260,13 @@ runBoth("static-prop-and-scoped-alias-single", staticAndAliasSingle, "3 4 1 0 0 
 
 /* Multi-module scoped visibility & non-transitive isolation + narrowed generic isolation */
 modDir := file.makeTempDir("lite-alias-scope-");
-test.check("makeTempDir alias scope: " + modDir.error, modDir.ok);
+test.check("makeTempDir alias scope: " + (match modDir { .ok(_) { "" } .err(e) { e.format() } }), (match modDir { .ok(_) { true } .err(_) { false } }));
 
-_wVecBase := file.writeText(pathMod.join(modDir.path, "vec_base.lt"),
+_wVecBase := file.writeText(pathMod.join((modDir else { "" }), "vec_base.lt"),
     "pub Vec := record<T: Type, N: Int> { data: [T; N]; };\n" +
         "pub Vec<T, N>.dim := fn(v: Self): Int { _d := v; N };\n"
 );
-_wVecExt := file.writeText(pathMod.join(modDir.path, "vec_ext.lt"),
+_wVecExt := file.writeText(pathMod.join((modDir else { "" }), "vec_ext.lt"),
     "pub { Vec } := import \"./vec_base\";\n" +
         "pub FVec2 := alias Vec<Float, 2>;\n" +
         "pub FVec3 := alias Vec<Float, 3>;\n" +
@@ -275,12 +275,12 @@ _wVecExt := file.writeText(pathMod.join(modDir.path, "vec_ext.lt"),
         "pub FVec3.ZERO := FVec3 { data = [0.0, 0.0, 0.0] };\n" +
         "pub FVec3.z := fn(v: Self): Float { v.data[2] };\n"
 );
-_wVecMid := file.writeText(pathMod.join(modDir.path, "vec_mid.lt"),
+_wVecMid := file.writeText(pathMod.join((modDir else { "" }), "vec_mid.lt"),
     "{ Vec, FVec2 } := import \"./vec_ext\";\n" +
         "pub makeRaw2 := fn(): Vec<Float, 2> { Vec<Float, 2> { data = [FVec2.x(Vec<Float, 2> { data = [5.0, 6.0] }), 6.0] } };\n"
 );
 
-modOkMain := pathMod.join(modDir.path, "ok_main.lts");
+modOkMain := pathMod.join((modDir else { "" }), "ok_main.lts");
 _wOkMain := file.writeText(modOkMain,
     "io := import \"core/io\";\n" +
         "{ Vec, V2 = FVec2 } := import \"./vec_ext\";\n" +
@@ -290,38 +290,38 @@ _wOkMain := file.writeText(modOkMain,
         "io.outputLine(raw2.x(), raw2.dim(), ext.FVec2.ZERO.x(), V2.ZERO.x(), ct);\n"
 );
 
-okTsComp := host.compileFile(tsComp, modDir.path, [modOkMain]);
+okTsComp := host.compileFile(tsComp, (modDir else { "" }), [modOkMain]);
 test.checkInt("alias scope multi-module TS compile: " + okTsComp.stderr, 0, okTsComp.status);
 okTsRun := host.checkAndRunC(root, okTsComp.stdout);
 test.checkInt("alias scope multi-module TS run: " + okTsRun.stderr, 0, okTsRun.status);
 test.checkText("alias scope multi-module TS stdout", "7 2 0 0 2:0\n", okTsRun.stdout);
 
 if ccInfo.available {
-    okCComp := host.compileFile(cComp, modDir.path, [modOkMain]);
+    okCComp := host.compileFile(cComp, (modDir else { "" }), [modOkMain]);
     test.checkInt("alias scope multi-module C compile: " + okCComp.stderr, 0, okCComp.status);
-    cPath := pathMod.join(modDir.path, "prog.c");
+    cPath := pathMod.join((modDir else { "" }), "prog.c");
     _wC := file.writeText(cPath, okCComp.stdout);
-    sanBin := pathMod.join(modDir.path, "prog_san");
-    ccOut := pathMod.join(modDir.path, "cc.out");
-    ccErr := pathMod.join(modDir.path, "cc.err");
-    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", cPath, "-o", sanBin, "-lm"], modDir.path, [], 30000, emptyBytes(), ccOut, ccErr);
-    test.checkInt("alias scope C cc san: " + file.readText(ccErr).text, 0, ccRes.status);
-    runOut := pathMod.join(modDir.path, "run.out");
-    runErr := pathMod.join(modDir.path, "run.err");
-    runRes := proc.runBytes(sanBin, [], modDir.path, ["LITE_CHECK_LEAKS=1"], 10000, emptyBytes(), runOut, runErr);
-    test.checkInt("alias scope C san run: " + file.readText(runErr).text, 0, runRes.status);
-    test.checkText("alias scope C san stderr", "", file.readText(runErr).text);
-    test.checkText("alias scope C stdout parity", "7 2 0 0 2:0\n", file.readText(runOut).text);
+    sanBin := pathMod.join((modDir else { "" }), "prog_san");
+    ccOut := pathMod.join((modDir else { "" }), "cc.out");
+    ccErr := pathMod.join((modDir else { "" }), "cc.err");
+    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", cPath, "-o", sanBin, "-lm"], (modDir else { "" }), [], 30000, "".bytes(), ccOut, ccErr);
+    test.checkInt("alias scope C cc san: " + (file.readText(ccErr) else { "" }), 0, ccRes.status);
+    runOut := pathMod.join((modDir else { "" }), "run.out");
+    runErr := pathMod.join((modDir else { "" }), "run.err");
+    runRes := proc.runBytes(sanBin, [], (modDir else { "" }), ["LITE_CHECK_LEAKS=1"], 10000, "".bytes(), runOut, runErr);
+    test.checkInt("alias scope C san run: " + (file.readText(runErr) else { "" }), 0, runRes.status);
+    test.checkText("alias scope C san stderr", "", (file.readText(runErr) else { "" }));
+    test.checkText("alias scope C stdout parity", "7 2 0 0 2:0\n", (file.readText(runOut) else { "" }));
 }
 
 assertModErrBoth := fn(label: String, mainSrc: String, expectedErr: String): Unit {
-    badP := pathMod.join(modDir.path, "bad.lts");
+    badP := pathMod.join((modDir else { "" }), "bad.lts");
     _wb := file.writeText(badP, mainSrc);
-    tR := host.compileFile(tsComp, modDir.path, [badP]);
+    tR := host.compileFile(tsComp, (modDir else { "" }), [badP]);
     test.checkInt(label + " ts status", 2, tR.status);
     test.check(label + " ts stderr: " + tR.stderr, tR.stderr.contains(expectedErr));
     if ccInfo.available {
-        cR := host.compileFile(cComp, modDir.path, [badP]);
+        cR := host.compileFile(cComp, (modDir else { "" }), [badP]);
         test.checkInt(label + " c status", 2, cR.status);
         test.check(label + " c stderr: " + cR.stderr, cR.stderr.contains(expectedErr));
     }
@@ -346,17 +346,17 @@ assertModErrBoth("foreign-type-op-still-rejected",
     "vecs := import \"./vec_base\";\nVec<T, N>.extra := fn(v: Self): Int { N };\n",
     "cannot attach operation to unknown or foreign type Vec");
 /* Cross-module overload collision between two alias extensions on the same type */
-_wExtA := file.writeText(pathMod.join(modDir.path, "ext_a.lt"),
+_wExtA := file.writeText(pathMod.join((modDir else { "" }), "ext_a.lt"),
     "pub A := alias Float;\npub A.bump := fn(x: Self): Float { x + 1.0 };\n"
 );
-_wExtB := file.writeText(pathMod.join(modDir.path, "ext_b.lt"),
+_wExtB := file.writeText(pathMod.join((modDir else { "" }), "ext_b.lt"),
     "pub B := alias Float;\npub B.bump := fn(x: Self): Float { x + 2.0 };\n"
 );
 assertModErrBoth("cross-module-alias-op-collision",
     "ea := import \"./ext_a\";\neb := import \"./ext_b\";\n",
     "collides with existing");
 
-_rmModDir := file.remove(modDir.path);
+_rmModDir := file.remove((modDir else { "" }));
 
 expectRejectBoth("same-module-alias-op-collision-with-base",
     "Box := record { x: Int; }\nBox.val := fn(b: Self): Int { b.x };\nMyBox := alias Box;\nMyBox.val := fn(b: Self): Int { b.x + 1 };\n",

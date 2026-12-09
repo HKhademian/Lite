@@ -69,8 +69,8 @@ run := fn(rawArgs: List<String>): Unit {
     outJson := docgen.extractAllModulesJson(rootDir);
     if outPath =!= "" {
         wr := fs.writeText(outPath, outJson + "\n");
-        if not wr.ok {
-            io.errorLine("lite-docgen: " + wr.error);
+        if not (match wr { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite-docgen: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
         io.outputLine("Wrote API docs to " + outPath);

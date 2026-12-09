@@ -12,9 +12,21 @@ emptyEnv := fn(): List<String> {
     res
 };
 
-emptyBytes := fn(): List<Int> {
-    res: List<Int> = [];
-    res
+readTextOrEmpty := fn(p: String): String {
+    fs.readText(p) else { "" }
+};
+
+mustTempDir := fn(label: String, prefix: String): String {
+    fs.makeTempDir(prefix) else(e) {
+        test.check(label + " makeTempDir: " + e.format(), false);
+        ""
+    }
+};
+
+writeIntBytesFile := fn(p: String, bytes: List<Int>): Unit ! Error {
+    mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
+    loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
+    fs.writeBytes(p, Slice<Byte>.fromListRange(raw, 0, raw.length))
 };
 
 /** Locates the active Lite workspace/repository root via `lite/toolchain`. */
@@ -57,12 +69,11 @@ pub probeCc := fn(): (available: Bool, cc: String) {
     }
     ccEnv := proc.envGet("CC");
     cc := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
-    tmpRes := fs.makeTempDir("lite-cc-probe-");
-    if not tmpRes.ok { return (available = false, cc = ""); }
-    outP := path.join(tmpRes.path, "out");
-    errP := path.join(tmpRes.path, "err");
-    res := proc.runBytes(cc, ["--version"], tmpRes.path, emptyEnv(), 10000, emptyBytes(), outP, errP);
-    _rm := fs.remove(tmpRes.path);
+    tmpDir := fs.makeTempDir("lite-cc-probe-") else { return (available = false, cc = ""); };
+    outP := path.join(tmpDir, "out");
+    errP := path.join(tmpDir, "err");
+    res := proc.runBytes(cc, ["--version"], tmpDir, emptyEnv(), 10000, "".bytes(), outP, errP);
+    _rm := fs.remove(tmpDir);
     if res.error =!= "" or res.status =!= 0 {
         return (available = false, cc = "");
     }
@@ -79,9 +90,7 @@ pub compileStdinWithOpts := fn(
     rootTargetOverride: String,
     extraCompilerArgs: List<String>
 ): RunOutput {
-    tmpRes := fs.makeTempDir("lite-comp-");
-    test.check("compileStdin makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    workDir := mustTempDir("compileStdin", "lite-comp-");
 
     effName := if logicalName =!= "" { logicalName } else { "__lite_stdin__.lts" };
     mut args: List<String> = ["--emit=c", "--stdin", "--name", effName, "--stdlib", path.join(rootDir, "lib")];
@@ -107,10 +116,10 @@ pub compileStdinWithOpts := fn(
     }
     outPath := path.join(workDir, "out");
     errPath := path.join(workDir, "err");
-    res := proc.runBytes(compilerPath, args, cwdDir, emptyEnv(), 60000, source.utf8Encode(), outPath, errPath);
+    res := proc.runBytes(compilerPath, args, cwdDir, emptyEnv(), 60000, source.bytes(), outPath, errPath);
     test.check("compileStdin error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
+    outText := readTextOrEmpty(outPath);
+    errText := readTextOrEmpty(errPath);
     _rm := fs.remove(workDir);
     RunOutput { status = res.status, stdout = outText, stderr = errText }
 };
@@ -122,9 +131,7 @@ pub compileStdin := fn(rootDir: String, compilerPath: String, source: String, lo
 
 /** Invokes v2 native `compilerPath` directly with `args` inside `cwdDir` (defaults to `--emit=c` unless an `--emit=` flag is already present). */
 pub compileFile := fn(compilerPath: String, cwdDir: String, args: List<String>): RunOutput {
-    tmpRes := fs.makeTempDir("lite-comp-file-");
-    test.check("compileFile makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    workDir := mustTempDir("compileFile", "lite-comp-file-");
 
     var hasEmit := false;
     var hasStdlib := false;
@@ -145,24 +152,23 @@ pub compileFile := fn(compilerPath: String, cwdDir: String, args: List<String>):
 
     outPath := path.join(workDir, "out");
     errPath := path.join(workDir, "err");
-    res := proc.runBytes(compilerPath, effArgs, cwdDir, emptyEnv(), 60000, emptyBytes(), outPath, errPath);
+    res := proc.runBytes(compilerPath, effArgs, cwdDir, emptyEnv(), 60000, "".bytes(), outPath, errPath);
     test.check("compileFile error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
+    outText := readTextOrEmpty(outPath);
+    errText := readTextOrEmpty(errPath);
     _rm := fs.remove(workDir);
     RunOutput { status = res.status, stdout = outText, stderr = errText }
 };
 
 /** Compiles C source `cCode` with `cc -std=c11 -Wall -Wextra -Werror` and runs the binary with `stdinText` and `extraArgs`. */
 pub compileAndRunCWithArgs := fn(cCode: String, cc: String, stdinText: String, extraArgs: List<String>): RunOutput {
-    tmpRes := fs.makeTempDir("lite-run-c-");
-    test.check("compileAndRunC makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    workDir := mustTempDir("compileAndRunC", "lite-run-c-");
 
     cPath := path.join(workDir, "artifact.c");
     exePath := path.join(workDir, "artifact");
-    wC := fs.writeText(cPath, cCode);
-    test.check("compileAndRunC write artifact.c", wC.ok);
+    fs.writeText(cPath, cCode) else(e) {
+        test.check("compileAndRunC write artifact.c: " + e.format(), false);
+    };
 
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
@@ -173,20 +179,20 @@ pub compileAndRunCWithArgs := fn(cCode: String, cc: String, stdinText: String, e
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("CoreGraphics");
     }
-    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv(), 30000, "".bytes(), ccOut, ccErr);
     test.check("compileAndRunC cc error: " + ccRes.error, ccRes.error == "");
     if ccRes.status =!= 0 {
-        msg := fs.readText(ccErr).text;
+        msg := readTextOrEmpty(ccErr);
         _rmCc := fs.remove(workDir);
         test.check("compileAndRunC cc failed: " + msg, false);
     }
 
     runOut := path.join(workDir, "run.stdout");
     runErr := path.join(workDir, "run.stderr");
-    ran := proc.runBytes(exePath, extraArgs, workDir, emptyEnv(), 10000, stdinText.utf8Encode(), runOut, runErr);
+    ran := proc.runBytes(exePath, extraArgs, workDir, emptyEnv(), 10000, stdinText.bytes(), runOut, runErr);
     test.check("compileAndRunC run error: " + ran.error, ran.error == "");
-    outText := fs.readText(runOut).text;
-    errText := fs.readText(runErr).text;
+    outText := readTextOrEmpty(runOut);
+    errText := readTextOrEmpty(runErr);
     _rm := fs.remove(workDir);
     RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
@@ -250,13 +256,11 @@ pub compileCheckRunWasm := fn(rootDir: String, source: String, logicalName: Stri
     if not wRes.ok {
         return RunOutput { status = 2, stdout = "", stderr = wRes.error };
     }
-    tmpRes := fs.makeTempDir("lite-run-wasm-");
-    test.check("compileCheckRunWasm makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    workDir := mustTempDir("compileCheckRunWasm", "lite-run-wasm-");
     wasmPath := path.join(workDir, "mod.wasm");
     rtPath := path.join(workDir, "wasm-runtime.mjs");
     runnerPath := path.join(workDir, "run.mjs");
-    _w1 := fs.writeBytes(wasmPath, wRes.bytes);
+    _w1 := writeIntBytesFile(wasmPath, wRes.bytes);
     _w2 := fs.writeText(runnerPath, [
         "import fs from 'node:fs';",
         "import path from 'node:path';",
@@ -274,9 +278,9 @@ pub compileCheckRunWasm := fn(rootDir: String, source: String, logicalName: Stri
         ].join("\n"));
     outPath := path.join(workDir, "out");
     errPath := path.join(workDir, "err");
-    ran := proc.runBytes(nodeExecPath(), [runnerPath, rootDir, wasmPath, rtPath], workDir, emptyEnv(), 30000, emptyBytes(), outPath, errPath);
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
+    ran := proc.runBytes(nodeExecPath(), [runnerPath, rootDir, wasmPath, rtPath], workDir, emptyEnv(), 30000, "".bytes(), outPath, errPath);
+    outText := readTextOrEmpty(outPath);
+    errText := readTextOrEmpty(errPath);
     _rm := fs.remove(workDir);
     RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
@@ -296,12 +300,12 @@ pub assertCompileRunC := fn(rootDir: String, cComp: String, cc: String, label: S
 
 /** Compiles C source `cCode` once into a native binary under a temporary directory for repeated runs. */
 pub prepareBin := fn(_rootDir: String, cCode: String): PreparedBin {
-    tmpRes := fs.makeTempDir("lite-prep-c-");
-    test.check("prepareBin makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    workDir := mustTempDir("prepareBin", "lite-prep-c-");
     cPath := path.join(workDir, "artifact.c");
     exePath := path.join(workDir, "artifact");
-    test.check("prepareBin write artifact.c", fs.writeText(cPath, cCode).ok);
+    fs.writeText(cPath, cCode) else(e) {
+        test.check("prepareBin write artifact.c: " + e.format(), false);
+    };
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
     mut ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath];
@@ -309,10 +313,10 @@ pub prepareBin := fn(_rootDir: String, cCode: String): PreparedBin {
         mut ccArgs.pushBack("-framework"); mut ccArgs.pushBack("Cocoa");
         mut ccArgs.pushBack("-framework"); mut ccArgs.pushBack("CoreGraphics");
     }
-    ccRes := proc.runBytes(defaultCc(), ccArgs, workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    ccRes := proc.runBytes(defaultCc(), ccArgs, workDir, emptyEnv(), 30000, "".bytes(), ccOut, ccErr);
     test.check("prepareBin cc error: " + ccRes.error, ccRes.error == "");
     if ccRes.status =!= 0 {
-        msg := fs.readText(ccErr).text;
+        msg := readTextOrEmpty(ccErr);
         _rmCc := fs.remove(workDir);
         test.check("prepareBin cc failed: " + msg, false);
     }
@@ -323,9 +327,11 @@ pub prepareBin := fn(_rootDir: String, cCode: String): PreparedBin {
 pub runPreparedBinWithBytes := fn(prep: PreparedBin, stdinBytes: List<Int>, extraArgs: List<String>): RunOutput {
     runOut := path.join(prep.workDir, "run.stdout");
     runErr := path.join(prep.workDir, "run.stderr");
-    ran := proc.runBytes(prep.exePath, extraArgs, prep.workDir, emptyEnv(), 10000, stdinBytes, runOut, runErr);
+    mut raw: List<Byte> = List<Byte>.withCapacity(stdinBytes.length);
+    loop stdinBytes as b { mut raw.pushBack(cast<Byte>(b)); }
+    ran := proc.runBytes(prep.exePath, extraArgs, prep.workDir, emptyEnv(), 10000, Slice<Byte>.fromListRange(raw, 0, raw.length), runOut, runErr);
     test.check("runPreparedBin error: " + ran.error, ran.error == "");
-    RunOutput { status = ran.status, stdout = fs.readText(runOut).text, stderr = fs.readText(runErr).text }
+    RunOutput { status = ran.status, stdout = readTextOrEmpty(runOut), stderr = readTextOrEmpty(runErr) }
 };
 
 /** Executes a prepared native binary with `stdinText` and `extraArgs`. */
@@ -340,18 +346,16 @@ pub cleanupPreparedBin := fn(prep: PreparedBin): Unit {
 
 /** Syntax-checks C11 source `cCode` with `-std=c11 -Wall -Wextra -Werror -fsyntax-only`. */
 pub checkCCode := fn(_rootDir: String, cCode: String): (ok: Bool, error: String) {
-    tmpRes := fs.makeTempDir("lite-chk-c-");
-    if not tmpRes.ok { return (ok = false, error = tmpRes.error); }
-    workDir := tmpRes.path;
+    workDir := fs.makeTempDir("lite-chk-c-") else(e) { return (ok = false, error = e.format()); };
     cPath := path.join(workDir, "artifact.c");
-    if not fs.writeText(cPath, cCode).ok {
+    fs.writeText(cPath, cCode) else(e) {
         _rm := fs.remove(workDir);
-        return (ok = false, error = "write artifact.c failed");
-    }
+        return (ok = false, error = "write artifact.c failed: " + e.format());
+    };
     outP := path.join(workDir, "out");
     errP := path.join(workDir, "err");
-    res := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", cPath], workDir, emptyEnv(), 30000, emptyBytes(), outP, errP);
-    errText := fs.readText(errP).text;
+    res := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", cPath], workDir, emptyEnv(), 30000, "".bytes(), outP, errP);
+    errText := readTextOrEmpty(errP);
     _rm := fs.remove(workDir);
     if res.error =!= "" { return (ok = false, error = res.error); }
     (ok = res.status == 0, error = errText)
@@ -421,9 +425,7 @@ pub TestDriver := record {
 
 /** Compiles `relSourcePath` once with v2 `compilerPath` to a strict C11 binary inside a temporary directory. */
 pub prepareDriver := fn(rootDir: String, compilerPath: String, relSourcePath: String): TestDriver {
-    tmpRes := fs.makeTempDir("lite-driver-");
-    test.check("prepareDriver makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    workDir := mustTempDir("prepareDriver", "lite-driver-");
 
     cPath := path.join(workDir, "driver.c");
     compErr := path.join(workDir, "compile.stderr");
@@ -433,20 +435,21 @@ pub prepareDriver := fn(rootDir: String, compilerPath: String, relSourcePath: St
         rootDir,
         emptyEnv(),
         60000,
-        emptyBytes(),
+        "".bytes(),
         cPath,
         compErr
     );
     test.check("prepareDriver compiler error: " + comp.error, comp.error == "");
-    test.checkInt("prepareDriver compile " + relSourcePath + ": " + fs.readText(compErr).text, 0, comp.status);
-    test.checkText("prepareDriver stderr " + relSourcePath, "", fs.readText(compErr).text);
+    compErrText := readTextOrEmpty(compErr);
+    test.checkInt("prepareDriver compile " + relSourcePath + ": " + compErrText, 0, comp.status);
+    test.checkText("prepareDriver stderr " + relSourcePath, "", compErrText);
 
     exePath := path.join(workDir, "driver");
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
-    ccRes := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    ccRes := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath], workDir, emptyEnv(), 30000, "".bytes(), ccOut, ccErr);
     test.check("prepareDriver cc error: " + ccRes.error, ccRes.error == "");
-    test.checkInt("prepareDriver cc " + relSourcePath + ": " + fs.readText(ccErr).text, 0, ccRes.status);
+    test.checkInt("prepareDriver cc " + relSourcePath + ": " + readTextOrEmpty(ccErr), 0, ccRes.status);
 
     TestDriver { workDir = workDir, exePath = exePath }
 };
@@ -460,13 +463,17 @@ pub disposeDriver := fn(driver: TestDriver): Unit {
 pub runDriver := fn(driver: TestDriver, stdinText: String): RunOutput {
     outPath := path.join(driver.workDir, "run.stdout");
     errPath := path.join(driver.workDir, "run.stderr");
-    ran := proc.runBytes(driver.exePath, emptyEnv(), driver.workDir, emptyEnv(), 30000, stdinText.utf8Encode(), outPath, errPath);
+    ran := proc.runBytes(driver.exePath, emptyEnv(), driver.workDir, emptyEnv(), 30000, stdinText.bytes(), outPath, errPath);
     test.check("runDriver process error: " + ran.error, ran.error == "");
-    outRes := fs.readText(outPath);
-    errRes := fs.readText(errPath);
-    test.check("runDriver stdout decode: " + outRes.error, outRes.ok);
-    test.check("runDriver stderr decode: " + errRes.error, errRes.ok);
-    RunOutput { status = ran.status, stdout = outRes.text, stderr = errRes.text }
+    outText := fs.readText(outPath) else(e) {
+        test.check("runDriver stdout decode: " + e.format(), false);
+        ""
+    };
+    errText := fs.readText(errPath) else(e) {
+        test.check("runDriver stderr decode: " + e.format(), false);
+        ""
+    };
+    RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
 
 /** Runs `driver` on `stdinText` and asserts exact exit status, stdout, and stderr. */
@@ -479,9 +486,10 @@ pub assertDriver := fn(driver: TestDriver, label: String, stdinText: String, exp
 
 /** Reads `lib/tests/compiler/contracts/process.json` for recorded phase-driver expectations. */
 pub readProcessContracts := fn(rootDir: String): String {
-    readRes := fs.readText(path.join(rootDir, "lib/tests/compiler/contracts/process.json"));
-    test.check("read process.json: " + readRes.error, readRes.ok);
-    readRes.text
+    fs.readText(path.join(rootDir, "lib/tests/compiler/contracts/process.json")) else(e) {
+        test.check("read process.json: " + e.format(), false);
+        ""
+    }
 };
 
 /** Looks up a recorded `(status, stdout, stderr)` case in `process.json`. */
@@ -548,9 +556,11 @@ pub assertRecordedContract := fn(
     expectedStderr: String,
     checkStreams: Bool
 ): (status: Int, stdout: String, stderr: String) {
-    srcRes := fs.readText(path.join(rootDir, driverRelPath));
-    test.check("read driver source " + driverRelPath, srcRes.ok);
-    rec := findProcessContract(contractsJson, srcRes.text, stdinText);
+    srcText := fs.readText(path.join(rootDir, driverRelPath)) else(e) {
+        test.check("read driver source " + driverRelPath + ": " + e.format(), false);
+        ""
+    };
+    rec := findProcessContract(contractsJson, srcText, stdinText);
     test.check("recorded contract found for " + label, rec.found);
     test.checkInt(label + " contract status", expectedStatus, rec.status);
     if checkStreams {
@@ -594,11 +604,14 @@ proc := import "core/process";
 test := import "core/test";
 json := import "data/json";
 { Bool } := import "type/bool";
+{ Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
 { Unit } := import "type/unit";
 check := import "./compiler/check";
 emitWasm := import "./compiler/emit-wasm";

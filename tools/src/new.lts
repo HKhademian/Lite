@@ -18,7 +18,7 @@ writeJsonManifest := fn(dir: String, projName: String, isLib: Bool): (ok: Bool, 
     + "  \"test\": { \"dir\": \"tests\", \"pattern\": \".test.lts\", \"timeoutMs\": 30000 }\n"
     + "}\n";
     wr := fs.writeText(path.join(dir, "lite.json"), body);
-    (ok = wr.ok, error = wr.error)
+    (ok = (match wr { .ok(_) { true } .err(_) { false } }), error = (match wr { .ok(_) { "" } .err(e) { e.format() } }))
 };
 
 writeLtManifest := fn(dir: String, projName: String, isLib: Bool): (ok: Bool, error: String) {
@@ -32,7 +32,7 @@ writeLtManifest := fn(dir: String, projName: String, isLib: Bool): (ok: Bool, er
     + "    " + json.quoteString(entryStr) + "\n"
     + ");\n";
     wr := fs.writeText(path.join(dir, "lite.lt"), body);
-    (ok = wr.ok, error = wr.error)
+    (ok = (match wr { .ok(_) { true } .err(_) { false } }), error = (match wr { .ok(_) { "" } .err(e) { e.format() } }))
 };
 
 run := fn(rawArgs: List<String>): Unit {
@@ -70,13 +70,13 @@ run := fn(rawArgs: List<String>): Unit {
     }
     projName := path.baseName(destDir);
     mkSrc := fs.makeDir(path.join(destDir, "src"));
-    if not mkSrc.ok {
-        io.errorLine("lite new: " + mkSrc.error);
+    if not (match mkSrc { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite new: " + (match mkSrc { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
     mkTests := fs.makeDir(path.join(destDir, "tests"));
-    if not mkTests.ok {
-        io.errorLine("lite new: " + mkTests.error);
+    if not (match mkTests { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite new: " + (match mkTests { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
 
@@ -89,15 +89,15 @@ run := fn(rawArgs: List<String>): Unit {
     if isLib {
         libSrc := "{ Int } := import \"type/int\";\n\npub add := fn(a: Int, b: Int): Int { a + b };\n";
         wLib := fs.writeText(path.join(destDir, "src/lib.lt"), libSrc);
-        if not wLib.ok {
-            io.errorLine("lite new: " + wLib.error);
+        if not (match wLib { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite new: " + (match wLib { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
     } else {
         mainSrc := "io := import \"core/io\";\n\nio.outputLine(\"hello from " + projName + "\");\n";
         wMain := fs.writeText(path.join(destDir, "src/main.lts"), mainSrc);
-        if not wMain.ok {
-            io.errorLine("lite new: " + wMain.error);
+        if not (match wMain { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite new: " + (match wMain { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
     }
@@ -108,8 +108,8 @@ run := fn(rawArgs: List<String>): Unit {
         "io := import \"core/io\";\n\nif 2 + 3 =!= 5 {\n    io.errorLine(\"expected 5\");\n    io.exit(1);\n}\nio.outputLine(\"ok\");\n"
     };
     wTest := fs.writeText(path.join(destDir, "tests/main.test.lts"), testSrc);
-    if not wTest.ok {
-        io.errorLine("lite new: " + wTest.error);
+    if not (match wTest { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite new: " + (match wTest { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
 

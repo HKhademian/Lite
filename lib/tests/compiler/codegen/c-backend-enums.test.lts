@@ -74,32 +74,32 @@ test.checkInt("C Enum.from compile: " + cFromComp.stderr, 0, cFromComp.status);
 /* Check C niche packing keeps Option<Status> scalar-sized when Status uses niche layout or direct typedef */
 test.check("C Enum.from ASan/UBSan + leak check", ccInfo.cc =!= "");
 tmpSanDir := fs.makeTempDir("lite-enum-from-san-");
-test.check("makeTempDir san", tmpSanDir.ok);
-sanCPath := path.join(tmpSanDir.path, "prog.c");
+test.check("makeTempDir san", (match tmpSanDir { .ok(_) { true } .err(_) { false } }));
+sanCPath := path.join((tmpSanDir else { "" }), "prog.c");
 _wSan := fs.writeText(sanCPath, cFromComp.stdout);
-sanBin := path.join(tmpSanDir.path, "prog_san");
+sanBin := path.join((tmpSanDir else { "" }), "prog_san");
 emptyBytes: List<Int> = [];
-ccSanOut := path.join(tmpSanDir.path, "cc_san.out");
-ccSanErr := path.join(tmpSanDir.path, "cc_san.err");
-ccSan := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", sanCPath, "-o", sanBin, "-lm"], tmpSanDir.path, [], 30000, emptyBytes, ccSanOut, ccSanErr);
-test.checkInt("C Enum.from cc san: " + fs.readText(ccSanErr).text, 0, ccSan.status);
-runSanOut := path.join(tmpSanDir.path, "run_san.out");
-runSanErr := path.join(tmpSanDir.path, "run_san.err");
-runSan := proc.runBytes(sanBin, [], tmpSanDir.path, ["LITE_CHECK_LEAKS=1"], 10000, emptyBytes, runSanOut, runSanErr);
-test.checkInt("C Enum.from san run: " + fs.readText(runSanErr).text, 0, runSan.status);
-test.checkText("C Enum.from san stderr", "", fs.readText(runSanErr).text);
+ccSanOut := path.join((tmpSanDir else { "" }), "cc_san.out");
+ccSanErr := path.join((tmpSanDir else { "" }), "cc_san.err");
+ccSan := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", sanCPath, "-o", sanBin, "-lm"], (tmpSanDir else { "" }), [], 30000, "".bytes(), ccSanOut, ccSanErr);
+test.checkInt("C Enum.from cc san: " + (fs.readText(ccSanErr) else { "" }), 0, ccSan.status);
+runSanOut := path.join((tmpSanDir else { "" }), "run_san.out");
+runSanErr := path.join((tmpSanDir else { "" }), "run_san.err");
+runSan := proc.runBytes(sanBin, [], (tmpSanDir else { "" }), ["LITE_CHECK_LEAKS=1"], 10000, "".bytes(), runSanOut, runSanErr);
+test.checkInt("C Enum.from san run: " + (fs.readText(runSanErr) else { "" }), 0, runSan.status);
+test.checkText("C Enum.from san stderr", "", (fs.readText(runSanErr) else { "" }));
 test.checkText("C Enum.from san stdout",
     ".Some(Status.Ok) .Some(Status.NotFound) .None .Some(Scale.Full) .Some(Flag.Off) .Some(Code.Alpha) .None\n",
-    fs.readText(runSanOut).text);
-_rmSan := fs.remove(tmpSanDir.path);
+    (fs.readText(runSanOut) else { "" }));
+_rmSan := fs.remove((tmpSanDir else { "" }));
 
 /* Cross-module mod.Enum.from check (TS + C11) */
 tmpModDir := fs.makeTempDir("lite-enum-from-mod-");
-test.check("makeTempDir mod", tmpModDir.ok);
-_wLib := fs.writeText(path.join(tmpModDir.path, "codes.lt"),
+test.check("makeTempDir mod", (match tmpModDir { .ok(_) { true } .err(_) { false } }));
+_wLib := fs.writeText(path.join((tmpModDir else { "" }), "codes.lt"),
     "pub Http := enum : Int { Ok = 200; Missing = 404; };\n" +
         "pub Label := enum : String { Fast = \"fast\"; Safe = \"safe\"; };\n");
-mainModPath := path.join(tmpModDir.path, "main.lts");
+mainModPath := path.join((tmpModDir else { "" }), "main.lts");
 _wMain := fs.writeText(mainModPath,
     "io := import \"core/io\";\n" +
         "codes := import \"./codes\";\n" +
@@ -107,11 +107,11 @@ _wMain := fs.writeText(mainModPath,
         "y := Type<codes.Label>.from(\"fast\");\n" +
         "z := Type<codes.Label>.from(\"slow\");\n" +
         "io.outputLine(x, y, z);\n");
-tsModComp := host.compileFile(tsComp, tmpModDir.path, [mainModPath]);
+tsModComp := host.compileFile(tsComp, (tmpModDir else { "" }), [mainModPath]);
 test.checkInt("TS cross-module Enum.from compile: " + tsModComp.stderr, 0, tsModComp.status);
 tsModRun := host.checkAndRunC(root, tsModComp.stdout);
 test.checkInt("TS cross-module Enum.from run: " + tsModRun.stderr, 0, tsModRun.status);
-cModComp := host.compileFile(cComp, tmpModDir.path, [mainModPath]);
+cModComp := host.compileFile(cComp, (tmpModDir else { "" }), [mainModPath]);
 test.checkInt("C cross-module Enum.from compile: " + cModComp.stderr, 0, cModComp.status);
 cModRun := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
 test.checkInt("C cross-module Enum.from run: " + cModRun.stderr, 0, cModRun.status);
@@ -119,7 +119,7 @@ test.checkText("C/TS cross-module Enum.from parity", tsModRun.stdout, cModRun.st
 test.checkText("C cross-module Enum.from exact",
     ".Some(Http.Missing) .Some(Label.Fast) .None\n",
     cModRun.stdout);
-_rmMod := fs.remove(tmpModDir.path);
+_rmMod := fs.remove((tmpModDir else { "" }));
 
 test.done("c-backend-enums");
 

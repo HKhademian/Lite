@@ -17,15 +17,15 @@ bytesEqual := fn(a: List<Int>, b: List<Int>): Bool {
 
 runCmd := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-v1-cmd-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outP := path.join(tmpRes.path, "out");
-    errP := path.join(tmpRes.path, "err");
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outP := path.join((tmpRes else { "" }), "out");
+    errP := path.join((tmpRes else { "" }), "err");
     emptyEnv: List<String> = [];
     emptyBytes: List<Int> = [];
-    r := proc.runBytes(exe, args, cwd, emptyEnv, 120000, emptyBytes, outP, errP);
-    o := fs.readText(outP).text;
-    e := fs.readText(errP).text;
-    _rm := fs.remove(tmpRes.path);
+    r := proc.runBytes(exe, args, cwd, emptyEnv, 120000, "".bytes(), outP, errP);
+    o := (fs.readText(outP) else { "" });
+    e := (fs.readText(errP) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = r.status, stdout = o, stderr = e)
 };
 
@@ -274,9 +274,9 @@ test.checkInt("LTBC execution steps parity", run1.stepsExecuted, run2.stepsExecu
    ========================================================================= */
 {
     tmpDir := fs.makeTempDir("lite-v1-driver-");
-    test.check("driver tmpDir ok", tmpDir.ok);
-    drvC := path.join(tmpDir.path, "litec_v1.c");
-    drvBin := path.join(tmpDir.path, "litec_v1");
+    test.check("driver tmpDir ok", (match tmpDir { .ok(_) { true } .err(_) { false } }));
+    drvC := path.join((tmpDir else { "" }), "litec_v1.c");
+    drvBin := path.join((tmpDir else { "" }), "litec_v1");
     seedLitec := path.join(root, "dist/bootstrap/litec");
 
     compDrv := runCmd(seedLitec, ["--emit=c", "--root", root, path.join(root, "lib/lite/compiler/root.lts"), "-o", drvC], root);
@@ -284,12 +284,12 @@ test.checkInt("LTBC execution steps parity", run1.stepsExecuted, run2.stepsExecu
     ccDrv := runCmd(ccBin, ["-std=c11", "-O1", drvC, "-o", drvBin], root);
     test.checkInt("link fresh driver binary: " + ccDrv.stderr, 0, ccDrv.status);
 
-    srcFile := path.join(tmpDir.path, "demo.lts");
+    srcFile := path.join((tmpDir else { "" }), "demo.lts");
     unfmtSrc := "io := import \"core/io\";\nfn_calc := fn(): Int{\nx := 2 + 3 * 4;\nx\n};\nio.outputLine(\"calc=\" + fn_calc().toText());\n";
-    test.check("write demo.lts", fs.writeText(srcFile, unfmtSrc).ok);
+    test.check("write demo.lts", (match fs.writeText(srcFile, unfmtSrc) { .ok(_) { true } .err(_) { false } }));
 
     /* --format */
-    fmtRes := runCmd(drvBin, ["--format", srcFile], tmpDir.path);
+    fmtRes := runCmd(drvBin, ["--format", srcFile], (tmpDir else { "" }));
     test.checkInt("--format exit 0: " + fmtRes.stderr, 0, fmtRes.status);
     test.check("--format adds brace space and indent", fmtRes.stdout.contains("fn(): Int {") and fmtRes.stdout.contains("    x := 2 + 3 * 4;"));
 
@@ -309,30 +309,30 @@ test.checkInt("LTBC execution steps parity", run1.stepsExecuted, run2.stepsExecu
     test.check("--dump-lvm prints functions and ops", lvmDumpRes.stdout.contains("fn $main") and lvmDumpRes.stdout.contains("Return"));
 
     /* --emit ltbc -> --run-ltbc (zero stdlib/root needed!) */
-    ltbcFile := path.join(tmpDir.path, "demo.ltbc");
+    ltbcFile := path.join((tmpDir else { "" }), "demo.ltbc");
     emitLtbc := runCmd(drvBin, ["--emit=ltbc", "--root", root, srcFile, "-o", ltbcFile], root);
     test.checkInt("--emit=ltbc exit 0: " + emitLtbc.stderr, 0, emitLtbc.status);
-    runLtbc := runCmd(drvBin, ["--run-ltbc", ltbcFile], tmpDir.path);
+    runLtbc := runCmd(drvBin, ["--run-ltbc", ltbcFile], (tmpDir else { "" }));
     test.checkInt("--run-ltbc exit 0: " + runLtbc.stderr, 0, runLtbc.status);
     test.checkText("--run-ltbc output parity", "calc=14\n", runLtbc.stdout);
 
     /* --emit lmir-bin -> --run-lmir (LiteVM, C11, WAT) */
-    lmirFile := path.join(tmpDir.path, "demo.lmir");
+    lmirFile := path.join((tmpDir else { "" }), "demo.lmir");
     emitLmir := runCmd(drvBin, ["--emit=lmir-bin", "--root", root, srcFile, "-o", lmirFile], root);
     test.checkInt("--emit=lmir-bin exit 0: " + emitLmir.stderr, 0, emitLmir.status);
-    runLmirVm := runCmd(drvBin, ["--run-lmir", lmirFile], tmpDir.path);
+    runLmirVm := runCmd(drvBin, ["--run-lmir", lmirFile], (tmpDir else { "" }));
     test.checkInt("--run-lmir (LVM) exit 0: " + runLmirVm.stderr, 0, runLmirVm.status);
     test.checkText("--run-lmir (LVM) output parity", "calc=14\n", runLmirVm.stdout);
 
-    runLmirC := runCmd(drvBin, ["--run-lmir", lmirFile, "--target=c"], tmpDir.path);
+    runLmirC := runCmd(drvBin, ["--run-lmir", lmirFile, "--target=c"], (tmpDir else { "" }));
     test.checkInt("--run-lmir --target=c exit 0: " + runLmirC.stderr, 0, runLmirC.status);
     test.check("--run-lmir --target=c emits C11 main", runLmirC.stdout.contains("int main("));
 
-    runLmirWat := runCmd(drvBin, ["--run-lmir", lmirFile, "--target=wat"], tmpDir.path);
+    runLmirWat := runCmd(drvBin, ["--run-lmir", lmirFile, "--target=wat"], (tmpDir else { "" }));
     test.checkInt("--run-lmir --target=wat exit 0: " + runLmirWat.stderr, 0, runLmirWat.status);
     test.check("--run-lmir --target=wat emits module", runLmirWat.stdout.contains("(module"));
 
-    _rmTmp := fs.remove(tmpDir.path);
+    _rmTmp := fs.remove((tmpDir else { "" }));
 }
 
 fs := import "core/file";

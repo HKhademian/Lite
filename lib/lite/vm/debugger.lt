@@ -58,14 +58,18 @@ pub runInteractiveDebugger := fn(prog: lvmTypes.LvmProgram, entryFn: String, gas
     }
     mut bps: Set<Int> = [];
     var outCount := 0;
-    stdin := io.Reader.stdin();
+    mut stdin := stdio.stdin();
     io.outputLine("LiteVM Debugger (entry=" + effFn + ", ops=" + prog.ops.length.toText() + ")");
     outCount = printStopStatus(prog, vm, outCount);
 
     loop true {
-        lineRes := stdin.readLine();
-        if lineRes.eof and lineRes.line == "" { break; }
-        cmdLine := lineRes.line.trim();
+        optLine := mut stdin.readLineSync() else { break; };
+        var rawLine := "";
+        match optLine {
+            .None { break; }
+            .Some(l) { rawLine = l; }
+        }
+        cmdLine := rawLine.trim();
         if cmdLine == "" { continue; }
         sp := cmdLine.indexOf(" ", 0);
         cmd := if sp >= 0 { cmdLine.slice(0, sp).trim() } else { cmdLine };
@@ -153,6 +157,7 @@ pub runInteractiveDebugger := fn(prog: lvmTypes.LvmProgram, entryFn: String, gas
 };
 
 io := import "core/io";
+stdio := import "core/stdio";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

@@ -12,8 +12,8 @@ builtC := project.selectCompilerPath(root, "c");
 test.check("build C compiler: " + builtC.error, builtC.ok);
 
 tmpRes := fs.makeTempDir("lite-wasm-abi-");
-test.check("create temp dir: " + tmpRes.error, tmpRes.ok);
-workDir := tmpRes.path;
+test.check("create temp dir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+workDir := (tmpRes else { "" });
 
 abiProg := [
     "diag := import \"core/diag\";",
@@ -101,7 +101,7 @@ wasmOut := path.join(workDir, "abi_mod.wasm");
 jsOut := path.join(workDir, "abi_mod.js");
 dtsOut := path.join(workDir, "abi_mod.d.ts");
 witOut := path.join(workDir, "abi_mod.wit");
-test.check("write abi_mod.lts", fs.writeText(abiLts, abiProg).ok);
+test.check("write abi_mod.lts", (match fs.writeText(abiLts, abiProg) { .ok(_) { true } .err(_) { false } }));
 
 makeBuildOpts := fn(scriptPath: String, outPath: String, plat: builder.TargetPlatform): builder.BuildOptions {
     def := builder.defaultBuildOptions(scriptPath);
@@ -131,17 +131,17 @@ test.check("d.ts file exists", fs.kind(dtsOut) == fs.FILE_KIND_FILE);
 test.check("wit file exists", fs.kind(witOut) == fs.FILE_KIND_FILE);
 
 dtsRes := fs.readText(dtsOut);
-test.check("d.ts readable", dtsRes.ok);
-test.check("d.ts has LitePanicError", dtsRes.text.contains("export class LitePanicError"));
-test.check("d.ts has custom_mul", dtsRes.text.contains("custom_mul("));
-test.check("d.ts has instantiate", dtsRes.text.contains("export function instantiate("));
+test.check("d.ts readable", (match dtsRes { .ok(_) { true } .err(_) { false } }));
+test.check("d.ts has LitePanicError", (dtsRes else { "" }).contains("export class LitePanicError"));
+test.check("d.ts has custom_mul", (dtsRes else { "" }).contains("custom_mul("));
+test.check("d.ts has instantiate", (dtsRes else { "" }).contains("export function instantiate("));
 
 witRes := fs.readText(witOut);
-test.check("wit readable", witRes.ok);
-test.check("wit has package", witRes.text.contains("package lite:abi-mod;"));
-test.check("wit has host interface", witRes.text.contains("interface host {"));
-test.check("wit has api interface", witRes.text.contains("interface api {"));
-test.check("wit has world", witRes.text.contains("world module {"));
+test.check("wit readable", (match witRes { .ok(_) { true } .err(_) { false } }));
+test.check("wit has package", (witRes else { "" }).contains("package lite:abi-mod;"));
+test.check("wit has host interface", (witRes else { "" }).contains("interface host {"));
+test.check("wit has api interface", (witRes else { "" }).contains("interface api {"));
+test.check("wit has world", (witRes else { "" }).contains("world module {"));
 
 driverPath := path.join(workDir, "verify_abi.mjs");
 driverCode := [
@@ -186,7 +186,7 @@ driverCode := [
     "assert.throws(() => api.triggerFail(), (err) => err instanceof LitePanicError && err.message.includes('boom_abi'));",
     "console.log('ABI_OK');"
 ].join("\n");
-test.check("write verify_abi.mjs", fs.writeText(driverPath, driverCode).ok);
+test.check("write verify_abi.mjs", (match fs.writeText(driverPath, driverCode) { .ok(_) { true } .err(_) { false } }));
 
 nodeRes := proc.run("node", [driverPath, jsOut], workDir, emptyEnv(), true, "");
 test.checkInt("node abi test exit: " + nodeRes.stderr + nodeRes.stdout, 0, nodeRes.status);

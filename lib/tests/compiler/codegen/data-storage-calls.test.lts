@@ -179,15 +179,15 @@ callRoutingSrc := [
 host.assertCompileRun(root, tsComp, "call-routing", callRoutingSrc, "skip\nkeep 1\ntail 3\nover\n7 done\n123 123 123 526 10 4\n");
 
 tmpCallDir := fs.makeTempDir("lite-call-routing-");
-test.check("call-routing makeTempDir", tmpCallDir.ok);
-callDir := tmpCallDir.path;
+test.check("call-routing makeTempDir", (match tmpCallDir { .ok(_) { true } .err(_) { false } }));
+callDir := (tmpCallDir else { "" });
 appCallPath := path.join(callDir, "app.lts");
 _wCallMod := fs.writeText(path.join(callDir, "mod.lts"), "pub pick := fn(a: Int, b: Int, c: Int): Int { a * 100 + b * 10 + c }\n");
 appCallSrc := "io := import \"core/io\"; m := import \"./mod.lts\"; b := 2; io.outputLine(m.pick(\"x\", 9, a = 1, =b, 3,));\n";
 _wCallApp := fs.writeText(appCallPath, appCallSrc);
 realCallApp := fs.realPath(appCallPath);
-test.check("call-routing realPath", realCallApp.ok);
-host.assertCompileRunNamed(root, tsComp, "call-routing mod", appCallSrc, realCallApp.path, "123\n");
+test.check("call-routing realPath", (match realCallApp { .ok(_) { true } .err(_) { false } }));
+host.assertCompileRunNamed(root, tsComp, "call-routing mod", appCallSrc, (realCallApp else { "" }), "123\n");
 _rmCall := fs.remove(callDir);
 
 callRej: List<(bad: String, m1: String, m2: String)> = [
@@ -233,15 +233,15 @@ deferredOutSrc := "io := import \"core/io\";\nreadOut := fn(): Int { out };\nout
 host.assertCompileRun(root, tsComp, "out-hygiene deferred", deferredOutSrc, "17\n");
 
 tmpOutDir := fs.makeTempDir("lite-out-hygiene-");
-test.check("out-hygiene makeTempDir", tmpOutDir.ok);
-outDir := tmpOutDir.path;
+test.check("out-hygiene makeTempDir", (match tmpOutDir { .ok(_) { true } .err(_) { false } }));
+outDir := (tmpOutDir else { "" });
 appOutPath := path.join(outDir, "app.lts");
 _wOutMod := fs.writeText(path.join(outDir, "mod.lts"), "pub readK := fn(): Int { K }\npub K := 9;\npub out := \"mod-out\";\n");
 appOutSrc := "io := import \"core/io\"; m := import \"./mod.lts\"; out := \"root-out\"; io.outputLine(m.readK(), m.out, out);\n";
 _wOutApp := fs.writeText(appOutPath, appOutSrc);
 realOutApp := fs.realPath(appOutPath);
-test.check("out-hygiene realPath", realOutApp.ok);
-host.assertCompileRunNamed(root, tsComp, "out-hygiene mod", appOutSrc, realOutApp.path, "9 mod-out root-out\n");
+test.check("out-hygiene realPath", (match realOutApp { .ok(_) { true } .err(_) { false } }));
+host.assertCompileRunNamed(root, tsComp, "out-hygiene mod", appOutSrc, (realOutApp else { "" }), "9 mod-out root-out\n");
 _rmOut := fs.remove(outDir);
 
 /* tuple destructuring supports empty (), grouped (x), var (x), singleton (x,), nested shadowing, value blocks, and rejections */

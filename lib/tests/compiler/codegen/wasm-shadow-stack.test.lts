@@ -166,8 +166,8 @@ test.check("reject >256M stack size", not wasmTypes.parseWasmStackSize("512M").o
    ========================================================================= */
 
 tmpRes := fs.makeTempDir("lite-wasm-ss-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 appPath := path.join(wsDir, "ss_base.lts");
 appSrc := [
     "{ Int } := import \"type/int\";",
@@ -193,7 +193,7 @@ appSrc := [
     "};",
     ""
 ].join("\n");
-test.check("write ss_base.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write ss_base.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 var mut sess := check.newCheckSession(root);
 lm := lower.lowerProject(mut sess, appPath, lower.wasm32Profile(), true);
 test.check("lower ss_base ok: " + lm.error, lm.ok);
@@ -226,7 +226,7 @@ mDec := manifest.ProjectConfig.decodeJson(mJson) else(_e) { manifest.defaultProj
 test.checkInt("manifest wasmStackSize round-trip", 2097152, mDec.target.wasmStackSize);
 
 wasmOut := path.join(wsDir, "ss_base.wasm");
-test.check("write ss_base.wasm", fs.writeBytes(wasmOut, wRes.bytes).ok);
+test.check("write ss_base.wasm", testBytes.writeIntBytesOk(wasmOut, wRes.bytes));
 nodeBin := project.nodeExecPath();
 jsPath := path.join(wsDir, "run.mjs");
 jsCode := [
@@ -253,7 +253,7 @@ jsCode := [
     "console.log('SS_W1_PASS');",
     ""
 ].join("\n");
-test.check("write run.mjs", fs.writeText(jsPath, jsCode).ok);
+test.check("write run.mjs", (match fs.writeText(jsPath, jsCode) { .ok(_) { true } .err(_) { false } }));
 emptyEnv: List<String> = [];
 runR := proc.run(nodeBin, [jsPath, wasmOut], wsDir, emptyEnv, true, "");
 test.checkInt("node run exit: " + runR.stderr, 0, runR.status);
@@ -524,10 +524,10 @@ var mut em3 := emitWasm.newWasmEmitter();
 w3Res := mut em3.emit(lm3);
 test.check("emitWasm w3_sret ok: " + w3Res.error, w3Res.ok);
 tmpRes3 := fs.makeTempDir("lite-wasm-w3-");
-test.check("makeTempDir W3: " + tmpRes3.error, tmpRes3.ok);
-wsDir3 := tmpRes3.path;
+test.check("makeTempDir W3: " + (match tmpRes3 { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes3 { .ok(_) { true } .err(_) { false } }));
+wsDir3 := (tmpRes3 else { "" });
 w3Wasm := path.join(wsDir3, "w3_sret.wasm");
-test.check("write w3_sret.wasm", fs.writeBytes(w3Wasm, w3Res.bytes).ok);
+test.check("write w3_sret.wasm", testBytes.writeIntBytesOk(w3Wasm, w3Res.bytes));
 w3Js := path.join(wsDir3, "run_w3.mjs");
 w3JsCode := [
     "import fs from 'node:fs';",
@@ -560,7 +560,7 @@ w3JsCode := [
     "console.log('SS_W3_PASS');",
     ""
 ].join("\n");
-test.check("write run_w3.mjs", fs.writeText(w3Js, w3JsCode).ok);
+test.check("write run_w3.mjs", (match fs.writeText(w3Js, w3JsCode) { .ok(_) { true } .err(_) { false } }));
 runW3 := proc.run(nodeBin, [w3Js, w3Wasm], wsDir3, emptyEnv, true, "");
 test.checkInt("node W3 run exit: " + runW3.stderr, 0, runW3.status);
 test.check("node W3 run pass", runW3.stdout.contains("SS_W3_PASS"));
@@ -653,10 +653,10 @@ test.check("lower w7_torture ok: " + lm7.error, lm7.ok);
 w7Res := emitWasm.emitWasmWithOptions(lm7, emitWasm.WasmEmitOptions { stackSizeBytes = 65536 });
 test.check("emitWasm w7_torture ok: " + w7Res.error, w7Res.ok);
 tmpRes7 := fs.makeTempDir("lite-wasm-w7-");
-test.check("makeTempDir W7: " + tmpRes7.error, tmpRes7.ok);
-wsDir7 := tmpRes7.path;
+test.check("makeTempDir W7: " + (match tmpRes7 { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes7 { .ok(_) { true } .err(_) { false } }));
+wsDir7 := (tmpRes7 else { "" });
 w7Wasm := path.join(wsDir7, "w7_torture.wasm");
-test.check("write w7_torture.wasm", fs.writeBytes(w7Wasm, w7Res.bytes).ok);
+test.check("write w7_torture.wasm", testBytes.writeIntBytesOk(w7Wasm, w7Res.bytes));
 w7Js := path.join(wsDir7, "run_w7.mjs");
 w7JsCode := [
     "import fs from 'node:fs';",
@@ -686,7 +686,7 @@ w7JsCode := [
     "console.log('SS_W7_PASS');",
     ""
 ].join("\n");
-test.check("write run_w7.mjs", fs.writeText(w7Js, w7JsCode).ok);
+test.check("write run_w7.mjs", (match fs.writeText(w7Js, w7JsCode) { .ok(_) { true } .err(_) { false } }));
 runW7 := proc.run(nodeBin, [w7Js, w7Wasm], wsDir7, emptyEnv, true, "");
 test.checkInt("node W7 run exit: " + runW7.stderr, 0, runW7.status);
 test.check("node W7 run pass", runW7.stdout.contains("SS_W7_PASS"));
@@ -715,12 +715,12 @@ bannedTokens := [
 ];
 loop auditFiles as af {
     rAf := fs.readText(af);
-    test.check("audit read " + af, rAf.ok);
+    test.check("audit read " + af, (match rAf { .ok(_) { true } .err(_) { false } }));
     loop bannedTokens as bt {
-        test.check("audit no legacy token '" + bt + "' in " + af, not rAf.text.contains(bt));
+        test.check("audit no legacy token '" + bt + "' in " + af, not (rAf else { "" }).contains(bt));
     }
 }
-ewSrc := fs.readText(path.join(root, "lib/lite/compiler/emit-wasm.lt")).text;
+ewSrc := (fs.readText(path.join(root, "lib/lite/compiler/emit-wasm.lt")) else { "" });
 test.check("audit zero direct FN_FREE calls in emit-wasm.lt", not ewSrc.contains("ctx.fnWasmIdByName[FN_FREE]"));
 var allocCallSites := 0;
 var posA := 0;
@@ -744,6 +744,7 @@ lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 manifest := import "lite/manifest";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

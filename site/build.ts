@@ -415,6 +415,13 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
     identity: coreModuleIdentity(preloadRelPath),
     text: readFileSync(join(root, preloadRelPath), 'utf8')
   };
+  const contextRelPath = 'lib/$context.lt';
+  stdlib['$context'] = {
+    path: contextRelPath,
+    display: contextRelPath,
+    identity: coreModuleIdentity(contextRelPath),
+    text: readFileSync(join(root, contextRelPath), 'utf8')
+  };
   const stdlibManifestRelPath = 'lib/lite.lt';
   stdlib['$manifest'] = {
     path: stdlibManifestRelPath,

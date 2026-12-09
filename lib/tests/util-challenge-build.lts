@@ -7,16 +7,16 @@ test.checkInt("ties-even 1.35", 14, chBuild.roundDivTiesEven(135, 10));
 
 root := project.findRepoRoot();
 test.checkBool("repo root found", true, root =!= "");
-catJson := fs.readText(path.join(root, "benchmark/challenges/tools/catalog.json")).text;
-entJson := fs.readText(path.join(root, "benchmark/challenges/tools/html-entities.json")).text;
+catJson := (fs.readText(path.join(root, "benchmark/challenges/tools/catalog.json")) else { "" });
+entJson := (fs.readText(path.join(root, "benchmark/challenges/tools/html-entities.json")) else { "" });
 
 tmpRes := fs.makeTempDir("lite-ch-build-test-");
-test.checkBool("temp dir ok", true, tmpRes.ok);
+test.checkBool("temp dir ok", true, (match tmpRes { .ok(_) { true } .err(_) { false } }));
 
-noCache := chBuild.buildChallengeCorpus(tmpRes.path, catJson, entJson);
+noCache := chBuild.buildChallengeCorpus((tmpRes else { "" }), catJson, entJson);
 test.checkBool("missing cache rejected", false, noCache.ok);
 
-syn := path.join(tmpRes.path, "syn");
+syn := path.join((tmpRes else { "" }), "syn");
 _m1 := fs.makeDir(path.join(syn, ".cache/project-euler"));
 _m2 := fs.makeDir(path.join(syn, ".cache/aoc/2020"));
 _m3 := fs.makeDir(path.join(syn, ".cache/leetcode"));
@@ -50,11 +50,11 @@ validated := challenges.validateChallengeCorpus(syn);
 test.checkText("built corpus validates err", "", validated.error);
 test.checkBool("built corpus validates ok", true, validated.ok);
 
-csvText := fs.readText(path.join(syn, "data/challenges.csv")).text;
+csvText := (fs.readText(path.join(syn, "data/challenges.csv")) else { "" });
 test.checkBool("csv uses 1.0 for non-cryptopals integer", true, csvText.contains(",Day 1,1.0,none,"));
 test.checkBool("csv uses integer 2 for cryptopals", true, csvText.contains(",Set 1,2,curated,"));
 
-_rm := fs.remove(tmpRes.path);
+_rm := fs.remove((tmpRes else { "" }));
 test.done("util-challenge-build");
 
 fs := import "core/file";

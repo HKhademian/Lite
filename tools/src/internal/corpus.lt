@@ -107,8 +107,8 @@ pub toolIdentitiesJson := fn(rootDir: String, relPaths: List<String>): (ok: Bool
     mut entries: List<String> = [];
     loop relPaths as rel {
         hRes := crypto.sha256File(path.join(rootDir, rel));
-        if not hRes.ok { return (ok = false, jsonText = "", error = hRes.error); }
-        (mut entries).pushBack("{\n      \"path\": " + json.quoteString(rel) + ",\n      \"sha256\": " + json.quoteString(hRes.hex) + "\n    }");
+        if not (match hRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, jsonText = "", error = (match hRes { .ok(_) { "" } .err(e) { e.format() } })); }
+        (mut entries).pushBack("{\n      \"path\": " + json.quoteString(rel) + ",\n      \"sha256\": " + json.quoteString((hRes else { "" })) + "\n    }");
     }
     (ok = true, jsonText = "[\n    " + entries.join(",\n    ") + "\n  ]", error = "")
 };
@@ -116,11 +116,11 @@ pub toolIdentitiesJson := fn(rootDir: String, relPaths: List<String>): (ok: Bool
 /** Strictly typechecks a single TS artifact file and returns elapsed integer milliseconds. */
 pub checkStrictSingle := fn(rootDir: String, artifactPath: String): (ok: Bool, elapsedMs: Int, error: String) {
     tmpRes := fs.makeTempDir("lite-strict-check-");
-    if not tmpRes.ok { return (ok = false, elapsedMs = 0, error = tmpRes.error); }
+    if not (match tmpRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, elapsedMs = 0, error = (match tmpRes { .ok(_) { "" } .err(e) { e.format() } })); }
     startNs := time.monotonicNs();
-    chk := cases.checkTsArtifactFileWithStatus(rootDir, artifactPath, tmpRes.path, 60000);
+    chk := cases.checkTsArtifactFileWithStatus(rootDir, artifactPath, (tmpRes else { "" }), 60000);
     elapsedMs := (time.monotonicNs() - startNs) / 1000000;
-    _rm := fs.remove(tmpRes.path);
+    _rm := fs.remove((tmpRes else { "" }));
     if not chk.ok { return (ok = false, elapsedMs = elapsedMs, error = chk.error); }
     (ok = true, elapsedMs = elapsedMs, error = "")
 };
@@ -136,16 +136,16 @@ pub checkSeedArtifact := fn(rootDir: String, hasArtifact: Bool, optArtifact: Str
     }
     chosen := if hasArtifact { path.resolve(proc.cwd(), optArtifact) } else { meta.artifactPath };
     chosenHash := crypto.sha256File(chosen);
-    if not chosenHash.ok {
-        return (ok = false, chosenPath = "", artifactSha256 = "", sourceSha256 = "", selectedCompilerSha256 = "", selectedBuilderSha256 = "", totalDepBytes = 0, error = chosenHash.error);
+    if not (match chosenHash { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, chosenPath = "", artifactSha256 = "", sourceSha256 = "", selectedCompilerSha256 = "", selectedBuilderSha256 = "", totalDepBytes = 0, error = (match chosenHash { .ok(_) { "" } .err(e) { e.format() } }));
     }
     var totalBytes := 0;
     depsField := json.findField(meta.rawJson, 0, "dependencies");
     loop readStringListAt(meta.rawJson, depsField.valuePos) as depRel {
-        totalBytes = totalBytes + fs.readBytes(path.resolve(rootDir, depRel)).length;
+        totalBytes = totalBytes + streams.readIntBytes(path.resolve(rootDir, depRel)).length;
     }
     (
-        ok = true, chosenPath = chosen, artifactSha256 = chosenHash.hex, sourceSha256 = meta.sourceSha256,
+        ok = true, chosenPath = chosen, artifactSha256 = (chosenHash else { "" }), sourceSha256 = meta.sourceSha256,
         selectedCompilerSha256 = meta.artifactSha256, selectedBuilderSha256 = meta.builderSha256, totalDepBytes = totalBytes, error = ""
     )
 };
@@ -188,7 +188,7 @@ pub sourceModuleIdentity := fn(rootDir: String, sourceBytes: List<Int>): String 
     loop MODULE_IDENTITIES as entry {
         full := path.join(rootDir, entry.key);
         if fs.kind(full) == fs.FILE_KIND_FILE {
-            if streams.equalBytes(sourceBytes, fs.readBytes(full)) {
+            if streams.equalBytes(sourceBytes, streams.readIntBytes(full)) {
                 return entry.value;
             }
         }
@@ -245,16 +245,16 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
 
     manifestPath := path.join(rootDir, "compiler/manifests/ts.json");
     manRes := fs.readText(manifestPath);
-    if not manRes.ok {
-        io.errorLine(manRes.error);
+    if not (match manRes { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match manRes { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    filesField := json.findField(manRes.text, 0, "files");
+    filesField := json.findField((manRes else { "" }), 0, "files");
     if not filesField.found {
         io.errorLine("self-host ladder requires one TS source root");
         return 1;
     }
-    manFiles := readStringListAt(manRes.text, filesField.valuePos);
+    manFiles := readStringListAt((manRes else { "" }), filesField.valuePos);
     if manFiles.length =!= 1 {
         io.errorLine("self-host ladder requires one TS source root");
         return 1;
@@ -264,7 +264,7 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
         io.errorLine("missing compiler root source: " + rootSourcePath);
         return 1;
     }
-    sourceBytes := fs.readBytes(rootSourcePath);
+    sourceBytes := streams.readIntBytes(rootSourcePath);
     decoded := String.fromUtf8Strict(sourceBytes);
     if not decoded.ok {
         io.errorLine(rootSourcePath + ": source is not valid UTF-8");
@@ -277,27 +277,27 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
     if outOpt.found {
         outDir = path.resolve(proc.cwd(), outOpt.value);
         mkOut := fs.makeDir(outDir);
-        if not mkOut.ok {
-            io.errorLine(mkOut.error);
+        if not (match mkOut { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine((match mkOut { .ok(_) { "" } .err(e) { e.format() } }));
             return 1;
         }
     } else {
         tmpOut := fs.makeTempDir("lite-generated-ladder-");
-        if not tmpOut.ok {
-            io.errorLine(tmpOut.error);
+        if not (match tmpOut { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine((match tmpOut { .ok(_) { "" } .err(e) { e.format() } }));
             return 1;
         }
-        outDir = tmpOut.path;
+        outDir = (tmpOut else { "" });
     }
     _pkg := fs.writeText(path.join(outDir, "package.json"), "{\"type\":\"module\"}\n");
-    _src := fs.writeBytes(path.join(outDir, "S.lts"), sourceBytes);
+    _src := streams.writeIntBytes(path.join(outDir, "S.lts"), sourceBytes);
 
     genWorkRes := fs.makeTempDir("lite-ladder-work-");
-    if not genWorkRes.ok {
-        io.errorLine(genWorkRes.error);
+    if not (match genWorkRes { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match genWorkRes { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    genWork := genWorkRes.path;
+    genWork := (genWorkRes else { "" });
 
     var builderSha := sel.artifactSha256;
     var builderPath := sel.chosenPath;
@@ -318,14 +318,14 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
         tmpErr := path.join(genWork, "gen-" + gen.toText() + ".stderr");
         compArgs: List<String> = [runnerPath, builderPath, "--stdin", "--name", sourceName, "--root", rootSourcePath, "-O3"];
         startNs := time.monotonicNs();
-        compRes := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 0, sourceBytes, tmpOutTs, tmpErr);
+        compRes := streams.runIntBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 0, sourceBytes, tmpOutTs, tmpErr);
         compileMs := (time.monotonicNs() - startNs) / 1000000;
         if compRes.error =!= "" {
             _rm := fs.remove(genWork);
             io.errorLine(compRes.error);
             return 1;
         }
-        errBytes := fs.readBytes(tmpErr);
+        errBytes := streams.readIntBytes(tmpErr);
         if compRes.status =!= 0 or errBytes.length =!= 0 {
             _rm := fs.remove(genWork);
             io.errorLine("generation " + gen.toText() + " failed (" + compRes.status.toText() + "):\n" + String.fromUtf8Lossy(errBytes));
@@ -337,14 +337,16 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
             io.errorLine("strict artifact check failed:\n" + chk.error);
             return 1;
         }
-        outBytes := fs.readBytes(tmpOutTs);
+        outBytes := streams.readIntBytes(tmpOutTs);
         artSha := crypto.sha256Bytes(outBytes);
         genPath := path.join(outDir, "generation-" + gen.toText() + ".ts");
-        wGen := fs.writeBytes(genPath, outBytes);
-        if not wGen.ok {
-            _rm := fs.remove(genWork);
-            io.errorLine(wGen.error);
-            return 1;
+        match streams.writeIntBytes(genPath, outBytes) {
+            .ok(_) { }
+            .err(e) {
+                _rm := fs.remove(genWork);
+                io.errorLine(e.format());
+                return 1;
+            }
         }
         if gen == 1 {
             firstArtifactSha = artSha;
@@ -373,7 +375,7 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
     var vi := 0;
     loop vi < genPaths.length {
         persisted := crypto.sha256File(genPaths[vi]);
-        if not persisted.ok or persisted.hex =!= genHashes[vi] {
+        if not (match persisted { .ok(_) { true } .err(_) { false } }) or (persisted else { "" }) =!= genHashes[vi] {
             io.errorLine("persisted generation identity mismatch");
             return 1;
         }
@@ -414,8 +416,8 @@ pub runSelfHostCommand := fn(rootDir: String, args: List<String>): Int {
     + "  \"equalsSelectedBuilder\": " + (if equalsBuilder { "true" } else { "false" }) + "\n}\n";
 
     wLadder := fs.writeText(path.join(outDir, "ladder.json"), summary);
-    if not wLadder.ok {
-        io.errorLine(wLadder.error);
+    if not (match wLadder { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match wLadder { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
     io.output(summary);
@@ -503,15 +505,15 @@ pub validateCorpusArtifact := fn(rootDir: String, artifactPath: String, expected
     _unused := emptyFail;
     refPath := path.join(rootDir, "lib/tests/compiler/references/generated/current-artifacts.json");
     refRead := fs.readText(refPath);
-    if not refRead.ok {
-        return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = refRead.error);
+    if not (match refRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = (match refRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    refSrcHash := json.readFieldString(refRead.text, 0, "sourceSha256");
+    refSrcHash := json.readFieldString((refRead else { "" }), 0, "sourceSha256");
     if not refSrcHash.found or refSrcHash.value =!= expectedSourceSha {
         return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = "recorded corpus artifacts do not match current Lite compiler source; review their contracts first");
     }
-    artField := json.findField(refRead.text, 0, "artifacts");
-    artOffsets := json.arrayOffsets(refRead.text, artField.valuePos);
+    artField := json.findField((refRead else { "" }), 0, "artifacts");
+    artOffsets := json.arrayOffsets((refRead else { "" }), artField.valuePos);
 
     chkComp := checkStrictSingle(rootDir, artifactPath);
     if not chkComp.ok {
@@ -525,10 +527,10 @@ pub validateCorpusArtifact := fn(rootDir: String, artifactPath: String, expected
     }
 
     tmpWorkRes := fs.makeTempDir("lite-corpus-parity-");
-    if not tmpWorkRes.ok {
-        return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = tmpWorkRes.error);
+    if not (match tmpWorkRes { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = (match tmpWorkRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    workDir := tmpWorkRes.path;
+    workDir := (tmpWorkRes else { "" });
     _wPkg := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
     runnerPath := path.join(workDir, "runner.ts");
     _wRun := cases.writeTsRunner(runnerPath);
@@ -564,12 +566,12 @@ pub validateCorpusArtifact := fn(rootDir: String, artifactPath: String, expected
             return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = fileName + ": invalid compiler fixture filename");
         }
         fixRead := fs.readText(absFix);
-        if not fixRead.ok {
+        if not (match fixRead { .ok(_) { true } .err(_) { false } }) {
             _rm := fs.remove(workDir);
-            return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = fixRead.error);
+            return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = (match fixRead { .ok(_) { "" } .err(e) { e.format() } }));
         }
-        fixJson := fixRead.text;
-        expectedTs := findRecordedTsHash(refRead.text, artOffsets, parsedFn.slug);
+        fixJson := (fixRead else { "" });
+        expectedTs := findRecordedTsHash((refRead else { "" }), artOffsets, parsedFn.slug);
         if parsedFn.category == "program" and not expectedTs.found {
             _rm := fs.remove(workDir);
             return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = "missing artifact contract: " + parsedFn.slug);
@@ -600,7 +602,7 @@ pub validateCorpusArtifact := fn(rootDir: String, artifactPath: String, expected
             outFile := path.join(workDir, "comp-" + compileSeq.toText() + ".out");
             errFile := path.join(workDir, "comp-" + compileSeq.toText() + ".err");
             compArgs: List<String> = [runnerPath, artifactPath, "--stdin", "--name", "", "--root", sourcePath];
-            cRes := proc.runBytes(project.nodeExecPath(), compArgs, workDir, emptyEnv, 0, fixSourceBytes, outFile, errFile);
+            cRes := streams.runIntBytes(project.nodeExecPath(), compArgs, workDir, emptyEnv, 0, fixSourceBytes, outFile, errFile);
             if cRes.error =!= "" {
                 _rm := fs.remove(workDir);
                 return (ok = false, cases = 0, programs = 0, rejections = 0, executions = 0, mismatchCount = 0, firstMismatch = "", jsonBody = "", error = cRes.error);
@@ -614,8 +616,8 @@ pub validateCorpusArtifact := fn(rootDir: String, artifactPath: String, expected
         }
 
         actStatus := compiledStatus[cIdx];
-        actOutBytes := fs.readBytes(compiledOutFiles[cIdx]);
-        actErrBytes := fs.readBytes(compiledErrFiles[cIdx]);
+        actOutBytes := streams.readIntBytes(compiledOutFiles[cIdx]);
+        actErrBytes := streams.readIntBytes(compiledErrFiles[cIdx]);
         actOutSha := crypto.sha256Bytes(actOutBytes);
 
         casesField := json.findField(fixJson, 0, "cases");
@@ -656,16 +658,16 @@ pub validateCorpusArtifact := fn(rootDir: String, artifactPath: String, expected
                 if pIdx < 0 {
                     pIdx = distinctProgTexts.length;
                     progTsPath := path.join(workDir, "prog-" + pIdx.toText() + ".ts");
-                    _wp := fs.writeBytes(progTsPath, actOutBytes);
+                    _wp := streams.writeIntBytes(progTsPath, actOutBytes);
                     mut distinctProgTexts.pushBack(actOutSha);
                     mut distinctProgFiles.pushBack(progTsPath);
                 }
                 inFile := path.join(workDir, "s-" + streamSeq.toText() + ".in");
                 eOutFile := path.join(workDir, "s-" + streamSeq.toText() + ".expout");
                 eErrFile := path.join(workDir, "s-" + streamSeq.toText() + ".experr");
-                _w1 := fs.writeBytes(inFile, expInBytes);
-                _w2 := fs.writeBytes(eOutFile, expOutBytes);
-                _w3 := fs.writeBytes(eErrFile, expErrBytes);
+                _w1 := streams.writeIntBytes(inFile, expInBytes);
+                _w2 := streams.writeIntBytes(eOutFile, expOutBytes);
+                _w3 := streams.writeIntBytes(eErrFile, expErrBytes);
                 streamSeq = streamSeq + 1;
 
                 mut progFixtureFiles.pushBack(fileName);
@@ -691,15 +693,15 @@ pub validateCorpusArtifact := fn(rootDir: String, artifactPath: String, expected
         var si := 0;
         loop si < matchedPrograms {
             tsFile := distinctProgFiles[progSourceIndices[si]];
-            inBytes := fs.readBytes(progStdinFiles[si]);
+            inBytes := streams.readIntBytes(progStdinFiles[si]);
             rOut := path.join(workDir, "run-" + si.toText() + ".out");
             rErr := path.join(workDir, "run-" + si.toText() + ".err");
             runArgs: List<String> = [runnerPath, tsFile];
-            ran := proc.runBytes(project.nodeExecPath(), runArgs, workDir, emptyEnv, 10000, inBytes, rOut, rErr);
+            ran := streams.runIntBytes(project.nodeExecPath(), runArgs, workDir, emptyEnv, 10000, inBytes, rOut, rErr);
             executions = executions + 1;
             okRun := ran.error == "" and ran.status == progExpExits[si]
-            and streams.equalBytes(fs.readBytes(rOut), fs.readBytes(progExpOutFiles[si]))
-            and streams.equalBytes(fs.readBytes(rErr), fs.readBytes(progExpErrFiles[si]));
+            and streams.equalBytes(streams.readIntBytes(rOut), streams.readIntBytes(progExpOutFiles[si]))
+            and streams.equalBytes(streams.readIntBytes(rErr), streams.readIntBytes(progExpErrFiles[si]));
             if not okRun {
                 mut mismatches.pushBack(progFixtureFiles[si] + "/" + progCaseNames[si] + ": runtime contract");
             }

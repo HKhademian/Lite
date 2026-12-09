@@ -17,8 +17,8 @@ emptyArgs := fn(): List<String> {
 
 /* standalone generated compiler CLI performs strict-UTF-8 source reads directly via core/file */
 tmpSrcRes := fs.makeTempDir("lite-source-provider-");
-test.check("makeTempDir source-provider", tmpSrcRes.ok);
-srcDir := tmpSrcRes.path;
+test.check("makeTempDir source-provider", (match tmpSrcRes { .ok(_) { true } .err(_) { false } }));
+srcDir := (tmpSrcRes else { "" });
 importer := path.join(srcDir, "app.lts");
 dependency := path.join(srcDir, "dep.lts");
 _wd1 := fs.writeText(dependency, "pub answer := 42;\n");
@@ -31,8 +31,8 @@ test.checkInt("cli trace compile status", 0, compiled1.status);
 test.checkText("cli trace compile stderr", "", compiled1.stderr);
 test.checkText("cli trace compile stdout", "", compiled1.stdout);
 
-traceText := fs.readText(traceFile).text;
-realDep := fs.realPath(dependency).path;
+traceText := (fs.readText(traceFile) else { "" });
+realDep := (fs.realPath(dependency) else { "" });
 filesField := json.findField(traceText, 0, "files");
 test.check("trace files field", filesField.found);
 var foundDepFile := false;
@@ -52,11 +52,11 @@ loop json.arrayOffsets(traceText, edgesField.valuePos) as ePos {
     }
 }
 test.check("trace includes dependency edge", foundDepEdge);
-outFileRun := host.checkAndRunC(root, fs.readText(outFile).text);
+outFileRun := host.checkAndRunC(root, (fs.readText(outFile) else { "" }));
 test.checkInt("outFile run status", 0, outFileRun.status);
 test.checkText("outFile run stdout", "42\n", outFileRun.stdout);
 
-_wb := fs.writeBytes(dependency, [255]);
+_wb := testBytes.writeIntBytes(dependency, [255]);
 invalidUtf8 := host.compileFile(tsComp, srcDir, [importer]);
 test.checkInt("invalid utf8 dep status", 2, invalidUtf8.status);
 test.check("invalid utf8 dep stderr", invalidUtf8.stderr.contains("imported source ./dep.lts is not valid UTF-8"));
@@ -75,8 +75,8 @@ _rmSrc := fs.remove(srcDir);
 
 /* Lite import paths resolve relative, absolute and through the library root */
 tmpPathRes := fs.makeTempDir("lite-import-paths-");
-test.check("makeTempDir import-paths", tmpPathRes.ok);
-pathDir := tmpPathRes.path;
+test.check("makeTempDir import-paths", (match tmpPathRes { .ok(_) { true } .err(_) { false } }));
+pathDir := (tmpPathRes else { "" });
 nestedDir := path.join(pathDir, "nested");
 _mkNested := fs.makeDir(nestedDir);
 appPath := path.join(pathDir, "app.lts");
@@ -102,9 +102,9 @@ _rmPath := fs.remove(pathDir);
 /* Lite import path resolution is independent of the caller working directory */
 tmpCwdRes := fs.makeTempDir("lite-import-cwd-");
 tmpOutCwdRes := fs.makeTempDir("lite-outside-cwd-");
-test.check("makeTempDir cwd", tmpCwdRes.ok and tmpOutCwdRes.ok);
-elsewhere := tmpCwdRes.path;
-outsideCwd := tmpOutCwdRes.path;
+test.check("makeTempDir cwd", (match tmpCwdRes { .ok(_) { true } .err(_) { false } }) and (match tmpOutCwdRes { .ok(_) { true } .err(_) { false } }));
+elsewhere := (tmpCwdRes else { "" });
+outsideCwd := (tmpOutCwdRes else { "" });
 _mkElse := fs.makeDir(path.join(elsewhere, "nested"));
 _we1 := fs.writeText(path.join(elsewhere, "base.lt"), "pub twice := fn(v: Int): Int { v * 2 };\n");
 _we2 := fs.writeText(path.join(elsewhere, "nested/math.lt"), "base := import \"../base\"; pub answer := fn(): Int { base.twice([\"a\", \"b\"].join(\"\").length) };\n");
@@ -141,7 +141,7 @@ loop unqualifiedCases as uSrc {
 host.assertCompileErrorContains(root, tsComp, "unaliased host import", "import \"core/io\"; inputArgs();", "import requires a module alias");
 
 /* core list mutations preserve element and mutability checks */
-listSrc := fs.readText(path.join(root, "lib/type/list.lt")).text;
+listSrc := (fs.readText(path.join(root, "lib/type/list.lt")) else { "" });
 test.check("type/list pushBack signature", listSrc.contains("pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #host;"));
 test.check("type/list popBack signature", listSrc.contains("pub List<T>.popBack := fn(values: mut Self): T #host;"));
 test.check("type/list not variadic", not listSrc.contains("pub List.pushBack := fn(..."));
@@ -165,7 +165,7 @@ loop invalidListCases as invSrc {
 
 /* pub marks a top-level declaration without changing current visibility behavior */
 host.assertCompileRun(root, tsComp, "pub top-level fn", "io := import \"core/io\"; pub twice := fn(x: Int): Int { x * 2 }; io.outputLine(twice(4));", "8\n");
-lexerDumpPath := fs.realPath(path.join(root, "compiler/tests/lexer/lexer-dump.lts")).path;
+lexerDumpPath := (fs.realPath(path.join(root, "compiler/tests/lexer/lexer-dump.lts")) else { "" });
 lexerDriver := host.prepareDriver(root, tsComp, lexerDumpPath);
 lexerPubRes := host.runDriver(lexerDriver, "pub twice := fn() { 2 }");
 test.checkInt("lexer pub status", 0, lexerPubRes.status);
@@ -175,8 +175,8 @@ host.assertCompileErrorContains(root, tsComp, "nested pub rejected", "if true { 
 
 /* imports require a namespace alias and are recognized only at top level */
 tmpAliasReqRes := fs.makeTempDir("lite-import-alias-required-");
-test.check("makeTempDir alias-required", tmpAliasReqRes.ok);
-aliasReqDir := tmpAliasReqRes.path;
+test.check("makeTempDir alias-required", (match tmpAliasReqRes { .ok(_) { true } .err(_) { false } }));
+aliasReqDir := (tmpAliasReqRes else { "" });
 _war := fs.writeText(path.join(aliasReqDir, "math.lt"), "pub twice := fn(value: Int): Int { value * 2 };\n");
 aliasReqApp := path.join(aliasReqDir, "app.lts");
 aliasReqComp := host.compileStdinWithOpts(root, tsComp, aliasReqDir, "math := import \"./math\"; io := import \"core/io\"; io.outputLine(math.twice(21));", aliasReqApp, aliasReqApp, emptyArgs());
@@ -213,81 +213,81 @@ test.checkText("unnamed missing stderr", "cannot read imported source ./not-ther
 
 /* the Lite TypeScript driver visits imported source units once across cycles */
 tmpGraphRes := fs.makeTempDir("lite-import-graph-");
-test.check("makeTempDir graph", tmpGraphRes.ok);
-graphDir := tmpGraphRes.path;
-gRoot := fs.realPath(graphDir).path + "/app.lts";
-gChild := fs.realPath(graphDir).path + "/math.lts";
+test.check("makeTempDir graph", (match tmpGraphRes { .ok(_) { true } .err(_) { false } }));
+graphDir := (tmpGraphRes else { "" });
+gRoot := (fs.realPath(graphDir) else { "" }) + "/app.lts";
+gChild := (fs.realPath(graphDir) else { "" }) + "/math.lts";
 _wg1 := fs.writeText(gRoot, "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.twice(21));\n");
 _wg2 := fs.writeText(gChild, "app := import \"./app.lts\"; pub twice := fn(x: Int): Int { x * 2 };\n");
-host.assertCompileRunNamed(root, tsComp, "cycle graph", fs.readText(gRoot).text, gRoot, "42\n");
+host.assertCompileRunNamed(root, tsComp, "cycle graph", (fs.readText(gRoot) else { "" }), gRoot, "42\n");
 
 _wg3 := fs.writeText(gChild, "io := import \"core/io\"; io.outputLine(1 +);\n");
-host.assertCompileErrorContainsNamed(root, tsComp, "cycle error in child", fs.readText(gRoot).text, gRoot, "math.lts:1:");
+host.assertCompileErrorContainsNamed(root, tsComp, "cycle error in child", (fs.readText(gRoot) else { "" }), gRoot, "math.lts:1:");
 
 _wg4 := fs.writeText(gRoot, "io := import \"core/io\"; missing := import \"./missing.lts\"; io.outputLine(42);\n");
-host.assertCompileErrorContainsNamed(root, tsComp, "missing in graph", fs.readText(gRoot).text, gRoot, "cannot read imported source ./missing.lts");
+host.assertCompileErrorContainsNamed(root, tsComp, "missing in graph", (fs.readText(gRoot) else { "" }), gRoot, "cannot read imported source ./missing.lts");
 _rmGraph := fs.remove(graphDir);
 
 /* namespace imports expose only public functions and emit their module bodies */
 tmpPubRes := fs.makeTempDir("lite-import-pub-");
-test.check("makeTempDir pub", tmpPubRes.ok);
-pubDir := fs.realPath(tmpPubRes.path).path;
+test.check("makeTempDir pub", (match tmpPubRes { .ok(_) { true } .err(_) { false } }));
+pubDir := (fs.realPath((tmpPubRes else { "" })) else { "" });
 pRoot := path.join(pubDir, "app.lts");
 pMath := path.join(pubDir, "math.lts");
 _wp1 := fs.writeText(pRoot, "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.twice(21));\n");
 _wp2 := fs.writeText(pMath, "privateDouble := fn(x: Int): Int { x * 2 }; pub twice := fn(x: Int): Int { privateDouble(x) };\n");
-host.assertCompileRunNamed(root, tsComp, "pub fn basic", fs.readText(pRoot).text, pRoot, "42\n");
+host.assertCompileRunNamed(root, tsComp, "pub fn basic", (fs.readText(pRoot) else { "" }), pRoot, "42\n");
 host.assertCompileErrorContainsNamed(root, tsComp, "private fn rejected", "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.privateDouble(21));", pRoot, "unknown module member math.privateDouble");
 host.assertCompileErrorContainsNamed(root, tsComp, "pub fn arg type", "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.twice(\"21\"));", pRoot, "argument 1 of math.twice must be Int, got String");
 
 _wp3 := fs.writeText(pRoot, "io := import \"core/io\"; math1 := import \"./math.lts\"; math2 := import \"./math.lts\"; io.outputLine(math1.twice(21), math2.twice(21));\n");
-host.assertCompileRunNamed(root, tsComp, "repeated import", fs.readText(pRoot).text, pRoot, "42 42\n");
+host.assertCompileRunNamed(root, tsComp, "repeated import", (fs.readText(pRoot) else { "" }), pRoot, "42 42\n");
 
 pOther := path.join(pubDir, "other.lts");
 _wp4 := fs.writeText(pOther, "pub twice := fn(x: Int): Int { x + x };\n");
 _wp5 := fs.writeText(pRoot, "io := import \"core/io\"; math := import \"./math.lts\"; other := import \"./other.lts\"; io.outputLine(math.twice(21), other.twice(21));\n");
-host.assertCompileRunNamed(root, tsComp, "duplicate pub name across modules", fs.readText(pRoot).text, pRoot, "42 42\n");
+host.assertCompileRunNamed(root, tsComp, "duplicate pub name across modules", (fs.readText(pRoot) else { "" }), pRoot, "42 42\n");
 _rmPub := fs.remove(pubDir);
 
 /* separate imported modules retain distinct private function and value identities */
 tmpIdRes := fs.makeTempDir("lite-import-identities-");
-test.check("makeTempDir identities", tmpIdRes.ok);
-idDir := fs.realPath(tmpIdRes.path).path;
+test.check("makeTempDir identities", (match tmpIdRes { .ok(_) { true } .err(_) { false } }));
+idDir := (fs.realPath((tmpIdRes else { "" })) else { "" });
 idRoot := path.join(idDir, "app.lts");
 _wiId1 := fs.writeText(idRoot, "io := import \"core/io\"; first := import \"./first.lts\"; second := import \"./second.lts\"; io.outputLine(first.twice(20), second.plusFive(20));\n");
 _wiId2 := fs.writeText(path.join(idDir, "first.lts"), "scale := 2; helper := fn(x: Int): Int { x * scale }; pub twice := fn(x: Int): Int { helper(x) };\n");
 _wiId3 := fs.writeText(path.join(idDir, "second.lts"), "scale := 1; helper := fn(x: Int): Int { x + 5 * scale }; pub plusFive := fn(x: Int): Int { helper(x) };\n");
-host.assertCompileRunNamed(root, tsComp, "distinct private identities", fs.readText(idRoot).text, idRoot, "40 25\n");
+host.assertCompileRunNamed(root, tsComp, "distinct private identities", (fs.readText(idRoot) else { "" }), idRoot, "40 25\n");
 _rmId := fs.remove(idDir);
 
 /* nested imports resolve exported functions without re-exporting dependencies */
 tmpNestRes := fs.makeTempDir("lite-import-nested-");
-test.check("makeTempDir nested", tmpNestRes.ok);
-nestDir := fs.realPath(tmpNestRes.path).path;
+test.check("makeTempDir nested", (match tmpNestRes { .ok(_) { true } .err(_) { false } }));
+nestDir := (fs.realPath((tmpNestRes else { "" })) else { "" });
 nestRoot := path.join(nestDir, "app.lts");
 _wn1 := fs.writeText(nestRoot, "io := import \"core/io\"; facade := import \"./facade.lts\"; io.outputLine(facade.timesSix(7));\n");
 _wn2 := fs.writeText(path.join(nestDir, "facade.lts"), "base := import \"./base.lts\"; pub timesSix := fn(x: Int): Int { base.triple(x) * 2 };\n");
 _wn3 := fs.writeText(path.join(nestDir, "base.lts"), "pub triple := fn(x: Int): Int { x * 3 };\n");
-host.assertCompileRunNamed(root, tsComp, "nested import ok", fs.readText(nestRoot).text, nestRoot, "42\n");
+host.assertCompileRunNamed(root, tsComp, "nested import ok", (fs.readText(nestRoot) else { "" }), nestRoot, "42\n");
 host.assertCompileErrorContainsNamed(root, tsComp, "transitive member rejected", "io := import \"core/io\"; facade := import \"./facade.lts\"; io.outputLine(facade.triple(7));", nestRoot, "unknown module member facade.triple");
 _rmNest := fs.remove(nestDir);
 
 /* namespace imports resolve public functions and immutable values through aliases */
 tmpAlRes := fs.makeTempDir("lite-import-alias-");
-test.check("makeTempDir alias", tmpAlRes.ok);
-alDir := fs.realPath(tmpAlRes.path).path;
+test.check("makeTempDir alias", (match tmpAlRes { .ok(_) { true } .err(_) { false } }));
+alDir := (fs.realPath((tmpAlRes else { "" })) else { "" });
 alRoot := path.join(alDir, "app.lts");
 alMath := path.join(alDir, "math.lts");
 _wa1 := fs.writeText(alMath, "hidden := 9; pub factor := 2; pub twice := fn(x: Int): Int { x * factor }\n");
 _wa2 := fs.writeText(alRoot, "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.twice(21), math.factor);\n");
-host.assertCompileRunNamed(root, tsComp, "alias fn + val", fs.readText(alRoot).text, alRoot, "42 2\n");
+host.assertCompileRunNamed(root, tsComp, "alias fn + val", (fs.readText(alRoot) else { "" }), alRoot, "42 2\n");
 host.assertCompileRunNamed(root, tsComp, "alias statement call", "io := import \"core/io\"; math := import \"./math.lts\"; math.twice(10); io.outputLine(1);", alRoot, "1\n");
 host.assertCompileErrorContainsNamed(root, tsComp, "alias hidden member", "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.hidden);", alRoot, "unknown module member math.hidden");
 host.assertCompileErrorContainsNamed(root, tsComp, "alias wrong arg", "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.twice(\"21\"));", alRoot, "argument 1 of math.twice must be Int, got String");
 host.assertCompileErrorContainsNamed(root, tsComp, "alias immutable member", "math := import \"./math.lts\"; math.factor = 5;", alRoot, "module members are immutable");
 
 _wa3 := fs.writeText(alRoot, "io := import \"core/io\"; left := import \"./math.lts\"; right := import \"./math.lts\"; io.outputLine(left.twice(10), right.twice(11));\n");
-repAliasComp := host.compileStdin(root, tsComp, fs.readText(alRoot).text, alRoot);
+repAliasComp := host.compileStdin(root, tsComp, (fs.readText(alRoot) else { "" }), alRoot);
 test.checkInt("repeated alias compile", 0, repAliasComp.status);
 firstEmitPos := repAliasComp.stdout.indexOf("function liteFn$math$twice(", 0);
 test.check("repeated alias emitted once (first)", firstEmitPos >= 0);
@@ -302,20 +302,20 @@ _rmAl := fs.remove(alDir);
 
 /* namespace imports work in imported modules and preserve direct-only visibility */
 tmpAlNestRes := fs.makeTempDir("lite-import-alias-nested-");
-test.check("makeTempDir alias-nested", tmpAlNestRes.ok);
-anDir := fs.realPath(tmpAlNestRes.path).path;
+test.check("makeTempDir alias-nested", (match tmpAlNestRes { .ok(_) { true } .err(_) { false } }));
+anDir := (fs.realPath((tmpAlNestRes else { "" })) else { "" });
 anRoot := path.join(anDir, "app.lts");
 _wan1 := fs.writeText(anRoot, "io := import \"core/io\"; facade := import \"./facade.lts\"; io.outputLine(facade.timesSix(7));\n");
 _wan2 := fs.writeText(path.join(anDir, "facade.lts"), "math := import \"./math.lts\"; pub timesSix := fn(x: Int): Int { math.twice(x) * 3 };\n");
 _wan3 := fs.writeText(path.join(anDir, "math.lts"), "pub twice := fn(x: Int): Int { x * 2 };\n");
-host.assertCompileRunNamed(root, tsComp, "alias nested ok", fs.readText(anRoot).text, anRoot, "42\n");
+host.assertCompileRunNamed(root, tsComp, "alias nested ok", (fs.readText(anRoot) else { "" }), anRoot, "42\n");
 host.assertCompileErrorContainsNamed(root, tsComp, "alias nested not reexported", "io := import \"core/io\"; facade := import \"./facade.lts\"; io.outputLine(facade.twice(3));", anRoot, "unknown module member facade.twice");
 _rmAn := fs.remove(anDir);
 
 /* namespace imports expose public types for qualified annotations and signatures */
 tmpPubTypeRes := fs.makeTempDir("lite-import-public-types-");
-test.check("makeTempDir public-types", tmpPubTypeRes.ok);
-ptDir := fs.realPath(tmpPubTypeRes.path).path;
+test.check("makeTempDir public-types", (match tmpPubTypeRes { .ok(_) { true } .err(_) { false } }));
+ptDir := (fs.realPath((tmpPubTypeRes else { "" })) else { "" });
 ptRoot := path.join(ptDir, "app.lts");
 ptTypes := path.join(ptDir, "types.lts");
 _wpt1 := fs.writeText(ptTypes,
@@ -331,7 +331,7 @@ _wpt2 := fs.writeText(ptRoot,
         "count: types.Count = 42;\n" +
         "io.outputLine(shifted.x, count);\n"
 );
-host.assertCompileRunNamed(root, tsComp, "public types ok", fs.readText(ptRoot).text, ptRoot, "42 42\n");
+host.assertCompileRunNamed(root, tsComp, "public types ok", (fs.readText(ptRoot) else { "" }), ptRoot, "42 42\n");
 host.assertCompileErrorContainsNamed(root, tsComp, "hidden type rejected", "types := import \"./types.lts\"; hidden: types.InternalCount = 1;", ptRoot, "unknown type alias types.InternalCount");
 malType := host.compileStdin(root, tsComp, "types := import \"./types.lts\"; point: types.Point = (x = 1, y = \"two\");", ptRoot);
 test.checkInt("malformed qualified tuple status", 2, malType.status);
@@ -340,8 +340,8 @@ _rmPt := fs.remove(ptDir);
 
 /* strict .lt/.lts import rules and declaration-only .lt top level */
 tmpStrictRes := fs.makeTempDir("lite-import-strict-lt-");
-test.check("makeTempDir strict-lt", tmpStrictRes.ok);
-strictDir := fs.realPath(tmpStrictRes.path).path;
+test.check("makeTempDir strict-lt", (match tmpStrictRes { .ok(_) { true } .err(_) { false } }));
+strictDir := (fs.realPath((tmpStrictRes else { "" })) else { "" });
 strictApp := path.join(strictDir, "app.lts");
 _ws1 := fs.writeText(path.join(strictDir, "only-script.lts"), "pub val := 7;\n");
 _ws2 := fs.writeText(path.join(strictDir, "pure-mod.lt"), "pub base := 1 + 2;\nvar cache := \"init\";\npub readBase := fn(): Int { base };\npub readCache := fn(): String { cache };\n");
@@ -364,6 +364,7 @@ path := import "core/path";
 test := import "core/test";
 json := import "data/json";
 host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";

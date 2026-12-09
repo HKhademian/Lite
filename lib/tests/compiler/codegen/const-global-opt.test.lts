@@ -1,8 +1,8 @@
 /** Plan 14 Step Q5.1: Immutable constant-global propagation & dead-global compaction across LMIR, C11, Direct WASM, and LiteVM. */
 
 tmpRes := fs.makeTempDir("lite-q51-const-globals-");
-test.check("makeTempDir ok: " + tmpRes.error, tmpRes.ok);
-dir := tmpRes.path;
+test.check("makeTempDir ok: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+dir := (tmpRes else { "" });
 
 constsSrc := [
     "pub MAGIC_NUM := 40 + 2;",
@@ -98,7 +98,7 @@ wOpts := liteCompiler.CompileOptions { target = .Wasm, logicalName = entryPath, 
 wRes := liteCompiler.compileFile(entryPath, wOpts);
 test.check("Q5.1 Wasm compile ok: " + wRes.error, wRes.ok and wRes.bytes.length > 0);
 wasmPath := path.join(dir, "main.wasm");
-_ww := fs.writeBytes(wasmPath, wRes.bytes);
+_ww := testBytes.writeIntBytes(wasmPath, wRes.bytes);
 runWasmScript := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(process.argv[1]))); process.stdout.write(r.stdout); process.exit(r.exitCode ?? 0);";
 runW := proc.run("node", ["--input-type=module", "-e", runWasmScript, wasmPath], cwd, emptyEnv, true, "");
 test.checkInt("Q5.1 Wasm run exit: " + runW.stderr, 0, runW.status);
@@ -117,6 +117,7 @@ check := import "lite/compiler/check";
 lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Set } := import "type/set";

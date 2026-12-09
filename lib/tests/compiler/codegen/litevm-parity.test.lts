@@ -10,24 +10,24 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-litevmp-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
 wsRes := fs.makeTempDir("lite-litevm-parity-");
-test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
-wsDir := wsRes.path;
+test.check("makeTempDir ws: " + (match wsRes { .ok(_) { "" } .err(e) { e.format() } }), (match wsRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (wsRes else { "" });
 
 rtJs := path.join(wsDir, "wasm-runtime.mjs");
 wasmRunnerJs := path.join(wsDir, "run-wasm.mjs");
-test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
+test.check("write run-wasm.mjs", (match fs.writeText(wasmRunnerJs, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
     "import { pathToFileURL } from 'node:url';",
@@ -41,7 +41,7 @@ test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
     "if (!res.ok) { console.error(res.error); process.exit(1); }",
     "process.stdout.write(res.stdout);",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
 /* 1. Comptime LVM constant folding + array size + C11/WASM/LVM 3-way parity */
 ctPath := path.join(wsDir, "comptime_app.lts");
@@ -58,7 +58,7 @@ ctSrc := [
     "io.outputLine(arr.length, F10, GREET);",
     ""
 ].join("\n");
-test.check("write comptime_app.lts", fs.writeText(ctPath, ctSrc).ok);
+test.check("write comptime_app.lts", (match fs.writeText(ctPath, ctSrc) { .ok(_) { true } .err(_) { false } }));
 
 var mut sessCtC := check.newCheckSession(root);
 lmCtC := lower.lowerProject(mut sessCtC, ctPath, lower.native64Profile(), true);
@@ -70,7 +70,7 @@ test.check("comptime folded GREET in C11", cCtRes.code.contains("hi-lvm"));
 
 ctCFile := path.join(wsDir, "ct.c");
 ctBin := path.join(wsDir, "ct");
-test.check("write ct.c", fs.writeText(ctCFile, cCtRes.code).ok);
+test.check("write ct.c", (match fs.writeText(ctCFile, cCtRes.code) { .ok(_) { true } .err(_) { false } }));
 ctCc := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", ctCFile, "-o", ctBin, "-lm"], wsDir);
 test.checkInt("cc ct.c: " + ctCc.stderr, 0, ctCc.status);
 ctCRun := runProc(ctBin, [], wsDir);
@@ -82,7 +82,7 @@ test.check("lower comptime wasm32: " + lmCtW.error, lmCtW.ok);
 ctWRes := emitWasm.emitWasm(lmCtW);
 test.check("emitWasm comptime ok: " + ctWRes.error, ctWRes.ok);
 ctWasmFile := path.join(wsDir, "ct.wasm");
-test.check("write ct.wasm", fs.writeBytes(ctWasmFile, ctWRes.bytes).ok);
+test.check("write ct.wasm", testBytes.writeIntBytesOk(ctWasmFile, ctWRes.bytes));
 ctWRun := runProc(nodeBin, [wasmRunnerJs, root, ctWasmFile, rtJs], wsDir);
 test.checkInt("run ct wasm: " + ctWRun.stderr, 0, ctWRun.status);
 
@@ -131,7 +131,7 @@ parSrc := [
     "io.outputLine(p.sum, mScore, tri(6), oddSum, first, nums.length, parts.join(\"/\"), cleaned.contains(\"v2\"), ct, pw1, pw2, pw3);",
     ""
 ].join("\n");
-test.check("write parity_app.lts", fs.writeText(parPath, parSrc).ok);
+test.check("write parity_app.lts", (match fs.writeText(parPath, parSrc) { .ok(_) { true } .err(_) { false } }));
 
 var mut sessParC := check.newCheckSession(root);
 lmParC := lower.lowerProject(mut sessParC, parPath, lower.native64Profile(), true);
@@ -140,7 +140,7 @@ cParRes := emitC.emitC(lmParC, false);
 test.check("emitC parity ok", cParRes.ok);
 parCFile := path.join(wsDir, "par.c");
 parBin := path.join(wsDir, "par");
-test.check("write par.c", fs.writeText(parCFile, cParRes.code).ok);
+test.check("write par.c", (match fs.writeText(parCFile, cParRes.code) { .ok(_) { true } .err(_) { false } }));
 parCc := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", parCFile, "-o", parBin, "-lm"], wsDir);
 test.checkInt("cc par.c: " + parCc.stderr, 0, parCc.status);
 parCRun := runProc(parBin, [], wsDir);
@@ -152,7 +152,7 @@ test.check("lower parity wasm32: " + lmParW.error, lmParW.ok);
 parWRes := emitWasm.emitWasm(lmParW);
 test.check("emitWasm parity ok: " + parWRes.error, parWRes.ok);
 parWasmFile := path.join(wsDir, "par.wasm");
-test.check("write par.wasm", fs.writeBytes(parWasmFile, parWRes.bytes).ok);
+test.check("write par.wasm", testBytes.writeIntBytesOk(parWasmFile, parWRes.bytes));
 parWRun := runProc(nodeBin, [wasmRunnerJs, root, parWasmFile, rtJs], wsDir);
 test.checkInt("run par wasm: " + parWRun.stderr, 0, parWRun.status);
 
@@ -197,7 +197,7 @@ extSrc := [
     "io.outputLine(fAdd(35), counts.size, counts.getOr(\"beta\", 0), tags.size, padded.length, cps.length, pts[3].x, pts[2].w);",
     ""
 ].join("\n");
-test.check("write ext_parity.lts", fs.writeText(extPath, extSrc).ok);
+test.check("write ext_parity.lts", (match fs.writeText(extPath, extSrc) { .ok(_) { true } .err(_) { false } }));
 
 var mut sessExtC := check.newCheckSession(root);
 lmExtC := lower.lowerProject(mut sessExtC, extPath, lower.native64Profile(), true);
@@ -206,7 +206,7 @@ cExtRes := emitC.emitC(lmExtC, false);
 test.check("emitC ext ok", cExtRes.ok);
 extCFile := path.join(wsDir, "ext.c");
 extBin := path.join(wsDir, "ext");
-test.check("write ext.c", fs.writeText(extCFile, cExtRes.code).ok);
+test.check("write ext.c", (match fs.writeText(extCFile, cExtRes.code) { .ok(_) { true } .err(_) { false } }));
 extCc := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", extCFile, "-o", extBin, "-lm"], wsDir);
 test.checkInt("cc ext.c: " + extCc.stderr, 0, extCc.status);
 extCRun := runProc(extBin, [], wsDir);
@@ -218,7 +218,7 @@ test.check("lower ext wasm32: " + lmExtW.error, lmExtW.ok);
 extWRes := emitWasm.emitWasm(lmExtW);
 test.check("emitWasm ext ok: " + extWRes.error, extWRes.ok);
 extWasmFile := path.join(wsDir, "ext.wasm");
-test.check("write ext.wasm", fs.writeBytes(extWasmFile, extWRes.bytes).ok);
+test.check("write ext.wasm", testBytes.writeIntBytesOk(extWasmFile, extWRes.bytes));
 extWRun := runProc(nodeBin, [wasmRunnerJs, root, extWasmFile, rtJs], wsDir);
 test.checkInt("run ext wasm: " + extWRun.stderr, 0, extWRun.status);
 
@@ -255,6 +255,7 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Set } := import "type/set";

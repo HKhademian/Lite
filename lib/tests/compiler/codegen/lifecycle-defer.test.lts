@@ -8,14 +8,14 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-life-p-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -157,12 +157,12 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
       covering all 4 lifecycle matrix rows + interleaved LIFO Drop/defer/finally on normal exit,
       early return, loop break/continue, ! try propagation, and panic unwind! */
 wsRes := fs.makeTempDir("lite-life-rt-");
-test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
-wsDir := wsRes.path;
+test.check("makeTempDir ws: " + (match wsRes { .ok(_) { "" } .err(e) { e.format() } }), (match wsRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (wsRes else { "" });
 
 rtJs := path.join(wsDir, "wasm-runtime.mjs");
 wasmRunnerJs := path.join(wsDir, "run-wasm.mjs");
-test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
+test.check("write run-wasm.mjs", (match fs.writeText(wasmRunnerJs, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
     "import { pathToFileURL } from 'node:url';",
@@ -176,7 +176,7 @@ test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
     "if (!res.ok) { console.error(res.error); process.exit(1); }",
     "process.stdout.write(res.stdout);",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
 appPath := path.join(wsDir, "life_parity.lts");
 appSrc := [
@@ -322,7 +322,7 @@ appSrc := [
     "io.outputLine(events.join(\"|\"));",
     ""
 ].join("\n");
-test.check("write life_parity.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write life_parity.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 var mut sC := check.newCheckSession(root);
 mC := lower.lowerProject(mut sC, appPath, lower.native64Profile(), true);
@@ -331,7 +331,7 @@ cRes := emitC.emitC(mC, false);
 test.check("life_parity C11 emit ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "life_parity.c");
 cBin := path.join(wsDir, "life_parity_bin");
-test.check("write life_parity.c", fs.writeText(cPath, cRes.code).ok);
+test.check("write life_parity.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 ccRun := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", cPath, "-o", cBin], wsDir);
 test.check("compile life_parity.c strict C11 (no -lm): " + ccRun.stderr, ccRun.status == 0);
 cOut := runProc(cBin, [], wsDir);
@@ -343,7 +343,7 @@ test.check("life_parity WASM lower ok: " + mW.error, mW.ok);
 wRes := emitWasm.emitWasm(mW);
 test.check("life_parity WASM emit ok: " + wRes.error, wRes.ok);
 wPath := path.join(wsDir, "life_parity.wasm");
-test.check("write life_parity.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("write life_parity.wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 wOut := runProc(nodeBin, [wasmRunnerJs, root, wPath, rtJs], wsDir);
 test.check("run life_parity WASM ok: " + wOut.stderr, wOut.status == 0);
 
@@ -378,6 +378,7 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Set } := import "type/set";

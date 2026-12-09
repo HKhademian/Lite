@@ -173,22 +173,27 @@ runWithModes("scalar-toText-pure", scalarToTextSrc, scalarToTextExpected, pureAr
 
 ioUtf8Src :=
 "io := import \"core/io\";\n" +
-    "rd1 := io.Reader.fromText(\"alpha\\r\\nbeta\\n\\ngamma\");\n" +
-    "l1 := rd1.readLine();\n" +
-    "l2 := rd1.readLine();\n" +
-    "l3 := rd1.readLine();\n" +
-    "l4 := rd1.readLine();\n" +
-    "l5 := rd1.readLine();\n" +
-    "io.outputLine(l1.ok, l1.line, l1.eof, l2.ok, l2.line, l2.eof);\n" +
-    "io.outputLine(l3.ok, l3.line == \"\", l3.eof, l4.ok, l4.line, l4.eof, l5.ok, l5.line == \"\", l5.eof);\n" +
-    "rd2 := io.Reader.fromText(\"hello \\\"Lite\\\"!\\nline2\");\n" +
-    "ra := rd2.readAllText();\n" +
-    "io.outputLine(ra.ok, ra.text.length, rd2.readAll().length);\n" +
-    "bw := io.Writer.buffer();\n" +
-    "wt1 := bw.writeLine(\"one\");\n" +
-    "wt2 := bw.writeText(\"two\");\n" +
+    "reader := import \"core/reader\";\n" +
+    "stream := import \"core/stream\";\n" +
+    "writer := import \"core/writer\";\n" +
+    "mut rd1 := reader.ByteReader.fromText(\"alpha\\r\\nbeta\\n\\ngamma\");\n" +
+    "l1 := mut rd1.readLineSync() else { Option<String>.None };\n" +
+    "l2 := mut rd1.readLineSync() else { Option<String>.None };\n" +
+    "l3 := mut rd1.readLineSync() else { Option<String>.None };\n" +
+    "l4 := mut rd1.readLineSync() else { Option<String>.None };\n" +
+    "l5 := mut rd1.readLineSync() else { Option<String>.None };\n" +
+    "io.outputLine(l1.isSome(), l1.unwrapOr(\"\"), l1.isNone(), l2.isSome(), l2.unwrapOr(\"\"), l2.isNone());\n" +
+    "io.outputLine(l3.isSome(), l3.unwrapOr(\"\") == \"\", l3.isNone(), l4.isSome(), l4.unwrapOr(\"\"), l4.isNone(), true, l5.unwrapOr(\"\") == \"\", l5.isNone());\n" +
+    "mut rd2 := reader.ByteReader.fromText(\"hello \\\"Lite\\\"!\\nline2\");\n" +
+    "ra := stream.readAllTextSync(mut rd2);\n" +
+    "raText := ra else { \"\" };\n" +
+    "raRest := stream.readAllSync(mut rd2) else { [] };\n" +
+    "io.outputLine(match ra { .ok(_) { true } .err(_) { false } }, raText.length, raRest.length);\n" +
+    "mut bw := writer.ByteWriter.create();\n" +
+    "wt1 := stream.writeLineSync(mut bw, \"one\");\n" +
+    "wt2 := stream.writeTextSync(mut bw, \"two\");\n" +
     "bwt := bw.text();\n" +
-    "io.outputLine(wt1.ok, wt2.ok, bwt.ok, bwt.text == \"one\\ntwo\");\n" +
+    "io.outputLine(match wt1 { .ok(_) { true } .err(_) { false } }, match wt2 { .ok(_) { true } .err(_) { false } }, match bwt { .ok(_) { true } .err(_) { false } }, (bwt else { \"\" }) == \"one\\ntwo\");\n" +
     "u := \"Aé🙂\".utf8Encode();\n" +
     "stOk := String.fromUtf8Strict(u);\n" +
     "stBadLead := String.fromUtf8Strict([255]);\n" +

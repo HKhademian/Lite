@@ -11,15 +11,15 @@ runCmd := fn(cmd: String, args: List<String>, cwd: String): (status: Int, stdout
 };
 
 dirRes := fs.makeTempDir("lite-build-test-");
-test.check("makeTempDir: " + dirRes.error, dirRes.ok);
-dir := dirRes.path;
+test.check("makeTempDir: " + (match dirRes { .ok(_) { "" } .err(e) { e.format() } }), (match dirRes { .ok(_) { true } .err(_) { false } }));
+dir := (dirRes else { "" });
 
 /* 1. Multi-module native build via bin/lite-build */
 mainPath := path.join(dir, "main.lts");
 libPath := path.join(dir, "lib.lts");
 outBin := path.join(dir, "app");
-test.check("write lib.lts", fs.writeText(libPath, "pub answer := 42;\n").ok);
-test.check("write main.lts", fs.writeText(mainPath, "lib := import \"./lib.lts\";\nio := import \"core/io\";\nio.outputLine(lib.answer);\n").ok);
+test.check("write lib.lts", (match fs.writeText(libPath, "pub answer := 42;\n") { .ok(_) { true } .err(_) { false } }));
+test.check("write main.lts", (match fs.writeText(mainPath, "lib := import \"./lib.lts\";\nio := import \"core/io\";\nio.outputLine(lib.answer);\n") { .ok(_) { true } .err(_) { false } }));
 
 b1 := runCmd(project.nodeExecPath(), [path.join(root, "bin/lite-build"), mainPath, "-o", outBin], root);
 test.checkInt("lite-build status: " + b1.stderr, 0, b1.status);

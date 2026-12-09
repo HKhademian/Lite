@@ -8,8 +8,8 @@
 
 root := project.findRepoRoot();
 tmpRes := fs.makeTempDir("lite-c2-frontend-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 var mut caseIdx := 0;
 
@@ -18,7 +18,7 @@ resumablePrelude := "{ Coro, Gen, Task, Flow, Step, TaskWait, HostIn, Resumable,
 expectAccept := fn(label: String, lines: List<String>): Unit {
     caseIdx += 1;
     p := path.join(wsDir, "ok_" + caseIdx.toText() + ".lts");
-    test.check("write " + label, fs.writeText(p, resumablePrelude + lines.join("\n")).ok);
+    test.check("write " + label, (match fs.writeText(p, resumablePrelude + lines.join("\n")) { .ok(_) { true } .err(_) { false } }));
     var mut sess := check.newCheckSession(root);
     res := check.checkProject(mut sess, p, .ActiveAll);
     test.check("C2 accept [" + label + "]: " + res.error, res.ok);
@@ -27,7 +27,7 @@ expectAccept := fn(label: String, lines: List<String>): Unit {
 expectReject := fn(label: String, expectedSubstr: String, lines: List<String>): Unit {
     caseIdx += 1;
     p := path.join(wsDir, "err_" + caseIdx.toText() + ".lts");
-    test.check("write " + label, fs.writeText(p, resumablePrelude + lines.join("\n")).ok);
+    test.check("write " + label, (match fs.writeText(p, resumablePrelude + lines.join("\n")) { .ok(_) { true } .err(_) { false } }));
     var mut sess := check.newCheckSession(root);
     res := check.checkProject(mut sess, p, .ActiveAll);
     test.check("C2 reject [" + label + "] expected failure", not res.ok);

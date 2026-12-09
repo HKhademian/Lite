@@ -8,24 +8,24 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-cow-p-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
 wsRes := fs.makeTempDir("lite-containers-cow-");
-test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
-wsDir := wsRes.path;
+test.check("makeTempDir ws: " + (match wsRes { .ok(_) { "" } .err(e) { e.format() } }), (match wsRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (wsRes else { "" });
 
 rtJs := path.join(wsDir, "wasm-runtime.mjs");
 wasmRunnerJs := path.join(wsDir, "run-wasm.mjs");
-test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
+test.check("write run-wasm.mjs", (match fs.writeText(wasmRunnerJs, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
     "import { pathToFileURL } from 'node:url';",
@@ -39,7 +39,7 @@ test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
     "if (!res.ok) { console.error(res.error); process.exit(1); }",
     "process.stdout.write(res.stdout);",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
 /* 1. CoW value semantics, compact Bool/Int32 lists, nested containers, records, slices, loop mut */
 cowSrc := [
@@ -162,7 +162,7 @@ cowSrc := [
 ].join("\n");
 
 cowPath := path.join(wsDir, "cow_app.lts");
-test.check("write cow_app.lts", fs.writeText(cowPath, cowSrc).ok);
+test.check("write cow_app.lts", (match fs.writeText(cowPath, cowSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* Compile & verify C11 (zero handle pools, zero -lm, strict -Wall -Wextra -Werror) */
 var mut sessC := check.newCheckSession(root);
@@ -187,7 +187,7 @@ test.check("C11 has zero <math.h>", not cRes.code.contains("#include <math.h>"))
 
 cFile := path.join(wsDir, "cow_app.c");
 cBin := path.join(wsDir, "cow_app");
-test.check("write cow_app.c", fs.writeText(cFile, cRes.code).ok);
+test.check("write cow_app.c", (match fs.writeText(cFile, cRes.code) { .ok(_) { true } .err(_) { false } }));
 ccRun := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cFile, "-o", cBin], wsDir);
 test.checkInt("cc cow_app.c (no -lm): " + ccRun.stderr, 0, ccRun.status);
 cRun := runProc(cBin, [], wsDir);
@@ -260,7 +260,7 @@ rssSrc := [
 ].join("\n");
 
 rssPath := path.join(wsDir, "rss_app.lts");
-test.check("write rss_app.lts", fs.writeText(rssPath, rssSrc).ok);
+test.check("write rss_app.lts", (match fs.writeText(rssPath, rssSrc) { .ok(_) { true } .err(_) { false } }));
 var mut sessR := check.newCheckSession(root);
 lmR := lower.lowerProject(mut sessR, rssPath, lower.native64Profile(), true);
 test.check("lower rss_app native64: " + lmR.error, lmR.ok);
@@ -268,13 +268,13 @@ cRRes := emitC.emitC(lmR, false);
 test.check("emitC rss_app ok: " + cRRes.error, cRRes.ok);
 cRFile := path.join(wsDir, "rss_app.c");
 cRBin := path.join(wsDir, "rss_app");
-test.check("write rss_app.c", fs.writeText(cRFile, cRRes.code).ok);
+test.check("write rss_app.c", (match fs.writeText(cRFile, cRRes.code) { .ok(_) { true } .err(_) { false } }));
 ccR := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cRFile, "-o", cRBin], wsDir);
 test.checkInt("cc rss_app.c: " + ccR.stderr, 0, ccR.status);
 
 /* Measure peak RSS via /usr/bin/time -l (macOS) or fallback direct run */
 rssCheckJs := path.join(wsDir, "check-rss.mjs");
-test.check("write check-rss.mjs", fs.writeText(rssCheckJs, [
+test.check("write check-rss.mjs", (match fs.writeText(rssCheckJs, [
     "import { spawnSync } from 'node:child_process';",
     "const bin = process.argv[2];",
     "const isMac = process.platform === 'darwin';",
@@ -295,7 +295,7 @@ test.check("write check-rss.mjs", fs.writeText(rssCheckJs, [
     "if (maxBytes > 0 && mb > 64) { console.error(`RSS too high: ${mb.toFixed(1)} MB (> 64 MB)`); process.exit(2); }",
     "process.stdout.write(`RSS_MB=${mb.toFixed(1)}\\n`);",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 rssRun := runProc(nodeBin, [rssCheckJs, cRBin], wsDir);
 test.checkInt("run rss_app bounded RSS (<64MB on >300MB cumulative allocs): " + rssRun.stderr, 0, rssRun.status);
 test.check("rss_app computed exact sum 30600000", rssRun.stdout.startsWith("30600000\n"));

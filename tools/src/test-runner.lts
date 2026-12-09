@@ -23,11 +23,11 @@ smokeUnitTestFiles := fn(): List<String> {
 readGeneratedTestFiles := fn(root: String): List<String> {
     mut files: List<String> = [];
     readRes := fs.readText(path.resolve(root, "igniter/test-suites.ts"));
-    if not readRes.ok {
-        io.errorLine(readRes.error);
+    if not (match readRes { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match readRes { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
-    source := readRes.text;
+    source := (readRes else { "" });
     openBracket := source.indexOf("[", 0);
     closeBracket := source.indexOf("]", openBracket + 1);
     if openBracket < 0 or closeBracket < 0 {

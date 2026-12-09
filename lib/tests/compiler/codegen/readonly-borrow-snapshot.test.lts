@@ -10,8 +10,8 @@ test.check("select C compiler: " + selC.error, selC.ok);
 ccInfo := host.probeCc();
 
 tmpRes := fs.makeTempDir("lite-readonly-borrow-test-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpDir := (tmpRes else { "" });
 
 src :=
 "io := import \"core/io\";\n" +
@@ -177,7 +177,7 @@ if ccInfo.available {
     emptyEnv: List<String> = [];
     cFile := path.join(tmpDir, "borrow.c");
     cBin := path.join(tmpDir, "borrow");
-    test.check("write borrow.c", fs.writeText(cFile, cComp.stdout).ok);
+    test.check("write borrow.c", (match fs.writeText(cFile, cComp.stdout) { .ok(_) { true } .err(_) { false } }));
     ccRes := proc.run(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin, "-lm"], tmpDir, emptyEnv, true, "");
     test.checkInt("C11 cc status: " + ccRes.stderr, 0, ccRes.status);
     cRun := proc.run(cBin, [], root, emptyEnv, true, "");
@@ -185,7 +185,7 @@ if ccInfo.available {
     test.checkText("C11 stdout matches TS", expectedOut, cRun.stdout);
 
     srcPath := path.join(tmpDir, "borrow.lts");
-    test.check("write borrow.lts", fs.writeText(srcPath, src).ok);
+    test.check("write borrow.lts", (match fs.writeText(srcPath, src) { .ok(_) { true } .err(_) { false } }));
     sanBin := path.join(tmpDir, "borrow-san");
     buildSan := proc.run(path.join(root, "bin/lite"), ["build", "--sanitize", "--quiet", "-o", sanBin, srcPath], root, emptyEnv, true, "");
     test.check("ASan/UBSan build ok: " + buildSan.stderr, buildSan.status == 0 and buildSan.error == "");

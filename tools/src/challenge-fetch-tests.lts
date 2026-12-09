@@ -16,8 +16,8 @@ run := fn(rawArgs: List<String>): Int {
     cacheDir := path.join(challRoot, ".cache");
     dataPath := path.join(challRoot, "data/challenges.jsonl");
     rawRead := fs.readText(dataPath);
-    if not rawRead.ok {
-        io.errorLine("FAIL: " + rawRead.error);
+    if not (match rawRead { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("FAIL: " + (match rawRead { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
 
@@ -28,7 +28,7 @@ run := fn(rawArgs: List<String>): Int {
     mut rosUrls: List<String> = [];
     mut rosPaths: List<String> = [];
 
-    lines := challenges.splitJsonLines(rawRead.text);
+    lines := challenges.splitJsonLines((rawRead else { "" }));
     loop lines as line {
         srcF := json.readFieldString(line, 0, "source");
         urlF := json.readFieldString(line, 0, "url");

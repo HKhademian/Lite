@@ -15,12 +15,12 @@ ccInfo := host.probeCc();
 
 compileAndRunCSanitized := fn(cCode: String, cc: String): host.RunOutput {
     tmpRes := fs.makeTempDir("lite-run-csan-");
-    test.check("compileAndRunCSanitized makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("compileAndRunCSanitized makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
     cPath := path.join(workDir, "artifact.c");
     exePath := path.join(workDir, "artifact");
     wC := fs.writeText(cPath, cCode);
-    test.check("compileAndRunCSanitized write artifact.c", wC.ok);
+    test.check("compileAndRunCSanitized write artifact.c", (match wC { .ok(_) { true } .err(_) { false } }));
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
     ccArgs: List<String> = [
@@ -28,19 +28,19 @@ compileAndRunCSanitized := fn(cCode: String, cc: String): host.RunOutput {
         "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", "-fno-omit-frame-pointer", "-g",
         cPath, "-o", exePath, "-lm"
     ];
-    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOut, ccErr);
+    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyEnv, 30000, "".bytes(), ccOut, ccErr);
     test.check("compileAndRunCSanitized cc error: " + ccRes.error, ccRes.error == "");
     if ccRes.status =!= 0 {
-        msg := fs.readText(ccErr).text;
+        msg := (fs.readText(ccErr) else { "" });
         _rmCc := fs.remove(workDir);
         test.check("compileAndRunCSanitized cc failed: " + msg, false);
     }
     runOut := path.join(workDir, "run.stdout");
     runErr := path.join(workDir, "run.stderr");
     sanEnv: List<String> = ["LITE_CHECK_LEAKS=1"];
-    ran := proc.runBytes(exePath, emptyEnv, workDir, sanEnv, 15000, emptyBytes, runOut, runErr);
-    outText := fs.readText(runOut).text;
-    errText := fs.readText(runErr).text;
+    ran := proc.runBytes(exePath, emptyEnv, workDir, sanEnv, 15000, "".bytes(), runOut, runErr);
+    outText := (fs.readText(runOut) else { "" });
+    errText := (fs.readText(runErr) else { "" });
     test.check("compileAndRunCSanitized run error: " + ran.error + " | stderr=" + errText, ran.error == "");
     _rm := fs.remove(workDir);
     host.RunOutput { status = ran.status, stdout = outText, stderr = errText }
@@ -187,8 +187,8 @@ checkParity("assoc types and default methods", assocAndDefaultsSrc, ["-O1"], exp
 
 /* Cross-module associated types & default method bodies */
 pkgDirRes := fs.makeTempDir("lite-p18-iface-");
-test.check("pkgDir makeTempDir: " + pkgDirRes.error, pkgDirRes.ok);
-pkgDir := pkgDirRes.path;
+test.check("pkgDir makeTempDir: " + (match pkgDirRes { .ok(_) { "" } .err(e) { e.format() } }), (match pkgDirRes { .ok(_) { true } .err(_) { false } }));
+pkgDir := (pkgDirRes else { "" });
 _wPkgJson := fs.writeText(path.join(pkgDir, "lite.pkg.json"), "{\"name\":\"p18iface\",\"version\":\"0.1.0\"}\n");
 _wIfaceMod := fs.writeText(path.join(pkgDir, "traits.lt"), [
     "pub Tagged := interface {",

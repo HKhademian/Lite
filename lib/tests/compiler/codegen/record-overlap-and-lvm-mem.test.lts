@@ -6,8 +6,8 @@ root := project.findRepoRoot();
 ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 tmpRes := fs.makeTempDir("lite-stage-o4-overlap-");
-test.check("makeTempDir ok", tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 /* 1. Positive 3-backend bit-punning + inline sub-records + #align + generic #overlap test */
 posPath := path.join(wsDir, "overlap_pos.lts");
@@ -88,7 +88,7 @@ posSrc := [
     ""
 ].join("\n");
 
-test.check("write overlap_pos.lts", fs.writeText(posPath, posSrc).ok);
+test.check("write overlap_pos.lts", (match fs.writeText(posPath, posSrc) { .ok(_) { true } .err(_) { false } }));
 
 expectedPos := [
     "sz=16:128:8 al32=32:32 pk=5:1",
@@ -113,7 +113,7 @@ test.check("O4 pos C emits typedef union", cRes.code.contains("typedef union lt_
 test.check("O4 pos C emits _Static_assert", cRes.code.contains("_Static_assert(sizeof(lt_t_"));
 cPath := path.join(wsDir, "overlap_pos.c");
 binPath := path.join(wsDir, "overlap_pos.bin");
-test.check("write overlap_pos.c", fs.writeText(cPath, cRes.code).ok);
+test.check("write overlap_pos.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 emptyEnv: List<String> = [];
 ccR := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
 test.checkInt("O4 pos cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
@@ -130,7 +130,7 @@ test.check("O4 pos validate wasm32 ok: " + valW.errors.join("; "), valW.ok);
 wRes := emitWasm.emitWasm(lmW);
 test.check("O4 pos emitWasm ok: " + wRes.error, wRes.ok);
 wPath := path.join(wsDir, "overlap_pos.wasm");
-test.check("write overlap_pos.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("write overlap_pos.wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("O4 pos wasm run: " + wRun.stderr, 0, wRun.status);
@@ -202,7 +202,7 @@ cResM := emitC.emitC(lmMC, false);
 test.check("O4 rawmem emitC ok: " + cResM.error, cResM.ok);
 cPathM := path.join(wsDir, "rawmem.c");
 binPathM := path.join(wsDir, "rawmem.bin");
-test.check("write rawmem.c", fs.writeText(cPathM, cResM.code).ok);
+test.check("write rawmem.c", (match fs.writeText(cPathM, cResM.code) { .ok(_) { true } .err(_) { false } }));
 ccRM := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPathM, "-o", binPathM], wsDir, emptyEnv, true, "");
 test.checkInt("O4 rawmem cc -O3 -Werror: " + ccRM.stderr, 0, ccRM.status);
 cRunM := proc.run(binPathM, [], wsDir, emptyEnv, true, "");
@@ -216,7 +216,7 @@ test.check("O4 rawmem lower wasm32 ok: " + lmMW.error, lmMW.ok);
 wResM := emitWasm.emitWasm(lmMW);
 test.check("O4 rawmem emitWasm ok: " + wResM.error, wResM.ok);
 wPathM := path.join(wsDir, "rawmem.wasm");
-test.check("write rawmem.wasm", fs.writeBytes(wPathM, wResM.bytes).ok);
+test.check("write rawmem.wasm", testBytes.writeIntBytesOk(wPathM, wResM.bytes));
 runJsM := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPathM + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRunM := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJsM], root, emptyEnv, true, "");
 test.checkInt("O4 rawmem wasm run: " + wRunM.stderr, 0, wRunM.status);
@@ -274,6 +274,7 @@ validate := import "lite/compiler/validate";
 project := import "lite/test-host";
 lvmCodec := import "lite/vm/lvm-codec";
 lvmRt := import "lite/vm/lvm-rt";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Set } := import "type/set";

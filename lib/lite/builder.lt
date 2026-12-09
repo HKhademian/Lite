@@ -243,8 +243,8 @@ loadWasmRuntimeJs := fn(root: String): String {
     if root == "" { return ""; }
     builtJs := path.resolve(root, "dist/site/wasm-runtime.js");
     if fs.kind(builtJs) == fs.FILE_KIND_FILE {
-        rd := fs.readText(builtJs);
-        if rd.ok and rd.text =!= "" { return rd.text; }
+        jsText := fs.readText(builtJs) else { "" };
+        if jsText =!= "" { return jsText; }
     }
     srcTs := path.resolve(root, "site/wasm-runtime.ts");
     if fs.kind(srcTs) == fs.FILE_KIND_FILE {
@@ -462,26 +462,24 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     finalOut := if opts.outputPath =!= "" { path.resolve(proc.cwd(), opts.outputPath) } else { path.resolve(proc.cwd(), defaultName) };
     outParent := path.parentDir(finalOut);
     if outParent =!= "" and not path.isDirectory(outParent) {
-        mk := fs.makeDir(outParent);
-        if not mk.ok {
-            return failBuild(1, "lite build: " + mk.error, "");
-        }
+        fs.makeDir(outParent) else(e) {
+            return failBuild(1, "lite build: " + e.format(), "");
+        };
     }
 
-    tempDir := fs.makeTempDir("lite-build-");
-    if not tempDir.ok {
-        return failBuild(1, "lite build: " + tempDir.error, "");
-    }
+    tempDirPath := fs.makeTempDir("lite-build-") else(e) {
+        return failBuild(1, "lite build: " + e.format(), "");
+    };
     emptyEnv: List<String> = [];
     root := toolHost.resolveToolchainHome();
     litec := resolveLitec();
     if not litec.ok {
-        fs.remove(tempDir.path);
+        _ := fs.remove(tempDirPath);
         return failBuild(1, "lite build: " + litec.error, "");
     }
 
     if opts.platform == TargetPlatform.Web {
-        wasmTmp := path.join(tempDir.path, baseNoExt + ".wasm");
+        wasmTmp := path.join(tempDirPath, baseNoExt + ".wasm");
         mut wArgs: List<String> = ["--emit=wasm"];
         if root =!= "" {
             mut wArgs.pushBack("--root");
@@ -493,25 +491,26 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         mut wArgs.pushBack(wasmTmp);
         wRes := proc.run(litec.path, wArgs, "", emptyEnv, true, "");
         if wRes.error =!= "" {
-            fs.remove(tempDir.path);
+            _ := fs.remove(tempDirPath);
             return failBuild(1, "lite build: " + wRes.error, "");
         }
         if wRes.status =!= 0 {
-            fs.remove(tempDir.path);
+            _ := fs.remove(tempDirPath);
             return failBuild(wRes.status, "", wRes.stderr);
         }
-        wasmBytes := fs.readBytes(wasmTmp);
-        fs.remove(tempDir.path);
-        if wasmBytes.length == 0 {
+        rawWasm := fs.readBytes(wasmTmp) else { [] };
+        _ := fs.remove(tempDirPath);
+        if rawWasm.length == 0 {
             return failBuild(1, "lite build: Direct WASM compilation produced empty output", "");
         }
+        mut wasmBytes: List<Int> = List<Int>.withCapacity(rawWasm.length);
+        loop rawWasm as wb { mut wasmBytes.pushBack(cast<Int>(wb)); }
         wasmB64 := crypto.base64Encode(wasmBytes);
         rtJs := loadWasmRuntimeJs(root);
         htmlText := buildWasmWebHtml(baseNoExt, wasmB64, rtJs);
-        htmlWrite := fs.writeText(finalOut, htmlText);
-        if not htmlWrite.ok {
-            return failBuild(1, "lite build: " + htmlWrite.error, "");
-        }
+        fs.writeText(finalOut, htmlText) else(e) {
+            return failBuild(1, "lite build: " + e.format(), "");
+        };
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
     }
 
@@ -531,7 +530,7 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         mut wArgs.pushBack("-o");
         mut wArgs.pushBack(finalOut);
         wRes := proc.run(litec.path, wArgs, "", emptyEnv, true, "");
-        fs.remove(tempDir.path);
+        _ := fs.remove(tempDirPath);
         if wRes.error =!= "" {
             return failBuild(1, "lite build: " + wRes.error, "");
         }
@@ -565,7 +564,7 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
     }
 
-    cArtifact := if opts.keepC { finalOut + ".c" } else { path.join(tempDir.path, baseNoExt + ".c") };
+    cArtifact := if opts.keepC { finalOut + ".c" } else { path.join(tempDirPath, baseNoExt + ".c") };
     mut cArgs: List<String> = ["--emit=c"];
     if opts.freestanding {
         mut cArgs.pushBack("--freestanding");
@@ -580,15 +579,15 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     mut cArgs.pushBack(cArtifact);
     compiled := proc.run(litec.path, cArgs, "", emptyEnv, true, "");
     if compiled.error =!= "" {
-        fs.remove(tempDir.path);
+        _ := fs.remove(tempDirPath);
         return failBuild(1, "lite build: " + compiled.error, "");
     }
     if compiled.status =!= 0 {
-        fs.remove(tempDir.path);
+        _ := fs.remove(tempDirPath);
         return failBuild(compiled.status, "", compiled.stderr);
     }
 
-    cText := fs.readText(cArtifact);
+    cSrcText := fs.readText(cArtifact) else { "" };
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     mut ccArgs: List<String> = ["-std=c11", effectiveCcOpt, cArtifact, "-o", finalOut];
@@ -607,14 +606,14 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     } else if (if opts.explicitDebugSet { opts.explicitDebugVal } else { opts.debugPreset }) {
         mut ccArgs.pushBack("-g");
     }
-    if cText.ok and proc.platform() == "darwin" and cText.text.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
+    if proc.platform() == "darwin" and cSrcText.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("Cocoa");
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("CoreGraphics");
     }
     ccRes := proc.run(ccCmd, ccArgs, "", emptyEnv, true, "");
-    fs.remove(tempDir.path);
+    _ := fs.remove(tempDirPath);
     if ccRes.error =!= "" {
         return failBuild(1, "lite build: " + ccCmd + " failed: " + ccRes.error, "");
     }
@@ -655,21 +654,24 @@ pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): Bu
     if isWasmOut {
         wComp := compiler.compileInContext(ctx, absEntry, .Wasm);
         if not wComp.ok { return failBuild(2, wComp.error, ""); }
-        wr := fs.writeBytes(finalOut, wComp.bytes);
-        if not wr.ok { return failBuild(1, "cannot write " + finalOut + ": " + wr.error, ""); }
+        mut rawB: List<Byte> = List<Byte>.withCapacity(wComp.bytes.length);
+        loop wComp.bytes as wb { mut rawB.pushBack(cast<Byte>(wb)); }
+        fs.writeBytes(finalOut, Slice<Byte>.fromListRange(rawB, 0, rawB.length)) else(e) {
+            return failBuild(1, "cannot write " + finalOut + ": " + e.format(), "");
+        };
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
     }
 
     cComp := compiler.compileInContext(ctx, absEntry, .C);
     if not cComp.ok { return failBuild(2, cComp.error, ""); }
-    tmpDir := fs.makeTempDir("lite-proj-build-");
-    if not tmpDir.ok { return failBuild(1, "makeTempDir failed: " + tmpDir.error, ""); }
-    cFile := path.join(tmpDir.path, baseStem + ".c");
-    wrC := fs.writeText(cFile, cComp.output);
-    if not wrC.ok {
-        _rm := fs.remove(tmpDir.path);
-        return failBuild(1, "cannot write " + cFile + ": " + wrC.error, "");
-    }
+    tmpDirPath := fs.makeTempDir("lite-proj-build-") else(e) {
+        return failBuild(1, "makeTempDir failed: " + e.format(), "");
+    };
+    cFile := path.join(tmpDirPath, baseStem + ".c");
+    fs.writeText(cFile, cComp.output) else(e) {
+        _rm := fs.remove(tmpDirPath);
+        return failBuild(1, "cannot write " + cFile + ": " + e.format(), "");
+    };
     optFlag := if ctx.project.target.optLevel.startsWith("-") {
         ctx.project.target.optLevel
     } else if ctx.project.target.optLevel =!= "" {
@@ -683,8 +685,8 @@ pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): Bu
         mut ccArgs.pushBack("-ffreestanding");
         mut ccArgs.pushBack("-DLITE_FREESTANDING");
     }
-    ccRes := proc.run(ccCmd, ccArgs, tmpDir.path, emptyEnv, true, "");
-    _rm := fs.remove(tmpDir.path);
+    ccRes := proc.run(ccCmd, ccArgs, tmpDirPath, emptyEnv, true, "");
+    _rm := fs.remove(tmpDirPath);
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         return failBuild(if ccRes.status =!= 0 { ccRes.status } else { 1 }, ccRes.error, ccRes.stderr);
     }
@@ -700,7 +702,9 @@ mdHtml := import "data/markdown-html";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
 compiler := import "./compiler";
 toolHost := import "./internal/tool-host";
 project := import "./project";

@@ -3,7 +3,7 @@
 failRelease := fn(workToClean: String, message: String): Unit {
     if workToClean =!= "" {
         removed := fs.remove(workToClean);
-        if not removed.ok { io.errorLine(removed.error); }
+        if not (match removed { .ok(_) { true } .err(_) { false } }) { io.errorLine((match removed { .ok(_) { "" } .err(e) { e.format() } })); }
     }
     io.errorLine(message);
     io.exit(1);
@@ -182,19 +182,19 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
 
     outKind := fs.kind(output);
     if outKind =!= fs.FILE_KIND_MISSING {
-        if outKind =!= fs.FILE_KIND_DIR or fs.listDir(output).length > 0 {
+        if outKind =!= fs.FILE_KIND_DIR or (fs.listDir(output) else { [] }).length > 0 {
             failRelease("", "release output directory must be empty");
         }
     }
 
     profile := rel.releaseProfile(selected.hasTag, selected.component, selected.version);
     workRes := fs.makeTempDir("lite-release-");
-    if not workRes.ok { failRelease("", workRes.error); }
-    work := workRes.path;
+    if not (match workRes { .ok(_) { true } .err(_) { false } }) { failRelease("", (match workRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    work := (workRes else { "" });
 
     source := path.join(work, "source");
     mkSource := fs.makeDir(source);
-    if not mkSource.ok { failRelease(work, mkSource.error); }
+    if not (match mkSource { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match mkSource { .ok(_) { "" } .err(e) { e.format() } })); }
 
     tarPath := path.join(work, "source.tar");
     archiveArgs: List<String> = ["archive", "--format=tar", "-o", tarPath, commit];
@@ -224,7 +224,7 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
         }
         srcDeps := path.join(source, "igniter/node_modules");
         linkRes := fs.symlink(dependencies, srcDeps);
-        if not linkRes.ok { failRelease(work, linkRes.error); }
+        if not (match linkRes { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match linkRes { .ok(_) { "" } .err(e) { e.format() } })); }
 
         ladderDirectory := path.join(work, "ladder");
         selfHostArgs: List<String> = [path.join(source, "compiler/scripts/self-host.ts"), "--out", ladderDirectory];
@@ -276,18 +276,18 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
             failRelease(work, "release/ is reserved for generated distribution evidence");
         }
         mkRel := fs.makeDir(releaseDir);
-        if not mkRel.ok { failRelease(work, mkRel.error); }
+        if not (match mkRel { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match mkRel { .ok(_) { "" } .err(e) { e.format() } })); }
         cpGen3 := fs.copy(gen3, path.join(releaseDir, "compiler.ts"));
-        if not cpGen3.ok { failRelease(work, cpGen3.error); }
+        if not (match cpGen3 { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match cpGen3 { .ok(_) { "" } .err(e) { e.format() } })); }
         cpSrc := fs.copy(path.join(ladderDirectory, "S.lts"), path.join(releaseDir, "compiler-source.lts"));
-        if not cpSrc.ok { failRelease(work, cpSrc.error); }
+        if not (match cpSrc { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match cpSrc { .ok(_) { "" } .err(e) { e.format() } })); }
         wrVerif := fs.writeText(path.join(releaseDir, "verification.json"), bootJson + "\n");
-        if not wrVerif.ok { failRelease(work, wrVerif.error); }
+        if not (match wrVerif { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match wrVerif { .ok(_) { "" } .err(e) { e.format() } })); }
 
         rmDeps := fs.remove(srcDeps);
-        if not rmDeps.ok { failRelease(work, rmDeps.error); }
+        if not (match rmDeps { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match rmDeps { .ok(_) { "" } .err(e) { e.format() } })); }
         rmCache := fs.remove(path.join(source, ".cache"));
-        if not rmCache.ok { failRelease(work, rmCache.error); }
+        if not (match rmCache { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match rmCache { .ok(_) { "" } .err(e) { e.format() } })); }
     }
 
     var hasVsix := false;
@@ -302,20 +302,20 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
         runChecked(work, project.nodeExecPath(), buildArgs, source, "");
         stageDir := path.join(work, "vsix-stage");
         cpExt := fs.copy(path.join(source, "editors/vscode"), stageDir);
-        if not cpExt.ok { failRelease(work, cpExt.error); }
+        if not (match cpExt { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match cpExt { .ok(_) { "" } .err(e) { e.format() } })); }
         rmScripts := fs.remove(path.join(stageDir, "scripts"));
-        if not rmScripts.ok { failRelease(work, rmScripts.error); }
+        if not (match rmScripts { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match rmScripts { .ok(_) { "" } .err(e) { e.format() } })); }
         cpJs := fs.copy(path.join(source, "dist/vscode"), path.join(stageDir, "dist"));
-        if not cpJs.ok { failRelease(work, cpJs.error); }
+        if not (match cpJs { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match cpJs { .ok(_) { "" } .err(e) { e.format() } })); }
         pkgStage := path.join(stageDir, "package.json");
         pkgRead := fs.readText(pkgStage);
-        if not pkgRead.ok { failRelease(work, pkgRead.error); }
+        if not (match pkgRead { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match pkgRead { .ok(_) { "" } .err(e) { e.format() } })); }
         mainNeedle := "\"../../dist/vscode/extension.js\"";
-        mainIdx := pkgRead.text.indexOf(mainNeedle, 0);
+        mainIdx := (pkgRead else { "" }).indexOf(mainNeedle, 0);
         if mainIdx < 0 { failRelease(work, "editors/vscode/package.json missing main extension path"); }
-        var stagePkg := pkgRead.text.slice(0, mainIdx)
+        var stagePkg := (pkgRead else { "" }).slice(0, mainIdx)
         + "\"./dist/extension.js\""
-        + pkgRead.text.slice(mainIdx + mainNeedle.length, pkgRead.text.length);
+        + (pkgRead else { "" }).slice(mainIdx + mainNeedle.length, (pkgRead else { "" }).length);
         prepubNeedle := "    \"vscode:prepublish\": \"npm run build\",\n";
         prepubIdx := stagePkg.indexOf(prepubNeedle, 0);
         if prepubIdx >= 0 {
@@ -323,14 +323,14 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
             + stagePkg.slice(prepubIdx + prepubNeedle.length, stagePkg.length);
         }
         wPkg := fs.writeText(pkgStage, stagePkg);
-        if not wPkg.ok { failRelease(work, wPkg.error); }
+        if not (match wPkg { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match wPkg { .ok(_) { "" } .err(e) { e.format() } })); }
         vsixFile = "lite-" + selected.version + ".vsix";
         vsixArgs: List<String> = [packager, "package", "--no-dependencies", "--allow-missing-repository", "--skip-license", "--out", path.join(work, vsixFile)];
         runChecked(work, project.nodeExecPath(), vsixArgs, stageDir, "");
         vsixDigest := crypto.sha256File(path.join(work, vsixFile));
-        if not vsixDigest.ok { failRelease(work, vsixDigest.error); }
+        if not (match vsixDigest { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match vsixDigest { .ok(_) { "" } .err(e) { e.format() } })); }
         hasVsix = true;
-        vsixSha = vsixDigest.hex;
+        vsixSha = (vsixDigest else { "" });
     }
 
     label := if tag =!= "" { tag } else { "snapshot-" + commit.slice(0, 12) };
@@ -368,10 +368,10 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
         failRelease(work, "RELEASE.json is reserved for packaged metadata");
     }
     wrRelJson := fs.writeText(releaseJsonPath, manifestJson);
-    if not wrRelJson.ok { failRelease(work, wrRelJson.error); }
+    if not (match wrRelJson { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match wrRelJson { .ok(_) { "" } .err(e) { e.format() } })); }
 
     rmDist := fs.remove(path.join(source, "dist"));
-    if not rmDist.ok { failRelease(work, rmDist.error); }
+    if not (match rmDist { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match rmDist { .ok(_) { "" } .err(e) { e.format() } })); }
 
     archive := "lite-" + label + ".tar.gz";
     archivePath := path.join(work, archive);
@@ -380,7 +380,7 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
 
     extracted := path.join(work, "extracted");
     mkExt := fs.makeDir(extracted);
-    if not mkExt.ok { failRelease(work, mkExt.error); }
+    if not (match mkExt { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match mkExt { .ok(_) { "" } .err(e) { e.format() } })); }
     exTgzArgs: List<String> = ["-xf", archivePath, "-C", extracted];
     runChecked(work, "tar", exTgzArgs, work, "");
 
@@ -391,7 +391,7 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
     emitted := runChecked(work, project.nodeExecPath(), compArgs, extracted, "");
     helloC := path.join(work, "hello.c");
     wrHello := fs.writeText(helloC, emitted);
-    if not wrHello.ok { failRelease(work, wrHello.error); }
+    if not (match wrHello { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match wrHello { .ok(_) { "" } .err(e) { e.format() } })); }
 
     helloBin := path.join(work, "hello-bin");
     ccEnv := proc.envGet("CC");
@@ -406,20 +406,20 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
     }
 
     archDigest := crypto.sha256File(archivePath);
-    if not archDigest.ok { failRelease(work, archDigest.error); }
-    archiveSha := archDigest.hex;
+    if not (match archDigest { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match archDigest { .ok(_) { "" } .err(e) { e.format() } })); }
+    archiveSha := (archDigest else { "" });
     manifestSha := crypto.sha256Text(manifestJson);
 
     mkOut := fs.makeDir(output);
-    if not mkOut.ok { failRelease(work, mkOut.error); }
+    if not (match mkOut { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match mkOut { .ok(_) { "" } .err(e) { e.format() } })); }
     cpArch := fs.copy(archivePath, path.join(output, archive));
-    if not cpArch.ok { failRelease(work, cpArch.error); }
+    if not (match cpArch { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match cpArch { .ok(_) { "" } .err(e) { e.format() } })); }
     if hasVsix {
         cpVsix := fs.copy(path.join(work, vsixFile), path.join(output, vsixFile));
-        if not cpVsix.ok { failRelease(work, cpVsix.error); }
+        if not (match cpVsix { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match cpVsix { .ok(_) { "" } .err(e) { e.format() } })); }
     }
     wrMan := fs.writeText(path.join(output, "manifest.json"), manifestJson);
-    if not wrMan.ok { failRelease(work, wrMan.error); }
+    if not (match wrMan { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match wrMan { .ok(_) { "" } .err(e) { e.format() } })); }
 
     notes := rel.formatReleaseNotes(
         label, commit, profile,
@@ -432,20 +432,20 @@ prepareRelease := fn(directory: String, output: String, tag: String): Unit {
         tagMessage
     );
     wrNotes := fs.writeText(path.join(output, "RELEASE-NOTES.md"), notes);
-    if not wrNotes.ok { failRelease(work, wrNotes.error); }
+    if not (match wrNotes { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match wrNotes { .ok(_) { "" } .err(e) { e.format() } })); }
 
-    sumFiles := fs.listDir(output);
+    sumFiles := fs.listDir(output) else { [] };
     mut sums: tb.TextBuilder;
     loop sumFiles as file {
         dRes := crypto.sha256File(path.join(output, file));
-        if not dRes.ok { failRelease(work, dRes.error); }
-        mut sums.appendLine(dRes.hex + "  " + file);
+        if not (match dRes { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match dRes { .ok(_) { "" } .err(e) { e.format() } })); }
+        mut sums.appendLine((dRes else { "" }) + "  " + file);
     }
     wrSums := fs.writeText(path.join(output, "SHA256SUMS"), sums.build());
-    if not wrSums.ok { failRelease(work, wrSums.error); }
+    if not (match wrSums { .ok(_) { true } .err(_) { false } }) { failRelease(work, (match wrSums { .ok(_) { "" } .err(e) { e.format() } })); }
 
     rmWork := fs.remove(work);
-    if not rmWork.ok { io.errorLine(rmWork.error); }
+    if not (match rmWork { .ok(_) { true } .err(_) { false } }) { io.errorLine((match rmWork { .ok(_) { "" } .err(e) { e.format() } })); }
 };
 
 run := fn(rawArgs: List<String>): Unit {

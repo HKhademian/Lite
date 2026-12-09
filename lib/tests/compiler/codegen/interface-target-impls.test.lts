@@ -28,8 +28,8 @@ runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
 
 compileAndRunCAsan := fn(cCode: String, cc: String): host.RunOutput {
     tmpRes := fs.makeTempDir("lite-run-casan-");
-    test.check("makeTempDir asan", tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("makeTempDir asan", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
     cPath := path.join(workDir, "artifact.c");
     exePath := path.join(workDir, "artifact");
     _wc := fs.writeText(cPath, cCode);
@@ -38,17 +38,17 @@ compileAndRunCAsan := fn(cCode: String, cc: String): host.RunOutput {
     emptyStrs: List<String> = [];
     emptyBytes: List<Int> = [];
     ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", cPath, "-o", exePath, "-lm"];
-    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyStrs, 30000, emptyBytes, ccOut, ccErr);
+    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyStrs, 30000, "".bytes(), ccOut, ccErr);
     if ccRes.status =!= 0 {
-        msg := fs.readText(ccErr).text;
+        msg := (fs.readText(ccErr) else { "" });
         _rmCc := fs.remove(workDir);
         test.check("ASan cc failed: " + msg, false);
     }
     runOut := path.join(workDir, "run.stdout");
     runErr := path.join(workDir, "run.stderr");
-    ran := proc.runBytes(exePath, emptyStrs, workDir, emptyStrs, 10000, emptyBytes, runOut, runErr);
-    outText := fs.readText(runOut).text;
-    errText := fs.readText(runErr).text;
+    ran := proc.runBytes(exePath, emptyStrs, workDir, emptyStrs, 10000, "".bytes(), runOut, runErr);
+    outText := (fs.readText(runOut) else { "" });
+    errText := (fs.readText(runErr) else { "" });
     _rm := fs.remove(workDir);
     host.RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
@@ -160,8 +160,8 @@ runBoth("iface-target-override", overrideSrc, "override DIRECT:5 DIRECT:5 DIRECT
 
 /* 4. Cross-module interface-target impl */
 modTmp := fs.makeTempDir("lite-iface-target-mod-");
-test.check("makeTempDir modTmp", modTmp.ok);
-modDir := fs.realPath(modTmp.path).path;
+test.check("makeTempDir modTmp", (match modTmp { .ok(_) { true } .err(_) { false } }));
+modDir := (fs.realPath((modTmp else { "" })) else { "" });
 modGroupPath := path.join(modDir, "group.lt");
 modMainPath := path.join(modDir, "main.lts");
 wrGrp := fs.writeText(modGroupPath, [
@@ -172,7 +172,7 @@ wrGrp := fs.writeText(modGroupPath, [
     "    weight := fn(self: Self): Int { self.count * 2 };",
     "};"
     ].join("\n") + "\n");
-test.check("write cross-module group.lt", wrGrp.ok);
+test.check("write cross-module group.lt", (match wrGrp { .ok(_) { true } .err(_) { false } }));
 wrMain := fs.writeText(modMainPath, [
     "io := import \"core/io\";",
     "{ Int } := import \"type/int\";",
@@ -184,7 +184,7 @@ wrMain := fs.writeText(modMainPath, [
     "var d: Metric = it;",
     "io.outputLine(\"crossmod\", it.weight(), measure(it), d.weight());"
     ].join("\n") + "\n");
-test.check("write cross-module main.lts", wrMain.ok);
+test.check("write cross-module main.lts", (match wrMain { .ok(_) { true } .err(_) { false } }));
 
 tsCrossEmit := host.compileFile(tsComp, modDir, [modMainPath]);
 test.checkInt("crossmod ts emit: " + tsCrossEmit.stderr, 0, tsCrossEmit.status);
@@ -198,7 +198,7 @@ if ccProbe.available {
     test.checkInt("crossmod c run: " + cCrossRun.stderr, 0, cCrossRun.status);
     test.checkText("crossmod c stdout parity", "crossmod 18 18 18\n", cCrossRun.stdout);
 }
-_rmMod := fs.remove(modTmp.path);
+_rmMod := fs.remove((modTmp else { "" }));
 
 /* 5. Negative: Direct, 2-node, and 3-node cycle detection */
 rejectBoth("reject-self-cycle", [
@@ -275,8 +275,8 @@ rejectBoth("reject-orphan-iface-target", [
 
 /* 8. Host module #host impl on a grouping interface (isolated temp projectRoot so shipped lib/ stays untouched) */
 hostTmp := fs.makeTempDir("lite-iface-host-grp-");
-test.check("makeTempDir hostTmp", hostTmp.ok);
-hostRoot := fs.realPath(hostTmp.path).path;
+test.check("makeTempDir hostTmp", (match hostTmp { .ok(_) { true } .err(_) { false } }));
+hostRoot := (fs.realPath((hostTmp else { "" })) else { "" });
 _mkLib := fs.makeDir(path.join(hostRoot, "lib"));
 _wrPre := fs.writeText(path.join(hostRoot, "$preload.lt"), "\n");
 _wrLibPre := fs.writeText(path.join(hostRoot, "lib/$preload.lt"), "\n");
@@ -303,12 +303,12 @@ hostOpsAdd := [
     "pub GroupNonHost := interface {};",
     "pub impl GroupNonHost as Equatable #host;"
 ].join("\n") + "\n";
-origOps := fs.readText(path.join(hostRoot, "lib/type/ops.lt")).text;
+origOps := (fs.readText(path.join(hostRoot, "lib/type/ops.lt")) else { "" });
 _wrHostOps := fs.writeText(path.join(hostRoot, "lib/type/ops.lt"), origOps + hostOpsAdd);
-test.check("write temp ops.lt", _wrHostOps.ok);
-origProvOps := fs.readText(path.join(hostRoot, "builtin/lib/type/ops.lt")).text;
+test.check("write temp ops.lt", (match _wrHostOps { .ok(_) { true } .err(_) { false } }));
+origProvOps := (fs.readText(path.join(hostRoot, "builtin/lib/type/ops.lt")) else { "" });
 _wrProvOps := fs.writeText(path.join(hostRoot, "builtin/lib/type/ops.lt"), origProvOps.replaceAll("        ],", "            host.hostImpl([], \"GroupNonHost\", \"Equatable\", \"$hostimpl:Equatable\"),\n        ],"));
-test.check("write temp builtin ops.lt", _wrProvOps.ok);
+test.check("write temp builtin ops.lt", (match _wrProvOps { .ok(_) { true } .err(_) { false } }));
 
 hostPassMain := path.join(hostRoot, "pass.lts");
 _wrHostPass := fs.writeText(hostPassMain, [
@@ -325,7 +325,7 @@ _wrHostPass := fs.writeText(hostPassMain, [
     "bb: Byte = 7;",
     "io.outputLine(\"hostgrp\", checkEqViaGroup(4, 4), checkEqViaGroup(4, 5), checkGroupMethod(9, 9) and checkEqViaGroup(fb, 1.5) and checkEqViaGroup(bb, 7));"
     ].join("\n") + "\n");
-test.check("write hostPassMain", _wrHostPass.ok);
+test.check("write hostPassMain", (match _wrHostPass { .ok(_) { true } .err(_) { false } }));
 
 tsHostEmit := host.compileFile(hostTsComp, hostRoot, [hostPassMain]);
 test.checkInt("host-group ts emit: " + tsHostEmit.stderr, 0, tsHostEmit.status);
@@ -350,7 +350,7 @@ _wrHostRej := fs.writeText(hostRejectMain, [
     "a := UserRec { x = 1 };",
     "_ := a.eq(a);"
     ].join("\n") + "\n");
-test.check("write hostRejectMain", _wrHostRej.ok);
+test.check("write hostRejectMain", (match _wrHostRej { .ok(_) { true } .err(_) { false } }));
 
 tsHostRej := host.compileFile(hostTsComp, hostRoot, [hostRejectMain]);
 test.check("host-group reject ts status", tsHostRej.status =!= 0);
@@ -360,7 +360,7 @@ if ccProbe.available {
     test.check("host-group reject c status", cHostRej.status =!= 0);
     test.check("host-group reject c msg: " + cHostRej.stderr, cHostRej.stderr.contains("unsupported #host Equatable"));
 }
-_rmHostTmp := fs.remove(hostTmp.path);
+_rmHostTmp := fs.remove((hostTmp else { "" }));
 
 test.done("interface-target-impls");
 

@@ -10,15 +10,15 @@ emptyEnv: List<String> = [];
 stdPreload := path.join(root, "lib/$preload.lt");
 
 tmpRes := fs.makeTempDir("lite-a3-attrs-meta-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 runC11 := fn(name: String, mC: lmir.LmirModule, wantOut: String): String {
     cRes := emitC.emitC(mC, false);
     test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
     cPath := path.join(wsDir, name + ".c");
     binPath := path.join(wsDir, name + ".bin");
-    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    test.check("write " + name + ".c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     flags := ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath];
     cc := proc.run(ccBin, flags, wsDir, emptyEnv, true, "");
     test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
@@ -40,7 +40,7 @@ runWasm := fn(name: String, projDir: String, entryPath: String, wantOut: String)
     wRes := emitWasm.emitWasm(mW);
     test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
     wasmPath := path.join(wsDir, name + ".wasm");
-    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    test.check("write " + name + ".wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
     runJs := "import { readFileSync } from 'node:fs';"
     + " import { runLiteWasm } from './site/compile.ts';"
     + " const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\")));"
@@ -73,7 +73,7 @@ runAll3 := fn(name: String, projDir: String, entryPath: String, wantOut: String)
 
 expectRejectAll := fn(name: String, projDir: String, src: String, wants: List<String>): Unit {
     srcPath := path.join(projDir, name + ".lts");
-    test.check("write " + name, fs.writeText(srcPath, src).ok);
+    test.check("write " + name, (match fs.writeText(srcPath, src) { .ok(_) { true } .err(_) { false } }));
     emptyPkgs: Map<String, String> = [];
     libDir := path.join(root, "lib");
     var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
@@ -166,10 +166,10 @@ mainSrc := [
     "io.outputLine(\"ctrl=\" + blkRes.toText() + \":\" + ifRes.toText() + \":\" + lpAcc.toText());"
 ].join("\n") + "\n";
 
-test.check("write http.lt", fs.writeText(path.join(wsDir, "http.lt"), httpSrc).ok);
-test.check("write api.lt", fs.writeText(path.join(wsDir, "api.lt"), apiSrc).ok);
+test.check("write http.lt", (match fs.writeText(path.join(wsDir, "http.lt"), httpSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write api.lt", (match fs.writeText(path.join(wsDir, "api.lt"), apiSrc) { .ok(_) { true } .err(_) { false } }));
 mainPath := path.join(wsDir, "main.lts");
-test.check("write main.lts", fs.writeText(mainPath, mainSrc).ok);
+test.check("write main.lts", (match fs.writeText(mainPath, mainSrc) { .ok(_) { true } .err(_) { false } }));
 
 wantMain := [
     "mod=2.5:Public:2",
@@ -192,7 +192,7 @@ zeroSrc := [
     "io.outputLine(compute(21).toText());"
 ].join("\n") + "\n";
 zeroPath := path.join(wsDir, "zero_footprint.lts");
-test.check("write zero_footprint.lts", fs.writeText(zeroPath, zeroSrc).ok);
+test.check("write zero_footprint.lts", (match fs.writeText(zeroPath, zeroSrc) { .ok(_) { true } .err(_) { false } }));
 zeroC := runAll3("zero_footprint", wsDir, zeroPath, "42\n");
 test.check("zero runtime footprint: unqueried attribute string absent from C11", not zeroC.contains("NEVER_IN_RUNTIME_BINARY"));
 
@@ -295,6 +295,7 @@ lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 parser := import "lite/compiler/parser";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

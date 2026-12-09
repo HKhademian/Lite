@@ -237,13 +237,13 @@ testNoSpreadImportUnit := fn(): Unit {
 testNoSpreadImportCli := fn(liteBin: String): Unit {
     /* 6c. End-to-end CLI: default `.Deny` vs `.Warn` vs `.Off` in fixture `lite.lt` */
     tmpRes := fs.makeTempDir("lite-m3-nospread-");
-    test.check("makeTempDir nospread: " + tmpRes.error, tmpRes.ok);
-    wsDir := tmpRes.path;
+    test.check("makeTempDir nospread: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    wsDir := (tmpRes else { "" });
     emptyEnv: List<String> = [];
 
-    test.check("write dep.lt", fs.writeText(path.join(wsDir, "dep.lt"), "pub VAL := 42;\n").ok);
-    test.check("write spread_bad.lts", fs.writeText(path.join(wsDir, "spread_bad.lts"), "pub ...import \"./dep\";\n_ := VAL;\n").ok);
-    test.check("write barrel_ok.lt", fs.writeText(path.join(wsDir, "barrel_ok.lt"), "pub import \"./dep\";\n").ok);
+    test.check("write dep.lt", (match fs.writeText(path.join(wsDir, "dep.lt"), "pub VAL := 42;\n") { .ok(_) { true } .err(_) { false } }));
+    test.check("write spread_bad.lts", (match fs.writeText(path.join(wsDir, "spread_bad.lts"), "pub ...import \"./dep\";\n_ := VAL;\n") { .ok(_) { true } .err(_) { false } }));
+    test.check("write barrel_ok.lt", (match fs.writeText(path.join(wsDir, "barrel_ok.lt"), "pub import \"./dep\";\n") { .ok(_) { true } .err(_) { false } }));
 
     /* Default lite.lt without mentioning noSpreadImport -> .Deny */
     defManifest := [
@@ -252,7 +252,7 @@ testNoSpreadImportCli := fn(liteBin: String): Unit {
         "m := import \"lite/manifest\";",
         ""
     ].join("\n");
-    test.check("write default lite.lt", fs.writeText(path.join(wsDir, "lite.lt"), defManifest).ok);
+    test.check("write default lite.lt", (match fs.writeText(path.join(wsDir, "lite.lt"), defManifest) { .ok(_) { true } .err(_) { false } }));
     rDeny := proc.run(liteBin, ["check", path.join(wsDir, "spread_bad.lts")], wsDir, emptyEnv, true, "");
     test.checkInt("CLI default denies pub ...import (exit 2): " + rDeny.stderr, 2, rDeny.status);
     test.check("CLI prints error [no-spread-import]", rDeny.stderr.contains("error [no-spread-import]"));
@@ -270,7 +270,7 @@ testNoSpreadImportCli := fn(liteBin: String): Unit {
         "m := import \"lite/manifest\";",
         ""
     ].join("\n");
-    test.check("write warn lite.lt", fs.writeText(path.join(wsDir, "lite.lt"), warnManifest).ok);
+    test.check("write warn lite.lt", (match fs.writeText(path.join(wsDir, "lite.lt"), warnManifest) { .ok(_) { true } .err(_) { false } }));
     rWarn := proc.run(liteBin, ["check", path.join(wsDir, "spread_bad.lts")], wsDir, emptyEnv, true, "");
     test.checkInt("CLI noSpreadImport=.Warn exits 0: " + rWarn.stderr, 0, rWarn.status);
     test.check("CLI prints warning [no-spread-import]", rWarn.stderr.contains("warning [no-spread-import]"));
@@ -286,7 +286,7 @@ testNoSpreadImportCli := fn(liteBin: String): Unit {
         "m := import \"lite/manifest\";",
         ""
     ].join("\n");
-    test.check("write off lite.lt", fs.writeText(path.join(wsDir, "lite.lt"), offManifest).ok);
+    test.check("write off lite.lt", (match fs.writeText(path.join(wsDir, "lite.lt"), offManifest) { .ok(_) { true } .err(_) { false } }));
     rOff := proc.run(liteBin, ["check", path.join(wsDir, "spread_bad.lts")], wsDir, emptyEnv, true, "");
     test.checkInt("CLI noSpreadImport=.Off exits 0: " + rOff.stderr, 0, rOff.status);
     test.check("CLI noSpreadImport=.Off emits no [no-spread-import]", not rOff.stderr.contains("no-spread-import"));
@@ -298,8 +298,8 @@ testCliEnforcement := fn(liteBin: String): Unit {
     /* 8. End-to-end CLI: `lite check` hard-gates `.Deny` (exit 2) while advisory warnings exit 0,
           and `lite fmt --check` respects individual file path excludes */
     tmpRes := fs.makeTempDir("lite-m3-policy-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    wsDir := tmpRes.path;
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    wsDir := (tmpRes else { "" });
 
     wsManifest := [
         "buildWorkspace := fn(): m.WorkspaceConfig {",
@@ -325,9 +325,9 @@ testCliEnforcement := fn(liteBin: String): Unit {
         "m := import \"lite/manifest\";",
         ""
     ].join("\n");
-    test.check("write ws lite.lt", fs.writeText(path.join(wsDir, "lite.lt"), wsManifest).ok);
-    test.check("write keep_raw.lts", fs.writeText(path.join(wsDir, "keep_raw.lts"), "    x := 1;\n").ok);
-    test.check("write clean.lts", fs.writeText(path.join(wsDir, "clean.lts"), "x := 1 + 2;\n").ok);
+    test.check("write ws lite.lt", (match fs.writeText(path.join(wsDir, "lite.lt"), wsManifest) { .ok(_) { true } .err(_) { false } }));
+    test.check("write keep_raw.lts", (match fs.writeText(path.join(wsDir, "keep_raw.lts"), "    x := 1;\n") { .ok(_) { true } .err(_) { false } }));
+    test.check("write clean.lts", (match fs.writeText(path.join(wsDir, "clean.lts"), "x := 1 + 2;\n") { .ok(_) { true } .err(_) { false } }));
 
     emptyEnv: List<String> = [];
     fmtExclRes := proc.run(liteBin, ["fmt", "--check", wsDir], wsDir, emptyEnv, true, "");
@@ -341,7 +341,7 @@ testCliEnforcement := fn(liteBin: String): Unit {
         "{ Int } := import \"type/int\";",
         ""
     ].join("\n");
-    test.check("write bad_sort.lts", fs.writeText(badSortFile, badSortSrc).ok);
+    test.check("write bad_sort.lts", (match fs.writeText(badSortFile, badSortSrc) { .ok(_) { true } .err(_) { false } }));
     chkDeny := proc.run(liteBin, ["check", badSortFile], wsDir, emptyEnv, true, "");
     test.checkInt("lite check exits 2 on .Deny sorted-imports", 2, chkDeny.status);
     test.check("lite check prints error [sorted-imports]", chkDeny.stderr.contains("error [sorted-imports]"));
@@ -351,7 +351,7 @@ testCliEnforcement := fn(liteBin: String): Unit {
         "veryLongVariableNameForTestingAdvisoryLineWarning := 1 + 2 + 3 + 4;",
         ""
     ].join("\n");
-    test.check("write adv_warn.lts", fs.writeText(advWarnFile, advWarnSrc).ok);
+    test.check("write adv_warn.lts", (match fs.writeText(advWarnFile, advWarnSrc) { .ok(_) { true } .err(_) { false } }));
     chkAdv := proc.run(liteBin, ["check", advWarnFile], wsDir, emptyEnv, true, "");
     test.checkInt("lite check exits 0 on advisory warning: " + chkAdv.stderr, 0, chkAdv.status);
     test.check("lite check prints warning [max-line-chars]", chkAdv.stderr.contains("warning [max-line-chars]"));

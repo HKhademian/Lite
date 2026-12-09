@@ -181,9 +181,8 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
     sCount := sampIds.length;
     loop si < sCount {
         sPath := path.join(rootDir, sampFiles[si]);
-        sRead := fs.readText(sPath);
-        if sRead.ok {
-            src := sRead.text;
+        src := fs.readText(sPath) else { "" };
+        if src =!= "" {
             mut seenModsInSample: Set<Int>;
             var pos := 0;
             slen := src.length;

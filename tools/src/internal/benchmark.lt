@@ -120,19 +120,19 @@ runWorkerOnce := fn(
     envOverrides: List<String> = ["LITE_WORKER_METRICS_FILE=" + metricsPath];
 
     startNs := time.monotonicNs();
-    res := proc.runBytes(project.nodeExecPath(), args, rootDir, envOverrides, timeoutMs, sourceBytes, outPath, errPath);
+    res := streams.runIntBytes(project.nodeExecPath(), args, rootDir, envOverrides, timeoutMs, sourceBytes, outPath, errPath);
     processMicros := (time.monotonicNs() - startNs) / 1000;
     if res.error =!= "" {
         return (ok = false, status = -1, processMicros = 0, loadMicros = 0, compileMicros = 0, cpuMicros = 0, maxRssKiB = 0, outPath = outPath, errPath = errPath, error = res.error);
     }
     metRead := fs.readText(metricsPath);
-    if not metRead.ok or not json.validate(metRead.text).ok {
+    if not (match metRead { .ok(_) { true } .err(_) { false } }) or not json.validate((metRead else { "" })).ok {
         return (ok = false, status = -1, processMicros = 0, loadMicros = 0, compileMicros = 0, cpuMicros = 0, maxRssKiB = 0, outPath = outPath, errPath = errPath, error = "worker did not return timing metrics");
     }
-    lRes := parseMsToMicros(metRead.text, 0, "loadMs");
-    cRes := parseMsToMicros(metRead.text, 0, "compileMs");
-    cpuRes := parseMsToMicros(metRead.text, 0, "cpuMs");
-    rssRes := json.readFieldInt(metRead.text, 0, "maxRssKiB");
+    lRes := parseMsToMicros((metRead else { "" }), 0, "loadMs");
+    cRes := parseMsToMicros((metRead else { "" }), 0, "compileMs");
+    cpuRes := parseMsToMicros((metRead else { "" }), 0, "cpuMs");
+    rssRes := json.readFieldInt((metRead else { "" }), 0, "maxRssKiB");
     if not lRes.ok or not cRes.ok or not cpuRes.ok or not rssRes.found or not rssRes.ok or rssRes.value < 0 {
         return (ok = false, status = -1, processMicros = 0, loadMicros = 0, compileMicros = 0, cpuMicros = 0, maxRssKiB = 0, outPath = outPath, errPath = errPath, error = "invalid worker metric");
     }
@@ -179,19 +179,19 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
 
     manifestPath := path.join(rootDir, "compiler/manifests/ts.json");
     manRead := fs.readText(manifestPath);
-    if not manRead.ok {
-        io.errorLine(manRead.error);
+    if not (match manRead { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match manRead { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
     emptyStrs: List<String> = [];
-    filesField := json.findField(manRead.text, 0, "files");
-    manFiles := if filesField.found { corpus.readStringListAt(manRead.text, filesField.valuePos) } else { emptyStrs };
+    filesField := json.findField((manRead else { "" }), 0, "files");
+    manFiles := if filesField.found { corpus.readStringListAt((manRead else { "" }), filesField.valuePos) } else { emptyStrs };
     if manFiles.length =!= 1 {
         io.errorLine("compiler benchmark requires one TS source root");
         return 1;
     }
     rootSourcePath := path.resolve(path.parentDir(manifestPath), manFiles[0]);
-    sourceBytes := fs.readBytes(rootSourcePath);
+    sourceBytes := streams.readIntBytes(rootSourcePath);
     sourceSha := crypto.sha256Bytes(sourceBytes);
     sourceLen := sourceBytes.length;
     sourceName := path.relative(rootDir, rootSourcePath);
@@ -200,21 +200,21 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
     prefix := path.resolve(proc.cwd(), if outOpt.found { outOpt.value } else { path.join(rootDir, "benchmark/reports/" + date + "-generated-compiler-performance") });
 
     tmpWorkRes := fs.makeTempDir("lite-generated-benchmark-");
-    if not tmpWorkRes.ok {
-        io.errorLine(tmpWorkRes.error);
+    if not (match tmpWorkRes { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match tmpWorkRes { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    workDir := tmpWorkRes.path;
+    workDir := (tmpWorkRes else { "" });
     _wPkg := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
 
     candArtifactPath := path.join(workDir, "compiler.ts");
     copyCand := fs.copy(sel.chosenPath, candArtifactPath);
-    if not copyCand.ok {
+    if not (match copyCand { .ok(_) { true } .err(_) { false } }) {
         _rm := fs.remove(workDir);
-        io.errorLine(copyCand.error);
+        io.errorLine((match copyCand { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    candBytesLen := fs.readBytes(candArtifactPath).length;
+    candBytesLen := streams.readIntBytes(candArtifactPath).length;
 
     strictCand := corpus.checkStrictSingle(rootDir, candArtifactPath);
     if not strictCand.ok {
@@ -239,14 +239,14 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
     var workerSeq := 0;
     untimedSelf := runWorkerOnce(rootDir, workDir, workerSeq, candArtifactPath, sourceBytes, timeoutMs, true, sourceName);
     workerSeq = workerSeq + 1;
-    if not untimedSelf.ok or untimedSelf.status =!= 0 or fs.readBytes(untimedSelf.errPath).length =!= 0 {
+    if not untimedSelf.ok or untimedSelf.status =!= 0 or streams.readIntBytes(untimedSelf.errPath).length =!= 0 {
         _rm := fs.remove(workDir);
         io.errorLine(if untimedSelf.error =!= "" { untimedSelf.error } else { "untimed self-build failed" });
         return 1;
     }
     selfBuildArtifactPath := path.join(workDir, "self-built.ts");
     _cSelf := fs.copy(untimedSelf.outPath, selfBuildArtifactPath);
-    selfBuildArtifactSha := crypto.sha256Bytes(fs.readBytes(selfBuildArtifactPath));
+    selfBuildArtifactSha := crypto.sha256Bytes(streams.readIntBytes(selfBuildArtifactPath));
 
     selfBuildVal := corpus.validateCorpusArtifact(rootDir, selfBuildArtifactPath, sel.sourceSha256);
     if not selfBuildVal.ok {
@@ -261,8 +261,8 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
     }
 
     refRead := fs.readText(path.join(rootDir, "lib/tests/compiler/references/generated/current-artifacts.json"));
-    artField := json.findField(refRead.text, 0, "artifacts");
-    artOffsets := json.arrayOffsets(refRead.text, artField.valuePos);
+    artField := json.findField((refRead else { "" }), 0, "artifacts");
+    artOffsets := json.arrayOffsets((refRead else { "" }), artField.valuePos);
     compDir := path.join(rootDir, "igniter/tests/compiler");
     fixFiles := path.collectFiles(compDir, [compDir], ".json", [], false);
 
@@ -278,12 +278,12 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
     loop fixFiles as absFix {
         fileName := path.baseName(absFix);
         parsedFn := corpus.parseFixtureFilename(fileName);
-        fixJson := fs.readText(absFix).text;
-        expectedTs := corpus.findRecordedTsHash(refRead.text, artOffsets, parsedFn.slug);
+        fixJson := (fs.readText(absFix) else { "" });
+        expectedTs := corpus.findRecordedTsHash((refRead else { "" }), artOffsets, parsedFn.slug);
         srcField := json.findField(fixJson, 0, "source");
         fixSrcBytes := streams.readStreamBytes(fixJson, srcField.valuePos, compDir);
         fixSrcFile := path.join(workDir, "csrc-" + corpusInSeq.toText() + ".lts");
-        _ws := fs.writeBytes(fixSrcFile, fixSrcBytes);
+        _ws := streams.writeIntBytes(fixSrcFile, fixSrcBytes);
 
         casesField := json.findField(fixJson, 0, "cases");
         loop json.arrayOffsets(fixJson, casesField.valuePos) as sPos {
@@ -296,8 +296,8 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
             expErrBytes := if errField.found { streams.readStreamBytes(fixJson, errField.valuePos, compDir) } else { emptyBytes };
             eoFile := path.join(workDir, "ceo-" + corpusInSeq.toText() + ".bin");
             eeFile := path.join(workDir, "cee-" + corpusInSeq.toText() + ".bin");
-            _wo := fs.writeBytes(eoFile, expOutBytes);
-            _we := fs.writeBytes(eeFile, expErrBytes);
+            _wo := streams.writeIntBytes(eoFile, expOutBytes);
+            _we := streams.writeIntBytes(eeFile, expErrBytes);
             corpusInSeq = corpusInSeq + 1;
 
             mut corpusInputNames.pushBack(fileName + "/" + caseName);
@@ -318,7 +318,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         srcText := syntheticOutputSource(cnt);
         srcBytes := srcText.utf8Encode();
         sPath := path.join(workDir, "syn-" + cnt.toText() + ".lts");
-        _wsyn := fs.writeBytes(sPath, srcBytes);
+        _wsyn := streams.writeIntBytes(sPath, srcBytes);
         mut syntheticFiles.pushBack(sPath);
         mut syntheticShas.pushBack(crypto.sha256Bytes(srcBytes));
         mut syntheticByteLens.pushBack(srcBytes.length);
@@ -341,7 +341,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         mut medRssList: List<Int> = [];
 
         if wi < 3 {
-            inBytes := fs.readBytes(syntheticFiles[wi]);
+            inBytes := streams.readIntBytes(syntheticFiles[wi]);
             mut inputJsonEntries.pushBack("{\n        \"name\": " + json.quoteString(wName) + ",\n        \"sourceSha256\": " + json.quoteString(syntheticShas[wi]) + ",\n        \"bytes\": " + syntheticByteLens[wi].toText() + "\n      }");
             var expectedSha := "";
             var pass := 0 - warmups;
@@ -353,13 +353,13 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
                     io.errorLine(wRun.error);
                     return 1;
                 }
-                errB := fs.readBytes(wRun.errPath);
+                errB := streams.readIntBytes(wRun.errPath);
                 if wRun.status =!= 0 or errB.length =!= 0 {
                     _rm := fs.remove(workDir);
                     io.errorLine("benchmark compilation failed: " + wName + ": " + String.fromUtf8Lossy(errB));
                     return 1;
                 }
-                outSha := crypto.sha256Bytes(fs.readBytes(wRun.outPath));
+                outSha := crypto.sha256Bytes(streams.readIntBytes(wRun.outPath));
                 errSha := crypto.sha256Bytes(errB);
                 if expectedSha == "" {
                     expectedSha = outSha;
@@ -385,7 +385,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
             corpusCount := corpusInputNames.length;
             var ci := 0;
             loop ci < corpusCount {
-                cBytes := fs.readBytes(corpusInputSrcFiles[ci]);
+                cBytes := streams.readIntBytes(corpusInputSrcFiles[ci]);
                 mut inputJsonEntries.pushBack("{\n        \"name\": " + json.quoteString(corpusInputNames[ci]) + ",\n        \"sourceSha256\": " + json.quoteString(crypto.sha256Bytes(cBytes)) + ",\n        \"bytes\": " + cBytes.length.toText() + "\n      }");
                 ci = ci + 1;
             }
@@ -398,7 +398,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
                 var maxRss := 0;
                 var cii := 0;
                 loop cii < corpusCount {
-                    inBytes := fs.readBytes(corpusInputSrcFiles[cii]);
+                    inBytes := streams.readIntBytes(corpusInputSrcFiles[cii]);
                     wRun := runWorkerOnce(rootDir, workDir, workerSeq, candArtifactPath, inBytes, timeoutMs, false, "");
                     workerSeq = workerSeq + 1;
                     if not wRun.ok {
@@ -406,10 +406,10 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
                         io.errorLine(wRun.error);
                         return 1;
                     }
-                    outB := fs.readBytes(wRun.outPath);
-                    errB := fs.readBytes(wRun.errPath);
-                    expOutB := fs.readBytes(corpusInputExpOutFiles[cii]);
-                    expErrB := fs.readBytes(corpusInputExpErrFiles[cii]);
+                    outB := streams.readIntBytes(wRun.outPath);
+                    errB := streams.readIntBytes(wRun.errPath);
+                    expOutB := streams.readIntBytes(corpusInputExpOutFiles[cii]);
+                    expErrB := streams.readIntBytes(corpusInputExpErrFiles[cii]);
                     if not corpus.contractMatchesBytes(corpusInputCats[cii], corpusInputExpExits[cii], expOutB, expErrB, corpusInputExpTsHashes[cii], wRun.status, outB, errB) {
                         _rm := fs.remove(workDir);
                         io.errorLine("timed compiler contract mismatch: " + corpusInputNames[cii]);
@@ -443,13 +443,13 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
                     io.errorLine(wRun.error);
                     return 1;
                 }
-                errB := fs.readBytes(wRun.errPath);
+                errB := streams.readIntBytes(wRun.errPath);
                 if wRun.status =!= 0 or errB.length =!= 0 {
                     _rm := fs.remove(workDir);
                     io.errorLine("benchmark compilation failed: S: " + String.fromUtf8Lossy(errB));
                     return 1;
                 }
-                outSha := crypto.sha256Bytes(fs.readBytes(wRun.outPath));
+                outSha := crypto.sha256Bytes(streams.readIntBytes(wRun.outPath));
                 if outSha =!= selfBuildArtifactSha {
                     _rm := fs.remove(workDir);
                     io.errorLine("timed self-build differs from its independently validated output");
@@ -506,11 +506,11 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         runArgs: List<String> = [runnerPath, syntheticEmittedFiles[ri]];
         rOut := path.join(workDir, "syn-run-" + ri.toText() + ".out");
         rErr := path.join(workDir, "syn-run-" + ri.toText() + ".err");
-        rRes := proc.runBytes(project.nodeExecPath(), runArgs, workDir, emptyEnv, 10000, emptyBytes, rOut, rErr);
+        rRes := streams.runIntBytes(project.nodeExecPath(), runArgs, workDir, emptyEnv, 10000, emptyBytes, rOut, rErr);
         expText := syntheticExpectedText(outputCounts[ri]);
         okSynRun := rRes.error == "" and rRes.status == 0
-        and String.fromUtf8Lossy(fs.readBytes(rOut)) == expText
-        and fs.readBytes(rErr).length == 0;
+        and String.fromUtf8Lossy(streams.readIntBytes(rOut)) == expText
+        and streams.readIntBytes(rErr).length == 0;
         if not okSynRun {
             _rm := fs.remove(workDir);
             io.errorLine("synthetic runtime contract mismatch: output-" + outputCounts[ri].toText());
@@ -527,11 +527,11 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         rErr := path.join(workDir, "rt-1000-" + (rpass + warmups).toText() + ".err");
         runArgs: List<String> = [runnerPath, syntheticEmittedFiles[2]];
         rStartNs := time.monotonicNs();
-        rRes := proc.runBytes(project.nodeExecPath(), runArgs, workDir, emptyEnv, 10000, emptyBytes, rOut, rErr);
+        rRes := streams.runIntBytes(project.nodeExecPath(), runArgs, workDir, emptyEnv, 10000, emptyBytes, rOut, rErr);
         rElapsedMicros := (time.monotonicNs() - rStartNs) / 1000;
         ok1000 := rRes.error == "" and rRes.status == 0
-        and String.fromUtf8Lossy(fs.readBytes(rOut)) == expected1000
-        and fs.readBytes(rErr).length == 0;
+        and String.fromUtf8Lossy(streams.readIntBytes(rOut)) == expected1000
+        and streams.readIntBytes(rErr).length == 0;
         if not ok1000 {
             _rm := fs.remove(workDir);
             io.errorLine("benchmark runtime contract mismatch");
@@ -543,7 +543,7 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
         rpass = rpass + 1;
     }
 
-    rtSourceSha := crypto.sha256Bytes(fs.readBytes(syntheticEmittedFiles[2]));
+    rtSourceSha := crypto.sha256Bytes(streams.readIntBytes(syntheticEmittedFiles[2]));
     _rm := fs.remove(workDir);
 
     medExecMicros := medianInt(executionSampleMicros);
@@ -611,18 +611,18 @@ pub runCompilerPerformanceCommand := fn(rootDir: String, args: List<String>): In
     + "This is a generated-only baseline. No speedup is claimed; historical T00 reports are unchanged. Raw samples and all input/artifact identities are in the adjacent JSON.\n";
 
     mkOut := fs.makeDir(path.parentDir(prefix));
-    if not mkOut.ok {
-        io.errorLine(mkOut.error);
+    if not (match mkOut { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match mkOut { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
     wJson := fs.writeText(prefix + ".json", summaryJson);
-    if not wJson.ok {
-        io.errorLine(wJson.error);
+    if not (match wJson { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match wJson { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
     wMd := fs.writeText(prefix + ".md", mdText);
-    if not wMd.ok {
-        io.errorLine(wMd.error);
+    if not (match wMd { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match wMd { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
     io.output("{\n  \"reports\": " + json.quoteString(prefix) + ",\n" + summaryFields + "\n}\n");
@@ -678,8 +678,8 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
     beforePath := path.resolve(proc.cwd(), beforeOpt.value);
     afterPath := if afterOpt.found { path.resolve(proc.cwd(), afterOpt.value) } else { meta.artifactPath };
 
-    beforeBytes := fs.readBytes(beforePath);
-    afterBytes := fs.readBytes(afterPath);
+    beforeBytes := streams.readIntBytes(beforePath);
+    afterBytes := streams.readIntBytes(afterPath);
     if beforeBytes.length == 0 or afterBytes.length == 0 {
         io.errorLine("missing or empty comparison artifact");
         return 1;
@@ -690,28 +690,28 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
     date := time.localDate();
     prefix := path.resolve(proc.cwd(), if outOpt.found { outOpt.value } else { path.join(rootDir, "benchmark/reports/" + date + "-text-cache") });
     mkOut := fs.makeDir(path.parentDir(prefix));
-    if not mkOut.ok {
-        io.errorLine(mkOut.error);
+    if not (match mkOut { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match mkOut { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
 
     manifestPath := path.join(rootDir, "compiler/manifests/ts.json");
-    manFiles := corpus.readStringListAt(fs.readText(manifestPath).text, json.findField(fs.readText(manifestPath).text, 0, "files").valuePos);
+    manFiles := corpus.readStringListAt((fs.readText(manifestPath) else { "" }), json.findField((fs.readText(manifestPath) else { "" }), 0, "files").valuePos);
     if manFiles.length =!= 1 {
         io.errorLine("text-cache benchmark requires one TS source root");
         return 1;
     }
     rootSourcePath := path.resolve(path.parentDir(manifestPath), manFiles[0]);
-    sourceBytes := fs.readBytes(rootSourcePath);
+    sourceBytes := streams.readIntBytes(rootSourcePath);
     sourceSha := crypto.sha256Bytes(sourceBytes);
     sourceLen := sourceBytes.length;
 
     tmpWorkRes := fs.makeTempDir("lite-text-cache-");
-    if not tmpWorkRes.ok {
-        io.errorLine(tmpWorkRes.error);
+    if not (match tmpWorkRes { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match tmpWorkRes { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    workDir := tmpWorkRes.path;
+    workDir := (tmpWorkRes else { "" });
 
     revRes := corpus.repoRevision(rootDir);
     revText := if revRes.found { revRes.rev } else { "" };
@@ -751,12 +751,12 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
                 ver := orderVersions[oi];
                 wRes := runWorkerOnce(rootDir, workDir, workerSeq, orderPaths[oi], srcBytes, 30000, false, "");
                 workerSeq = workerSeq + 1;
-                if not wRes.ok or wRes.status =!= 0 or fs.readBytes(wRes.errPath).length =!= 0 {
+                if not wRes.ok or wRes.status =!= 0 or streams.readIntBytes(wRes.errPath).length =!= 0 {
                     _rm := fs.remove(workDir);
                     io.errorLine("failed " + ver + " " + n.toText());
                     return 1;
                 }
-                outB := fs.readBytes(wRes.outPath);
+                outB := streams.readIntBytes(wRes.outPath);
                 outSha := crypto.sha256Bytes(outB);
                 if ver == "before" { beforeOutSha = outSha; } else { afterOutSha = outSha; }
 
@@ -816,7 +816,7 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
     mut selfEntries: List<String> = [];
     oldTimedOut := not oldSelf.ok;
     if oldSelf.ok {
-        outSha := crypto.sha256Bytes(fs.readBytes(oldSelf.outPath));
+        outSha := crypto.sha256Bytes(streams.readIntBytes(oldSelf.outPath));
         if oldSelf.status =!= 0 or outSha =!= afterArtifactSha {
             _rm := fs.remove(workDir);
             io.errorLine("old self-build failed for a reason other than timeout or emitted different bytes");
@@ -832,7 +832,7 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
     loop sp < 7 {
         sRun := runWorkerOnce(rootDir, workDir, workerSeq, afterPath, sourceBytes, 30000, true, path.relative(rootDir, rootSourcePath));
         workerSeq = workerSeq + 1;
-        if not sRun.ok or sRun.status =!= 0 or fs.readBytes(sRun.errPath).length =!= 0 or crypto.sha256Bytes(fs.readBytes(sRun.outPath)) =!= afterArtifactSha {
+        if not sRun.ok or sRun.status =!= 0 or streams.readIntBytes(sRun.errPath).length =!= 0 or crypto.sha256Bytes(streams.readIntBytes(sRun.outPath)) =!= afterArtifactSha {
             _rm := fs.remove(workDir);
             io.errorLine("new self-build failed equality");
             return 1;

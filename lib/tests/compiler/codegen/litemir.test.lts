@@ -287,10 +287,10 @@ test.check("repo root found", root =!= "");
 /* 5. CLI smoke test via `./bin/lite check --frontend=v2 --dump-lmir`. */
 {
     tmpRes := fs.makeTempDir("lite-litemir-cli-");
-    test.check("cli tmp dir", tmpRes.ok);
-    tmpDir := tmpRes.path;
+    test.check("cli tmp dir", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    tmpDir := (tmpRes else { "" });
     srcFile := path.join(tmpDir, "demo.lts");
-    test.check("write demo.lts", fs.writeText(srcFile, "{ Int } := import \"type/int\"; add := fn(a: Int, b: Int): Int { a + b };\n").ok);
+    test.check("write demo.lts", (match fs.writeText(srcFile, "{ Int } := import \"type/int\"; add := fn(a: Int, b: Int): Int { a + b };\n") { .ok(_) { true } .err(_) { false } }));
 
     emptyEnv: List<String> = [];
     r := proc.run(path.join(root, "bin/lite"), ["check", "--frontend=v2", "--dump-lmir", srcFile], root, emptyEnv, true, "");
@@ -378,17 +378,17 @@ test.check("repo root found", root =!= "");
     cRes := emitC.emitC(mNat, false);
     test.check("step02 emitC ok: " + cRes.error, cRes.ok);
     cTmpRes := fs.makeTempDir("lite-step02-c-");
-    test.check("step02 c tmp dir", cTmpRes.ok);
-    cPath := path.join(cTmpRes.path, "step02.c");
-    binPath := path.join(cTmpRes.path, "step02.bin");
-    test.check("write step02.c", fs.writeText(cPath, cRes.code).ok);
+    test.check("step02 c tmp dir", (match cTmpRes { .ok(_) { true } .err(_) { false } }));
+    cPath := path.join((cTmpRes else { "" }), "step02.c");
+    binPath := path.join((cTmpRes else { "" }), "step02.bin");
+    test.check("write step02.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     emptyEnv02: List<String> = [];
     ccRun := proc.run("cc", ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], root, emptyEnv02, true, "");
     test.checkInt("step02 cc -Wall -Wextra -Werror exit 0: " + ccRun.stderr, 0, ccRun.status);
     binRun := proc.run(binPath, [], root, emptyEnv02, true, "");
     test.checkInt("step02 C11 bin exit 0", 0, binRun.status);
     test.check("step02 C11 == LVM stdout parity", binRun.stdout == lvmRes.stdout and binRun.stdout.contains("6411111"));
-    _rmC := fs.remove(cTmpRes.path);
+    _rmC := fs.remove((cTmpRes else { "" }));
 }
 
 /* 7. Step 0.3: Type-owned formatting/join methods work without importing `type/formattable`. */

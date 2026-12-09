@@ -82,15 +82,15 @@ collectFailureLines := fn(output: String): List<String> {
 verifyMigration := fn(root: String): Unit {
     cfgPath := path.join(root, "config/ts-migration.json");
     cfgRead := fs.readText(cfgPath);
-    if not cfgRead.ok { failCi(cfgRead.error); }
-    expectedCount := json.readFieldInt(cfgRead.text, 0, "scenarios");
+    if not (match cfgRead { .ok(_) { true } .err(_) { false } }) { failCi((match cfgRead { .ok(_) { "" } .err(e) { e.format() } })); }
+    expectedCount := json.readFieldInt((cfgRead else { "" }), 0, "scenarios");
     if not expectedCount.found or not expectedCount.ok { failCi("invalid config/ts-migration.json: scenarios"); }
-    failuresField := json.findField(cfgRead.text, 0, "failures");
+    failuresField := json.findField((cfgRead else { "" }), 0, "failures");
     if not failuresField.found { failCi("invalid config/ts-migration.json: failures"); }
     mut expectedFailures: List<String> = [];
-    offsets := json.arrayOffsets(cfgRead.text, failuresField.valuePos);
+    offsets := json.arrayOffsets((cfgRead else { "" }), failuresField.valuePos);
     loop offsets as off {
-        item := json.readStringAt(cfgRead.text, off);
+        item := json.readStringAt((cfgRead else { "" }), off);
         if not item.ok { failCi("invalid failure entry in config/ts-migration.json"); }
         (mut expectedFailures).pushBack(item.value);
     }
@@ -141,8 +141,8 @@ releaseNeedsCompilerGates := fn(root: String): Bool {
 
 runSelfHost := fn(root: String): Unit {
     workRes := fs.makeTempDir("lite-ci-self-host-");
-    if not workRes.ok { failCi(workRes.error); }
-    work := workRes.path;
+    if not (match workRes { .ok(_) { true } .err(_) { false } }) { failCi((match workRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    work := (workRes else { "" });
     tarPath := path.join(work, "source.tar");
     archiveArgs: List<String> = ["archive", "--format=tar", "-o", tarPath, "HEAD"];
     invokeIn(work, "git", archiveArgs, root);
@@ -151,9 +151,9 @@ runSelfHost := fn(root: String): Unit {
     fs.remove(tarPath);
 
     linkRes := fs.symlink(path.join(root, "igniter/node_modules"), path.join(work, "igniter/node_modules"));
-    if not linkRes.ok {
+    if not (match linkRes { .ok(_) { true } .err(_) { false } }) {
         fs.remove(work);
-        failCi(linkRes.error);
+        failCi((match linkRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
 
     step1: List<String> = ["bin/lite", "test", "--fast"];
@@ -164,7 +164,7 @@ runSelfHost := fn(root: String): Unit {
     invokeIn(work, nodeBin, step2, work);
     invokeIn(work, nodeBin, step3, work);
     cleanup := fs.remove(work);
-    if not cleanup.ok { io.errorLine(cleanup.error); }
+    if not (match cleanup { .ok(_) { true } .err(_) { false } }) { io.errorLine((match cleanup { .ok(_) { "" } .err(e) { e.format() } })); }
 };
 
 runPublish := fn(root: String): Unit {
@@ -175,22 +175,22 @@ runPublish := fn(root: String): Unit {
     if tag == "" { failCi("GITHUB_REF_NAME required for publish"); }
     directory := path.join(root, "dist/release");
     manifestRead := fs.readText(path.join(directory, "manifest.json"));
-    if not manifestRead.ok { failCi(manifestRead.error); }
-    manifestTag := json.readFieldString(manifestRead.text, 0, "tag");
+    if not (match manifestRead { .ok(_) { true } .err(_) { false } }) { failCi((match manifestRead { .ok(_) { "" } .err(e) { e.format() } })); }
+    manifestTag := json.readFieldString((manifestRead else { "" }), 0, "tag");
     if not manifestTag.found or not manifestTag.ok or manifestTag.value =!= tag {
         failCi("release manifest tag does not match GITHUB_REF_NAME");
     }
     var isPrerelease := false;
-    compField := json.findField(manifestRead.text, 0, "releasedComponent");
-    if compField.found and manifestRead.text.startsWithAt(compField.valuePos, "{") {
-        compVer := json.readFieldString(manifestRead.text, compField.valuePos, "version");
+    compField := json.findField((manifestRead else { "" }), 0, "releasedComponent");
+    if compField.found and (manifestRead else { "" }).startsWithAt(compField.valuePos, "{") {
+        compVer := json.readFieldString((manifestRead else { "" }), compField.valuePos, "version");
         if compVer.found and compVer.ok and compVer.value.contains("-") {
             isPrerelease = true;
         }
     }
 
     mut ghCreate: List<String> = ["release", "create", tag];
-    entries := fs.listDir(directory);
+    entries := fs.listDir(directory) else { [] };
     loop entries as entry {
         mut ghCreate.pushBack(path.join(directory, entry));
     }
@@ -311,8 +311,8 @@ run := fn(rawArgs: List<String>): Unit {
     }
     taskFile := mut args.popFront();
     taskRead := fs.readText(taskFile);
-    if not taskRead.ok { failCi(taskRead.error); }
-    task := taskRead.text.trim();
+    if not (match taskRead { .ok(_) { true } .err(_) { false } }) { failCi((match taskRead { .ok(_) { "" } .err(e) { e.format() } })); }
+    task := (taskRead else { "" }).trim();
     root := project.findRepoRoot();
     if root == "" { failCi("cannot locate repository root"); }
     runTask(root, task);

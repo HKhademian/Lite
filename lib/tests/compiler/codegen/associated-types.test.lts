@@ -101,8 +101,8 @@ checkAllBackends("assoc types and default methods", assocAndDefaultsSrc, expAsso
 
 /* 2. Cross-module associated types & default method bodies */
 pkgDirRes := fs.makeTempDir("lite-assoc-cross-");
-test.check("pkgDir makeTempDir: " + pkgDirRes.error, pkgDirRes.ok);
-pkgDir := pkgDirRes.path;
+test.check("pkgDir makeTempDir: " + (match pkgDirRes { .ok(_) { "" } .err(e) { e.format() } }), (match pkgDirRes { .ok(_) { true } .err(_) { false } }));
+pkgDir := (pkgDirRes else { "" });
 _wPkgJson := fs.writeText(path.join(pkgDir, "lite.pkg.json"), "{\"name\":\"assoccross\",\"version\":\"0.1.0\"}\n");
 _wIfaceMod := fs.writeText(path.join(pkgDir, "traits.lt"), [
     "pub Tagged := interface {",

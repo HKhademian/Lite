@@ -7,8 +7,8 @@ test.check("select C compiler: " + selC.error, selC.ok);
 ccInfo := host.probeCc();
 
 tmpRes := fs.makeTempDir("lite-gfx-3d-ui-test-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpDir := (tmpRes else { "" });
 
 functionalSrc := [
     "io := import \"core/io\";",
@@ -130,7 +130,7 @@ if ccInfo.available {
     test.checkInt("C11 compile status: " + cComp.stderr, 0, cComp.status);
     cFile := path.join(tmpDir, "gfx3d_functional.c");
     cBin := path.join(tmpDir, "gfx3d_functional_san");
-    test.check("write gfx3d_functional.c", fs.writeText(cFile, cComp.stdout).ok);
+    test.check("write gfx3d_functional.c", (match fs.writeText(cFile, cComp.stdout) { .ok(_) { true } .err(_) { false } }));
     mut sanArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-DLITE_ALLOC_SYSTEM", cFile, "-o", cBin];
     if proc.platform() == "darwin" {
         mut sanArgs.pushBack("-framework"); mut sanArgs.pushBack("Cocoa");

@@ -19,8 +19,8 @@ readComponentVersionAt := fn(root: String, component: String): String {
     if root == "" { return "unassigned"; }
     versionsPath := path.resolve(root, "config/versions.json");
     readRes := fs.readText(versionsPath);
-    if not readRes.ok { return "unassigned"; }
-    found := json.readFieldString(readRes.text, 0, component);
+    if not (match readRes { .ok(_) { true } .err(_) { false } }) { return "unassigned"; }
+    found := json.readFieldString((readRes else { "" }), 0, component);
     if not found.found or not found.ok { return "unassigned"; }
     found.value
 };
@@ -34,10 +34,10 @@ pub readComponentVersion := fn(component: String): String {
 relativeToRoot := fn(root: String, targetPath: String): String {
     if targetPath == "" { return ""; }
     rpTarget := fs.realPath(targetPath);
-    canonTarget := if rpTarget.ok { rpTarget.path } else { path.normalize(targetPath) };
+    canonTarget := if (match rpTarget { .ok(_) { true } .err(_) { false } }) { (rpTarget else { "" }) } else { path.normalize(targetPath) };
     if root == "" { return canonTarget; }
     rpRoot := fs.realPath(root);
-    canonRoot := if rpRoot.ok { rpRoot.path } else { path.normalize(root) };
+    canonRoot := if (match rpRoot { .ok(_) { true } .err(_) { false } }) { (rpRoot else { "" }) } else { path.normalize(root) };
     prefix := if canonRoot.endsWith("/") { canonRoot } else { canonRoot + "/" };
     if canonTarget.startsWith(prefix) {
         return canonTarget.slice(prefix.length, canonTarget.length);
@@ -74,18 +74,18 @@ readSeedMeta := fn(root: String): (target: String, recorded: String, igniterSha2
         return (target = "", recorded = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "");
     }
     seedRead := fs.readText(path.resolve(root, "bootstrap/seed.ts"));
-    if not seedRead.ok {
+    if not (match seedRead { .ok(_) { true } .err(_) { false } }) {
         return (target = "", recorded = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "");
     }
-    brace := seedRead.text.indexOf("{", 0);
+    brace := (seedRead else { "" }).indexOf("{", 0);
     if brace < 0 {
         return (target = "", recorded = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "");
     }
-    tgt := json.readFieldString(seedRead.text, brace, "target");
-    rec := json.readFieldString(seedRead.text, brace, "recorded");
-    ign := json.readFieldString(seedRead.text, brace, "igniterSha256");
-    src := json.readFieldString(seedRead.text, brace, "sourceSha256");
-    art := json.readFieldString(seedRead.text, brace, "artifactSha256");
+    tgt := json.readFieldString((seedRead else { "" }), brace, "target");
+    rec := json.readFieldString((seedRead else { "" }), brace, "recorded");
+    ign := json.readFieldString((seedRead else { "" }), brace, "igniterSha256");
+    src := json.readFieldString((seedRead else { "" }), brace, "sourceSha256");
+    art := json.readFieldString((seedRead else { "" }), brace, "artifactSha256");
     (
         target = if tgt.found and tgt.ok { tgt.value } else { "" },
         recorded = if rec.found and rec.ok { rec.value } else { "" },
@@ -107,10 +107,10 @@ readToolProvenance := fn(root: String, relEntry: String, kind: String): (target:
         relEntry.slice(prefixLen, relEntry.length)
     };
     provRead := fs.readText(path.resolve(root, "dist/tools/" + toolName + ".provenance.json"));
-    if not provRead.ok or not json.validate(provRead.text).ok {
+    if not (match provRead { .ok(_) { true } .err(_) { false } }) or not json.validate((provRead else { "" })).ok {
         return (target = "", artifactSha256 = "", compilerArtifactSha256 = "", compilerSourceSha256 = "", source = "", moduleCount = 0);
     }
-    provText := provRead.text;
+    provText := (provRead else { "" });
     tgt := json.readFieldString(provText, 0, "target");
     art := json.readFieldString(provText, 0, "artifactSha256");
     cArt := json.readFieldString(provText, 0, "compilerArtifactSha256");
@@ -143,7 +143,7 @@ printVersionMeta := fn(label: String, component: String, asJson: Bool): Unit {
     compilerVersion := readComponentVersionAt(root, "compiler");
     runtimeVersion := readComponentVersionAt(root, "runtime");
     rawEntryPath := proc.entryPath();
-    entryPath := if rawEntryPath =!= "" and fs.realPath(rawEntryPath).ok { rawEntryPath } else { proc.execPath() };
+    entryPath := if rawEntryPath =!= "" and (match fs.realPath(rawEntryPath) { .ok(_) { true } .err(_) { false } }) { rawEntryPath } else { proc.execPath() };
     relEntry := relativeToRoot(root, entryPath);
     kind := classifyArtifactKind(relEntry);
     seed := readSeedMeta(root);
@@ -153,7 +153,7 @@ printVersionMeta := fn(label: String, component: String, asJson: Bool): Unit {
     var artSha := prov.artifactSha256;
     if artSha == "" and entryPath =!= "" {
         hashed := crypto.sha256File(entryPath);
-        if hashed.ok { artSha = hashed.hex; }
+        if (match hashed { .ok(_) { true } .err(_) { false } }) { artSha = (hashed else { "" }); }
     }
     source := if prov.source =!= "" { prov.source } else if kind == "bootstrap-igniter-ts" or kind == "bootstrap-igniter-c" { "tools/src/ignite.lts" } else { "" };
     rtVer := proc.runtimeVersion();
@@ -263,7 +263,7 @@ pub forwardNode := fn(scriptRelPath: String, args: List<String>): Unit {
     root := findRepoRoot();
     scriptPath := if root == "" { scriptRelPath } else { path.resolve(root, scriptRelPath) };
     rp := fs.realPath(scriptPath);
-    isNodeTarget := if rp.ok { rp.path.endsWith(".ts") or rp.path.endsWith(".js") } else { scriptPath.endsWith(".ts") or scriptPath.endsWith(".js") };
+    isNodeTarget := if (match rp { .ok(_) { true } .err(_) { false } }) { (rp else { "" }).endsWith(".ts") or (rp else { "" }).endsWith(".js") } else { scriptPath.endsWith(".ts") or scriptPath.endsWith(".js") };
     emptyEnv: List<String> = [];
     if not isNodeTarget {
         res := proc.run(scriptPath, args, "", emptyEnv, false, "");
@@ -297,7 +297,7 @@ pub runCompilerArtifact := fn(artifactPath: String, compilerArgs: List<String>):
         return res.status;
     }
     artRead := fs.readText(artifactPath);
-    hasEntry := artRead.ok and artRead.text.contains("import.meta");
+    hasEntry := (match artRead { .ok(_) { true } .err(_) { false } }) and (artRead else { "" }).contains("import.meta");
     mut nodeArgs: List<String> = [];
     if hasEntry {
         mut nodeArgs.pushBack(artifactPath);

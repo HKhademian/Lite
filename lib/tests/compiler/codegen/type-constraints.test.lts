@@ -122,9 +122,9 @@ runBoth("core-type-constraints", coreConstraintsSrc,
 
 /* 2. Cross-module pub union aliases & constrained generics. */
 tmpDir := file.makeTempDir("lite-type-constraints-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
-libPath := tmpDir.path + "/numlib.lts";
-appPath := tmpDir.path + "/app.lts";
+test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
+libPath := (tmpDir else { "" }) + "/numlib.lts";
+appPath := (tmpDir else { "" }) + "/app.lts";
 
 libSrc :=
 "pub IntLike := alias Int | Int32;\n" +
@@ -147,13 +147,13 @@ appSrc :=
 _w1 := file.writeText(libPath, libSrc);
 _w2 := file.writeText(appPath, appSrc);
 
-tsModComp := host.compileFile(tsComp, tmpDir.path, [appPath]);
+tsModComp := host.compileFile(tsComp, (tmpDir else { "" }), [appPath]);
 test.checkInt("cross-mod constraints ts compile: " + tsModComp.stderr, 0, tsModComp.status);
 tsModRes := host.checkAndRunC(root, tsModComp.stdout);
 test.checkInt("cross-mod constraints ts status: " + tsModRes.stderr, 0, tsModRes.status);
 test.checkText("cross-mod constraints ts stdout", "30 3.75 14\n", tsModRes.stdout);
 if ccInfo.available {
-    cModComp := host.compileFile(cComp, tmpDir.path, [appPath]);
+    cModComp := host.compileFile(cComp, (tmpDir else { "" }), [appPath]);
     test.checkInt("cross-mod constraints c compile: " + cModComp.stderr, 0, cModComp.status);
     cModRes := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
     test.checkInt("cross-mod constraints c status: " + cModRes.stderr, 0, cModRes.status);

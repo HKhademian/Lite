@@ -16,8 +16,8 @@ tc := builder.findWasmToolchain();
 test.check("wasm toolchain found: " + tc.error, tc.ok);
 
 tmpRes := fs.makeTempDir("lite-compiler-wasm-");
-test.check("create temp dir: " + tmpRes.error, tmpRes.ok);
-workDir := tmpRes.path;
+test.check("create temp dir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+workDir := (tmpRes else { "" });
 
 compC1 := path.join(workDir, "compiler1.c");
 compWasm := path.join(workDir, "compiler.wasm");
@@ -29,8 +29,8 @@ test.checkInt("live compiler emits compiler1.c: " + gen1.stderr, 0, gen1.status)
 test.check("compiler1.c exists", fs.kind(compC1) == fs.FILE_KIND_FILE);
 
 c1Read := fs.readText(compC1);
-test.check("read compiler1.c", c1Read.ok);
-c1Hash := crypto.sha256Text(c1Read.text);
+test.check("read compiler1.c", (match c1Read { .ok(_) { true } .err(_) { false } }));
+c1Hash := crypto.sha256Text((c1Read else { "" }));
 
 wasmLinkArgs: List<String> = [
     "--target=wasm32-unknown-unknown",
@@ -56,8 +56,8 @@ test.checkInt("compiler.wasm self-compiles c-root.lts: " + wasmRun.stderr, 0, wa
 test.check("compiler2.c exists", fs.kind(compC2) == fs.FILE_KIND_FILE);
 
 c2Read := fs.readText(compC2);
-test.check("read compiler2.c", c2Read.ok);
-c2Hash := crypto.sha256Text(c2Read.text);
+test.check("read compiler2.c", (match c2Read { .ok(_) { true } .err(_) { false } }));
+c2Hash := crypto.sha256Text((c2Read else { "" }));
 test.checkText("byte-for-byte SHA-256 identity between compiler1.c and compiler.wasm output", c1Hash, c2Hash);
 
 /* Also verify Virtual FS (browser worker mode) self-compiles a multi-module project identically to native compiler. */
@@ -71,15 +71,15 @@ sampleMath := [
     "pub mulAdd := fn(a: Int, b: Int, c: Int): Int { a * b + c };"
 ].join("\n");
 projDir := path.join(workDir, "vproj");
-test.check("mkdir vproj", fs.makeDir(projDir).ok);
-test.check("write vproj main.lts", fs.writeText(path.join(projDir, "main.lts"), sampleMain).ok);
-test.check("write vproj math.lt", fs.writeText(path.join(projDir, "math.lt"), sampleMath).ok);
+test.check("mkdir vproj", (match fs.makeDir(projDir) { .ok(_) { true } .err(_) { false } }));
+test.check("write vproj main.lts", (match fs.writeText(path.join(projDir, "main.lts"), sampleMain) { .ok(_) { true } .err(_) { false } }));
+test.check("write vproj math.lt", (match fs.writeText(path.join(projDir, "math.lt"), sampleMath) { .ok(_) { true } .err(_) { false } }));
 
 nativeSampleC := path.join(workDir, "native_sample.c");
 natRes := proc.run("node", [cComp, "--root", root, path.join(projDir, "main.lts"), "--out", nativeSampleC], root, emptyEnv(), true, "");
 test.checkInt("native sample compile: " + natRes.stderr, 0, natRes.status);
 natText := fs.readText(nativeSampleC);
-test.check("read native_sample.c", natText.ok);
+test.check("read native_sample.c", (match natText { .ok(_) { true } .err(_) { false } }));
 
 vfsDriver := path.join(workDir, "verify_vfs.mjs");
 vfsDriverCode := [
@@ -115,7 +115,7 @@ vfsDriverCode := [
     "assert.equal(vOut, expected, 'virtual FS C output must match native C compiler output byte-for-byte');",
     "console.log('VFS_OK');"
 ].join("\n");
-test.check("write verify_vfs.mjs", fs.writeText(vfsDriver, vfsDriverCode).ok);
+test.check("write verify_vfs.mjs", (match fs.writeText(vfsDriver, vfsDriverCode) { .ok(_) { true } .err(_) { false } }));
 
 vfsRun := proc.run("node", [vfsDriver, root, compWasm, hostScript, nativeSampleC, projDir, sampleMain, sampleMath], workDir, emptyEnv(), true, "");
 test.checkInt("virtual FS compile exit: " + vfsRun.stderr + vfsRun.stdout, 0, vfsRun.status);

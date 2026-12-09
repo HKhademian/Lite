@@ -8,20 +8,20 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-simdp-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
-    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
 wsRes := fs.makeTempDir("lite-simd-parity-ws-");
-test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
-wsDir := wsRes.path;
+test.check("makeTempDir ws: " + (match wsRes { .ok(_) { "" } .err(e) { e.format() } }), (match wsRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (wsRes else { "" });
 
 virtPath := "lib/core/test_simd_all18_parity.lt";
 simdSrc := [
@@ -180,7 +180,7 @@ cRes := emitC.emitC(lmC, false);
 test.check("emitC SIMD parity ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "simd_parity.c");
 binPath := path.join(wsDir, "simd_parity");
-test.check("write simd_parity.c", fs.writeText(cPath, cRes.code).ok);
+test.check("write simd_parity.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 ccRes := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir);
 test.checkInt("compile C11 SIMD parity (" + ccRes.stderr + ")", 0, ccRes.status);
 cRun := runProc(binPath, [], wsDir);
@@ -197,8 +197,8 @@ test.check("emitWasm SIMD parity ok: " + wRes.error, wRes.ok);
 wasmPath := path.join(wsDir, "simd_parity.wasm");
 rtJs := path.join(wsDir, "wasm-runtime.mjs");
 runnerJs := path.join(wsDir, "run-wasm.mjs");
-test.check("write simd_parity.wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
-test.check("write run-wasm.mjs", fs.writeText(runnerJs, [
+test.check("write simd_parity.wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
+test.check("write run-wasm.mjs", (match fs.writeText(runnerJs, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
     "import { pathToFileURL } from 'node:url';",
@@ -212,7 +212,7 @@ test.check("write run-wasm.mjs", fs.writeText(runnerJs, [
     "if (!res.ok) { console.error(res.error); process.exit(1); }",
     "process.stdout.write(res.stdout);",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 wRun := runProc(nodeBin, [runnerJs, root, wasmPath, rtJs], wsDir);
 test.checkInt("run WASM SIMD parity (" + wRun.stderr + ")", 0, wRun.status);
 wOut := wRun.stdout.trim();
@@ -247,6 +247,7 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Set } := import "type/set";

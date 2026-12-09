@@ -62,7 +62,7 @@ fetchSourceGroup := fn(cacheDir: String, name: String, force: Bool): Bool {
             relPath := "project-euler/page" + padTwo(n) + ".html";
             if not fetchOne(cacheDir, "https://projecteuler.net/archives;page=" + n.toText(), relPath, force) { return false; }
             pageRead := fs.readText(path.join(cacheDir, relPath));
-            if not pageRead.ok or not pageRead.text.contains("problem=") { break; }
+            if not (match pageRead { .ok(_) { true } .err(_) { false } }) or not (pageRead else { "" }).contains("problem=") { break; }
             n = n + 1;
         }
         return true;
@@ -85,7 +85,7 @@ fetchSourceGroup := fn(cacheDir: String, name: String, force: Bool): Bool {
             nText := n.toText();
             relPath := "jane-street/archive" + nText + ".html";
             if not fetchOne(cacheDir, "https://www.janestreet.com/puzzles/archive/?page=" + nText, relPath, force) { return false; }
-            rawBytes := fs.readBytes(path.join(cacheDir, relPath));
+            rawBytes := fs.readBytes(path.join(cacheDir, relPath)) else { [] };
             if rawBytes.length < 5000 { break; }
             n = n + 1;
         }

@@ -22,12 +22,7 @@ run := fn(rawArgs: List<String>): Unit {
         return;
     }
 
-    stdinRes := io.Reader.stdin().readAllText();
-    if not stdinRes.ok {
-        io.errorLine(stdinRes.error);
-        io.exit(1);
-    }
-    res := siteDocs.buildDocsPayloadJson(stdinRes.text);
+    res := siteDocs.buildDocsPayloadJson(io.inputAll(""));
     if not res.ok {
         io.errorLine(res.error);
         io.exit(1);

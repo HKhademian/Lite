@@ -2,15 +2,15 @@
 
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
-root := fs.realPath(rawRoot).path;
+root := (fs.realPath(rawRoot) else { "" });
 
 CmdResult := alias (status: Int, stdout: String, stderr: String);
 
 runIn := fn(exe: String, args: List<String>, cwd: String, timeoutMs: Int): CmdResult {
     tmpRes := fs.makeTempDir("lite-cli-t-");
-    test.check("runIn makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
+    test.check("runIn makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
     emptyEnv: List<String> = [];
     isolatedEnv: List<String> = [
         "LITE_HOME=" + cwd, "=LITE_BIN_DIR", "=LITE_STDLIB_DIR",
@@ -20,11 +20,11 @@ runIn := fn(exe: String, args: List<String>, cwd: String, timeoutMs: Int): CmdRe
     ];
     effEnv := if cwd == root { emptyEnv } else { isolatedEnv };
     emptyBytes: List<Int> = [];
-    res := proc.runBytes(exe, args, cwd, effEnv, timeoutMs, emptyBytes, outPath, errPath);
+    res := proc.runBytes(exe, args, cwd, effEnv, timeoutMs, "".bytes(), outPath, errPath);
     test.check("runIn process error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -67,21 +67,21 @@ copyRepoTree := fn(dstRoot: String, relPath: String): Unit {
         src := path.join(root, rel);
         dst := path.join(dstRoot, rel);
         rp := fs.realPath(src);
-        if rp.ok and rp.path =!= src {
-            test.check("mkdir symlink parent " + rel, fs.makeDir(path.parentDir(dst)).ok);
-            relTarget := path.relative(path.parentDir(src), rp.path);
+        if (match rp { .ok(_) { true } .err(_) { false } }) and (rp else { "" }) =!= src {
+            test.check("mkdir symlink parent " + rel, (match fs.makeDir(path.parentDir(dst)) { .ok(_) { true } .err(_) { false } }));
+            relTarget := path.relative(path.parentDir(src), (rp else { "" }));
             sl := fs.symlink(relTarget, dst);
-            test.check("symlink " + rel + ": " + sl.error, sl.ok);
+            test.check("symlink " + rel + ": " + (match sl { .ok(_) { "" } .err(e) { e.format() } }), (match sl { .ok(_) { true } .err(_) { false } }));
         } else if fs.kind(src) == fs.FILE_KIND_DIR {
-            test.check("mkdir dir " + rel, fs.makeDir(dst).ok);
-            entries := fs.listDir(src);
+            test.check("mkdir dir " + rel, (match fs.makeDir(dst) { .ok(_) { true } .err(_) { false } }));
+            entries := fs.listDir(src) else { [] };
             loop entries as entry {
                 mut stack.pushBack(rel + "/" + entry);
             }
         } else {
-            test.check("mkdir file parent " + rel, fs.makeDir(path.parentDir(dst)).ok);
+            test.check("mkdir file parent " + rel, (match fs.makeDir(path.parentDir(dst)) { .ok(_) { true } .err(_) { false } }));
             cp := fs.copy(src, dst);
-            test.check("copy " + rel + ": " + cp.error, cp.ok);
+            test.check("copy " + rel + ": " + (match cp { .ok(_) { "" } .err(e) { e.format() } }), (match cp { .ok(_) { true } .err(_) { false } }));
         }
     }
 };
@@ -158,8 +158,8 @@ toolNames: List<String> = [
     "verify", "test-runner", "test", "bench", "bootstrap", "ci", "release", "ignite"
 ];
 o3DirRes := fs.makeTempDir("lite-cli-o3-");
-test.check("o3Dir makeTempDir: " + o3DirRes.error, o3DirRes.ok);
-o3Dir := o3DirRes.path;
+test.check("o3Dir makeTempDir: " + (match o3DirRes { .ok(_) { "" } .err(e) { e.format() } }), (match o3DirRes { .ok(_) { true } .err(_) { false } }));
+o3Dir := (o3DirRes else { "" });
 mut o3Cmds: List<String> = [];
 mut o3ArgsJson: List<String> = [];
 mut o3OutFiles: List<String> = [];
@@ -200,7 +200,7 @@ loop ti < o3Count {
     test.check("o3 pool error " + srcRel + ": " + pErr, pErr == "");
     test.checkInt("compile " + srcRel + ": " + cErr, 0, cStatus);
     outRead := fs.readText(o3OutFiles[ti]);
-    test.check("read compiled " + srcRel, outRead.ok and outRead.text.length > 100);
+    test.check("read compiled " + srcRel, (match outRead { .ok(_) { true } .err(_) { false } }) and (outRead else { "" }).length > 100);
     hasC := fs.kind(path.join(root, "dist/tools/" + name)) == fs.FILE_KIND_FILE;
     test.check("ignited artifact exists for " + name, hasC);
     ti = ti + 1;
@@ -256,14 +256,14 @@ assertSameCmd("direct dist/tools/fmt", expectedFmt, directFmt);
 /* 11. ignition rebuilds missing, tampered, and dependency-changed tools into dist/tools */
 test.check("no tools/generated dir", fs.kind(path.join(root, "tools/generated")) == fs.FILE_KIND_MISSING);
 probeDirRes := fs.makeTempDir("lite-ignite-probe-");
-test.check("probeDir makeTempDir", probeDirRes.ok);
-probeDir := probeDirRes.path;
+test.check("probeDir makeTempDir", (match probeDirRes { .ok(_) { true } .err(_) { false } }));
+probeDir := (probeDirRes else { "" });
 probePaths: List<String> = [
     "package.json", "config/versions.json", "bin/lite", "bin/lite-fmt", "bin/lite-ignite",
     "lib/lite", "lib/internal", "lib/external",
     "bootstrap/igniter", "bootstrap/igniter.ts", "bootstrap/compiler.c", "bootstrap/seed.ts",
     "igniter/artifacts.ts", "igniter/package.json", "igniter/tsconfig.json",
-    "tools/src/cli.lts", "tools/src/fmt.lts", "tools/src/internal", "lib/$preload.lt", "lib/type", "lib/core", "lib/data"
+    "tools/src/cli.lts", "tools/src/fmt.lts", "tools/src/internal", "lib/$preload.lt", "lib/$context.lt", "lib/type", "lib/core", "lib/data"
 ];
 loop probePaths as rel {
     copyRepoTree(probeDir, rel);
@@ -289,19 +289,19 @@ secondIg := runIn(project.nodeExecPath(), [path.join(probeDir, "bootstrap/ignite
 test.checkInt("second ignite: " + secondIg.stderr, 0, secondIg.status);
 checkToolsRebuilt("second ignite", secondIg.stdout, false, false);
 
-test.check("tamper fmt", fs.writeText(path.join(probeDir, "dist/tools/fmt"), "tampered\n").ok);
+test.check("tamper fmt", (match fs.writeText(path.join(probeDir, "dist/tools/fmt"), "tampered\n") { .ok(_) { true } .err(_) { false } }));
 repaired := runIn(project.nodeExecPath(), [path.join(probeDir, "bin/lite"), "fmt", "--check", "tools/src/fmt.lts"], probeDir, 180000);
 test.checkInt("repaired fmt: " + repaired.stderr, 0, repaired.status);
-test.check("tamper removed", fs.readBytes(path.join(probeDir, "dist/tools/fmt")).length > 1024);
+test.check("tamper removed", (fs.readBytes(path.join(probeDir, "dist/tools/fmt")) else { [] }).length > 1024);
 
 fmtLibPath := path.join(probeDir, "lib/lite/formatter.lt");
-test.check("touch formatter.lt", fs.writeText(fmtLibPath, fs.readText(fmtLibPath).text + "\n").ok);
+test.check("touch formatter.lt", (match fs.writeText(fmtLibPath, (fs.readText(fmtLibPath) else { "" }) + "\n") { .ok(_) { true } .err(_) { false } }));
 afterDep := runIn(project.nodeExecPath(), [path.join(probeDir, "bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 180000);
 test.checkInt("afterDep ignite: " + afterDep.stderr, 0, afterDep.status);
 checkToolsRebuilt("afterDep ignite", afterDep.stdout, false, true);
 
 projLibPath := path.join(probeDir, "tools/src/internal/project.lt");
-test.check("touch project.lt", fs.writeText(projLibPath, fs.readText(projLibPath).text + "\n").ok);
+test.check("touch project.lt", (match fs.writeText(projLibPath, (fs.readText(projLibPath) else { "" }) + "\n") { .ok(_) { true } .err(_) { false } }));
 afterShared := runIn(project.nodeExecPath(), [path.join(probeDir, "bootstrap/igniter.ts"), "--json", "cli", "fmt"], probeDir, 180000);
 test.checkInt("afterShared ignite: " + afterShared.stderr, 0, afterShared.status);
 checkToolsRebuilt("afterShared ignite", afterShared.stdout, true, true);
@@ -316,8 +316,8 @@ _rmProbe := fs.remove(probeDir);
 
 /* 12. lite-wipe removes untracked/ignored files in a Git checkout and re-ignites dist artifacts */
 wipeDirRes := fs.makeTempDir("lite-wipe-probe-");
-test.check("wipeDir makeTempDir", wipeDirRes.ok);
-wipeDir := wipeDirRes.path;
+test.check("wipeDir makeTempDir", (match wipeDirRes { .ok(_) { true } .err(_) { false } }));
+wipeDir := (wipeDirRes else { "" });
 wipePaths: List<String> = [
     ".gitignore", "config", "bootstrap",
     "lib", "site/src", "tools/src", "bin/lite", "bin/lite-ignite", "bin/lite-wipe"
@@ -326,7 +326,7 @@ loop wipePaths as rel {
     copyRepoTree(wipeDir, rel);
 }
 
-test.check("write stray.txt", fs.writeText(path.join(wipeDir, "stray.txt"), "keep").ok);
+test.check("write stray.txt", (match fs.writeText(path.join(wipeDir, "stray.txt"), "keep") { .ok(_) { true } .err(_) { false } }));
 nonGit := runIn(project.nodeExecPath(), [path.join(wipeDir, "bin/lite-wipe"), "--no-install"], wipeDir, 60000);
 test.check("nonGit wipe fails", nonGit.status =!= 0);
 test.check("nonGit wipe msg: " + nonGit.stderr, nonGit.stderr.indexOf("not a git repository", 0) >= 0 or nonGit.stderr.indexOf("--wipe requires a Git checkout", 0) >= 0);
@@ -339,15 +339,15 @@ test.checkInt("git name", 0, runIn("git", ["config", "user.name", "Test"], wipeD
 test.checkInt("git add", 0, runIn("git", ["add", "-A"], wipeDir, 30000).status);
 test.checkInt("git commit", 0, runIn("git", ["-c", "commit.gpgsign=false", "commit", "-m", "initial"], wipeDir, 30000).status);
 
-test.check("write untracked stray.txt", fs.writeText(path.join(wipeDir, "stray.txt"), "untracked").ok);
-test.check("mkdir .cache", fs.makeDir(path.join(wipeDir, ".cache")).ok);
-test.check("write .cache/old.txt", fs.writeText(path.join(wipeDir, ".cache/old.txt"), "stale").ok);
-test.check("mkdir dist/stale", fs.makeDir(path.join(wipeDir, "dist/stale")).ok);
-test.check("write dist/stale/old.txt", fs.writeText(path.join(wipeDir, "dist/stale/old.txt"), "stale").ok);
-test.check("mkdir tmp", fs.makeDir(path.join(wipeDir, "tmp")).ok);
-test.check("write tmp/scratch.txt", fs.writeText(path.join(wipeDir, "tmp/scratch.txt"), "stale").ok);
-test.check("mkdir igniter/node_modules/pkg", fs.makeDir(path.join(wipeDir, "igniter/node_modules/pkg")).ok);
-test.check("write igniter/node_modules/pkg/index.js", fs.writeText(path.join(wipeDir, "igniter/node_modules/pkg/index.js"), "stale").ok);
+test.check("write untracked stray.txt", (match fs.writeText(path.join(wipeDir, "stray.txt"), "untracked") { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir .cache", (match fs.makeDir(path.join(wipeDir, ".cache")) { .ok(_) { true } .err(_) { false } }));
+test.check("write .cache/old.txt", (match fs.writeText(path.join(wipeDir, ".cache/old.txt"), "stale") { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir dist/stale", (match fs.makeDir(path.join(wipeDir, "dist/stale")) { .ok(_) { true } .err(_) { false } }));
+test.check("write dist/stale/old.txt", (match fs.writeText(path.join(wipeDir, "dist/stale/old.txt"), "stale") { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir tmp", (match fs.makeDir(path.join(wipeDir, "tmp")) { .ok(_) { true } .err(_) { false } }));
+test.check("write tmp/scratch.txt", (match fs.writeText(path.join(wipeDir, "tmp/scratch.txt"), "stale") { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir igniter/node_modules/pkg", (match fs.makeDir(path.join(wipeDir, "igniter/node_modules/pkg")) { .ok(_) { true } .err(_) { false } }));
+test.check("write igniter/node_modules/pkg/index.js", (match fs.writeText(path.join(wipeDir, "igniter/node_modules/pkg/index.js"), "stale") { .ok(_) { true } .err(_) { false } }));
 
 wiped := runIn(project.nodeExecPath(), [path.join(wipeDir, "bin/lite-wipe"), "--no-install", "--json", "cli", "ignite"], wipeDir, 180000);
 test.checkInt("lite-wipe status: " + wiped.stderr, 0, wiped.status);
@@ -378,13 +378,13 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 ccProbe := runIn(ccBin, ["--version"], root, 15000);
 if ccProbe.status == 0 {
     cProbeDirRes := fs.makeTempDir("lite-c-only-probe-");
-    test.check("cProbeDir makeTempDir", cProbeDirRes.ok);
-    cProbeDir := cProbeDirRes.path;
+    test.check("cProbeDir makeTempDir", (match cProbeDirRes { .ok(_) { true } .err(_) { false } }));
+    cProbeDir := (cProbeDirRes else { "" });
     cProbePaths: List<String> = [
         "package.json", "config/versions.json", "lib/lite", "lib/internal",
         "bootstrap/compiler.c", "bootstrap/seed.ts",
         "tools/src/ignite.lts", "tools/src/cli.lts", "tools/src/fmt.lts",
-        "lib/$preload.lt", "lib/type", "lib/core", "lib/data", "tools/src/internal", "lib/external"
+        "lib/$preload.lt", "lib/$context.lt", "lib/type", "lib/core", "lib/data", "tools/src/internal", "lib/external"
     ];
     loop cProbePaths as rel {
         copyRepoTree(cProbeDir, rel);
@@ -392,7 +392,7 @@ if ccProbe.status == 0 {
     test.check("c-only probe omits igniter.ts", fs.kind(path.join(cProbeDir, "bootstrap/igniter.ts")) == fs.FILE_KIND_MISSING);
 
     distBootDir := path.join(cProbeDir, "dist/bootstrap");
-    test.check("mkdir c-only dist/bootstrap", fs.makeDir(distBootDir).ok);
+    test.check("mkdir c-only dist/bootstrap", (match fs.makeDir(distBootDir) { .ok(_) { true } .err(_) { false } }));
     cBootCompiler := path.join(distBootDir, "compiler-c");
     cBootBuild := runIn(ccBin, ["-std=c11", "-O0", path.join(cProbeDir, "bootstrap/compiler.c"), "-o", cBootCompiler], cProbeDir, 60000);
     test.checkInt("compile c-only bootstrap compiler: " + cBootBuild.stderr, 0, cBootBuild.status);
@@ -407,14 +407,14 @@ if ccProbe.status == 0 {
     _rmCIgnSrc := fs.remove(cIgniteSrc);
 
     slBoot := fs.symlink("../dist/bootstrap/igniter-c", path.join(cProbeDir, "bootstrap/igniter"));
-    test.check("symlink c-only igniter: " + slBoot.error, slBoot.ok);
-    test.check("mkdir c-only bin", fs.makeDir(path.join(cProbeDir, "bin")).ok);
+    test.check("symlink c-only igniter: " + (match slBoot { .ok(_) { "" } .err(e) { e.format() } }), (match slBoot { .ok(_) { true } .err(_) { false } }));
+    test.check("mkdir c-only bin", (match fs.makeDir(path.join(cProbeDir, "bin")) { .ok(_) { true } .err(_) { false } }));
     slLite := fs.symlink("../bootstrap/igniter", path.join(cProbeDir, "bin/lite"));
-    test.check("symlink c-only bin/lite: " + slLite.error, slLite.ok);
+    test.check("symlink c-only bin/lite: " + (match slLite { .ok(_) { "" } .err(e) { e.format() } }), (match slLite { .ok(_) { true } .err(_) { false } }));
     slFmt := fs.symlink("../bootstrap/igniter", path.join(cProbeDir, "bin/lite-fmt"));
-    test.check("symlink c-only bin/lite-fmt: " + slFmt.error, slFmt.ok);
+    test.check("symlink c-only bin/lite-fmt: " + (match slFmt { .ok(_) { "" } .err(e) { e.format() } }), (match slFmt { .ok(_) { true } .err(_) { false } }));
     slIgn := fs.symlink("../bootstrap/igniter", path.join(cProbeDir, "bin/lite-ignite"));
-    test.check("symlink c-only bin/lite-ignite: " + slIgn.error, slIgn.ok);
+    test.check("symlink c-only bin/lite-ignite: " + (match slIgn { .ok(_) { "" } .err(e) { e.format() } }), (match slIgn { .ok(_) { true } .err(_) { false } }));
 
     cVer := runIn(path.join(cProbeDir, "bin/lite-ignite"), ["--version"], cProbeDir, 30000);
     test.checkInt("c-only lite-ignite --version: " + cVer.stderr, 0, cVer.status);

@@ -558,15 +558,14 @@ pub loadJsonManifestSource := fn(rootDir: String, manifestPath: String, source: 
 
 /** Loads a native `lite.lt` manifest deterministically via gas-bounded LiteVM evaluation. */
 pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, manifestPath: String): ManifestLoadResult {
-    rd := fs.readText(manifestPath);
-    if not rd.ok {
+    srcText := fs.readText(manifestPath) else(e) {
         return ManifestLoadResult {
-            ok = false, error = "cannot read " + manifestPath + ": " + rd.error, manifestPath = manifestPath,
+            ok = false, error = "cannot read " + manifestPath + ": " + e.format(), manifestPath = manifestPath,
             hasWorkspace = false, workspace = defaultWorkspaceConfig(),
             hasProject = false, project = defaultProjectConfig()
         };
-    }
-    mAst := parser.parseSource(manifestPath, rd.text);
+    };
+    mAst := parser.parseSource(manifestPath, srcText);
     if not mAst.ok {
         return ManifestLoadResult {
             ok = false, error = manifestPath + ": parse error: " + mAst.error, manifestPath = manifestPath,
@@ -592,7 +591,7 @@ pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, man
         pd.kind == .Fn or (pd.initExprId >= 0 and mAst.exprs[pd.initExprId].kind == .FnLit)
     } else { false };
 
-    var body := rd.text + "\n" +
+    var body := srcText + "\n" +
         "$__lm_io := import \"core/io\";\n" +
         "$__lm_proj := import \"lite/manifest\";\n" +
         "$__lm_io.output(\"{\");\n";
@@ -667,19 +666,18 @@ pub loadManifestFile := fn(tc: toolchain.ToolchainInfo, manifestPath: String): M
     if manifestPath.endsWith(".lt") {
         return loadLiteManifestFile(tc, rootDir, manifestPath);
     }
-    rd := fs.readText(manifestPath);
-    if not rd.ok {
+    rawText := fs.readText(manifestPath) else(e) {
         return ManifestLoadResult {
-            ok = false, error = "cannot read " + manifestPath + ": " + rd.error, manifestPath = manifestPath,
+            ok = false, error = "cannot read " + manifestPath + ": " + e.format(), manifestPath = manifestPath,
             hasWorkspace = false, workspace = defaultWorkspaceConfig(),
             hasProject = false, project = defaultProjectConfig()
         };
-    }
+    };
     if manifestPath.endsWith(".json") {
-        return loadJsonManifestSource(rootDir, manifestPath, rd.text);
+        return loadJsonManifestSource(rootDir, manifestPath, rawText);
     }
     if manifestPath.endsWith(".toml") {
-        doc := toml.parseTomlDoc(rd.text);
+        doc := toml.parseTomlDoc(rawText);
         if not doc.ok {
             return ManifestLoadResult {
                 ok = false, error = manifestPath + ": " + doc.error, manifestPath = manifestPath,
@@ -690,7 +688,7 @@ pub loadManifestFile := fn(tc: toolchain.ToolchainInfo, manifestPath: String): M
         return decodeManifestFromDoc(doc, rootDir, manifestPath);
     }
     if manifestPath.endsWith(".yaml") or manifestPath.endsWith(".yml") {
-        doc := yaml.parseYamlDoc(rd.text);
+        doc := yaml.parseYamlDoc(rawText);
         if not doc.ok {
             return ManifestLoadResult {
                 ok = false, error = manifestPath + ": " + doc.error, manifestPath = manifestPath,
@@ -701,7 +699,7 @@ pub loadManifestFile := fn(tc: toolchain.ToolchainInfo, manifestPath: String): M
         return decodeManifestFromDoc(doc, rootDir, manifestPath);
     }
     if manifestPath.endsWith(".xml") {
-        doc := xml.parseXmlDoc(rd.text);
+        doc := xml.parseXmlDoc(rawText);
         if not doc.ok {
             return ManifestLoadResult {
                 ok = false, error = manifestPath + ": " + doc.error, manifestPath = manifestPath,

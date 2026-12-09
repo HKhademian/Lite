@@ -22,12 +22,12 @@ renderSelectedJson := fn(rootDir: String, targets: List<String>): String {
     loop targets as rel {
         fullFile := path.resolve(rootDir, rel);
         readRes := fs.readText(fullFile);
-        if not readRes.ok {
-            io.errorLine(rel + ": " + readRes.error);
+        if not (match readRes { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine(rel + ": " + (match readRes { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
         relPath := path.relative(rootDir, fullFile);
-        mut entries.pushBack(mdHtml.renderMarkdownJson(readRes.text, relPath));
+        mut entries.pushBack(mdHtml.renderMarkdownJson((readRes else { "" }), relPath));
     }
     if entries.length == 0 { return "[]"; }
     "[\n  " + entries.join(",\n  ") + "\n]"

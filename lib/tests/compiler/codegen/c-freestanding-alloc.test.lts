@@ -81,22 +81,22 @@ test.check("emits lt_tl_heap", cOut.contains("lt_tl_heap"));
 if ccInfo.available {
     /* 1. Compile and execute natively with LITE_CHECK_LEAKS=1. */
     tmpRes := fs.makeTempDir("lite-alloc-test-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
 
     cPath := path.join(workDir, "prog.c");
     exePath := path.join(workDir, "prog");
-    test.check("write prog.c", fs.writeText(cPath, cOut).ok);
+    test.check("write prog.c", (match fs.writeText(cPath, cOut) { .ok(_) { true } .err(_) { false } }));
     ccOut := path.join(workDir, "cc.out");
     ccErr := path.join(workDir, "cc.err");
-    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath, "-lm"], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
-    test.check("cc native ok: " + fs.readText(ccErr).text, ccRes.error == "" and ccRes.status == 0);
+    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath, "-lm"], workDir, emptyEnv(), 30000, "".bytes(), ccOut, ccErr);
+    test.check("cc native ok: " + (fs.readText(ccErr) else { "" }), ccRes.error == "" and ccRes.status == 0);
 
     runOut := path.join(workDir, "run.out");
     runErr := path.join(workDir, "run.err");
-    ran := proc.runBytes(exePath, emptyEnv(), workDir, ["LITE_CHECK_LEAKS=1"], 10000, emptyBytes(), runOut, runErr);
-    test.checkInt("c native run with LITE_CHECK_LEAKS=1: " + fs.readText(runErr).text, 0, ran.status);
-    test.checkText("c freestanding alloc parity", tsRun.stdout, fs.readText(runOut).text);
+    ran := proc.runBytes(exePath, emptyEnv(), workDir, ["LITE_CHECK_LEAKS=1"], 10000, "".bytes(), runOut, runErr);
+    test.checkInt("c native run with LITE_CHECK_LEAKS=1: " + (fs.readText(runErr) else { "" }), 0, ran.status);
+    test.checkText("c freestanding alloc parity", tsRun.stdout, (fs.readText(runOut) else { "" }));
 
     /* 2. Compile full emitted C under `#define __wasm__ 1` strictly under `-std=c11 -Wall -Wextra -Werror -c`. */
     wasmCompileTest := [
@@ -107,14 +107,14 @@ if ccInfo.available {
     ].join("\n");
     wasmObjC := path.join(workDir, "wasm_branch_compile.c");
     wasmObjO := path.join(workDir, "wasm_branch_compile.o");
-    test.check("write wasm_branch_compile.c", fs.writeText(wasmObjC, wasmCompileTest).ok);
-    wCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-c", wasmObjC, "-o", wasmObjO], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
-    test.check("cc __wasm__ compile-only ok: " + fs.readText(ccErr).text, wCcRes.error == "" and wCcRes.status == 0);
+    test.check("write wasm_branch_compile.c", (match fs.writeText(wasmObjC, wasmCompileTest) { .ok(_) { true } .err(_) { false } }));
+    wCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-c", wasmObjC, "-o", wasmObjO], workDir, emptyEnv(), 30000, "".bytes(), ccOut, ccErr);
+    test.check("cc __wasm__ compile-only ok: " + (fs.readText(ccErr) else { "" }), wCcRes.error == "" and wCcRes.status == 0);
 
     /* 3. Compile full emitted C under `-D_LITE_FREESTANDING` strictly under `-std=c11 -Wall -Wextra -Werror -c`. */
     fsObjO := path.join(workDir, "freestanding_compile.o");
-    fsCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-D_LITE_FREESTANDING", "-c", cPath, "-o", fsObjO], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
-    test.check("cc _LITE_FREESTANDING compile-only ok: " + fs.readText(ccErr).text, fsCcRes.error == "" and fsCcRes.status == 0);
+    fsCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-D_LITE_FREESTANDING", "-c", cPath, "-o", fsObjO], workDir, emptyEnv(), 30000, "".bytes(), ccOut, ccErr);
+    test.check("cc _LITE_FREESTANDING compile-only ok: " + (fs.readText(ccErr) else { "" }), fsCcRes.error == "" and fsCcRes.status == 0);
 
     _rm := fs.remove(workDir);
 }

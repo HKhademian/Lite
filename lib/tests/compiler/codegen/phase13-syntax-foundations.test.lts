@@ -47,9 +47,9 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 
 /* 1. Comprehensive dual-target Phase 13 feature suite (with ASan/UBSan + cross-module defaults) */
 p13Tmp := fs.makeTempDir("lite-p13-");
-test.check("makeTempDir p13", p13Tmp.ok);
+test.check("makeTempDir p13", (match p13Tmp { .ok(_) { true } .err(_) { false } }));
 
-modP13Path := path.join(p13Tmp.path, "mod_p13.lt");
+modP13Path := path.join((p13Tmp else { "" }), "mod_p13.lt");
 _wModP13 := fs.writeText(modP13Path, [
     "pub Span := record {",
     "    start: Int = 2;",
@@ -62,9 +62,9 @@ _wModP13 := fs.writeText(modP13Path, [
     "    span: Span = {};",
     "};"
     ].join("\n"));
-test.check("write mod_p13.lt", _wModP13.ok);
+test.check("write mod_p13.lt", (match _wModP13 { .ok(_) { true } .err(_) { false } }));
 
-mainP13Path := path.join(p13Tmp.path, "main_p13.lts");
+mainP13Path := path.join((p13Tmp else { "" }), "main_p13.lts");
 mainP13Src := [
     "io := import \"core/io\";",
     "m := import \"./mod_p13\";",
@@ -158,7 +158,7 @@ mainP13Src := [
     "io.outputLine(ord.first, ord.second, ord.third, stepSeq, pb.total, ts1.copyName, ts1.span.end, ts2.copyName, ts2.span.width);"
 ].join("\n");
 _wMainP13 := fs.writeText(mainP13Path, mainP13Src);
-test.check("write main_p13.lts", _wMainP13.ok);
+test.check("write main_p13.lts", (match _wMainP13 { .ok(_) { true } .err(_) { false } }));
 
 expectedP13 := [
     "do-fin",
@@ -177,7 +177,7 @@ expectedP13 := [
     "4 50 100 second:first: 9 seg 12 alpha 10"
 ].join("\n") + "\n";
 
-tsModComp := host.compileFile(tsComp, p13Tmp.path, [mainP13Path]);
+tsModComp := host.compileFile(tsComp, (p13Tmp else { "" }), [mainP13Path]);
 test.checkInt("p13 main ts compile: " + tsModComp.stderr, 0, tsModComp.status);
 tsModChk := host.checkCCode(root, tsModComp.stdout);
 test.check("p13 main tsc --strict: " + tsModChk.error, tsModChk.ok);
@@ -186,7 +186,7 @@ test.checkInt("p13 main ts run: " + tsModRun.stderr, 0, tsModRun.status);
 test.checkText("p13 main ts stdout", expectedP13, tsModRun.stdout);
 
 if ccProbe.available {
-    cModComp := host.compileFile(cComp, p13Tmp.path, [mainP13Path]);
+    cModComp := host.compileFile(cComp, (p13Tmp else { "" }), [mainP13Path]);
     test.checkInt("p13 main c compile: " + cModComp.stderr, 0, cModComp.status);
     cModRun := host.compileAndRunC(cModComp.stdout, ccProbe.cc, "");
     test.checkInt("p13 main c status: " + cModRun.stderr, 0, cModRun.status);
@@ -194,7 +194,7 @@ if ccProbe.available {
     test.checkText("p13 main c parity", expectedP13, cModRun.stdout);
 }
 
-_rmTmp := fs.remove(p13Tmp.path);
+_rmTmp := fs.remove((p13Tmp else { "" }));
 
 /* 2. Written-order supplied vs declaration-order omitted defaults check */
 orderSrc := [

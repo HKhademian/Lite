@@ -13,8 +13,8 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 tmpRes := fs.makeTempDir("lite-c4-concurrency-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 appPath := path.join(wsDir, "concurrency_app.lts");
 appSrc := [
@@ -287,7 +287,7 @@ appSrc := [
     "runAll();"
 ].join("\n");
 
-test.check("write concurrency_app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write concurrency_app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 expectedOut := "f10=10,10,1 sem100=4,100,4 race=timer,1,1,0 scope=true game=true,3 flow=3,3,true ftk=3,6,6,true zip=2,true mrg=1,2,3,4 ch=14,16 st=55\n";
 
@@ -300,7 +300,7 @@ cRes := emitC.emitC(lm, false);
 test.check("C4 emitC ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "concurrency_app.c");
 binPath := path.join(wsDir, "concurrency_app.bin");
-test.check("C4 write C", fs.writeText(cPath, cRes.code).ok);
+test.check("C4 write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 emptyEnv: List<String> = [];
 ccR := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
 test.checkInt("C4 cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
@@ -315,7 +315,7 @@ test.check("C4 lower wasm32 ok: " + lmW.error, lmW.ok);
 wRes := emitWasm.emitWasm(lmW);
 test.check("C4 emitWasm ok: " + wRes.error, wRes.ok);
 wPath := path.join(wsDir, "concurrency_app.wasm");
-test.check("C4 write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("C4 write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
 wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
 test.checkInt("C4 wasm run: " + wRun.stderr, 0, wRun.status);
@@ -339,5 +339,6 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { List } := import "type/list";
 { String } := import "type/string";

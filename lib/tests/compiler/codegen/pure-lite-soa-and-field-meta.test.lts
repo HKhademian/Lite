@@ -183,15 +183,15 @@ runAllBackends("managed_copy_drop_iterable", managedSrc, "5 115 b\n1 true\n");
 
 /* 7. Stage O2 record field visibility across module boundary */
 tmpRes := fs.makeTempDir("lite-t009-vis-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpRoot := fs.realPath(tmpRes.path).path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpRoot := (fs.realPath((tmpRes else { "" })) else { "" });
 vaultPath := path.join(tmpRoot, "vault.lt");
 vaultSrc := [
     "pub Account := record { pub id: Int; secret: Int; };",
     "pub makeAccount := fn(id: Int, secret: Int): Account { Account { id = id, secret = secret } };",
     "pub readSecret := fn(a: Account): Int { a.secret };",
 ].join("\n");
-test.check("write vault.lt", fs.writeText(vaultPath, vaultSrc).ok);
+test.check("write vault.lt", (match fs.writeText(vaultPath, vaultSrc) { .ok(_) { true } .err(_) { false } }));
 
 okVisApp := path.join(tmpRoot, "ok_vis.lts");
 okVisSrc := [
@@ -203,7 +203,7 @@ okVisSrc := [
     "ids := accts.column(.id);",
     "io.outputLine(Type<FieldOf<v.Account>>.variantCount, ids[0], v.readSecret(accts[0]));",
 ].join("\n");
-test.check("write ok_vis.lts", fs.writeText(okVisApp, okVisSrc).ok);
+test.check("write ok_vis.lts", (match fs.writeText(okVisApp, okVisSrc) { .ok(_) { true } .err(_) { false } }));
 rOkVis := host.compileCheckRunC(root, cComp, cc, okVisSrc, okVisApp, "");
 test.checkInt("cross-mod pub FieldOf & SoA C status: " + rOkVis.stderr, 0, rOkVis.status);
 test.checkText("cross-mod pub FieldOf & SoA stdout", "1 101 999\n", rOkVis.stdout);
@@ -216,7 +216,7 @@ badVisSrc := [
     "mut accts.pushBack(v.makeAccount(101, 999));",
     "_s := accts.column(.secret);",
 ].join("\n");
-test.check("write bad_vis.lts", fs.writeText(badVisApp, badVisSrc).ok);
+test.check("write bad_vis.lts", (match fs.writeText(badVisApp, badVisSrc) { .ok(_) { true } .err(_) { false } }));
 rBadVis := host.compileFile(cComp, root, [badVisApp]);
 test.check("reject private field on SoA.column (" + rBadVis.stderr + ")", rBadVis.status =!= 0);
 _rmTmp := fs.remove(tmpRoot);

@@ -49,8 +49,8 @@ if ccInfo.available {
 
     /* 1b. Generation-safe UTF-8 cache after scratchRewind at reused arena offset (exact same 25 byte_len, different code point counts). */
     tmpRes := fs.makeTempDir("lite-phase3-loop-");
-    test.check("tmpDir: " + tmpRes.error, tmpRes.ok);
-    tmpDir := tmpRes.path;
+    test.check("tmpDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    tmpDir := (tmpRes else { "" });
 
     genSrc := [
         "io := import \"core/io\";",

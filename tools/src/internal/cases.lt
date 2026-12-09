@@ -33,8 +33,8 @@ validateStream := fn(source: String, streamPos: Int, directory: String): (ok: Bo
 /** Validates one `.case.json` manifest file cleanly, returning `id` on success. */
 pub validateCaseFile := fn(rootDir: String, caseFile: String): (ok: Bool, id: String, error: String) {
     readRes := fs.readText(caseFile);
-    if not readRes.ok { return (ok = false, id = "", error = caseFile + ": " + readRes.error); }
-    textSrc := readRes.text;
+    if not (match readRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, id = "", error = caseFile + ": " + (match readRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    textSrc := (readRes else { "" });
     validJson := json.validate(textSrc);
     if not validJson.ok { return (ok = false, id = "", error = caseFile + ": " + validJson.error); }
 
@@ -326,8 +326,8 @@ pub selectCaseFiles := fn(rootDir: String, filter: String): List<String> {
     mut selected: List<String> = [];
     loop files as caseFile {
         readRes := fs.readText(caseFile);
-        if readRes.ok {
-            idRes := json.readFieldString(readRes.text, 0, "id");
+        if (match readRes { .ok(_) { true } .err(_) { false } }) {
+            idRes := json.readFieldString((readRes else { "" }), 0, "id");
             if idRes.found and idRes.ok and matchesCaseEntry(rootDir, idRes.value, caseFile, filter) {
                 mut selected.pushBack(caseFile);
             }
@@ -353,7 +353,7 @@ pub readCaseMeta := fn(rootDir: String, caseFile: String): (ok: Bool, id: String
             scenarioCount = 0, error = checked.error,
         );
     }
-    src := fs.readText(absFile).text;
+    src := (fs.readText(absFile) else { "" });
     kind := json.readFieldString(src, 0, "kind").value;
     pendRes := json.readFieldString(src, 0, "pending");
     toolRes := json.readFieldString(src, 0, "tool");
@@ -384,34 +384,34 @@ pub readCaseMeta := fn(rootDir: String, caseFile: String): (ok: Bool, id: String
 pub readScenarioName := fn(caseFile: String, scenarioIdx: Int): String {
     absFile := path.resolve(proc.cwd(), caseFile);
     readRes := fs.readText(absFile);
-    if not readRes.ok { return ""; }
-    casesField := json.findField(readRes.text, 0, "cases");
+    if not (match readRes { .ok(_) { true } .err(_) { false } }) { return ""; }
+    casesField := json.findField((readRes else { "" }), 0, "cases");
     if not casesField.found { return ""; }
-    scenarios := json.arrayOffsets(readRes.text, casesField.valuePos);
+    scenarios := json.arrayOffsets((readRes else { "" }), casesField.valuePos);
     if scenarioIdx < 0 or scenarioIdx >= scenarios.length { return ""; }
-    json.readFieldString(readRes.text, scenarios[scenarioIdx], "name").value
+    json.readFieldString((readRes else { "" }), scenarios[scenarioIdx], "name").value
 }
 
 readFileDiagnostic := fn(filePath: String, byteCount: Int): String {
     res := fs.readText(filePath);
-    if res.ok { return res.text; }
+    if (match res { .ok(_) { true } .err(_) { false } }) { return (res else { "" }); }
     "(binary output, " + byteCount.toText() + " bytes)"
 }
 
 buildTsConfigFilesText := fn(rootDir: String, files: List<String>): (ok: Bool, text: String, error: String) {
     cfgPath := path.join(rootDir, "igniter/tsconfig.json");
     cfgRes := fs.readText(cfgPath);
-    if not cfgRes.ok { return (ok = false, text = "", error = cfgPath + ": " + cfgRes.error); }
-    optsField := json.findField(cfgRes.text, 0, "compilerOptions");
+    if not (match cfgRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, text = "", error = cfgPath + ": " + (match cfgRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    optsField := json.findField((cfgRes else { "" }), 0, "compilerOptions");
     if not optsField.found { return (ok = false, text = "", error = cfgPath + ": missing compilerOptions"); }
 
     mut parts: List<String> = [];
-    loop json.objectKeys(cfgRes.text, optsField.valuePos) as key {
+    loop json.objectKeys((cfgRes else { "" }), optsField.valuePos) as key {
         if key =!= "types" and key =!= "typeRoots" and key =!= "lib" {
-            valField := json.findField(cfgRes.text, optsField.valuePos, key);
-            span := json.valueSpan(cfgRes.text, valField.valuePos);
+            valField := json.findField((cfgRes else { "" }), optsField.valuePos, key);
+            span := json.valueSpan((cfgRes else { "" }), valField.valuePos);
             if not span.ok { return (ok = false, text = "", error = cfgPath + ": invalid compilerOptions." + key); }
-            (mut parts).pushBack(json.quoteString(key) + ":" + cfgRes.text.slice(span.start, span.end));
+            (mut parts).pushBack(json.quoteString(key) + ":" + (cfgRes else { "" }).slice(span.start, span.end));
         }
     }
     (mut parts).pushBack("\"types\":[]");
@@ -429,16 +429,16 @@ buildTsConfigFilesText := fn(rootDir: String, files: List<String>): (ok: Bool, t
 /** Strict-typechecks one or more emitted TypeScript files inside `workDir` with `timeoutMs` (`<= 0` disables timeout). */
 pub checkTsArtifactFilesWithStatus := fn(rootDir: String, files: List<String>, workDir: String, timeoutMs: Int): (ok: Bool, status: Int, error: String) {
     mkRes := fs.makeDir(workDir);
-    if not mkRes.ok { return (ok = false, status = -1, error = mkRes.error); }
+    if not (match mkRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, status = -1, error = (match mkRes { .ok(_) { "" } .err(e) { e.format() } })); }
     pkgRes := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-    if not pkgRes.ok { return (ok = false, status = -1, error = pkgRes.error); }
+    if not (match pkgRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, status = -1, error = (match pkgRes { .ok(_) { "" } .err(e) { e.format() } })); }
 
     mut localFiles: List<String> = [];
     var idx := 0;
     loop files as srcFile {
         localFile := path.join(workDir, "artifact-" + idx.toText() + ".ts");
         copyArt := fs.copy(srcFile, localFile);
-        if not copyArt.ok { return (ok = false, status = -1, error = copyArt.error); }
+        if not (match copyArt { .ok(_) { true } .err(_) { false } }) { return (ok = false, status = -1, error = (match copyArt { .ok(_) { "" } .err(e) { e.format() } })); }
         (mut localFiles).pushBack(localFile);
         idx = idx + 1;
     }
@@ -447,7 +447,7 @@ pub checkTsArtifactFilesWithStatus := fn(rootDir: String, files: List<String>, w
     if not cfgRes.ok { return (ok = false, status = -1, error = cfgRes.error); }
     tsconfigPath := path.join(workDir, "tsconfig.json");
     wCfg := fs.writeText(tsconfigPath, cfgRes.text);
-    if not wCfg.ok { return (ok = false, status = -1, error = wCfg.error); }
+    if not (match wCfg { .ok(_) { true } .err(_) { false } }) { return (ok = false, status = -1, error = (match wCfg { .ok(_) { "" } .err(e) { e.format() } })); }
 
     exeName := if proc.platform() == "win32" { "tsc.exe" } else { "tsc" };
     nativeTsc := path.join(rootDir, "igniter/node_modules/@typescript/typescript-" + proc.platform() + "-" + proc.arch() + "/lib/" + exeName);
@@ -460,20 +460,20 @@ pub checkTsArtifactFilesWithStatus := fn(rootDir: String, files: List<String>, w
     var procErr := "";
     if fs.kind(nativeTsc) == fs.FILE_KIND_FILE {
         args: List<String> = ["-p", tsconfigPath];
-        res := proc.runBytes(nativeTsc, args, workDir, emptyEnv, timeoutMs, emptyBytes, outPath, errPath);
+        res := streams.runIntBytes(nativeTsc, args, workDir, emptyEnv, timeoutMs, emptyBytes, outPath, errPath);
         status = res.status;
         procErr = res.error;
     } else {
         args: List<String> = [path.join(rootDir, "igniter/node_modules/typescript/bin/tsc"), "-p", tsconfigPath];
-        res := proc.runBytes(project.nodeExecPath(), args, workDir, emptyEnv, timeoutMs, emptyBytes, outPath, errPath);
+        res := streams.runIntBytes(project.nodeExecPath(), args, workDir, emptyEnv, timeoutMs, emptyBytes, outPath, errPath);
         status = res.status;
         procErr = res.error;
     }
 
     if procErr =!= "" { return (ok = false, status = status, error = procErr); }
     if status =!= 0 {
-        errBytes := fs.readBytes(errPath);
-        outBytes := fs.readBytes(outPath);
+        errBytes := streams.readIntBytes(errPath);
+        outBytes := streams.readIntBytes(outPath);
         msg := if errBytes.length > 0 { readFileDiagnostic(errPath, errBytes.length) } else { readFileDiagnostic(outPath, outBytes.length) };
         return (ok = false, status = status, error = msg);
     }
@@ -508,7 +508,10 @@ pub writeTsRunner := fn(runnerPath: String): (ok: Bool, error: String) {
         "  else if (out.length > 0) { writeSync(1, out); }\n" +
         "} catch (e) { if (e === tok) process.exitCode = code; else throw e; }\n" +
         "finally { process.exit = origExit; }\n";
-    fs.writeText(runnerPath, code)
+    match fs.writeText(runnerPath, code) {
+        .ok(_) { (ok = true, error = "") }
+        .err(e) { (ok = false, error = e.format()) }
+    }
 }
 
 runCaseGit := fn(projDir: String, gitArgs: List<String>): (ok: Bool, error: String) {
@@ -535,7 +538,7 @@ prepareToolWorkspace := fn(rootDir: String, caseText: String, sPos: Int, workDir
     topSkip: List<String> = [".git", "node_modules", "dist", ".cache"];
     nestedSkip: List<String> = ["node_modules"];
     copied := path.copyFiltered(rootDir, projDir, topSkip, nestedSkip);
-    if not copied.ok { return (ok = false, workspace = "", error = copied.error); }
+    if not (match copied { .ok(_) { true } .err(_) { false } }) { return (ok = false, workspace = "", error = (match copied { .ok(_) { "" } .err(e) { e.format() } })); }
 
     g1 := runCaseGit(projDir, ["init", "-b", "main"]);
     if not g1.ok { return (ok = false, workspace = "", error = g1.error); }
@@ -558,7 +561,7 @@ prepareToolWorkspace := fn(rootDir: String, caseText: String, sPos: Int, workDir
     }
     if wsRes.value == WORKSPACE_DIRTY {
         wDirty := fs.writeText(path.join(projDir, "uncommitted.txt"), "dirty\n");
-        if not wDirty.ok { return (ok = false, workspace = "", error = wDirty.error); }
+        if not (match wDirty { .ok(_) { true } .err(_) { false } }) { return (ok = false, workspace = "", error = (match wDirty { .ok(_) { "" } .err(e) { e.format() } })); }
     }
     (ok = true, workspace = projDir, error = "")
 }
@@ -575,7 +578,7 @@ readStringListAt := fn(caseText: String, arrPos: Int): List<String> {
 verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, work: String): (ok: Bool, artifactSha: String, error: String) {
     checked := validateCaseFile(rootDir, absFile);
     if not checked.ok { return (ok = false, artifactSha = "", error = checked.error); }
-    caseText := fs.readText(absFile).text;
+    caseText := (fs.readText(absFile) else { "" });
     caseId := checked.id;
 
     pendRes := json.readFieldString(caseText, 0, "pending");
@@ -630,11 +633,11 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
         }
         outPath := path.join(work, "tool.stdout");
         errPath := path.join(work, "tool.stderr");
-        runRes := proc.runBytes(project.nodeExecPath(), cmdArgs, workspace, emptyEnv, timeoutMs, stdinBytes, outPath, errPath);
+        runRes := streams.runIntBytes(project.nodeExecPath(), cmdArgs, workspace, emptyEnv, timeoutMs, stdinBytes, outPath, errPath);
         if runRes.error =!= "" { return (ok = false, artifactSha = "", error = runRes.error); }
         actualStatus = runRes.status;
-        actualStdout = fs.readBytes(outPath);
-        actualStderr = fs.readBytes(errPath);
+        actualStdout = streams.readIntBytes(outPath);
+        actualStderr = streams.readIntBytes(errPath);
         actualStderrPath = errPath;
     } else {
         sourceRel := json.readFieldString(caseText, 0, "source").value;
@@ -642,21 +645,21 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
         compArgs: List<String> = [path.join(rootDir, "bin/lite-compile"), compileArg];
         compOutPath := path.join(work, "compile.stdout");
         compErrPath := path.join(work, "compile.stderr");
-        compiled := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, timeoutMs, emptyBytes, compOutPath, compErrPath);
+        compiled := streams.runIntBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, timeoutMs, emptyBytes, compOutPath, compErrPath);
         if compiled.error =!= "" { return (ok = false, artifactSha = "", error = compiled.error); }
 
-        compOutBytes := fs.readBytes(compOutPath);
-        compErrBytes := fs.readBytes(compErrPath);
+        compOutBytes := streams.readIntBytes(compOutPath);
+        compErrBytes := streams.readIntBytes(compErrPath);
         outputTsPath := path.join(work, "program.lts.ts");
 
         if compiled.status == 0 {
             copied := fs.copy(compOutPath, outputTsPath);
-            if not copied.ok { return (ok = false, artifactSha = "", error = copied.error); }
+            if not (match copied { .ok(_) { true } .err(_) { false } }) { return (ok = false, artifactSha = "", error = (match copied { .ok(_) { "" } .err(e) { e.format() } })); }
             tsCheck := checkTsArtifactFile(rootDir, outputTsPath, path.join(work, "tsc-check"));
             if not tsCheck.ok { return (ok = false, artifactSha = "", error = tsCheck.error); }
             hashRes := crypto.sha256File(outputTsPath);
-            if not hashRes.ok { return (ok = false, artifactSha = "", error = hashRes.error); }
-            artifactSha = hashRes.hex;
+            if not (match hashRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, artifactSha = "", error = (match hashRes { .ok(_) { "" } .err(e) { e.format() } })); }
+            artifactSha = (hashRes else { "" });
         }
 
         if kind == CASE_KIND_COMPILE {
@@ -666,7 +669,7 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
                     return (ok = false, artifactSha = "", error = label + ": missing generated artifact");
                 }
                 expectedArt := streams.readStreamBytes(caseText, artField.valuePos, caseDir);
-                if not streams.equalBytes(fs.readBytes(outputTsPath), expectedArt) {
+                if not streams.equalBytes(streams.readIntBytes(outputTsPath), expectedArt) {
                     return (ok = false, artifactSha = "", error = "generated artifact differs");
                 }
             }
@@ -688,10 +691,10 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
                 return (ok = false, artifactSha = "", error = "unexpected compiler diagnostics");
             }
             wPkg := fs.writeText(path.join(work, "package.json"), "{\"type\":\"module\"}\n");
-            if not wPkg.ok { return (ok = false, artifactSha = "", error = wPkg.error); }
+            if not (match wPkg { .ok(_) { true } .err(_) { false } }) { return (ok = false, artifactSha = "", error = (match wPkg { .ok(_) { "" } .err(e) { e.format() } })); }
             filesDir := path.join(work, "files");
             mkFiles := fs.makeDir(filesDir);
-            if not mkFiles.ok { return (ok = false, artifactSha = "", error = mkFiles.error); }
+            if not (match mkFiles { .ok(_) { true } .err(_) { false } }) { return (ok = false, artifactSha = "", error = (match mkFiles { .ok(_) { "" } .err(e) { e.format() } })); }
 
             inFilesField := json.findField(caseText, sPos, "inputFiles");
             if inFilesField.found {
@@ -699,9 +702,11 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
                     fv := json.findField(caseText, inFilesField.valuePos, fname);
                     dstFile := path.join(filesDir, fname);
                     mkParent := fs.makeDir(path.parentDir(dstFile));
-                    if not mkParent.ok { return (ok = false, artifactSha = "", error = mkParent.error); }
-                    wf := fs.writeBytes(dstFile, streams.readStreamBytes(caseText, fv.valuePos, caseDir));
-                    if not wf.ok { return (ok = false, artifactSha = "", error = wf.error); }
+                    if not (match mkParent { .ok(_) { true } .err(_) { false } }) { return (ok = false, artifactSha = "", error = (match mkParent { .ok(_) { "" } .err(e) { e.format() } })); }
+                    match streams.writeIntBytes(dstFile, streams.readStreamBytes(caseText, fv.valuePos, caseDir)) {
+                        .ok(_) { }
+                        .err(e) { return (ok = false, artifactSha = "", error = e.format()); }
+                    }
                 }
             }
 
@@ -714,7 +719,7 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
             }
             runOutPath := path.join(work, "run.stdout");
             runErrPath := path.join(work, "run.stderr");
-            runRes := proc.runBytes(project.nodeExecPath(), runArgs, filesDir, emptyEnv, timeoutMs, stdinBytes, runOutPath, runErrPath);
+            runRes := streams.runIntBytes(project.nodeExecPath(), runArgs, filesDir, emptyEnv, timeoutMs, stdinBytes, runOutPath, runErrPath);
             if runRes.error =!= "" { return (ok = false, artifactSha = "", error = runRes.error); }
 
             outFilesField := json.findField(caseText, sPos, "outputFiles");
@@ -726,15 +731,15 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
                         return (ok = false, artifactSha = "", error = label + ": file " + fname);
                     }
                     expectedFileBytes := streams.readStreamBytes(caseText, fv.valuePos, caseDir);
-                    if not streams.equalBytes(fs.readBytes(outFile), expectedFileBytes) {
+                    if not streams.equalBytes(streams.readIntBytes(outFile), expectedFileBytes) {
                         return (ok = false, artifactSha = "", error = label + ": file " + fname);
                     }
                 }
             }
 
             actualStatus = runRes.status;
-            actualStdout = fs.readBytes(runOutPath);
-            actualStderr = fs.readBytes(runErrPath);
+            actualStdout = streams.readIntBytes(runOutPath);
+            actualStderr = streams.readIntBytes(runErrPath);
             actualStderrPath = runErrPath;
         }
     }
@@ -769,9 +774,9 @@ verifyScenarioInWork := fn(rootDir: String, absFile: String, scenarioIdx: Int, w
 pub verifyCaseScenario := fn(rootDir: String, caseFile: String, scenarioIdx: Int): (ok: Bool, artifactSha: String, error: String) {
     absFile := path.resolve(proc.cwd(), caseFile);
     tmpRes := fs.makeTempDir("lite-case-");
-    if not tmpRes.ok { return (ok = false, artifactSha = "", error = tmpRes.error); }
-    res := verifyScenarioInWork(rootDir, absFile, scenarioIdx, tmpRes.path);
-    _rm := fs.remove(tmpRes.path);
+    if not (match tmpRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, artifactSha = "", error = (match tmpRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    res := verifyScenarioInWork(rootDir, absFile, scenarioIdx, (tmpRes else { "" }));
+    _rm := fs.remove((tmpRes else { "" }));
     res
 }
 
@@ -790,19 +795,19 @@ pub caseIdentityJson := fn(rootDir: String, caseFile: String): (ok: Bool, jsonTe
     absFile := path.resolve(proc.cwd(), caseFile);
     checked := validateCaseFile(rootDir, absFile);
     if not checked.ok { return (ok = false, jsonText = "", error = checked.error); }
-    caseText := fs.readText(absFile).text;
+    caseText := (fs.readText(absFile) else { "" });
     caseDir := path.parentDir(absFile);
     kind := json.readFieldString(caseText, 0, "kind").value;
 
     manifestHash := crypto.sha256File(absFile);
-    if not manifestHash.ok { return (ok = false, jsonText = "", error = manifestHash.error); }
+    if not (match manifestHash { .ok(_) { true } .err(_) { false } }) { return (ok = false, jsonText = "", error = (match manifestHash { .ok(_) { "" } .err(e) { e.format() } })); }
     sourceTarget := if kind == CASE_KIND_TOOL {
         path.join(rootDir, "bin/" + json.readFieldString(caseText, 0, "tool").value)
     } else {
         path.resolve(caseDir, json.readFieldString(caseText, 0, "source").value)
     };
     sourceHash := crypto.sha256File(sourceTarget);
-    if not sourceHash.ok { return (ok = false, jsonText = "", error = sourceHash.error); }
+    if not (match sourceHash { .ok(_) { true } .err(_) { false } }) { return (ok = false, jsonText = "", error = (match sourceHash { .ok(_) { "" } .err(e) { e.format() } })); }
 
     casesField := json.findField(caseText, 0, "cases");
     mut scenarioJsonList: List<String> = [];
@@ -834,8 +839,8 @@ pub caseIdentityJson := fn(rootDir: String, caseFile: String): (ok: Bool, jsonTe
         (mut scenarioJsonList).pushBack("{" + fields.join(",") + "}");
     }
 
-    body := "{\"manifest\":" + json.quoteString(manifestHash.hex)
-    + ",\"source\":" + json.quoteString(sourceHash.hex)
+    body := "{\"manifest\":" + json.quoteString((manifestHash else { "" }))
+    + ",\"source\":" + json.quoteString((sourceHash else { "" }))
     + ",\"streams\":[" + scenarioJsonList.join(",") + "]}";
     (ok = true, jsonText = body, error = "")
 }
@@ -847,8 +852,8 @@ writeCaseSummary := fn(count: Int, failures: Int, pending: Int): Bool {
     + ",\"failures\":" + failures.toText()
     + ",\"pending\":" + pending.toText() + "}\n";
     wrote := fs.writeText(summaryEnv.value, body);
-    if not wrote.ok {
-        io.errorLine(wrote.error);
+    if not (match wrote { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine((match wrote { .ok(_) { "" } .err(e) { e.format() } }));
         return false;
     }
     true

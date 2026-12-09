@@ -2,8 +2,8 @@
 
 pub readNormalizedText := fn(filePath: String): (ok: Bool, text: String, error: String) {
     res := fs.readText(filePath);
-    if not res.ok { return (ok = false, text = "", error = res.error); }
-    (ok = true, text = collapseCrLf(res.text), error = "")
+    if not (match res { .ok(_) { true } .err(_) { false } }) { return (ok = false, text = "", error = (match res { .ok(_) { "" } .err(e) { e.format() } })); }
+    (ok = true, text = collapseCrLf((res else { "" })), error = "")
 };
 
 pub splitJsonLines := fn(raw: String): List<String> {
@@ -66,8 +66,8 @@ checkScalarFieldNonEmpty := fn(source: String, objPos: Int, key: String): Bool {
 
 validateBenchmarkCasesArray := fn(itemId: String, caseFilePath: String, expectedCount: Int): (ok: Bool, actualCount: Int, error: String) {
     rRes := fs.readText(caseFilePath);
-    if not rRes.ok { return (ok = false, actualCount = 0, error = rRes.error); }
-    src := rRes.text;
+    if not (match rRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, actualCount = 0, error = (match rRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    src := (rRes else { "" });
     if not json.validate(src).ok or json.kindAt(src, 0) =!= .Array {
         return (ok = false, actualCount = 0, error = caseFilePath + ": expected JSON array");
     }
@@ -94,8 +94,8 @@ validateBenchmarkCasesArray := fn(itemId: String, caseFilePath: String, expected
 pub validateChallengeBenchmark := fn(benchDir: String): (ok: Bool, summaryText: String, error: String) {
     indexPath := path.join(benchDir, "index.json");
     idxRead := fs.readText(indexPath);
-    if not idxRead.ok { return (ok = false, summaryText = "", error = idxRead.error); }
-    idxJson := idxRead.text;
+    if not (match idxRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match idxRead { .ok(_) { "" } .err(e) { e.format() } })); }
+    idxJson := (idxRead else { "" });
     if not json.validate(idxJson).ok or json.kindAt(idxJson, 0) =!= .Object {
         return (ok = false, summaryText = "", error = "benchmark/index.json: expected object");
     }
@@ -106,8 +106,8 @@ pub validateChallengeBenchmark := fn(benchDir: String): (ok: Bool, summaryText: 
     }
 
     itemsRead := fs.readText(path.join(benchDir, "items.jsonl"));
-    if not itemsRead.ok { return (ok = false, summaryText = "", error = itemsRead.error); }
-    itemLines := splitJsonLines(itemsRead.text);
+    if not (match itemsRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match itemsRead { .ok(_) { "" } .err(e) { e.format() } })); }
+    itemLines := splitJsonLines((itemsRead else { "" }));
     rowCount := itemLines.length;
 
     mut ids: List<String> = [];
@@ -146,7 +146,7 @@ pub validateChallengeBenchmark := fn(benchDir: String): (ok: Bool, summaryText: 
     }
 
     itemsDir := path.join(benchDir, "items");
-    dirNames := fs.listDir(itemsDir);
+    dirNames := fs.listDir(itemsDir) else { [] };
     var dirCount := 0;
     loop dirNames as dn {
         if fs.kind(path.join(itemsDir, dn)) == fs.FILE_KIND_DIR {
@@ -175,10 +175,10 @@ pub validateChallengeBenchmark := fn(benchDir: String): (ok: Bool, summaryText: 
             return (ok = false, summaryText = "", error = rowId + ": missing meta.json");
         }
         metaRead := fs.readText(metaPath);
-        if not metaRead.ok or not json.validate(metaRead.text).ok {
+        if not (match metaRead { .ok(_) { true } .err(_) { false } }) or not json.validate((metaRead else { "" })).ok {
             return (ok = false, summaryText = "", error = rowId + ": invalid meta.json");
         }
-        meta := metaRead.text;
+        meta := (metaRead else { "" });
 
         mId := json.readFieldString(meta, 0, "id");
         mSrc := json.readFieldString(meta, 0, "source");
@@ -448,28 +448,28 @@ isNullField := fn(source: String, objPos: Int, key: String): Bool {
 pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText: String, error: String) {
     dataDir := path.join(benchRootDir, "data");
     chRead := fs.readText(path.join(dataDir, "challenges.jsonl"));
-    if not chRead.ok { return (ok = false, summaryText = "", error = chRead.error); }
+    if not (match chRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match chRead { .ok(_) { "" } .err(e) { e.format() } })); }
     liRead := fs.readText(path.join(dataDir, "lists.jsonl"));
-    if not liRead.ok { return (ok = false, summaryText = "", error = liRead.error); }
+    if not (match liRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match liRead { .ok(_) { "" } .err(e) { e.format() } })); }
     idxRead := fs.readText(path.join(dataDir, "index.json"));
-    if not idxRead.ok { return (ok = false, summaryText = "", error = idxRead.error); }
+    if not (match idxRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match idxRead { .ok(_) { "" } .err(e) { e.format() } })); }
     taxRead := fs.readText(path.join(benchRootDir, "schema/taxonomy.json"));
-    if not taxRead.ok { return (ok = false, summaryText = "", error = taxRead.error); }
+    if not (match taxRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match taxRead { .ok(_) { "" } .err(e) { e.format() } })); }
 
-    if not json.validate(idxRead.text).ok or json.kindAt(idxRead.text, 0) =!= .Object {
+    if not json.validate((idxRead else { "" })).ok or json.kindAt((idxRead else { "" }), 0) =!= .Object {
         return (ok = false, summaryText = "", error = "data/index.json: expected object");
     }
-    if not json.validate(taxRead.text).ok or json.kindAt(taxRead.text, 0) =!= .Object {
+    if not json.validate((taxRead else { "" })).ok or json.kindAt((taxRead else { "" }), 0) =!= .Object {
         return (ok = false, summaryText = "", error = "schema/taxonomy.json: expected object");
     }
 
-    taxTopicsField := json.findField(taxRead.text, 0, "topics");
-    if not taxTopicsField.found or json.kindAt(taxRead.text, taxTopicsField.valuePos) =!= .Array {
+    taxTopicsField := json.findField((taxRead else { "" }), 0, "topics");
+    if not taxTopicsField.found or json.kindAt((taxRead else { "" }), taxTopicsField.valuePos) =!= .Array {
         return (ok = false, summaryText = "", error = "schema/taxonomy.json: missing topics array");
     }
     mut rawTopicIds: List<String> = [];
-    loop json.arrayOffsets(taxRead.text, taxTopicsField.valuePos) as tPos {
-        tid := json.readFieldString(taxRead.text, tPos, "id");
+    loop json.arrayOffsets((taxRead else { "" }), taxTopicsField.valuePos) as tPos {
+        tid := json.readFieldString((taxRead else { "" }), tPos, "id");
         if tid.found and tid.ok { mut rawTopicIds.pushBack(tid.value); }
     }
     sortedTopics := rawTopicIds.sort();
@@ -481,7 +481,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
     requiredKeys: List<String> = ["id", "title", "source", "url", "native_id", "category", "topics", "raw_topics", "tags", "difficulty", "formats", "languages", "topics_source", "premium", "status"];
     strArrKeys: List<String> = ["formats", "languages", "raw_topics", "tags"];
 
-    lines := splitJsonLines(chRead.text);
+    lines := splitJsonLines((chRead else { "" }));
     recCount := lines.length;
     mut rawIds: List<String> = [];
     mut usedTopics: List<String> = [];
@@ -589,7 +589,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
         di = di + 1;
     }
 
-    listLines := splitJsonLines(liRead.text);
+    listLines := splitJsonLines((liRead else { "" }));
     loop listLines as lLine {
         if not json.validate(lLine).ok or json.kindAt(lLine, 0) =!= .Object {
             return (ok = false, summaryText = "", error = "lists.jsonl: expected object");
@@ -625,8 +625,8 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
     if fs.kind(testsPath) == fs.FILE_KIND_FILE {
         hasTests = true;
         tRead := fs.readText(testsPath);
-        if not tRead.ok { return (ok = false, summaryText = "", error = tRead.error); }
-        tLines := splitJsonLines(tRead.text);
+        if not (match tRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match tRead { .ok(_) { "" } .err(e) { e.format() } })); }
+        tLines := splitJsonLines((tRead else { "" }));
         testsCount = tLines.length;
         mut rawTestIds: List<String> = [];
         var tLineNo := 0;
@@ -690,14 +690,14 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
         }
     }
 
-    idxTotal := json.readFieldInt(idxRead.text, 0, "total").value;
+    idxTotal := json.readFieldInt((idxRead else { "" }), 0, "total").value;
     if idxTotal =!= recCount {
         return (ok = false, summaryText = "", error = "index.total does not match challenges.jsonl");
     }
-    srcArrField := json.findField(idxRead.text, 0, "sources");
+    srcArrField := json.findField((idxRead else { "" }), 0, "sources");
     var idxSum := 0;
-    loop json.arrayOffsets(idxRead.text, srcArrField.valuePos) as sPos {
-        idxSum = idxSum + json.readFieldInt(idxRead.text, sPos, "count").value;
+    loop json.arrayOffsets((idxRead else { "" }), srcArrField.valuePos) as sPos {
+        idxSum = idxSum + json.readFieldInt((idxRead else { "" }), sPos, "count").value;
     }
     if idxSum =!= recCount {
         return (ok = false, summaryText = "", error = "index source counts do not sum to total");
@@ -929,17 +929,17 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
 
     dataDir := path.join(rootDir, "benchmark/challenges/data");
     chRead := fs.readText(path.join(dataDir, "challenges.jsonl"));
-    if not chRead.ok {
-        io.errorLine("FAIL: " + chRead.error);
+    if not (match chRead { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("FAIL: " + (match chRead { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
     liRead := fs.readText(path.join(dataDir, "lists.jsonl"));
-    if not liRead.ok {
-        io.errorLine("FAIL: " + liRead.error);
+    if not (match liRead { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("FAIL: " + (match liRead { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
 
-    lines := splitJsonLines(chRead.text);
+    lines := splitJsonLines((chRead else { "" }));
     nAll := lines.length;
 
     mut allIds: List<String> = [];
@@ -1006,7 +1006,7 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
     mut selectedIdSet: Set<String>;
     if listOpt.found and listOpt.value =!= "" {
         hasSelectedOrder = true;
-        listLines := splitJsonLines(liRead.text);
+        listLines := splitJsonLines((liRead else { "" }));
         mut seenListIds: Set<String>;
         loop splitTrimmedCsv(listOpt.value) as lid {
             if not seenListIds.has(lid) {
@@ -1611,8 +1611,8 @@ mergeAndWriteBenchmarkManifest := fn(benchDir: String, replaceSource: String, wr
     mut mergedLines: List<String> = [];
     if fs.kind(manifestPath) == fs.FILE_KIND_FILE {
         extRead := fs.readText(manifestPath);
-        if not extRead.ok { return (ok = false, totalRows = 0, error = extRead.error); }
-        loop splitJsonLines(extRead.text) as ln {
+        if not (match extRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, totalRows = 0, error = (match extRead { .ok(_) { "" } .err(e) { e.format() } })); }
+        loop splitJsonLines((extRead else { "" })) as ln {
             if json.readFieldString(ln, 0, "source").value =!= replaceSource {
                 mut mergedLines.pushBack(ln);
             }
@@ -1680,11 +1680,11 @@ mergeAndWriteBenchmarkManifest := fn(benchDir: String, replaceSource: String, wr
     }
     _mb := fs.makeDir(benchDir);
     wItems := fs.writeText(manifestPath, if n == 0 { "" } else { sortedLines.join("\n") + "\n" });
-    if not wItems.ok { return (ok = false, totalRows = 0, error = wItems.error); }
+    if not (match wItems { .ok(_) { true } .err(_) { false } }) { return (ok = false, totalRows = 0, error = (match wItems { .ok(_) { "" } .err(e) { e.format() } })); }
 
     idxJson := "{\n  \"total\": " + n.toText() + ",\n  \"sources\": " + formatSortedCountsJson(sortedSources) + "\n}\n";
     wIdx := fs.writeText(path.join(benchDir, "index.json"), idxJson);
-    if not wIdx.ok { return (ok = false, totalRows = 0, error = wIdx.error); }
+    if not (match wIdx { .ok(_) { true } .err(_) { false } }) { return (ok = false, totalRows = 0, error = (match wIdx { .ok(_) { "" } .err(e) { e.format() } })); }
     (ok = true, totalRows = n, error = "")
 };
 
@@ -1692,11 +1692,11 @@ mergeAndWriteBenchmarkManifest := fn(benchDir: String, replaceSource: String, wr
 pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: String): (ok: Bool, writtenCount: Int, totalCount: Int, error: String) {
     cacheDir := path.join(challengesRootDir, ".cache/benchmark/euler");
     chRead := fs.readText(path.join(challengesRootDir, "data/challenges.jsonl"));
-    if not chRead.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = chRead.error); }
+    if not (match chRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, writtenCount = 0, totalCount = 0, error = (match chRead { .ok(_) { "" } .err(e) { e.format() } })); }
     ansRead := readNormalizedText(path.join(cacheDir, "Answers.txt"));
     if not ansRead.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = ansRead.error); }
     treeRead := fs.readText(path.join(cacheDir, "tree.json"));
-    if not treeRead.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = treeRead.error); }
+    if not (match treeRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, writtenCount = 0, totalCount = 0, error = (match treeRead { .ok(_) { "" } .err(e) { e.format() } })); }
 
     entPairs := parseSortedStringObjectPairs(entitiesJsonText);
     mut entKeys: List<String> = [];
@@ -1710,7 +1710,7 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
 
     mut eulerByNum: Map<Int, Int>;
     mut eulerLines: List<String> = [];
-    loop splitJsonLines(chRead.text) as ln {
+    loop splitJsonLines((chRead else { "" })) as ln {
         if json.readFieldString(ln, 0, "source").value == "project-euler" {
             numR := json.readFieldInt(ln, 0, "number");
             if numR.found and numR.ok {
@@ -1750,12 +1750,12 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
         }
     }
 
-    treeField := json.findField(treeRead.text, 0, "tree");
+    treeField := json.findField((treeRead else { "" }), 0, "tree");
     mut blobNumsRaw: List<Int> = [];
     mut blobNumSet: Set<Int>;
-    loop json.arrayOffsets(treeRead.text, treeField.valuePos) as tPos {
-        if json.readFieldString(treeRead.text, tPos, "type").value == "blob" {
-            tPath := json.readFieldString(treeRead.text, tPos, "path").value;
+    loop json.arrayOffsets((treeRead else { "" }), treeField.valuePos) as tPos {
+        if json.readFieldString((treeRead else { "" }), tPos, "type").value == "blob" {
+            tPath := json.readFieldString((treeRead else { "" }), tPos, "path").value;
             pn := parseThreeDigitPythonNum(tPath);
             if pn.ok and not blobNumSet.has(pn.num) {
                 mut blobNumSet.add(pn.num);
@@ -1888,17 +1888,17 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
     dataDir := path.join(challengesRootDir, "data");
     cacheDir := path.join(challengesRootDir, ".cache");
     chRead := fs.readText(path.join(dataDir, "challenges.jsonl"));
-    if not chRead.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = chRead.error); }
+    if not (match chRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, writtenCount = 0, totalCount = 0, error = (match chRead { .ok(_) { "" } .err(e) { e.format() } })); }
     tsRead := fs.readText(path.join(dataDir, "tests.jsonl"));
-    if not tsRead.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = tsRead.error); }
+    if not (match tsRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, writtenCount = 0, totalCount = 0, error = (match tsRead { .ok(_) { "" } .err(e) { e.format() } })); }
     mRead := fs.readText(path.join(cacheDir, "leetcode/merged.json"));
-    if not mRead.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = mRead.error); }
+    if not (match mRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, writtenCount = 0, totalCount = 0, error = (match mRead { .ok(_) { "" } .err(e) { e.format() } })); }
     lRead := fs.readText(path.join(dataDir, "lists.jsonl"));
-    if not lRead.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = lRead.error); }
+    if not (match lRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, writtenCount = 0, totalCount = 0, error = (match lRead { .ok(_) { "" } .err(e) { e.format() } })); }
     trRead := fs.readText(path.join(cacheDir, "benchmark/leetcode/tree.json"));
-    if not trRead.ok { return (ok = false, writtenCount = 0, totalCount = 0, error = trRead.error); }
+    if not (match trRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, writtenCount = 0, totalCount = 0, error = (match trRead { .ok(_) { "" } .err(e) { e.format() } })); }
 
-    chLines := splitJsonLines(chRead.text);
+    chLines := splitJsonLines((chRead else { "" }));
     mut chIds: List<String> = [];
     mut chIdIndex: Map<String, Int>;
     loop chLines as cl {
@@ -1909,7 +1909,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
         (mut chIds).pushBack(cid);
     }
 
-    tsLines := splitJsonLines(tsRead.text);
+    tsLines := splitJsonLines((tsRead else { "" }));
     mut tsIdIndex: Map<String, Int>;
     var tsi := 0;
     loop tsLines as tl {
@@ -1920,16 +1920,16 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
         tsi = tsi + 1;
     }
 
-    qField := json.findField(mRead.text, 0, "questions");
-    qOffsets := json.arrayOffsets(mRead.text, qField.valuePos);
+    qField := json.findField((mRead else { "" }), 0, "questions");
+    qOffsets := json.arrayOffsets((mRead else { "" }), qField.valuePos);
     mut qIdIndex: Map<String, Int>;
     var qi := 0;
     loop qOffsets as qp {
-        fidStr := json.readFieldString(mRead.text, qp, "frontend_id");
+        fidStr := json.readFieldString((mRead else { "" }), qp, "frontend_id");
         qid := if fidStr.found and fidStr.ok {
             fidStr.value
         } else {
-            fidInt := json.readFieldInt(mRead.text, qp, "frontend_id");
+            fidInt := json.readFieldInt((mRead else { "" }), qp, "frontend_id");
             if fidInt.found and fidInt.ok { fidInt.value.toText() } else { "" }
         };
         if not qIdIndex.has(qid) {
@@ -1938,12 +1938,12 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
         qi = qi + 1;
     }
 
-    treeField := json.findField(trRead.text, 0, "tree");
+    treeField := json.findField((trRead else { "" }), 0, "tree");
     mut pathNumIndex: Map<Int, Int>;
     mut pathStrs: List<String> = [];
-    loop json.arrayOffsets(trRead.text, treeField.valuePos) as tPos {
-        if json.readFieldString(trRead.text, tPos, "type").value == "blob" {
-            tPath := json.readFieldString(trRead.text, tPos, "path").value;
+    loop json.arrayOffsets((trRead else { "" }), treeField.valuePos) as tPos {
+        if json.readFieldString((trRead else { "" }), tPos, "type").value == "blob" {
+            tPath := json.readFieldString((trRead else { "" }), tPos, "path").value;
             pn := parseLeetcodeSolutionNum(tPath);
             if pn.ok and not pathNumIndex.has(pn.num) {
                 mut pathNumIndex.set(pn.num, pathStrs.length);
@@ -1954,7 +1954,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
 
     mut curated: List<String> = [];
     mut curatedSet: Set<String>;
-    loop splitJsonLines(lRead.text) as ll {
+    loop splitJsonLines((lRead else { "" })) as ll {
         lid := json.readFieldString(ll, 0, "id").value;
         if lid == "blind-75" or lid == "neetcode-150" {
             loop readStringArray(ll, 0, "challenge_ids") as cid {
@@ -2054,7 +2054,7 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
         tLine := tsLines[tsIdIndex.getOr(cid, 0)];
         natId := json.readFieldString(cLine, 0, "native_id").value;
         qPos := qOffsets[qIdIndex.getOr(natId, 0)];
-        descR := json.readFieldString(mRead.text, qPos, "description");
+        descR := json.readFieldString((mRead else { "" }), qPos, "description");
         descText := splitBeforeExample1(if descR.found and descR.ok { descR.value } else { "" });
         if descText.length >= 40 {
             n := natId.toInt().value;
@@ -2150,11 +2150,11 @@ pub buildBenchmarkLeetcode := fn(challengesRootDir: String): (ok: Bool, writtenC
 pub runBuildBenchmarkEulerCommand := fn(rootDir: String): Int {
     chRoot := path.join(rootDir, "benchmark/challenges");
     entRead := fs.readText(path.join(chRoot, "tools/html-entities.json"));
-    if not entRead.ok {
-        io.errorLine("FAIL: " + entRead.error);
+    if not (match entRead { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("FAIL: " + (match entRead { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    res := buildBenchmarkEuler(chRoot, entRead.text);
+    res := buildBenchmarkEuler(chRoot, (entRead else { "" }));
     if not res.ok {
         io.errorLine("FAIL: " + res.error);
         return 1;
@@ -2317,9 +2317,9 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
     dataDir := path.join(challengesRootDir, "data");
     cacheDir := path.join(challengesRootDir, ".cache");
     chRead := fs.readText(path.join(dataDir, "challenges.jsonl"));
-    if not chRead.ok { return (ok = false, summaryText = "", error = chRead.error); }
+    if not (match chRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match chRead { .ok(_) { "" } .err(e) { e.format() } })); }
     mRead := fs.readText(path.join(cacheDir, "leetcode/merged.json"));
-    if not mRead.ok { return (ok = false, summaryText = "", error = mRead.error); }
+    if not (match mRead { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match mRead { .ok(_) { "" } .err(e) { e.format() } })); }
 
     entPairs := parseSortedStringObjectPairs(entitiesJsonText);
     mut entKeys: List<String> = [];
@@ -2331,17 +2331,17 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
         epi = epi + 2;
     }
 
-    qField := json.findField(mRead.text, 0, "questions");
-    qOffsets := json.arrayOffsets(mRead.text, qField.valuePos);
+    qField := json.findField((mRead else { "" }), 0, "questions");
+    qOffsets := json.arrayOffsets((mRead else { "" }), qField.valuePos);
     mut qLookupKeys: List<String> = [];
     mut qLookupPos: List<Int> = [];
     loop qOffsets as qp {
-        fidStr := json.readFieldString(mRead.text, qp, "frontend_id");
+        fidStr := json.readFieldString((mRead else { "" }), qp, "frontend_id");
         fidKey := if fidStr.found and fidStr.ok { fidStr.value } else {
-            fidInt := json.readFieldInt(mRead.text, qp, "frontend_id");
+            fidInt := json.readFieldInt((mRead else { "" }), qp, "frontend_id");
             if fidInt.found and fidInt.ok { fidInt.value.toText() } else { "" }
         };
-        slugKey := json.readFieldString(mRead.text, qp, "problem_slug").value;
+        slugKey := json.readFieldString((mRead else { "" }), qp, "problem_slug").value;
         if fidKey =!= "" {
             mut qLookupKeys.pushBack(fidKey);
             mut qLookupPos.pushBack(qp);
@@ -2359,7 +2359,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
         mut qSortedPos.pushBack(qLookupPos[qi]);
     }
 
-    chLines := splitJsonLines(chRead.text);
+    chLines := splitJsonLines((chRead else { "" }));
     mut recLines: List<String> = [];
     mut csvLines: List<String> = ["challenge_id,source,status,format,public_count,hidden_count,hidden_policy"];
     mut statusVals: List<String> = [];
@@ -2396,10 +2396,10 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
             qHit := findSortedEntity(qSortedKeys, natId);
             if qHit >= 0 {
                 qp := qSortedPos[qHit];
-                exField := json.findField(mRead.text, qp, "examples");
-                if exField.found and json.kindAt(mRead.text, exField.valuePos) == .Array {
-                    loop json.arrayOffsets(mRead.text, exField.valuePos) as ep {
-                        exTextRes := json.readFieldString(mRead.text, ep, "example_text");
+                exField := json.findField((mRead else { "" }), qp, "examples");
+                if exField.found and json.kindAt((mRead else { "" }), exField.valuePos) == .Array {
+                    loop json.arrayOffsets((mRead else { "" }), exField.valuePos) as ep {
+                        exTextRes := json.readFieldString((mRead else { "" }), ep, "example_text");
                         if exTextRes.found and exTextRes.ok {
                             parsedEx := parseLeetcodeExampleCase(exTextRes.value);
                             if parsedEx.ok {
@@ -2628,9 +2628,9 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
     }
 
     wJsonl := fs.writeText(path.join(dataDir, "tests.jsonl"), if nRec == 0 { "" } else { recLines.join("\n") + "\n" });
-    if not wJsonl.ok { return (ok = false, summaryText = "", error = wJsonl.error); }
+    if not (match wJsonl { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match wJsonl { .ok(_) { "" } .err(e) { e.format() } })); }
     wCsv := fs.writeText(path.join(dataDir, "tests.csv"), csvLines.join("\r\n") + "\r\n");
-    if not wCsv.ok { return (ok = false, summaryText = "", error = wCsv.error); }
+    if not (match wCsv { .ok(_) { true } .err(_) { false } }) { return (ok = false, summaryText = "", error = (match wCsv { .ok(_) { "" } .err(e) { e.format() } })); }
 
     sortedSrcOrder := sortIndexByKeys(srcNames);
     mut bySourceEntries: List<String> = [];
@@ -2654,7 +2654,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
     idxPath := path.join(dataDir, "index.json");
     if fs.kind(idxPath) == fs.FILE_KIND_FILE {
         idxRead := fs.readText(idxPath);
-        if idxRead.ok and json.validate(idxRead.text).ok and json.kindAt(idxRead.text, 0) == .Object {
+        if (match idxRead { .ok(_) { true } .err(_) { false } }) and json.validate((idxRead else { "" })).ok and json.kindAt((idxRead else { "" }), 0) == .Object {
             testsSummaryObj := "{\n    \"total\": " + nRec.toText() + ",\n"
             + "    \"with_public\": " + totalWithPub.toText() + ",\n"
             + "    \"with_hidden\": " + totalWithHid.toText() + ",\n"
@@ -2663,12 +2663,12 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
             + "    \"by_status\": " + formatSortedCountsJson(statusVals) + ",\n"
             + "    \"by_source\": {" + bySourceEntries.join(",") + "}\n  }";
             mut topFields: List<String> = [];
-            loop json.objectKeys(idxRead.text, 0) as tk {
+            loop json.objectKeys((idxRead else { "" }), 0) as tk {
                 if tk =!= "tests" {
-                    f := json.findField(idxRead.text, 0, tk);
-                    sp := json.valueSpan(idxRead.text, f.valuePos);
+                    f := json.findField((idxRead else { "" }), 0, tk);
+                    sp := json.valueSpan((idxRead else { "" }), f.valuePos);
                     if sp.ok {
-                        mut topFields.pushBack("  " + json.quoteString(tk) + ": " + idxRead.text.slice(sp.start, sp.end));
+                        mut topFields.pushBack("  " + json.quoteString(tk) + ": " + (idxRead else { "" }).slice(sp.start, sp.end));
                     }
                 }
             }
@@ -2684,11 +2684,11 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
 pub runBuildTestsCommand := fn(rootDir: String): Int {
     chRoot := path.join(rootDir, "benchmark/challenges");
     entRead := fs.readText(path.join(chRoot, "tools/html-entities.json"));
-    if not entRead.ok {
-        io.errorLine("FAIL: " + entRead.error);
+    if not (match entRead { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("FAIL: " + (match entRead { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    res := buildChallengeTests(chRoot, entRead.text);
+    res := buildChallengeTests(chRoot, (entRead else { "" }));
     if not res.ok {
         io.errorLine("FAIL: " + res.error);
         return 1;

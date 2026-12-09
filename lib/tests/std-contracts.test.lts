@@ -17,8 +17,8 @@ suiteNames: List<String> = [
 ];
 
 tmpRes := fs.makeTempDir("lite-std-contracts-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-workDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+workDir := (tmpRes else { "" });
 emptyEnv: List<String> = [];
 
 loop suiteNames as name {

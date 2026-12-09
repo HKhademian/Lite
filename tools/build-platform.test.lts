@@ -2,13 +2,13 @@
 
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");
-root := fs.realPath(rawRoot).path;
+root := (fs.realPath(rawRoot) else { "" });
 liteBin := path.join(root, "bin/lite");
 emptyEnv: List<String> = [];
 
 tmpRes := fs.makeTempDir("lite-build-plat-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpDir := (tmpRes else { "" });
 
 appPath := path.join(tmpDir, "demo_stage.lts");
 appSrc :=
@@ -34,7 +34,7 @@ appSrc :=
     "    frames < 4\n" +
     "});\n" +
     "win.close();\n";
-test.check("write demo_stage.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write demo_stage.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* 1. Flag validation and help output */
 helpRes := proc.run(liteBin, ["build", "--help"], root, emptyEnv, true, "");
@@ -80,8 +80,8 @@ defaultWebHtml := path.join(tmpDir, "demo_stage.html");
 test.check("default demo_stage.html created", fs.kind(defaultWebHtml) == fs.FILE_KIND_FILE);
 
 htmlRead := fs.readText(webHtmlOut);
-test.check("read exported html", htmlRead.ok);
-html := htmlRead.text;
+test.check("read exported html", (match htmlRead { .ok(_) { true } .err(_) { false } }));
+html := (htmlRead else { "" });
 test.check("html doctype", html.startsWithAt(0, "<!doctype html>"));
 test.check("html canvas tag", html.contains("<canvas id=\"lite-stage\""));
 test.check("html host installer", html.contains("globalThis.__liteSurfaceHost"));
@@ -153,7 +153,7 @@ verifyScript :=
     "  console.log = origLog;\n" +
     "  if (prevDesc) Object.defineProperty(globalThis, 'process', prevDesc);\n" +
     "}\n";
-test.check("write verify_web.mjs", fs.writeText(verifyScriptPath, verifyScript).ok);
+test.check("write verify_web.mjs", (match fs.writeText(verifyScriptPath, verifyScript) { .ok(_) { true } .err(_) { false } }));
 
 webExec := proc.run(project.nodeExecPath(), [verifyScriptPath, webHtmlOut], root, emptyEnv, true, "");
 test.checkInt("web html mock DOM execution: " + webExec.stderr, 0, webExec.status);

@@ -36,20 +36,20 @@ run := fn(rawArgs: List<String>): Int {
         return 1;
     }
     treeRead := fs.readText(treePath);
-    if not treeRead.ok or not json.validate(treeRead.text).ok {
+    if not (match treeRead { .ok(_) { true } .err(_) { false } }) or not json.validate((treeRead else { "" })).ok {
         io.errorLine("FAIL: invalid tree.json");
         return 1;
     }
-    treeField := json.findField(treeRead.text, 0, "tree");
+    treeField := json.findField((treeRead else { "" }), 0, "tree");
     if not treeField.found {
         io.errorLine("FAIL: missing tree array");
         return 1;
     }
-    offsets := json.arrayOffsets(treeRead.text, treeField.valuePos);
+    offsets := json.arrayOffsets((treeRead else { "" }), treeField.valuePos);
     mut rawNums: List<Int> = [];
     loop offsets as off {
-        typeF := json.readFieldString(treeRead.text, off, "type");
-        pathF := json.readFieldString(treeRead.text, off, "path");
+        typeF := json.readFieldString((treeRead else { "" }), off, "type");
+        pathF := json.readFieldString((treeRead else { "" }), off, "path");
         if typeF.found and typeF.value == "blob" and pathF.found and pathF.ok {
             numRes := extractEulerNumber(pathF.value);
             if numRes.ok {

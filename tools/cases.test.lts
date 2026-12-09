@@ -5,8 +5,8 @@ test.check("repo root found", root =!= "");
 
 /* declarative tool and language cases preserve their recorded contracts */
 workRes := fs.makeTempDir("lite-test-summary-");
-test.check("makeTempDir: " + workRes.error, workRes.ok);
-work := workRes.path;
+test.check("makeTempDir: " + (match workRes { .ok(_) { "" } .err(e) { e.format() } }), (match workRes { .ok(_) { true } .err(_) { false } }));
+work := (workRes else { "" });
 summaryPath := path.join(work, "summary.json");
 outPath := path.join(work, "out");
 errPath := path.join(work, "err");
@@ -14,14 +14,14 @@ errPath := path.join(work, "err");
 emptyBytes: List<Int> = [];
 args: List<String> = [path.join(root, "bin/lite-test"), "--cases"];
 envOver: List<String> = ["LITE_TEST_SUMMARY_FILE=" + summaryPath];
-res := proc.runBytes(project.nodeExecPath(), args, root, envOver, 300000, emptyBytes, outPath, errPath);
+res := proc.runBytes(project.nodeExecPath(), args, root, envOver, 300000, "".bytes(), outPath, errPath);
 test.check("lite-test --cases process error: " + res.error, res.error == "");
 
 sumRead := fs.readText(summaryPath);
-test.check("summary.json created (exit status " + json.quoteString(fs.readText(errPath).text) + ")", sumRead.ok);
+test.check("summary.json created (exit status " + json.quoteString((fs.readText(errPath) else { "" })) + ")", (match sumRead { .ok(_) { true } .err(_) { false } }));
 
-failuresRes := json.readFieldInt(sumRead.text, 0, "failures");
-countRes := json.readFieldInt(sumRead.text, 0, "count");
+failuresRes := json.readFieldInt((sumRead else { "" }), 0, "failures");
+countRes := json.readFieldInt((sumRead else { "" }), 0, "count");
 test.check("summary has failures", failuresRes.found and failuresRes.ok);
 test.check("summary has count", countRes.found and countRes.ok);
 test.checkInt("declarative case failures", 0, failuresRes.value);

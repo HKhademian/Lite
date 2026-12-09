@@ -13,8 +13,8 @@ ccProbe := host.probeCc();
 
 compileAndRunCAsan := fn(cCode: String, cc: String): host.RunOutput {
     tmpRes := fs.makeTempDir("lite-ops-casan-");
-    test.check("makeTempDir asan", tmpRes.ok);
-    workDir := tmpRes.path;
+    test.check("makeTempDir asan", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    workDir := (tmpRes else { "" });
     cPath := path.join(workDir, "artifact.c");
     exePath := path.join(workDir, "artifact");
     _wc := fs.writeText(cPath, cCode);
@@ -23,17 +23,17 @@ compileAndRunCAsan := fn(cCode: String, cc: String): host.RunOutput {
     emptyStrs: List<String> = [];
     emptyBytes: List<Int> = [];
     ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", cPath, "-o", exePath, "-lm"];
-    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyStrs, 30000, emptyBytes, ccOut, ccErr);
+    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyStrs, 30000, "".bytes(), ccOut, ccErr);
     if ccRes.status =!= 0 {
-        msg := fs.readText(ccErr).text;
+        msg := (fs.readText(ccErr) else { "" });
         _rmCc := fs.remove(workDir);
         test.check("ASan cc failed: " + msg, false);
     }
     runOut := path.join(workDir, "run.stdout");
     runErr := path.join(workDir, "run.stderr");
-    ran := proc.runBytes(exePath, emptyStrs, workDir, emptyStrs, 10000, emptyBytes, runOut, runErr);
-    outText := fs.readText(runOut).text;
-    errText := fs.readText(runErr).text;
+    ran := proc.runBytes(exePath, emptyStrs, workDir, emptyStrs, 10000, "".bytes(), runOut, runErr);
+    outText := (fs.readText(runOut) else { "" });
+    errText := (fs.readText(runErr) else { "" });
     _rm := fs.remove(workDir);
     host.RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
@@ -65,7 +65,7 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 };
 
 /* 0. lib/type/ops.lt compiles standalone on TS & C11 */
-opsSrc := fs.readText(path.join(root, "lib/type/ops.lt")).text;
+opsSrc := (fs.readText(path.join(root, "lib/type/ops.lt")) else { "" });
 tsOpsChk := host.compileStdin(root, tsComp, opsSrc, "lib/type/ops.lt");
 test.checkInt("ops.lt standalone ts: " + tsOpsChk.stderr, 0, tsOpsChk.status);
 if ccProbe.available {
@@ -195,8 +195,8 @@ runBothAsan("ops-generic-and-group-self", genericOpsSrc, "gen 12 -12 true true\n
 
 /* 6. Host-module #host operator impls on grouping interfaces (isolated temp root) */
 hostTmp := fs.makeTempDir("lite-ops-host-grp-");
-test.check("makeTempDir hostTmp", hostTmp.ok);
-hostRoot := fs.realPath(hostTmp.path).path;
+test.check("makeTempDir hostTmp", (match hostTmp { .ok(_) { true } .err(_) { false } }));
+hostRoot := (fs.realPath((hostTmp else { "" })) else { "" });
 _mkLib := fs.makeDir(path.join(hostRoot, "lib"));
 _wrPre := fs.writeText(path.join(hostRoot, "$preload.lt"), "\n");
 _wrLibPre := fs.writeText(path.join(hostRoot, "lib/$preload.lt"), "\n");
@@ -225,12 +225,12 @@ hostUintAdd := [
     "pub impl HostNegOnly as Neg<Self> #host;",
     "pub impl UnsignedInt32 as HostNegOnly {};"
 ].join("\n") + "\n";
-origUint := fs.readText(path.join(hostRoot, "lib/type/uint.lt")).text;
+origUint := (fs.readText(path.join(hostRoot, "lib/type/uint.lt")) else { "" });
 _wrHostUint := fs.writeText(path.join(hostRoot, "lib/type/uint.lt"), origUint + hostUintAdd);
-test.check("write temp uint.lt", _wrHostUint.ok);
-origProvUint := fs.readText(path.join(hostRoot, "builtin/lib/type/uint.lt")).text;
+test.check("write temp uint.lt", (match _wrHostUint { .ok(_) { true } .err(_) { false } }));
+origProvUint := (fs.readText(path.join(hostRoot, "builtin/lib/type/uint.lt")) else { "" });
 _wrProvUint := fs.writeText(path.join(hostRoot, "builtin/lib/type/uint.lt"), origProvUint.replaceAll("impls = [],", "impls = [\n            host.hostImpl([], \"HostNegOnly\", \"Neg<Self>\", \"$hostimpl:Neg\"),\n        ],"));
-test.check("write temp builtin uint.lt", _wrProvUint.ok);
+test.check("write temp builtin uint.lt", (match _wrProvUint { .ok(_) { true } .err(_) { false } }));
 
 hostOpsPassMain := path.join(hostRoot, "pass.lts");
 _wrHostOpsPass := fs.writeText(hostOpsPassMain, [
@@ -241,7 +241,7 @@ _wrHostOpsPass := fs.writeText(hostOpsPassMain, [
     "genNeg := fn<T: Type<Neg<T>>>(a: T): T { a.neg() };",
     "io.outputLine(\"hostops\", genAdd(3, 9), genNeg(7), (5).add(8), (4).neg());"
     ].join("\n") + "\n");
-test.check("write hostOpsPassMain", _wrHostOpsPass.ok);
+test.check("write hostOpsPassMain", (match _wrHostOpsPass { .ok(_) { true } .err(_) { false } }));
 
 tsHostEmit := host.compileFile(hostTsComp, hostRoot, [hostOpsPassMain]);
 test.checkInt("host-ops ts emit: " + tsHostEmit.stderr, 0, tsHostEmit.status);
@@ -272,7 +272,7 @@ if ccProbe.available {
     test.check("host-ops reject unsigned Neg c status", cRejU.status =!= 0);
     test.check("host-ops reject unsigned Neg c msg: " + cRejU.stderr, cRejU.stderr.contains("unsupported #host Neg"));
 }
-_rmHostTmp := fs.remove(hostTmp.path);
+_rmHostTmp := fs.remove((hostTmp else { "" }));
 
 /* 7. Negative: ambiguous Plus through two grouping paths, and unimplemented operator */
 rejectBoth("ops-reject-ambiguous-plus", [

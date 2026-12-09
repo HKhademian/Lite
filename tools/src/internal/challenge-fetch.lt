@@ -16,11 +16,11 @@ pub downloadFile := fn(
     url: String, destPath: String, force: Bool, retries: Int, timeoutMs: Int, delayMs: Int, allowMissing: Bool, rateLimit: Bool
 ): (ok: Bool, skipped: Bool, error: String) {
     mkRes := fs.makeDir(path.parentDir(destPath));
-    if not mkRes.ok {
-        return (ok = false, skipped = false, error = "failed to fetch " + url + ": " + mkRes.error);
+    if not (match mkRes { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, skipped = false, error = "failed to fetch " + url + ": " + (match mkRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
     if not force and fs.kind(destPath) == fs.FILE_KIND_FILE {
-        existing := fs.readBytes(destPath);
+        existing := fs.readBytes(destPath) else { [] };
         if existing.length > 0 {
             return (ok = true, skipped = false, error = "");
         }
@@ -53,10 +53,10 @@ pub downloadFile := fn(
         if res.ok and res.byteCount > 0 {
             cp := fs.copy(tmpPath, destPath);
             _rm := fs.remove(tmpPath);
-            if cp.ok {
+            if (match cp { .ok(_) { true } .err(_) { false } }) {
                 return (ok = true, skipped = false, error = "");
             }
-            lastError = cp.error;
+            lastError = (match cp { .ok(_) { "" } .err(e) { e.format() } });
         } else {
             _rm := fs.remove(tmpPath);
             if res.error =!= "" {

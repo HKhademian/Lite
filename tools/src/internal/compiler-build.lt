@@ -44,7 +44,7 @@ formatBuildJson := fn(
 /** Computes deterministic `compilerSourceSha256` and quoted dependency paths over `lib/lite/compiler` sources. */
 computeCompilerSourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: String, depsQuoted: List<String>, error: String) {
     compilerDir := path.join(rootDir, "lib/lite/compiler");
-    rawNames := fs.listDir(compilerDir);
+    rawNames := fs.listDir(compilerDir) else { [] };
     mut compilerNames: List<String> = [];
     loop rawNames as name {
         if name.endsWith(".lt") or name.endsWith(".lts") {
@@ -64,11 +64,11 @@ computeCompilerSourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: Strin
     loop sortedNames as name {
         rel := "lib/lite/compiler/" + name;
         h := crypto.sha256File(path.join(compilerDir, name));
-        if not h.ok {
+        if not (match h { .ok(_) { true } .err(_) { false } }) {
             mut emptyDeps: List<String> = [];
-            return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "cannot hash " + rel + ": " + h.error);
+            return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "cannot hash " + rel + ": " + (match h { .ok(_) { "" } .err(e) { e.format() } }));
         }
-        buf = buf + rel + ":" + h.hex + "\n";
+        buf = buf + rel + ":" + (h else { "" }) + "\n";
         mut depsQuoted.pushBack(json.quoteString(rel));
     }
     (ok = true, sourceSha256 = sha256Text(buf), =depsQuoted, error = "")
@@ -80,27 +80,27 @@ readBootstrapSeed := fn(rootDir: String): (
 ) {
     seedPath := path.join(rootDir, "bootstrap/seed.ts");
     metaRead := fs.readText(seedPath);
-    if not metaRead.ok {
-        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = metaRead.error);
+    if not (match metaRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = (match metaRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    brace := metaRead.text.indexOf("{", 0);
+    brace := (metaRead else { "" }).indexOf("{", 0);
     if brace < 0 {
         return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "invalid bootstrap/seed.ts object");
     }
-    srcField := json.readFieldString(metaRead.text, brace, "sourceSha256");
-    cField := json.readFieldString(metaRead.text, brace, "cArtifactSha256");
-    wField := json.readFieldString(metaRead.text, brace, "wasmArtifactSha256");
+    srcField := json.readFieldString((metaRead else { "" }), brace, "sourceSha256");
+    cField := json.readFieldString((metaRead else { "" }), brace, "cArtifactSha256");
+    wField := json.readFieldString((metaRead else { "" }), brace, "wasmArtifactSha256");
     if not srcField.found or not srcField.ok or not cField.found or not cField.ok or not wField.found or not wField.ok {
         return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "incomplete bootstrap/seed.ts v2 metadata");
     }
     cSeedPath := path.join(rootDir, "bootstrap/compiler.c");
     cHash := crypto.sha256File(cSeedPath);
-    if not cHash.ok or cHash.hex =!= cField.value {
+    if not (match cHash { .ok(_) { true } .err(_) { false } }) or (cHash else { "" }) =!= cField.value {
         return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "selected C11 bootstrap seed hash mismatch");
     }
     wSeedPath := path.join(rootDir, "bootstrap/compiler.wasm");
     wHash := crypto.sha256File(wSeedPath);
-    if not wHash.ok or wHash.hex =!= wField.value {
+    if not (match wHash { .ok(_) { true } .err(_) { false } }) or (wHash else { "" }) =!= wField.value {
         return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "selected WASM bootstrap seed hash mismatch");
     }
     (ok = true, sourceSha256 = srcField.value, cArtifactSha256 = cField.value, wasmArtifactSha256 = wField.value, error = "")
@@ -110,7 +110,7 @@ readBootstrapSeed := fn(rootDir: String): (
 ensureDistBootLitec := fn(rootDir: String, expectedCSha: String): (ok: Bool, path: String, error: String) {
     bootDir := path.join(rootDir, "dist/bootstrap");
     mk := fs.makeDir(bootDir);
-    if not mk.ok { return (ok = false, path = "", error = mk.error); }
+    if not (match mk { .ok(_) { true } .err(_) { false } }) { return (ok = false, path = "", error = (match mk { .ok(_) { "" } .err(e) { e.format() } })); }
 
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
@@ -118,13 +118,13 @@ ensureDistBootLitec := fn(rootDir: String, expectedCSha: String): (ok: Bool, pat
     provPath := path.join(bootDir, "litec.provenance.json");
     if fs.kind(binPath) == fs.FILE_KIND_FILE and fs.kind(provPath) == fs.FILE_KIND_FILE {
         pRead := fs.readText(provPath);
-        if pRead.ok and json.validate(pRead.text).ok {
-            cF := json.readFieldString(pRead.text, 0, "compilerCSha256");
-            ccF := json.readFieldString(pRead.text, 0, "cc");
-            aF := json.readFieldString(pRead.text, 0, "artifactSha256");
+        if (match pRead { .ok(_) { true } .err(_) { false } }) and json.validate((pRead else { "" })).ok {
+            cF := json.readFieldString((pRead else { "" }), 0, "compilerCSha256");
+            ccF := json.readFieldString((pRead else { "" }), 0, "cc");
+            aF := json.readFieldString((pRead else { "" }), 0, "artifactSha256");
             if cF.found and cF.value == expectedCSha and ccF.found and ccF.value == ccCmd and aF.found and aF.ok {
                 diskH := crypto.sha256File(binPath);
-                if diskH.ok and diskH.hex == aF.value {
+                if (match diskH { .ok(_) { true } .err(_) { false } }) and (diskH else { "" }) == aF.value {
                     return (ok = true, path = binPath, error = "");
                 }
             }
@@ -133,27 +133,27 @@ ensureDistBootLitec := fn(rootDir: String, expectedCSha: String): (ok: Bool, pat
 
     seedC := path.join(rootDir, "bootstrap/compiler.c");
     tmpRes := fs.makeTempDir("lite-boot-c-");
-    if not tmpRes.ok { return (ok = false, path = "", error = tmpRes.error); }
-    tmpBin := path.join(tmpRes.path, "litec");
+    if not (match tmpRes { .ok(_) { true } .err(_) { false } }) { return (ok = false, path = "", error = (match tmpRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    tmpBin := path.join((tmpRes else { "" }), "litec");
     emptyEnv: List<String> = [];
     ccRes := proc.run(ccCmd, ["-std=c11", "-O1", seedC, "-o", tmpBin], rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
-        _rm := fs.remove(tmpRes.path);
+        _rm := fs.remove((tmpRes else { "" }));
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
         return (ok = false, path = "", error = "cannot compile dist/bootstrap/litec: " + detail);
     }
     cp := fs.copy(tmpBin, binPath);
-    _rm := fs.remove(tmpRes.path);
-    if not cp.ok { return (ok = false, path = "", error = cp.error); }
+    _rm := fs.remove((tmpRes else { "" }));
+    if not (match cp { .ok(_) { true } .err(_) { false } }) { return (ok = false, path = "", error = (match cp { .ok(_) { "" } .err(e) { e.format() } })); }
     if proc.platform() =!= "win32" {
         _ch := proc.run("chmod", ["+x", binPath], "", emptyEnv, true, "");
     }
     artH := crypto.sha256File(binPath);
-    if not artH.ok { return (ok = false, path = "", error = artH.error); }
+    if not (match artH { .ok(_) { true } .err(_) { false } }) { return (ok = false, path = "", error = (match artH { .ok(_) { "" } .err(e) { e.format() } })); }
     provBody := "{\n"
     + "  \"compilerCSha256\": " + json.quoteString(expectedCSha) + ",\n"
     + "  \"cc\": " + json.quoteString(ccCmd) + ",\n"
-    + "  \"artifactSha256\": " + json.quoteString(artH.hex) + "\n"
+    + "  \"artifactSha256\": " + json.quoteString((artH else { "" })) + "\n"
     + "}\n";
     _wr := fs.writeText(provPath, provBody);
     (ok = true, path = binPath, error = "")
@@ -163,10 +163,10 @@ ensureDistBootLitec := fn(rootDir: String, expectedCSha: String): (ok: Bool, pat
 pub validateManifestFile := fn(manifestPathRaw: String): (ok: Bool, target: String, jsonText: String, error: String) {
     manifestPath := path.resolve(proc.cwd(), manifestPathRaw);
     mRead := fs.readText(manifestPath);
-    if not mRead.ok {
-        return (ok = false, target = "", jsonText = "", error = manifestPath + ": ENOENT: " + mRead.error);
+    if not (match mRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, target = "", jsonText = "", error = manifestPath + ": ENOENT: " + (match mRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    raw := mRead.text;
+    raw := (mRead else { "" });
     v := json.validate(raw);
     if not v.ok {
         return (ok = false, target = "", jsonText = "", error = manifestPath + ": invalid manifest JSON: " + v.error);
@@ -237,7 +237,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
         return failBuild("unsupported compiler target: " + target);
     }
     rpRoot := fs.realPath(rootDirRaw);
-    rootDir := if rpRoot.ok { rpRoot.path } else { rootDirRaw };
+    rootDir := if (match rpRoot { .ok(_) { true } .err(_) { false } }) { (rpRoot else { "" }) } else { rootDirRaw };
 
     seedInfo := readBootstrapSeed(rootDir);
     if not seedInfo.ok {
@@ -263,9 +263,9 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
         }
         distWasm := path.join(rootDir, "dist/bootstrap/compiler.wasm");
         wDisk := crypto.sha256File(distWasm);
-        if not wDisk.ok or wDisk.hex =!= seedInfo.wasmArtifactSha256 {
+        if not (match wDisk { .ok(_) { true } .err(_) { false } }) or (wDisk else { "" }) =!= seedInfo.wasmArtifactSha256 {
             cp := fs.copy(path.join(rootDir, "bootstrap/compiler.wasm"), distWasm);
-            if not cp.ok { return failBuild(cp.error); }
+            if not (match cp { .ok(_) { true } .err(_) { false } }) { return failBuild((match cp { .ok(_) { "" } .err(e) { e.format() } })); }
         }
         outJson := formatBuildJson("wasm", distWasm, srcInfo.sourceSha256, seedInfo.wasmArtifactSha256, seedInfo.cArtifactSha256, srcInfo.depsQuoted, true);
         return CompilerBuildResult {
@@ -282,20 +282,20 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
     provPath := path.join(destDir, "provenance.json");
     if fs.kind(artPath) == fs.FILE_KIND_FILE and fs.kind(provPath) == fs.FILE_KIND_FILE {
         pRead := fs.readText(provPath);
-        if pRead.ok and json.validate(pRead.text).ok {
-            pTgt := json.readFieldString(pRead.text, 0, "target");
-            pSrc := json.readFieldString(pRead.text, 0, "sourceSha256");
-            pBld := json.readFieldString(pRead.text, 0, "builderSha256");
-            pArt := json.readFieldString(pRead.text, 0, "artifactSha256");
+        if (match pRead { .ok(_) { true } .err(_) { false } }) and json.validate((pRead else { "" })).ok {
+            pTgt := json.readFieldString((pRead else { "" }), 0, "target");
+            pSrc := json.readFieldString((pRead else { "" }), 0, "sourceSha256");
+            pBld := json.readFieldString((pRead else { "" }), 0, "builderSha256");
+            pArt := json.readFieldString((pRead else { "" }), 0, "artifactSha256");
             artDisk := crypto.sha256File(artPath);
             if pTgt.found and pTgt.value == target
             and pSrc.found and pSrc.value == srcInfo.sourceSha256
             and pBld.found and pBld.value == seedInfo.cArtifactSha256
-            and pArt.found and artDisk.ok and artDisk.hex == pArt.value {
-                outJson := formatBuildJson(target, artPath, srcInfo.sourceSha256, artDisk.hex, seedInfo.cArtifactSha256, srcInfo.depsQuoted, true);
+            and pArt.found and (match artDisk { .ok(_) { true } .err(_) { false } }) and (artDisk else { "" }) == pArt.value {
+                outJson := formatBuildJson(target, artPath, srcInfo.sourceSha256, (artDisk else { "" }), seedInfo.cArtifactSha256, srcInfo.depsQuoted, true);
                 return CompilerBuildResult {
                     ok = true, path = artPath, sourceSha256 = srcInfo.sourceSha256,
-                    artifactSha256 = artDisk.hex, builderSha256 = seedInfo.cArtifactSha256,
+                    artifactSha256 = (artDisk else { "" }), builderSha256 = seedInfo.cArtifactSha256,
                     cached = true, jsonText = outJson, error = ""
                 };
             }
@@ -303,10 +303,10 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
     }
 
     mkDest := fs.makeDir(destDir);
-    if not mkDest.ok { return failBuild(mkDest.error); }
+    if not (match mkDest { .ok(_) { true } .err(_) { false } }) { return failBuild((match mkDest { .ok(_) { "" } .err(e) { e.format() } })); }
     tmpRes := fs.makeTempDir("lite-comp-build-");
-    if not tmpRes.ok { return failBuild(tmpRes.error); }
-    work := tmpRes.path;
+    if not (match tmpRes { .ok(_) { true } .err(_) { false } }) { return failBuild((match tmpRes { .ok(_) { "" } .err(e) { e.format() } })); }
+    work := (tmpRes else { "" });
     compilerRoot := path.join(rootDir, "lib/lite/compiler/root.lts");
     emptyEnv: List<String> = [];
 
@@ -320,7 +320,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
         }
         cp := fs.copy(tmpWasm, artPath);
         _rm := fs.remove(work);
-        if not cp.ok { return failBuild(cp.error); }
+        if not (match cp { .ok(_) { true } .err(_) { false } }) { return failBuild((match cp { .ok(_) { "" } .err(e) { e.format() } })); }
     } else {
         tmpC := path.join(work, "compiler.c");
         tmpBin := path.join(work, "litec");
@@ -340,26 +340,26 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
         }
         cp := fs.copy(tmpBin, artPath);
         _rm := fs.remove(work);
-        if not cp.ok { return failBuild(cp.error); }
+        if not (match cp { .ok(_) { true } .err(_) { false } }) { return failBuild((match cp { .ok(_) { "" } .err(e) { e.format() } })); }
         if proc.platform() =!= "win32" {
             _ch := proc.run("chmod", ["+x", artPath], "", emptyEnv, true, "");
         }
     }
 
     artDisk := crypto.sha256File(artPath);
-    if not artDisk.ok { return failBuild(artDisk.error); }
+    if not (match artDisk { .ok(_) { true } .err(_) { false } }) { return failBuild((match artDisk { .ok(_) { "" } .err(e) { e.format() } })); }
     provBody := "{\n"
     + "  \"target\": " + json.quoteString(target) + ",\n"
     + "  \"sourceSha256\": " + json.quoteString(srcInfo.sourceSha256) + ",\n"
     + "  \"builderSha256\": " + json.quoteString(seedInfo.cArtifactSha256) + ",\n"
-    + "  \"artifactSha256\": " + json.quoteString(artDisk.hex) + "\n"
+    + "  \"artifactSha256\": " + json.quoteString((artDisk else { "" })) + "\n"
     + "}\n";
     _wr := fs.writeText(provPath, provBody);
 
-    outJson := formatBuildJson(target, artPath, srcInfo.sourceSha256, artDisk.hex, seedInfo.cArtifactSha256, srcInfo.depsQuoted, false);
+    outJson := formatBuildJson(target, artPath, srcInfo.sourceSha256, (artDisk else { "" }), seedInfo.cArtifactSha256, srcInfo.depsQuoted, false);
     CompilerBuildResult {
         ok = true, path = artPath, sourceSha256 = srcInfo.sourceSha256,
-        artifactSha256 = artDisk.hex, builderSha256 = seedInfo.cArtifactSha256,
+        artifactSha256 = (artDisk else { "" }), builderSha256 = seedInfo.cArtifactSha256,
         cached = false, jsonText = outJson, error = ""
     }
 };

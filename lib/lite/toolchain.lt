@@ -48,24 +48,24 @@ pub isValidStdlibDir := fn(dir: String): Bool {
 readToolchainVersion := fn(homeDir: String): String {
     vPath := path.join(homeDir, "config/versions.json");
     if fs.kind(vPath) == fs.FILE_KIND_FILE {
-        rd := fs.readText(vPath);
-        if rd.ok {
-            fLang := json.findField(rd.text, 0, "language");
+        vText := fs.readText(vPath) else { "" };
+        if vText =!= "" {
+            fLang := json.findField(vText, 0, "language");
             if fLang.found {
-                sRes := json.readStringAt(rd.text, fLang.valuePos);
+                sRes := json.readStringAt(vText, fLang.valuePos);
                 if sRes.ok and sRes.value =!= "" { return sRes.value; }
             }
-            fComp := json.findField(rd.text, 0, "compiler");
+            fComp := json.findField(vText, 0, "compiler");
             if fComp.found {
-                sRes := json.readStringAt(rd.text, fComp.valuePos);
+                sRes := json.readStringAt(vText, fComp.valuePos);
                 if sRes.ok and sRes.value =!= "" { return sRes.value; }
             }
         }
     }
     tvPath := path.join(homeDir, "VERSION");
     if fs.kind(tvPath) == fs.FILE_KIND_FILE {
-        rd2 := fs.readText(tvPath);
-        if rd2.ok and rd2.text.trim() =!= "" { return rd2.text.trim(); }
+        tvText := fs.readText(tvPath) else { "" };
+        if tvText.trim() =!= "" { return tvText.trim(); }
     }
     "dev"
 };
@@ -134,18 +134,18 @@ pub toolchainsDir := fn(): String {
 pub readDefaultToolchainName := fn(): String {
     defPath := path.join(resolveStoreRoot(), "default");
     if fs.kind(defPath) =!= fs.FILE_KIND_FILE { return ""; }
-    rd := fs.readText(defPath);
-    if not rd.ok { return ""; }
-    rd.text.trim()
+    text := fs.readText(defPath) else { return ""; };
+    text.trim()
 };
 
 /** Persists the default active toolchain name into `<store>/default`. */
 pub writeDefaultToolchainName := fn(name: String): (ok: Bool, error: String) {
     store := resolveStoreRoot();
-    mk := fs.makeDir(store);
-    if not mk.ok { return (ok = false, error = mk.error); }
-    wr := fs.writeText(path.join(store, "default"), name.trim() + "\n");
-    (ok = wr.ok, error = wr.error)
+    fs.makeDir(store) else(e) { return (ok = false, error = e.format()); };
+    fs.writeText(path.join(store, "default"), name.trim() + "\n") else(e) {
+        return (ok = false, error = e.format());
+    };
+    (ok = true, error = "")
 };
 
 /** Lists all valid toolchains installed under `<store>/toolchains/`. */
@@ -153,7 +153,7 @@ pub listInstalledToolchains := fn(): List<ToolchainInfo> {
     mut out: List<ToolchainInfo> = [];
     tDir := toolchainsDir();
     if fs.kind(tDir) =!= fs.FILE_KIND_DIR { return out; }
-    entries := fs.listDir(tDir);
+    entries := fs.listDir(tDir) else { return out; };
     loop entries as entry {
         if entry == "" or entry.startsWith(".") { continue; }
         cand := path.join(tDir, entry);

@@ -7,22 +7,22 @@ nodeBin := project.nodeExecPath();
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-wasm-p-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
     emptyEnv: List<String> = [];
     emptyBytes: List<Int> = [];
-    res := proc.runBytes(exe, args, cwd, emptyEnv, 60000, emptyBytes, outPath, errPath);
+    res := proc.runBytes(exe, args, cwd, emptyEnv, 60000, "".bytes(), outPath, errPath);
     test.check("runProc error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
 tmpRes := fs.makeTempDir("lite-wasm-ws-");
-test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir ws: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 appPath := path.join(wsDir, "app.lts");
 wasmOutPath := path.join(wsDir, "app.wasm");
@@ -103,7 +103,7 @@ appSrc := [
     ""
 ].join("\n");
 
-test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write app.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* 1. Direct API compilation (LMIR -> .wasm) & determinism */
 var mut sess1 := check.newCheckSession(root);
@@ -163,7 +163,7 @@ runnerJs := [
     "console.log('ALL_WASM_EXEC_PASS');",
     ""
 ].join("\n");
-test.check("write verify-wasm.mjs", fs.writeText(runnerJsPath, runnerJs).ok);
+test.check("write verify-wasm.mjs", (match fs.writeText(runnerJsPath, runnerJs) { .ok(_) { true } .err(_) { false } }));
 execRes := runProc(nodeBin, [runnerJsPath, wasmOutPath], wsDir);
 test.checkInt("node wasm exec exit (" + execRes.stderr + ")", 0, execRes.status);
 test.check("node wasm exec output: " + execRes.stdout, execRes.stdout.contains("ALL_WASM_EXEC_PASS"));
@@ -194,7 +194,7 @@ test.check("emitWasm simd ok: " + wSimd.error, wSimd.ok);
 
 simdWasmPath := path.join(wsDir, "simd.wasm");
 simdJsPath := path.join(wsDir, "verify-simd.mjs");
-test.check("write simd.wasm", fs.writeBytes(simdWasmPath, wSimd.bytes).ok);
+test.check("write simd.wasm", testBytes.writeIntBytesOk(simdWasmPath, wSimd.bytes));
 simdJs := [
     "import fs from 'node:fs';",
     "import assert from 'node:assert/strict';",
@@ -206,7 +206,7 @@ simdJs := [
     "console.log('SIMD_WASM_PASS');",
     ""
 ].join("\n");
-test.check("write verify-simd.mjs", fs.writeText(simdJsPath, simdJs).ok);
+test.check("write verify-simd.mjs", (match fs.writeText(simdJsPath, simdJs) { .ok(_) { true } .err(_) { false } }));
 simdExec := runProc(nodeBin, [simdJsPath, simdWasmPath], wsDir);
 test.checkInt("node simd wasm exit (" + simdExec.stderr + ")", 0, simdExec.status);
 test.check("node simd wasm output: " + simdExec.stdout, simdExec.stdout.contains("SIMD_WASM_PASS"));
@@ -246,6 +246,7 @@ check := import "lite/compiler/check";
 emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Float } := import "type/float";
 { Int } := import "type/int";
 { List } := import "type/list";

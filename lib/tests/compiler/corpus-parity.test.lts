@@ -41,8 +41,8 @@ fixFiles := path.collectFiles(compDir, [compDir], ".json", [], false);
 test.check("corpus fixtures present", fixFiles.length > 0);
 loop fixFiles as absFix {
     rd := fs.readText(absFix);
-    test.check("read fixture " + absFix, rd.ok);
-    v := json.validate(rd.text);
+    test.check("read fixture " + absFix, (match rd { .ok(_) { true } .err(_) { false } }));
+    v := json.validate((rd else { "" }));
     test.check("valid json " + absFix + ": " + v.error, v.ok);
 }
 

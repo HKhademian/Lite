@@ -21,9 +21,9 @@ pub parsePositiveJobs := fn(raw: String): (ok: Bool, value: Int) {
 
 readWorkerFailureText := fn(errPath: String, outPath: String, fallback: String): String {
     errRes := fs.readText(errPath);
-    if errRes.ok and errRes.text.trim() =!= "" { return errRes.text; }
+    if (match errRes { .ok(_) { true } .err(_) { false } }) and (errRes else { "" }).trim() =!= "" { return (errRes else { "" }); }
     outRes := fs.readText(outPath);
-    if outRes.ok and outRes.text.trim() =!= "" { return outRes.text; }
+    if (match outRes { .ok(_) { true } .err(_) { false } }) and (outRes else { "" }).trim() =!= "" { return (outRes else { "" }); }
     fallback
 };
 
@@ -47,18 +47,17 @@ pub runUnitWorker := fn(taskJson: String): Int {
     relFile := fileRes.value;
 
     tmpRes := fs.makeTempDir("lite-unit-");
-    if not tmpRes.ok {
-        io.errorLine("unit worker: " + tmpRes.error);
+    if not (match tmpRes { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("unit worker: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }));
         return 1;
     }
-    workDir := tmpRes.path;
+    workDir := (tmpRes else { "" });
 
     outCPath := path.join(workDir, "unit.c");
     compErrPath := path.join(workDir, "compile.stderr");
     emptyEnv: List<String> = [];
-    emptyBytes: List<Int> = [];
     compArgs: List<String> = ["--emit=c", "--root", rootDir, relFile, "-o", outCPath];
-    comp := proc.runBytes(compilerPath, compArgs, rootDir, emptyEnv, 60000, emptyBytes, "", compErrPath);
+    comp := proc.runBytes(compilerPath, compArgs, rootDir, emptyEnv, 60000, "".bytes(), "", compErrPath);
     if comp.error =!= "" or comp.status =!= 0 {
         msg := if comp.error =!= "" { comp.error } else { readWorkerFailureText(compErrPath, outCPath, "compilation failed") };
         _rmComp := fs.remove(workDir);
@@ -70,7 +69,7 @@ pub runUnitWorker := fn(taskJson: String): Int {
     ccErrPath := path.join(workDir, "cc.stderr");
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
-    ccRes := proc.runBytes(ccCmd, ["-std=c11", "-O1", outCPath, "-o", unitBinPath], rootDir, emptyEnv, 60000, emptyBytes, "", ccErrPath);
+    ccRes := proc.runBytes(ccCmd, ["-std=c11", "-O1", outCPath, "-o", unitBinPath], rootDir, emptyEnv, 60000, "".bytes(), "", ccErrPath);
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         msg := if ccRes.error =!= "" { ccRes.error } else { readWorkerFailureText(ccErrPath, outCPath, "C compile failed") };
         _rmCc := fs.remove(workDir);
@@ -81,7 +80,7 @@ pub runUnitWorker := fn(taskJson: String): Int {
     runOutPath := path.join(workDir, "run.stdout");
     runErrPath := path.join(workDir, "run.stderr");
     emptyRunArgs: List<String> = [];
-    ran := proc.runBytes(unitBinPath, emptyRunArgs, rootDir, emptyEnv, 600000, emptyBytes, runOutPath, runErrPath);
+    ran := proc.runBytes(unitBinPath, emptyRunArgs, rootDir, emptyEnv, 600000, "".bytes(), runOutPath, runErrPath);
     if ran.error =!= "" or ran.status =!= 0 {
         msg := if ran.error =!= "" { ran.error } else { readWorkerFailureText(runErrPath, runOutPath, "unit test failed") };
         _rmRun := fs.remove(workDir);
@@ -138,8 +137,8 @@ runUnitBatch := fn(
     }
 
     rpRunner := fs.realPath(runnerScript);
-    isNodeRunner := if rpRunner.ok {
-        rpRunner.path.endsWith(".ts") or rpRunner.path.endsWith(".js")
+    isNodeRunner := if (match rpRunner { .ok(_) { true } .err(_) { false } }) {
+        (rpRunner else { "" }).endsWith(".ts") or (rpRunner else { "" }).endsWith(".js")
     } else {
         runnerScript.endsWith(".ts") or runnerScript.endsWith(".js")
     };

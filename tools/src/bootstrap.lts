@@ -13,7 +13,8 @@ usageText := fn(): String {
 /** Writes `line` to stdout and flushes immediately so piped callers see progress live. */
 flushOutLine := fn(line: String): Unit {
     io.outputLine(line);
-    _fl := io.Writer.stdout().flush();
+    mut so := stdio.stdout();
+    _fl := mut so.flushSync();
 };
 
 /** Returns whole milliseconds elapsed since `startNs`. */
@@ -60,7 +61,7 @@ formatProcFailure := fn(label: String, res: (status: Int, stdout: String, stderr
 /** Computes deterministic `compilerSourceSha256` across `lib/lite/compiler` sources. */
 computeCompilerSourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, error: String) {
     compilerDir := path.join(rootDir, "lib/lite/compiler");
-    rawNames := fs.listDir(compilerDir);
+    rawNames := fs.listDir(compilerDir) else { [] };
     mut names: List<String> = [];
     loop rawNames as name {
         if name.endsWith(".lt") or name.endsWith(".lts") {
@@ -78,10 +79,10 @@ computeCompilerSourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, e
     loop sortedNames as name {
         rel := "lib/lite/compiler/" + name;
         h := crypto.sha256File(path.join(compilerDir, name));
-        if not h.ok {
-            return (ok = false, sha256 = "", error = "bootstrap: cannot hash " + rel + ": " + h.error);
+        if not (match h { .ok(_) { true } .err(_) { false } }) {
+            return (ok = false, sha256 = "", error = "bootstrap: cannot hash " + rel + ": " + (match h { .ok(_) { "" } .err(e) { e.format() } }));
         }
-        buf = buf + rel + ":" + h.hex + "\n";
+        buf = buf + rel + ":" + (h else { "" }) + "\n";
     }
     (ok = true, sha256 = crypto.sha256Bytes(buf.utf8Encode()), error = "")
 };
@@ -92,19 +93,19 @@ readSeedProvenance := fn(rootDir: String): (
 ) {
     seedPath := path.join(rootDir, "bootstrap/seed.ts");
     seedRead := fs.readText(seedPath);
-    if not seedRead.ok {
+    if not (match seedRead { .ok(_) { true } .err(_) { false } }) {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
-            error = "bootstrap: cannot read bootstrap/seed.ts: " + seedRead.error);
+            error = "bootstrap: cannot read bootstrap/seed.ts: " + (match seedRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    brace := seedRead.text.indexOf("{", 0);
+    brace := (seedRead else { "" }).indexOf("{", 0);
     if brace < 0 {
         return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
             error = "bootstrap: invalid bootstrap/seed.ts object");
     }
-    ignField := json.readFieldString(seedRead.text, brace, "igniterSha256");
-    srcField := json.readFieldString(seedRead.text, brace, "sourceSha256");
-    cArtField := json.readFieldString(seedRead.text, brace, "cArtifactSha256");
-    wArtField := json.readFieldString(seedRead.text, brace, "wasmArtifactSha256");
+    ignField := json.readFieldString((seedRead else { "" }), brace, "igniterSha256");
+    srcField := json.readFieldString((seedRead else { "" }), brace, "sourceSha256");
+    cArtField := json.readFieldString((seedRead else { "" }), brace, "cArtifactSha256");
+    wArtField := json.readFieldString((seedRead else { "" }), brace, "wasmArtifactSha256");
     if not ignField.found or not ignField.ok or
         not srcField.found or not srcField.ok or
         not cArtField.found or not cArtField.ok or
@@ -143,14 +144,14 @@ runCSelfHost := fn(rootDir: String, ccBin: String, cOutDir: String, requireSeedM
     h1 := crypto.sha256File(g1Path);
     h2 := crypto.sha256File(g2Path);
     h3 := crypto.sha256File(g3Path);
-    if not h1.ok or not h2.ok or not h3.ok {
+    if not (match h1 { .ok(_) { true } .err(_) { false } }) or not (match h2 { .ok(_) { true } .err(_) { false } }) or not (match h3 { .ok(_) { true } .err(_) { false } }) {
         return (ok = false, sha256 = "", gen3Path = "", error = "bootstrap: failed to hash C11 self-host generations");
     }
-    if (requireSeedMatch and h1.hex =!= h2.hex) or h2.hex =!= h3.hex {
+    if (requireSeedMatch and (h1 else { "" }) =!= (h2 else { "" })) or (h2 else { "" }) =!= (h3 else { "" }) {
         return (ok = false, sha256 = "", gen3Path = "",
-            error = "bootstrap: C11 generations did not reach a fixed point (" + h1.hex + " / " + h2.hex + " / " + h3.hex + ")");
+            error = "bootstrap: C11 generations did not reach a fixed point (" + (h1 else { "" }) + " / " + (h2 else { "" }) + " / " + (h3 else { "" }) + ")");
     }
-    (ok = true, sha256 = h3.hex, gen3Path = g3Path, error = "")
+    (ok = true, sha256 = (h3 else { "" }), gen3Path = g3Path, error = "")
 };
 
 /** Runs one isolated Direct WASM compiler invocation under Node so linear memory is freed between generations. */
@@ -180,8 +181,8 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
     ok: Bool, wasmSha256: String, crossCSha256: String, gen2Path: String, error: String
 ) {
     mk := fs.makeDir(workDir);
-    if not mk.ok {
-        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = "bootstrap: " + mk.error);
+    if not (match mk { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = "bootstrap: " + (match mk { .ok(_) { "" } .err(e) { e.format() } }));
     }
     scriptPath := path.join(workDir, "wasm-step.mjs");
     scriptBody :=
@@ -205,7 +206,7 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
         "  }\n" +
         "};\n" +
         "for (const d of ['lib/lite/intrinsic', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/vm', 'lib/lite/compiler']) addTree(d);\n" +
-        "for (const s of ['$preload.lt', 'lib/$preload.lt', 'lite.lt', 'lib/lite.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
+        "for (const s of ['$preload.lt', 'lib/$preload.lt', 'lib/$context.lt', 'lite.lt', 'lib/lite.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
         "const entryVirt = '/project/lib/lite/compiler/root.lts';\n" +
         "const compBytes = new Uint8Array(readFileSync(compilerWasmPath));\n" +
         "const outVirt = '/project/.out.' + emitMode;\n" +
@@ -217,8 +218,8 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
         "writeFileSync(outPath, outBytes);\n";
 
     wr := fs.writeText(scriptPath, scriptBody);
-    if not wr.ok {
-        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = "bootstrap: cannot write wasm-step.mjs: " + wr.error);
+    if not (match wr { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = "bootstrap: cannot write wasm-step.mjs: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
     }
 
     nodeBin := project.nodeExecPath();
@@ -243,14 +244,14 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
     h1 := crypto.sha256File(gen1Path);
     h2 := crypto.sha256File(gen2Path);
     hc := crypto.sha256File(crossPath);
-    if not h0.ok or not h1.ok or not h2.ok or not hc.ok {
+    if not (match h0 { .ok(_) { true } .err(_) { false } }) or not (match h1 { .ok(_) { true } .err(_) { false } }) or not (match h2 { .ok(_) { true } .err(_) { false } }) or not (match hc { .ok(_) { true } .err(_) { false } }) {
         return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = "bootstrap: failed to hash WASM/cross-C artifacts");
     }
-    if h0.hex =!= h1.hex or h1.hex =!= h2.hex {
+    if (h0 else { "" }) =!= (h1 else { "" }) or (h1 else { "" }) =!= (h2 else { "" }) {
         return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "",
-            error = "bootstrap: WASM self-host did not reach a fixed point (" + h0.hex + " / " + h1.hex + " / " + h2.hex + ")");
+            error = "bootstrap: WASM self-host did not reach a fixed point (" + (h0 else { "" }) + " / " + (h1 else { "" }) + " / " + (h2 else { "" }) + ")");
     }
-    (ok = true, wasmSha256 = h2.hex, crossCSha256 = hc.hex, gen2Path = gen2Path, error = "")
+    (ok = true, wasmSha256 = (h2 else { "" }), crossCSha256 = (hc else { "" }), gen2Path = gen2Path, error = "")
 };
 
 /** Emits final verification or promotion summary report in compact JSON (NDJSON final line) or concise human text. */
@@ -298,19 +299,19 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
         return (ok = false, error = seed.error);
     }
     trackedC := crypto.sha256File(path.join(rootDir, "bootstrap/compiler.c"));
-    if not trackedC.ok or trackedC.hex =!= seed.cArtifactSha256 {
+    if not (match trackedC { .ok(_) { true } .err(_) { false } }) or (trackedC else { "" }) =!= seed.cArtifactSha256 {
         err := "bootstrap: tracked bootstrap/compiler.c differs from seed.ts cArtifactSha256";
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
     }
     trackedWasm := crypto.sha256File(path.join(rootDir, "bootstrap/compiler.wasm"));
-    if not trackedWasm.ok or trackedWasm.hex =!= seed.wasmArtifactSha256 {
+    if not (match trackedWasm { .ok(_) { true } .err(_) { false } }) or (trackedWasm else { "" }) =!= seed.wasmArtifactSha256 {
         err := "bootstrap: tracked bootstrap/compiler.wasm differs from seed.ts wasmArtifactSha256";
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
     }
     trackedIgn := crypto.sha256File(path.join(rootDir, "bootstrap/igniter.ts"));
-    if not trackedIgn.ok or trackedIgn.hex =!= seed.igniterSha256 {
+    if not (match trackedIgn { .ok(_) { true } .err(_) { false } }) or (trackedIgn else { "" }) =!= seed.igniterSha256 {
         err := "bootstrap: tracked bootstrap/igniter.ts differs from seed.ts igniterSha256";
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
@@ -325,10 +326,10 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
     emitStep(jsonOut, "seed-provenance", true, elapsedMs(provStart), "", "");
 
     tmpRes := fs.makeTempDir("lite-bootstrap-verify-");
-    if not tmpRes.ok {
-        return (ok = false, error = "bootstrap: " + tmpRes.error);
+    if not (match tmpRes { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, error = "bootstrap: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    tmpDir := tmpRes.path;
+    tmpDir := (tmpRes else { "" });
 
     cStart := time.monotonicNs();
     cRes := runCSelfHost(rootDir, ccBin, path.join(tmpDir, "c"), true);
@@ -388,10 +389,10 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
 promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStartNs: Int): (ok: Bool, error: String) {
     emptyEnv: List<String> = [];
     tmpRes := fs.makeTempDir("lite-bootstrap-promote-");
-    if not tmpRes.ok {
-        return (ok = false, error = "bootstrap: " + tmpRes.error);
+    if not (match tmpRes { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, error = "bootstrap: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    tmpDir := tmpRes.path;
+    tmpDir := (tmpRes else { "" });
 
     cStart := time.monotonicNs();
     cRes := runCSelfHost(rootDir, ccBin, path.join(tmpDir, "c"), false);
@@ -447,10 +448,10 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
         return (ok = false, error = srcInfo.error);
     }
     ignHash := crypto.sha256File(path.join(rootDir, "bootstrap/igniter.ts"));
-    if not ignHash.ok {
+    if not (match ignHash { .ok(_) { true } .err(_) { false } }) {
         _rm := fs.remove(tmpDir);
-        emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", ignHash.error);
-        return (ok = false, error = ignHash.error);
+        emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", (match ignHash { .ok(_) { "" } .err(e) { e.format() } }));
+        return (ok = false, error = (match ignHash { .ok(_) { "" } .err(e) { e.format() } }));
     }
 
     seedCPath := path.join(rootDir, "bootstrap/compiler.c");
@@ -458,16 +459,16 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
     seedMetaPath := path.join(rootDir, "bootstrap/seed.ts");
 
     cpC := fs.copy(cRes.gen3Path, seedCPath);
-    if not cpC.ok {
+    if not (match cpC { .ok(_) { true } .err(_) { false } }) {
         _rm := fs.remove(tmpDir);
-        err := "bootstrap: failed to write bootstrap/compiler.c: " + cpC.error;
+        err := "bootstrap: failed to write bootstrap/compiler.c: " + (match cpC { .ok(_) { "" } .err(e) { e.format() } });
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
         return (ok = false, error = err);
     }
     cpW := fs.copy(wasmRes.gen2Path, seedWasmPath);
     _rm := fs.remove(tmpDir);
-    if not cpW.ok {
-        err := "bootstrap: failed to write bootstrap/compiler.wasm: " + cpW.error;
+    if not (match cpW { .ok(_) { true } .err(_) { false } }) {
+        err := "bootstrap: failed to write bootstrap/compiler.wasm: " + (match cpW { .ok(_) { "" } .err(e) { e.format() } });
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
         return (ok = false, error = err);
     }
@@ -481,7 +482,7 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
     + "  \"artifact\": \"compiler.c\",\n"
     + "  \"recorded\": " + json.quoteString(time.localDate()) + ",\n"
     + "  \"note\": \"Checked-in Lite v2 C11 (compiler.c) and Direct WASM (compiler.wasm) bootstrap compilers with lean Node igniter (igniter.ts); both reach 3-generation byte-identical fixed points and byte-identical cross-bootstrap C11 parity.\",\n"
-    + "  \"igniterSha256\": " + json.quoteString(ignHash.hex) + ",\n"
+    + "  \"igniterSha256\": " + json.quoteString((ignHash else { "" })) + ",\n"
     + "  \"sourceSha256\": " + json.quoteString(srcInfo.sha256) + ",\n"
     + "  \"artifactSha256\": " + json.quoteString(cRes.sha256) + ",\n"
     + "  \"cArtifact\": \"compiler.c\",\n"
@@ -490,8 +491,8 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
     + "  \"wasmArtifactSha256\": " + json.quoteString(wasmRes.wasmSha256) + ",\n"
     + "} as const;\n";
     wrSeed := fs.writeText(seedMetaPath, seedText);
-    if not wrSeed.ok {
-        err := "bootstrap: failed to write bootstrap/seed.ts: " + wrSeed.error;
+    if not (match wrSeed { .ok(_) { true } .err(_) { false } }) {
+        err := "bootstrap: failed to write bootstrap/seed.ts: " + (match wrSeed { .ok(_) { "" } .err(e) { e.format() } });
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
         return (ok = false, error = err);
     }
@@ -588,6 +589,7 @@ fs := import "core/file";
 io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
+stdio := import "core/stdio";
 time := import "core/time";
 json := import "data/json";
 { Bool } := import "type/bool";

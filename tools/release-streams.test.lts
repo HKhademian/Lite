@@ -39,13 +39,13 @@ buildVersionsJson := fn(
 
 makeReleaseCheckout := fn(versionsText: String, igniterVersion: String): String {
     tmpRes := fs.makeTempDir("lite-rel-streams-");
-    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-    dir := tmpRes.path;
-    test.check("mkdir config", fs.makeDir(path.join(dir, "config")).ok);
-    test.check("mkdir igniter", fs.makeDir(path.join(dir, "igniter")).ok);
-    test.check("write versions.json", fs.writeText(path.join(dir, "config/versions.json"), versionsText).ok);
+    test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    dir := (tmpRes else { "" });
+    test.check("mkdir config", (match fs.makeDir(path.join(dir, "config")) { .ok(_) { true } .err(_) { false } }));
+    test.check("mkdir igniter", (match fs.makeDir(path.join(dir, "igniter")) { .ok(_) { true } .err(_) { false } }));
+    test.check("write versions.json", (match fs.writeText(path.join(dir, "config/versions.json"), versionsText) { .ok(_) { true } .err(_) { false } }));
     pkg := "{\n  \"version\": " + json.quoteString(igniterVersion) + "\n}\n";
-    test.check("write igniter/package.json", fs.writeText(path.join(dir, "igniter/package.json"), pkg).ok);
+    test.check("write igniter/package.json", (match fs.writeText(path.join(dir, "igniter/package.json"), pkg) { .ok(_) { true } .err(_) { false } }));
     dir
 };
 
@@ -185,8 +185,8 @@ _rm4c := fs.remove(dir4c);
 
 /* 5. workflow triggers cover all distinct project and component streams and independently evolving tools */
 wfRes := fs.readText(path.join(root, ".github/workflows/release.yml"));
-test.check("read release.yml: " + wfRes.error, wfRes.ok);
-wfLines := splitLines(wfRes.text);
+test.check("read release.yml: " + (match wfRes { .ok(_) { "" } .err(e) { e.format() } }), (match wfRes { .ok(_) { true } .err(_) { false } }));
+wfLines := splitLines((wfRes else { "" }));
 mut rawTriggers: List<String> = [];
 loop wfLines as rawLine {
     line := rawLine.trimEnd();

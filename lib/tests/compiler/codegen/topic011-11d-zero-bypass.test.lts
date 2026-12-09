@@ -8,12 +8,12 @@ ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 emptyEnv: List<String> = [];
 
 tmpRes := fs.makeTempDir("lite-topic011-11d-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 runAll3 := fn(name: String, src: String, wantOut: String): Unit {
     entryPath := path.join(wsDir, name + ".lts");
-    test.check("write " + name, fs.writeText(entryPath, src).ok);
+    test.check("write " + name, (match fs.writeText(entryPath, src) { .ok(_) { true } .err(_) { false } }));
     emptyPkgs: Map<String, String> = [];
     libDir := path.join(root, "lib");
     stdPreload := path.join(libDir, "$preload.lt");
@@ -28,7 +28,7 @@ runAll3 := fn(name: String, src: String, wantOut: String): Unit {
     test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
     cPath := path.join(wsDir, name + ".c");
     binPath := path.join(wsDir, name + ".bin");
-    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    test.check("write " + name + ".c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     cc := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
     test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
     if cc.status == 0 {
@@ -43,7 +43,7 @@ runAll3 := fn(name: String, src: String, wantOut: String): Unit {
     wRes := emitWasm.emitWasm(mW);
     test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
     wasmPath := path.join(wsDir, name + ".wasm");
-    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    test.check("write " + name + ".wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
     runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
     rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
     test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
@@ -115,7 +115,7 @@ runAll3("topic011_11d_parity", zeroBypassSrc, "7 true 3 30 30 20 Dom:9 Panic 88 
         ""
     ].join("\n");
     trapPath := path.join(wsDir, "opt_expect_trap.lts");
-    test.check("write opt_expect_trap.lts", fs.writeText(trapPath, trapSrc).ok);
+    test.check("write opt_expect_trap.lts", (match fs.writeText(trapPath, trapSrc) { .ok(_) { true } .err(_) { false } }));
     emptyPkgs: Map<String, String> = [];
     libDir := path.join(root, "lib");
     stdPreload := path.join(libDir, "$preload.lt");
@@ -126,7 +126,7 @@ runAll3("topic011_11d_parity", zeroBypassSrc, "7 true 3 30 30 20 Dom:9 Panic 88 
     cRes := emitC.emitC(mC, false);
     cPath := path.join(wsDir, "opt_expect_trap.c");
     binPath := path.join(wsDir, "opt_expect_trap.bin");
-    test.check("write trap c", fs.writeText(cPath, cRes.code).ok);
+    test.check("write trap c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     cc := proc.run(ccBin, ["-std=c11", "-O2", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
     test.checkInt("trap c compiles", 0, cc.status);
     rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
@@ -157,6 +157,7 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

@@ -105,7 +105,7 @@ runRepl := fn(): Int {
     mut history: List<String> = [];
     var prevStdoutLen := 0;
     var turnNum := 0;
-    stdin := io.Reader.stdin();
+    mut stdin := bufMod.BufReader<stdio.Stdin>.create(stdio.stdin());
 
     if not quiet {
         io.outputLine("Lite REPL (type :help for commands, :quit to exit)");
@@ -116,9 +116,15 @@ runRepl := fn(): Int {
         if not quiet {
             io.output(if buf == "" { "lite> " } else { "...   " });
         }
-        r := stdin.readLine();
-        if r.eof and r.line == "" { break; }
-        rawLine := r.line;
+        lineRes := mut stdin.readLineSync();
+        lineOpt := match lineRes {
+            .ok(v) { v }
+            .err(_) { break; }
+        };
+        rawLine := match lineOpt {
+            .Some(s) { s }
+            .None { break; }
+        };
         if buf == "" {
             t0 := rawLine.trim();
             if t0 == "" { continue; }
@@ -245,10 +251,12 @@ runRepl := fn(): Int {
 code := runRepl();
 if code =!= 0 { io.exit(code); }
 
+bufMod := import "core/buf";
 fs := import "core/file";
 io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
+stdio := import "core/stdio";
 check := import "lite/compiler/check";
 lexer := import "lite/compiler/lexer";
 lmir := import "lite/compiler/lmir";

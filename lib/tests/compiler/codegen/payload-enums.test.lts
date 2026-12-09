@@ -192,9 +192,9 @@ runBoth("payload-enums-cow-containers", cowSrc,
 
 /* 3. Cross-module pub generic payload enum & method export. */
 tmpDir := file.makeTempDir("lite-payload-enums-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
-libPath := tmpDir.path + "/optlib.lts";
-appPath := tmpDir.path + "/app.lts";
+test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
+libPath := (tmpDir else { "" }) + "/optlib.lts";
+appPath := (tmpDir else { "" }) + "/app.lts";
 
 libSrc :=
 "pub Option := enum<T: Type> {\n" +
@@ -222,13 +222,13 @@ appSrc :=
 _w1 := file.writeText(libPath, libSrc);
 _w2 := file.writeText(appPath, appSrc);
 
-tsModComp := host.compileFile(tsComp, tmpDir.path, [appPath]);
+tsModComp := host.compileFile(tsComp, (tmpDir else { "" }), [appPath]);
 test.checkInt("cross-mod payload enum ts compile: " + tsModComp.stderr, 0, tsModComp.status);
 tsModRes := host.checkAndRunC(root, tsModComp.stdout);
 test.checkInt("cross-mod payload enum ts status: " + tsModRes.stderr, 0, tsModRes.status);
 test.checkText("cross-mod payload enum ts stdout", "88 12 89 Option<Int>.Some(88) Option<Int>.None\n", tsModRes.stdout);
 if ccInfo.available {
-    cModComp := host.compileFile(cComp, tmpDir.path, [appPath]);
+    cModComp := host.compileFile(cComp, (tmpDir else { "" }), [appPath]);
     test.checkInt("cross-mod payload enum c compile: " + cModComp.stderr, 0, cModComp.status);
     cModRes := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
     test.checkInt("cross-mod payload enum c status: " + cModRes.stderr, 0, cModRes.status);

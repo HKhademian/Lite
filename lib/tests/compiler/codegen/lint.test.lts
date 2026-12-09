@@ -192,9 +192,9 @@ cwd := proc.cwd();
 tc := toolchain.discoverToolchain(cwd, "");
 test.check("toolchain discovered", tc.ok);
 tmpRes := fs.makeTempDir("lite-lint-e2e-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpDir := tmpRes.path;
-test.check("mkdir src", fs.makeDir(path.join(tmpDir, "src")).ok);
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpDir := (tmpRes else { "" });
+test.check("mkdir src", (match fs.makeDir(path.join(tmpDir, "src")) { .ok(_) { true } .err(_) { false } }));
 
 manifestSrc := [
     "m := import \"lite/manifest\";",
@@ -213,7 +213,7 @@ manifestSrc := [
     "pub project := build();",
     ""
 ].join("\n");
-test.check("write lite.lt", fs.writeText(path.join(tmpDir, "lite.lt"), manifestSrc).ok);
+test.check("write lite.lt", (match fs.writeText(path.join(tmpDir, "lite.lt"), manifestSrc) { .ok(_) { true } .err(_) { false } }));
 helperPath := path.join(tmpDir, "src/helper.lt");
 mainPath := path.join(tmpDir, "src/main.lts");
 helperSrc := [
@@ -228,8 +228,8 @@ mainSrc := [
     "_r := runDemo(1, 2, 3);",
     ""
 ].join("\n");
-test.check("write helper.lt", fs.writeText(helperPath, helperSrc).ok);
-test.check("write main.lts", fs.writeText(mainPath, mainSrc).ok);
+test.check("write helper.lt", (match fs.writeText(helperPath, helperSrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write main.lts", (match fs.writeText(mainPath, mainSrc) { .ok(_) { true } .err(_) { false } }));
 
 /* 7a. LSP diagnosticsInContext surfaces severity-2 warnings from lite.lt LintConfig */
 ctx := liteProject.discoverContext(mainPath, tc);

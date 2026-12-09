@@ -16,8 +16,8 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-prop-gsm-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 geomModPath := path.join(wsDir, "geom_mod.lt");
 geomModSrc := [
@@ -83,11 +83,11 @@ geomModSrc := [
     "};",
     ""
 ].join("\n");
-test.check("write geom_mod.lt", fs.writeText(geomModPath, geomModSrc).ok);
+test.check("write geom_mod.lt", (match fs.writeText(geomModPath, geomModSrc) { .ok(_) { true } .err(_) { false } }));
 
 checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
@@ -106,7 +106,7 @@ checkAllBackends := fn(label: String, fileName: String, src: String, expOut: Str
 
 expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
     test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));

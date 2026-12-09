@@ -126,12 +126,12 @@ runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
 
 /* 4. 3-backend runtime + comptime parity across C11 -O3 -Werror, Direct WASM, and LiteVM */
 tmpRes := fs.makeTempDir("lite-k3-meta-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 wasmRunnerJs := path.join(wsDir, "run_wasm.mjs");
 rtJs := path.join(wsDir, "wasm_rt.mjs");
-test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, [
+test.check("write run_wasm.mjs", (match fs.writeText(wasmRunnerJs, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
     "import { pathToFileURL } from 'node:url';",
@@ -145,7 +145,7 @@ test.check("write run_wasm.mjs", fs.writeText(wasmRunnerJs, [
     "if (!res.ok) { console.error(res.error); process.exit(1); }",
     "process.stdout.write(res.stdout);",
     ""
-    ].join("\n")).ok);
+    ].join("\n")) { .ok(_) { true } .err(_) { false } }));
 
 appPath := path.join(wsDir, "k3_parity.lts");
 appSrc := [
@@ -173,7 +173,7 @@ appSrc := [
     "io.outputLine(typeNm<Point>(), c.name, c.value, enumCount<Color>(), recFields<Point>(), tupLen<Pair>(), unionCount<Choice>(), arrLen<Arr5>(), fixedBuf[2], raw);",
     ""
 ].join("\n");
-test.check("write k3_parity.lts", fs.writeText(appPath, appSrc).ok);
+test.check("write k3_parity.lts", (match fs.writeText(appPath, appSrc) { .ok(_) { true } .err(_) { false } }));
 
 var mut sC := check.newCheckSession(root);
 mC := lower.lowerProject(mut sC, appPath, lower.native64Profile(), true);
@@ -182,7 +182,7 @@ cRes := emitC.emitC(mC, false);
 test.check("k3_parity C11 emit ok: " + cRes.error, cRes.ok);
 cPath := path.join(wsDir, "k3_parity.c");
 cBin := path.join(wsDir, "k3_parity_bin");
-test.check("write k3_parity.c", fs.writeText(cPath, cRes.code).ok);
+test.check("write k3_parity.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
 ccRun := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O3", cPath, "-o", cBin], wsDir);
 test.check("compile k3_parity.c strict C11 -O3 -Werror: " + ccRun.stderr, ccRun.status == 0);
 cOut := runProc(cBin, [], wsDir);
@@ -194,7 +194,7 @@ test.check("k3_parity WASM lower ok: " + mW.error, mW.ok);
 wRes := emitWasm.emitWasm(mW);
 test.check("k3_parity WASM emit ok: " + wRes.error, wRes.ok);
 wPath := path.join(wsDir, "k3_parity.wasm");
-test.check("write k3_parity.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+test.check("write k3_parity.wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
 wOut := runProc(nodeBin, [wasmRunnerJs, root, wPath, rtJs], wsDir);
 test.check("run k3_parity WASM ok: " + wOut.stderr, wOut.status == 0);
 
@@ -221,6 +221,7 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 litevm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Set } := import "type/set";

@@ -7,15 +7,15 @@ emptyEnv: List<String> = [];
 stdPreload := path.join(root, "lib/$preload.lt");
 
 tmpRes := fs.makeTempDir("lite-k6-defaults-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 runC11Backend := fn(name: String, mC: lmir.LmirModule, wantOut: String): Unit {
     cRes := emitC.emitC(mC, false);
     test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
     cPath := path.join(wsDir, name + ".c");
     binPath := path.join(wsDir, name + ".bin");
-    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    test.check("write " + name + ".c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     flags := ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath];
     cc := proc.run(ccBin, flags, wsDir, emptyEnv, true, "");
     test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
@@ -41,7 +41,7 @@ runWasmBackend := fn(
     wRes := emitWasm.emitWasm(mW);
     test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
     wasmPath := path.join(wsDir, name + ".wasm");
-    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    test.check("write " + name + ".wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
     runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
     nodeArgs := ["--input-type=module", "-e", runJs];
     rW := proc.run(project.nodeExecPath(), nodeArgs, root, emptyEnv, true, "");
@@ -82,7 +82,7 @@ expectCheckFail := fn(
     wantSub: String,
 ): Unit {
     srcPath := path.join(projDir, name + ".lts");
-    test.check("write " + name, fs.writeText(srcPath, src).ok);
+    test.check("write " + name, (match fs.writeText(srcPath, src) { .ok(_) { true } .err(_) { false } }));
     emptyPkgs: Map<String, String> = [];
     libDir := path.join(root, "lib");
     var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, preloadPath);
@@ -122,12 +122,12 @@ stdSrc := [
     ""
 ].join("\n");
 stdEntry := path.join(wsDir, "std_defaults.lts");
-test.check("write std_defaults.lts", fs.writeText(stdEntry, stdSrc).ok);
+test.check("write std_defaults.lts", (match fs.writeText(stdEntry, stdSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("std_defaults", wsDir, stdEntry, stdPreload, "true 42 1.5 ok 3 60 7 6 10 Bad\n");
 
 /* 2. Custom $preload.lt: reordered/curried MySpecialArray<N, T, ArenaAllocator> + ResultSugar<T, E = AppError> */
 custDir := path.join(wsDir, "custom_preload_pkg");
-test.check("mkdir custom_preload_pkg", fs.makeDir(custDir).ok);
+test.check("mkdir custom_preload_pkg", (match fs.makeDir(custDir) { .ok(_) { true } .err(_) { false } }));
 custTypes := [
     "{ ArraySugar, ResultSugar } := import \"type/sugar\";",
     "{ Int } := import \"type/int\";",
@@ -143,7 +143,7 @@ custTypes := [
     "pub impl<N: Int, T: Type, Alloc: Type> MySpecialArray<N, T, Alloc> as ArraySugar<T, N> {};",
     ""
 ].join("\n");
-test.check("write cust_types.lt", fs.writeText(path.join(custDir, "cust_types.lt"), custTypes).ok);
+test.check("write cust_types.lt", (match fs.writeText(path.join(custDir, "cust_types.lt"), custTypes) { .ok(_) { true } .err(_) { false } }));
 
 custPreloadSrc := [
     "pub import \"type/collection\";",
@@ -174,7 +174,7 @@ custPreloadSrc := [
     ""
 ].join("\n");
 custPreloadPath := path.join(custDir, "$preload.lt");
-test.check("write custom $preload.lt", fs.writeText(custPreloadPath, custPreloadSrc).ok);
+test.check("write custom $preload.lt", (match fs.writeText(custPreloadPath, custPreloadSrc) { .ok(_) { true } .err(_) { false } }));
 
 custMainSrc := [
     "io := import \"core/io\";",
@@ -190,7 +190,7 @@ custMainSrc := [
     ""
 ].join("\n");
 custMainPath := path.join(custDir, "main.lts");
-test.check("write custom main.lts", fs.writeText(custMainPath, custMainSrc).ok);
+test.check("write custom main.lts", (match fs.writeText(custMainPath, custMainSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("custom_preload_curried", custDir, custMainPath, custPreloadPath, "37 55 404:missing\n");
 
 /* 3. SliceSugar<T> overridable to List<T> via module-local default */
@@ -208,12 +208,12 @@ listSliceSrc := [
     ""
 ].join("\n");
 listSlicePath := path.join(wsDir, "slice_as_list.lts");
-test.check("write slice_as_list.lts", fs.writeText(listSlicePath, listSliceSrc).ok);
+test.check("write slice_as_list.lts", (match fs.writeText(listSlicePath, listSliceSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("slice_sugar_as_list", wsDir, listSlicePath, stdPreload, "4 22\n");
 
 /* 4. Module-local default override isolated from sibling module */
 isoDir := path.join(wsDir, "mod_local_iso");
-test.check("mkdir mod_local_iso", fs.makeDir(isoDir).ok);
+test.check("mkdir mod_local_iso", (match fs.makeDir(isoDir) { .ok(_) { true } .err(_) { false } }));
 modASrc := [
     "pub TagStr := record { pub text: String; };",
     "impl TagStr as FromStringLiteral {",
@@ -243,15 +243,15 @@ isoMainSrc := [
     "io.outputLine(a.makeTagged(), b.makePlain());",
     ""
 ].join("\n");
-test.check("write mod_a.lt", fs.writeText(path.join(isoDir, "mod_a.lt"), modASrc).ok);
-test.check("write mod_b.lt", fs.writeText(path.join(isoDir, "mod_b.lt"), modBSrc).ok);
+test.check("write mod_a.lt", (match fs.writeText(path.join(isoDir, "mod_a.lt"), modASrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write mod_b.lt", (match fs.writeText(path.join(isoDir, "mod_b.lt"), modBSrc) { .ok(_) { true } .err(_) { false } }));
 isoMainPath := path.join(isoDir, "main.lts");
-test.check("write iso main.lts", fs.writeText(isoMainPath, isoMainSrc).ok);
+test.check("write iso main.lts", (match fs.writeText(isoMainPath, isoMainSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("mod_local_default_isolated", isoDir, isoMainPath, stdPreload, "tag:alpha beta\n");
 
 /* 5. --no-preload: unconstrained literals & sugars fail cleanly; annotated custom literal passes all 3 backends */
 noPreDir := path.join(wsDir, "no_preload_pkg");
-test.check("mkdir no_preload_pkg", fs.makeDir(noPreDir).ok);
+test.check("mkdir no_preload_pkg", (match fs.makeDir(noPreDir) { .ok(_) { true } .err(_) { false } }));
 expectCheckFail("no_pre_str", noPreDir, "x := \"hello\";\n", "", "unconstrained string literal");
 expectCheckFail("no_pre_int", noPreDir, "n := 42;\n", "", "unconstrained integer literal");
 expectCheckFail("no_pre_list", noPreDir, "xs := [1, 2, 3];\n", "", "unconstrained");
@@ -274,7 +274,7 @@ noPreOkSrc := [
     ""
 ].join("\n");
 noPreOkPath := path.join(noPreDir, "annotated_ok.lts");
-test.check("write annotated_ok.lts", fs.writeText(noPreOkPath, noPreOkSrc).ok);
+test.check("write annotated_ok.lts", (match fs.writeText(noPreOkPath, noPreOkSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("no_preload_annotated_custom", noPreDir, noPreOkPath, "", "custom:hello\n");
 
 /* 6. Compile-time rejection of invalid default bindings */
@@ -296,6 +296,7 @@ lmir := import "lite/compiler/lmir";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

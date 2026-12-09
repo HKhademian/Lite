@@ -7,8 +7,8 @@ test.check("select C compiler: " + selC.error, selC.ok);
 ccInfo := host.probeCc();
 
 tmpRes := fs.makeTempDir("lite-extra-canvas-test-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpDir := (tmpRes else { "" });
 tsPng := path.join(tmpDir, "ts.png");
 cPng := path.join(tmpDir, "c.png");
 
@@ -103,7 +103,7 @@ if ccInfo.available {
     test.checkInt("c compile status: " + cComp.stderr, 0, cComp.status);
     cFile := path.join(tmpDir, "c_app.c");
     cBin := path.join(tmpDir, "c_app");
-    test.check("write c_app.c", fs.writeText(cFile, cComp.stdout).ok);
+    test.check("write c_app.c", (match fs.writeText(cFile, cComp.stdout) { .ok(_) { true } .err(_) { false } }));
     ccArgs: List<String> = if proc.platform() == "darwin" {
         ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin, "-framework", "Cocoa", "-framework", "CoreGraphics"]
     } else {
@@ -114,9 +114,9 @@ if ccInfo.available {
     cRun := proc.run(cBin, [], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
     test.checkInt("c run status: " + cRun.stderr, 0, cRun.status);
     test.checkText("c stdout", expected, cRun.stdout);
-    cPngBytes := fs.readBytes(cPng);
+    cPngBytes := fs.readBytes(cPng) else { [] };
     test.check("c png exists and has PNG signature", cPngBytes.length > 32 and
-            cPngBytes[0] == 137 and cPngBytes[1] == 80 and cPngBytes[2] == 78 and cPngBytes[3] == 71);
+            cast<Int>(cPngBytes[0]) == 137 and cast<Int>(cPngBytes[1]) == 80 and cast<Int>(cPngBytes[2]) == 78 and cast<Int>(cPngBytes[3]) == 71);
 
     /* 3. C11 AddressSanitizer + UBSan + 5,000-frame RSS stability leak gate (with frame-scratch HUD strings, triangles, clipping, and texture blits) */
     leakSrc :=
@@ -155,7 +155,7 @@ if ccInfo.available {
     test.checkInt("leak c compile: " + leakComp.stderr, 0, leakComp.status);
     leakCFile := path.join(tmpDir, "leak.c");
     leakBin := path.join(tmpDir, "leak");
-    test.check("write leak.c", fs.writeText(leakCFile, leakComp.stdout).ok);
+    test.check("write leak.c", (match fs.writeText(leakCFile, leakComp.stdout) { .ok(_) { true } .err(_) { false } }));
     asanArgs: List<String> = if proc.platform() == "darwin" {
         ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", leakCFile, "-o", leakBin, "-framework", "Cocoa", "-framework", "CoreGraphics"]
     } else {
@@ -193,7 +193,7 @@ if ccInfo.available {
     test.checkInt("run loop c compile: " + cRunLoopComp.stderr, 0, cRunLoopComp.status);
     cRunLoopFile := path.join(tmpDir, "run_loop.c");
     cRunLoopBin := path.join(tmpDir, "run_loop");
-    test.check("write run_loop.c", fs.writeText(cRunLoopFile, cRunLoopComp.stdout).ok);
+    test.check("write run_loop.c", (match fs.writeText(cRunLoopFile, cRunLoopComp.stdout) { .ok(_) { true } .err(_) { false } }));
     runCcArgs: List<String> = if proc.platform() == "darwin" {
         ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRunLoopFile, "-o", cRunLoopBin, "-framework", "Cocoa", "-framework", "CoreGraphics"]
     } else {
@@ -232,7 +232,7 @@ if ccInfo.available {
     test.checkInt("rebased canvas c compile: " + cRebComp.stderr, 0, cRebComp.status);
     cRebFile := path.join(tmpDir, "rebased.c");
     cRebBin := path.join(tmpDir, "rebased");
-    test.check("write rebased.c", fs.writeText(cRebFile, cRebComp.stdout).ok);
+    test.check("write rebased.c", (match fs.writeText(cRebFile, cRebComp.stdout) { .ok(_) { true } .err(_) { false } }));
     mut rebCcArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRebFile, "-o", cRebBin];
     if proc.platform() == "darwin" {
         mut rebCcArgs.pushBack("-framework"); mut rebCcArgs.pushBack("Cocoa");

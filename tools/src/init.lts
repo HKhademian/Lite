@@ -40,8 +40,8 @@ run := fn(rawArgs: List<String>): Unit {
 
     destDir := if dirArg == "" { proc.cwd() } else if path.isAbsolute(dirArg) { path.normalize(dirArg) } else { path.resolve(proc.cwd(), dirArg) };
     mkDir := fs.makeDir(destDir);
-    if not mkDir.ok {
-        io.errorLine("lite init: " + mkDir.error);
+    if not (match mkDir { .ok(_) { true } .err(_) { false } }) {
+        io.errorLine("lite init: " + (match mkDir { .ok(_) { "" } .err(e) { e.format() } }));
         io.exit(1);
     }
 
@@ -62,8 +62,8 @@ run := fn(rawArgs: List<String>): Unit {
         + "    " + json.quoteString(entryStr) + "\n"
         + ");\n";
         wr := fs.writeText(path.join(destDir, "lite.lt"), body);
-        if not wr.ok {
-            io.errorLine("lite init: " + wr.error);
+        if not (match wr { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite init: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
     } else {
@@ -78,8 +78,8 @@ run := fn(rawArgs: List<String>): Unit {
         + "  \"test\": { \"dir\": \"tests\", \"pattern\": \".test.lts\", \"timeoutMs\": 30000 }\n"
         + "}\n";
         wr := fs.writeText(path.join(destDir, "lite.json"), body);
-        if not wr.ok {
-            io.errorLine("lite init: " + wr.error);
+        if not (match wr { .ok(_) { true } .err(_) { false } }) {
+            io.errorLine("lite init: " + (match wr { .ok(_) { "" } .err(e) { e.format() } }));
             io.exit(1);
         }
     }

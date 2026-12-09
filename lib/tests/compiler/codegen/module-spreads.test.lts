@@ -16,8 +16,8 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-m1-mod-spreads-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 /* Shared helper modules on disk for file-root barrel & diamond tests */
 coreModSrc := [
@@ -31,7 +31,7 @@ coreModSrc := [
     "{ String } := import \"type/string\";",
     ""
 ].join("\n");
-test.check("write m1_core.lt", fs.writeText(path.join(wsDir, "m1_core.lt"), coreModSrc).ok);
+test.check("write m1_core.lt", (match fs.writeText(path.join(wsDir, "m1_core.lt"), coreModSrc) { .ok(_) { true } .err(_) { false } }));
 
 barrelASrc := [
     "pub ...import \"./m1_core\";",
@@ -39,7 +39,7 @@ barrelASrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m1_a.lt", fs.writeText(path.join(wsDir, "m1_a.lt"), barrelASrc).ok);
+test.check("write m1_a.lt", (match fs.writeText(path.join(wsDir, "m1_a.lt"), barrelASrc) { .ok(_) { true } .err(_) { false } }));
 
 barrelBSrc := [
     "pub ...import \"./m1_core\";",
@@ -47,21 +47,21 @@ barrelBSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m1_b.lt", fs.writeText(path.join(wsDir, "m1_b.lt"), barrelBSrc).ok);
+test.check("write m1_b.lt", (match fs.writeText(path.join(wsDir, "m1_b.lt"), barrelBSrc) { .ok(_) { true } .err(_) { false } }));
 
 diamondCSrc := [
     "pub ...import \"./m1_a\";",
     "pub ...import \"./m1_b\";",
     ""
 ].join("\n");
-test.check("write m1_diamond.lt", fs.writeText(path.join(wsDir, "m1_diamond.lt"), diamondCSrc).ok);
+test.check("write m1_diamond.lt", (match fs.writeText(path.join(wsDir, "m1_diamond.lt"), diamondCSrc) { .ok(_) { true } .err(_) { false } }));
 
 privHelperSrc := [
     "pub helperVal := fn(): Int { 7 };",
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m1_priv_helper.lt", fs.writeText(path.join(wsDir, "m1_priv_helper.lt"), privHelperSrc).ok);
+test.check("write m1_priv_helper.lt", (match fs.writeText(path.join(wsDir, "m1_priv_helper.lt"), privHelperSrc) { .ok(_) { true } .err(_) { false } }));
 
 namedBarrelSrc := [
     "pub ...geo := import \"./m1_core\";",
@@ -70,11 +70,11 @@ namedBarrelSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m1_named_barrel.lt", fs.writeText(path.join(wsDir, "m1_named_barrel.lt"), namedBarrelSrc).ok);
+test.check("write m1_named_barrel.lt", (match fs.writeText(path.join(wsDir, "m1_named_barrel.lt"), namedBarrelSrc) { .ok(_) { true } .err(_) { false } }));
 
 checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
@@ -98,7 +98,7 @@ expectRejectAll := fn(
     expectedSubs: List<String>
 ): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
     loop expectedSubs as sub {
@@ -180,8 +180,8 @@ expectRejectAll(
 /* 4. Direct & transitive spread cycles citing full file:line chain */
 cycASrc := "pub ...import \"./m1_cyc_b\";\n";
 cycBSrc := "pub ...import \"./m1_cyc_a\";\n";
-test.check("write m1_cyc_a.lt", fs.writeText(path.join(wsDir, "m1_cyc_a.lt"), cycASrc).ok);
-test.check("write m1_cyc_b.lt", fs.writeText(path.join(wsDir, "m1_cyc_b.lt"), cycBSrc).ok);
+test.check("write m1_cyc_a.lt", (match fs.writeText(path.join(wsDir, "m1_cyc_a.lt"), cycASrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write m1_cyc_b.lt", (match fs.writeText(path.join(wsDir, "m1_cyc_b.lt"), cycBSrc) { .ok(_) { true } .err(_) { false } }));
 expectRejectAll(
     "reject transitive module spread cycle with file:line chain",
     "m1_bad_cyc.lts",
@@ -233,7 +233,7 @@ extOwnerSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m1_ext_owner.lt", fs.writeText(path.join(wsDir, "m1_ext_owner.lt"), extOwnerSrc).ok);
+test.check("write m1_ext_owner.lt", (match fs.writeText(path.join(wsDir, "m1_ext_owner.lt"), extOwnerSrc) { .ok(_) { true } .err(_) { false } }));
 
 extMethodsSrc := [
     "pub Box.triple := fn(b: Self): Int { b.n * 3 };",
@@ -241,7 +241,7 @@ extMethodsSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m1_ext_methods.lt", fs.writeText(path.join(wsDir, "m1_ext_methods.lt"), extMethodsSrc).ok);
+test.check("write m1_ext_methods.lt", (match fs.writeText(path.join(wsDir, "m1_ext_methods.lt"), extMethodsSrc) { .ok(_) { true } .err(_) { false } }));
 
 paramFileSrc := [
     "module<K: Int>;",
@@ -249,7 +249,7 @@ paramFileSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m1_param_file.lt", fs.writeText(path.join(wsDir, "m1_param_file.lt"), paramFileSrc).ok);
+test.check("write m1_param_file.lt", (match fs.writeText(path.join(wsDir, "m1_param_file.lt"), paramFileSrc) { .ok(_) { true } .err(_) { false } }));
 
 exportOnlyBarrelSrc := [
     "/* Private local helper with same name as upstream `pub coreFn` must NOT collide or hijack downstream! */",
@@ -262,7 +262,7 @@ exportOnlyBarrelSrc := [
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
-test.check("write m1_export_only.lt", fs.writeText(path.join(wsDir, "m1_export_only.lt"), exportOnlyBarrelSrc).ok);
+test.check("write m1_export_only.lt", (match fs.writeText(path.join(wsDir, "m1_export_only.lt"), exportOnlyBarrelSrc) { .ok(_) { true } .err(_) { false } }));
 
 exportOnlyPosSrc := [
     "p := eb.Point { x = 4, y = 5 };",

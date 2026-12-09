@@ -108,9 +108,9 @@ test.check("repo root found", root =!= "");
             continue;
         }
         r := fs.readText(f);
-        if not r.ok { continue; }
+        if not (match r { .ok(_) { true } .err(_) { false } }) { continue; }
         swept += 1;
-        m := parser.parseSource(f, r.text);
+        m := parser.parseSource(f, (r else { "" }));
         if m.ok {
             parsedOk += 1;
         } else if failures.length < 10 {
@@ -130,7 +130,7 @@ test.check("repo root found", root =!= "");
         base := path.baseName(f);
         if not base.startsWith("002-") { continue; }
         rejCount += 1;
-        src := fs.readText(f).text;
+        src := (fs.readText(f) else { "" });
         res := check.checkSingleSource(root, f, src);
         if not res.ok and res.exitCode == 2 {
             rejPassed += 1;
@@ -359,12 +359,12 @@ test.check("repo root found", root =!= "");
 /* 8. CLI smoke test via `./bin/lite check --frontend=v2` (and `--dump-tokens` / `--dump-ast`). */
 {
     tmpRes := fs.makeTempDir("lite-cli-");
-    test.check("cli tmp dir", tmpRes.ok);
-    tmpDir := tmpRes.path;
+    test.check("cli tmp dir", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    tmpDir := (tmpRes else { "" });
     okFile := path.join(tmpDir, "ok.lts");
     badFile := path.join(tmpDir, "bad.lts");
-    test.check("write ok.lts", fs.writeText(okFile, "io := import \"core/io\"; x := 40 + 2; io.outputLine(x);\n").ok);
-    test.check("write bad.lts", fs.writeText(badFile, "x := 1 + \"oops\";\n").ok);
+    test.check("write ok.lts", (match fs.writeText(okFile, "io := import \"core/io\"; x := 40 + 2; io.outputLine(x);\n") { .ok(_) { true } .err(_) { false } }));
+    test.check("write bad.lts", (match fs.writeText(badFile, "x := 1 + \"oops\";\n") { .ok(_) { true } .err(_) { false } }));
 
     emptyEnv: List<String> = [];
     rTok := proc.run(path.join(root, "bin/lite"), ["check", "--frontend=v2", "--dump-tokens", okFile], root, emptyEnv, true, "");

@@ -7,8 +7,8 @@ test.check("select C compiler: " + selC.error, selC.ok);
 ccInfo := host.probeCc();
 
 tmpRes := fs.makeTempDir("lite-extra-structures-test-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-tmpDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+tmpDir := (tmpRes else { "" });
 
 functionalSrc :=
 "io := import \"core/io\";\n" +
@@ -163,7 +163,7 @@ if ccInfo.available {
     test.checkInt("C11 compile status: " + cComp.stderr, 0, cComp.status);
     cFile := path.join(tmpDir, "functional.c");
     cBin := path.join(tmpDir, "functional");
-    test.check("write functional.c", fs.writeText(cFile, cComp.stdout).ok);
+    test.check("write functional.c", (match fs.writeText(cFile, cComp.stdout) { .ok(_) { true } .err(_) { false } }));
     ccRes := proc.run(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin], tmpDir, emptyEnv, true, "");
     test.checkInt("C11 cc status: " + ccRes.stderr, 0, ccRes.status);
     cRun := proc.run(cBin, [], root, emptyEnv, true, "");
@@ -197,7 +197,7 @@ if ccInfo.available {
 
     stressPath := path.join(tmpDir, "stress.lts");
     ws := fs.writeText(stressPath, stressSrc);
-    test.check("write stress.lts: " + ws.error, ws.ok);
+    test.check("write stress.lts: " + (match ws { .ok(_) { "" } .err(e) { e.format() } }), (match ws { .ok(_) { true } .err(_) { false } }));
 
     sanBin := path.join(tmpDir, "stress-san");
     buildSan := proc.run(path.join(root, "bin/lite"), ["build", "--sanitize", "--quiet", "-o", sanBin, stressPath], root, emptyEnv, true, "");

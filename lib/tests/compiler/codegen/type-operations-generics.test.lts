@@ -122,10 +122,10 @@ runBoth("generic-type-ops", genTypeOpSrc, "17 pt 7 true 8 3 8\n");
 
 /* 3. Cross-module pub generic functions and transitive pub generic type-attached operations. */
 tmpDir := file.makeTempDir("lite-gen-ops-");
-test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
-libPath := tmpDir.path + "/genlib.lts";
-midPath := tmpDir.path + "/factory.lts";
-appPath := tmpDir.path + "/app.lts";
+test.check("makeTempDir: " + (match tmpDir { .ok(_) { "" } .err(e) { e.format() } }), (match tmpDir { .ok(_) { true } .err(_) { false } }));
+libPath := (tmpDir else { "" }) + "/genlib.lts";
+midPath := (tmpDir else { "" }) + "/factory.lts";
+appPath := (tmpDir else { "" }) + "/app.lts";
 
 libSrc :=
 "pub Box := record { value: Int; }\n" +
@@ -158,19 +158,19 @@ _w1 := file.writeText(libPath, libSrc);
 _w2 := file.writeText(midPath, midSrc);
 _w3 := file.writeText(appPath, appSrc);
 
-tsModComp := host.compileFile(tsComp, tmpDir.path, [appPath]);
+tsModComp := host.compileFile(tsComp, (tmpDir else { "" }), [appPath]);
 test.checkInt("cross-mod generics ts compile: " + tsModComp.stderr, 0, tsModComp.status);
 tsModRes := host.checkAndRunC(root, tsModComp.stdout);
 test.checkInt("cross-mod generics ts status: " + tsModRes.stderr, 0, tsModRes.status);
 test.checkText("cross-mod generics ts stdout", "21 true 3 2 6\n", tsModRes.stdout);
 if ccInfo.available {
-    cModComp := host.compileFile(cComp, tmpDir.path, [appPath]);
+    cModComp := host.compileFile(cComp, (tmpDir else { "" }), [appPath]);
     test.checkInt("cross-mod generics c compile: " + cModComp.stderr, 0, cModComp.status);
     cModRes := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
     test.checkInt("cross-mod generics c status: " + cModRes.stderr, 0, cModRes.status);
     test.checkText("cross-mod generics c stdout parity", tsModRes.stdout, cModRes.stdout);
 }
-_rm := file.remove(tmpDir.path);
+_rm := file.remove((tmpDir else { "" }));
 
 /* 4. Rejections: bare generic fn value, conflicting bindings, uninferrable type param, invalid Set<T> key. */
 expectRejectBoth("bare-generic-value",

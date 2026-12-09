@@ -4,7 +4,7 @@ root := project.findRepoRoot();
 libRoot := path.join(root, "lib");
 
 walkCollectFiles := fn(dir: String, out: mut List<String>): Unit {
-    entries := fs.listDir(dir);
+    entries := fs.listDir(dir) else { [] };
     loop entries as name {
         full := path.join(dir, name);
         k := fs.kind(full);
@@ -30,8 +30,8 @@ loop allFiles as fp {
         continue;
     }
     rd := fs.readText(fp);
-    test.check("read " + fp, rd.ok);
-    if rd.text.contains("#intrinsic") {
+    test.check("read " + fp, (match rd { .ok(_) { true } .err(_) { false } }));
+    if (rd else { "" }).contains("#intrinsic") {
         mut violations.pushBack(fp);
     }
 }
@@ -39,8 +39,8 @@ test.check("zero #intrinsic outside lib/lite/intrinsic/: " + violations.join(", 
 
 /* 3. `lib/lite/intrinsic/id.lt` has ZERO `import ` statements */
 idRd := fs.readText(path.join(libRoot, "lite/intrinsic/id.lt"));
-test.check("read lib/lite/intrinsic/id.lt", idRd.ok);
-test.check("lib/lite/intrinsic/id.lt has zero imports", not idRd.text.contains("import \""));
+test.check("read lib/lite/intrinsic/id.lt", (match idRd { .ok(_) { true } .err(_) { false } }));
+test.check("lib/lite/intrinsic/id.lt has zero imports", not (idRd else { "" }).contains("import \""));
 
 /* 4. EVERY file in `lib/lite/intrinsic/` has ZERO imports outside `lib/lite/intrinsic/` (only `./...` sibling imports!) */
 mut intrFiles: List<String> = [];
@@ -49,8 +49,8 @@ test.check("discovered lib/lite/intrinsic/ files", intrFiles.length >= 15);
 mut extImportViolations: List<String> = [];
 loop intrFiles as ifp {
     rd := fs.readText(ifp);
-    test.check("read " + ifp, rd.ok);
-    lines := rd.text.split("\n");
+    test.check("read " + ifp, (match rd { .ok(_) { true } .err(_) { false } }));
+    lines := (rd else { "" }).split("\n");
     loop lines as ln {
         tr := ln.trim();
         if tr.contains("import \"") and not tr.contains("import \"./") {
@@ -62,35 +62,35 @@ test.check("lib/lite/intrinsic/ has zero external imports: " + extImportViolatio
 
 /* 5. `lib/lite/compiler/check.lt` has ZERO hardcoded `isKnownIntrinsicDecl` or `isTrustedIntrinsicDeclPath` tables */
 chkRd := fs.readText(path.join(libRoot, "lite/compiler/check.lt"));
-test.check("read check.lt", chkRd.ok);
-test.check("check.lt has no isTrustedIntrinsicDeclPath", not chkRd.text.contains("isTrustedIntrinsicDeclPath"));
-test.check("check.lt has no ds/arena.lt carve-out", not chkRd.text.contains("ds/arena.lt"));
-test.check("check.lt deleted hardcoded isKnownIntrinsicDecl string table", not chkRd.text.contains("isKnownIntrinsicDecl"));
-test.check("check.lt enforces validateIntrinsicDeclBinding", chkRd.text.contains("validateIntrinsicDeclBinding"));
+test.check("read check.lt", (match chkRd { .ok(_) { true } .err(_) { false } }));
+test.check("check.lt has no isTrustedIntrinsicDeclPath", not (chkRd else { "" }).contains("isTrustedIntrinsicDeclPath"));
+test.check("check.lt has no ds/arena.lt carve-out", not (chkRd else { "" }).contains("ds/arena.lt"));
+test.check("check.lt deleted hardcoded isKnownIntrinsicDecl string table", not (chkRd else { "" }).contains("isKnownIntrinsicDecl"));
+test.check("check.lt enforces validateIntrinsicDeclBinding", (chkRd else { "" }).contains("validateIntrinsicDeclBinding"));
 
 /* 6. `lib/lite.lt` explicitly declares its own `restrictPaths` and `grants` */
 libManRd := fs.readText(path.join(libRoot, "lite.lt"));
-test.check("read lib/lite.lt", libManRd.ok);
-test.check("lib/lite.lt declares restrictPaths", libManRd.text.contains("restrictPaths"));
-test.check("lib/lite.lt declares grants", libManRd.text.contains("grants"));
-test.check("lib/lite.lt grants IntrinsicDecl to lite/intrinsic/**", libManRd.text.contains("IntrinsicDecl") and libManRd.text.contains("lite/intrinsic/**"));
-test.check("lib/lite.lt grants IntrinsicImport", libManRd.text.contains("IntrinsicImport"));
+test.check("read lib/lite.lt", (match libManRd { .ok(_) { true } .err(_) { false } }));
+test.check("lib/lite.lt declares restrictPaths", (libManRd else { "" }).contains("restrictPaths"));
+test.check("lib/lite.lt declares grants", (libManRd else { "" }).contains("grants"));
+test.check("lib/lite.lt grants IntrinsicDecl to lite/intrinsic/**", (libManRd else { "" }).contains("IntrinsicDecl") and (libManRd else { "" }).contains("lite/intrinsic/**"));
+test.check("lib/lite.lt grants IntrinsicImport", (libManRd else { "" }).contains("IntrinsicImport"));
 
 /* 7. Neither `lib/$preload.lt` nor root `$preload.lt` contains `#intrinsic` or imports `lite/intrinsic/` */
 libPreRd := fs.readText(path.join(libRoot, "$preload.lt"));
 rootPreRd := fs.readText(path.join(root, "$preload.lt"));
-test.check("lib/$preload.lt has zero #intrinsic", libPreRd.ok and not libPreRd.text.contains("#intrinsic"));
-test.check("lib/$preload.lt has zero lite/intrinsic/ imports", not libPreRd.text.contains("lite/intrinsic/"));
-test.check("lib/$preload.lt declares parameterized default bindings", libPreRd.text.contains("pub default ") and libPreRd.text.contains("ResultSugar"));
-test.check("root $preload.lt has zero #intrinsic", rootPreRd.ok and not rootPreRd.text.contains("#intrinsic"));
-test.check("root $preload.lt has zero lite/intrinsic/ imports", not rootPreRd.text.contains("lite/intrinsic/"));
+test.check("lib/$preload.lt has zero #intrinsic", (match libPreRd { .ok(_) { true } .err(_) { false } }) and not (libPreRd else { "" }).contains("#intrinsic"));
+test.check("lib/$preload.lt has zero lite/intrinsic/ imports", not (libPreRd else { "" }).contains("lite/intrinsic/"));
+test.check("lib/$preload.lt declares parameterized default bindings", (libPreRd else { "" }).contains("pub default ") and (libPreRd else { "" }).contains("ResultSugar"));
+test.check("root $preload.lt has zero #intrinsic", (match rootPreRd { .ok(_) { true } .err(_) { false } }) and not (rootPreRd else { "" }).contains("#intrinsic"));
+test.check("root $preload.lt has zero lite/intrinsic/ imports", not (rootPreRd else { "" }).contains("lite/intrinsic/"));
 
 /* 8. Topic 011 Sub-Wave 11A: single-source IntrinsicId registry (intrinsics.lt imports id.lt directly, zero duplicated enum/keys) */
 intrRegRd := fs.readText(path.join(libRoot, "lite/compiler/intrinsics.lt"));
-test.check("read lib/lite/compiler/intrinsics.lt", intrRegRd.ok);
-test.check("intrinsics.lt imports lite/intrinsic/id directly", intrRegRd.text.contains("import \"lite/intrinsic/id\""));
-test.check("intrinsics.lt retired CompilerIntrinsicKind", not intrRegRd.text.contains("CompilerIntrinsicKind"));
-test.check("id.lt organizes IntrinsicId into domain namespaces", idRd.text.contains("pub IntrinsicId.Type :=") and idRd.text.contains("pub IntrinsicId.Op :=") and idRd.text.contains("pub IntrinsicId.Sugar :="));
+test.check("read lib/lite/compiler/intrinsics.lt", (match intrRegRd { .ok(_) { true } .err(_) { false } }));
+test.check("intrinsics.lt imports lite/intrinsic/id directly", (intrRegRd else { "" }).contains("import \"lite/intrinsic/id\""));
+test.check("intrinsics.lt retired CompilerIntrinsicKind", not (intrRegRd else { "" }).contains("CompilerIntrinsicKind"));
+test.check("id.lt organizes IntrinsicId into domain namespaces", (idRd else { "" }).contains("pub IntrinsicId.Type :=") and (idRd else { "" }).contains("pub IntrinsicId.Op :=") and (idRd else { "" }).contains("pub IntrinsicId.Sugar :="));
 
 fs := import "core/file";
 path := import "core/path";

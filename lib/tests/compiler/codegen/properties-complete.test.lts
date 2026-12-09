@@ -15,8 +15,8 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-o3-props-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 modSrc := [
     "pub Temp := record {",
@@ -43,11 +43,11 @@ modSrc := [
     "pub Account.of := fn(b: Int): Account { Account { bal = b } };",
     ""
 ].join("\n");
-test.check("write mod_props.lt", fs.writeText(path.join(wsDir, "mod_props.lt"), modSrc).ok);
+test.check("write mod_props.lt", (match fs.writeText(path.join(wsDir, "mod_props.lt"), modSrc) { .ok(_) { true } .err(_) { false } }));
 
 checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.checkInt(label + " C compile status: " + cRes.stderr, 0, cRes.status);
@@ -66,7 +66,7 @@ checkAllBackends := fn(label: String, fileName: String, src: String, expOut: Str
 
 expectReject := fn(label: String, fileName: String, src: String, expectedMsg: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
     test.check(label + " diagnostic contains '" + expectedMsg + "', got: " + res.stderr, res.stderr.contains(expectedMsg));

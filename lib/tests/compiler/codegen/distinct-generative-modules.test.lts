@@ -19,12 +19,12 @@ ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 tmpRes := fs.makeTempDir("lite-d2-distinct-mod-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 writeFixture := fn(name: String, lines: List<String>): Unit {
     fp := path.join(wsDir, name);
-    test.check("write " + name, fs.writeText(fp, lines.join("\n")).ok);
+    test.check("write " + name, (match fs.writeText(fp, lines.join("\n")) { .ok(_) { true } .err(_) { false } }));
 };
 
 /* Shared mutable file module (plain `import` remains shared across clones) */
@@ -116,7 +116,7 @@ writeFixture("d_spread_distinct.lt", [
 
 checkAllBackends := fn(label: String, fileName: String, src: String, expOut: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.checkInt(label + " C compile: " + cRes.stderr, 0, cRes.status);
@@ -135,7 +135,7 @@ checkAllBackends := fn(label: String, fileName: String, src: String, expOut: Str
 
 expectReject := fn(label: String, fileName: String, src: String, sub: String): Unit {
     fp := path.join(wsDir, fileName);
-    test.check("write " + fileName, fs.writeText(fp, src).ok);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     res := host.compileFile(cComp, wsDir, ["--root", root, fp]);
     test.check(label + " rejected (status=" + res.status.toText() + ")", res.status =!= 0);
     if sub =!= "" {

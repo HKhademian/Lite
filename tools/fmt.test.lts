@@ -8,15 +8,15 @@ fmtBin := path.join(root, "bin/lite-fmt");
 
 runNode := fn(args: List<String>, stdinText: String): (status: Int, stdout: String, stderr: String) {
     tmpRes := fs.makeTempDir("lite-fmt-run-");
-    test.check("runNode makeTempDir: " + tmpRes.error, tmpRes.ok);
-    outPath := path.join(tmpRes.path, "out");
-    errPath := path.join(tmpRes.path, "err");
+    test.check("runNode makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+    outPath := path.join((tmpRes else { "" }), "out");
+    errPath := path.join((tmpRes else { "" }), "err");
     emptyEnv: List<String> = [];
-    res := proc.runBytes(project.nodeExecPath(), args, root, emptyEnv, 60000, stdinText.utf8Encode(), outPath, errPath);
+    res := proc.runBytes(project.nodeExecPath(), args, root, emptyEnv, 60000, stdinText.bytes(), outPath, errPath);
     test.check("runNode process error: " + res.error, res.error == "");
-    outText := fs.readText(outPath).text;
-    errText := fs.readText(errPath).text;
-    _rm := fs.remove(tmpRes.path);
+    outText := (fs.readText(outPath) else { "" });
+    errText := (fs.readText(errPath) else { "" });
+    _rm := fs.remove((tmpRes else { "" }));
     (status = res.status, stdout = outText, stderr = errText)
 };
 
@@ -68,8 +68,8 @@ test.checkText("formatLite twice", expected1, formatLite(once1));
 
 /* 2. formatLite is idempotent across all language examples, samples, and library files */
 corpusTmpRes := fs.makeTempDir("lite-fmt-corpus-test-");
-test.check("corpus makeTempDir", corpusTmpRes.ok);
-corpusTmp := corpusTmpRes.path;
+test.check("corpus makeTempDir", (match corpusTmpRes { .ok(_) { true } .err(_) { false } }));
+corpusTmp := (corpusTmpRes else { "" });
 corpusDirs: List<String> = [
     "language/examples", "language/showcases", "language/learn/tutorials",
     "language/gym", "samples", "lib/core", "lib/gfx", "lib/media"
@@ -82,10 +82,10 @@ loop corpusDirs as relDir {
     loop found as full {
         rel := path.relative(root, full);
         dest := path.join(corpusTmp, rel);
-        test.check("mkdir parent " + rel, fs.makeDir(path.parentDir(dest)).ok);
+        test.check("mkdir parent " + rel, (match fs.makeDir(path.parentDir(dest)) { .ok(_) { true } .err(_) { false } }));
         srcRes := fs.readText(full);
-        test.check("read " + rel, srcRes.ok);
-        test.check("write " + rel, fs.writeText(dest, srcRes.text).ok);
+        test.check("read " + rel, (match srcRes { .ok(_) { true } .err(_) { false } }));
+        test.check("write " + rel, (match fs.writeText(dest, (srcRes else { "" })) { .ok(_) { true } .err(_) { false } }));
         mut copiedFiles.pushBack(dest);
     }
 }
@@ -94,7 +94,7 @@ firstFmt := runNode([liteBin, "fmt", corpusTmp], "");
 test.checkInt("first corpus fmt: " + firstFmt.stderr, 0, firstFmt.status);
 mut afterFirst: List<String> = [];
 loop copiedFiles as file {
-    mut afterFirst.pushBack(fs.readText(file).text);
+    mut afterFirst.pushBack((fs.readText(file) else { "" }));
 }
 checkCorpus := runNode([liteBin, "fmt", "--check", corpusTmp], "");
 test.checkInt("corpus fmt --check: " + checkCorpus.stdout + checkCorpus.stderr, 0, checkCorpus.status);
@@ -102,7 +102,7 @@ secondFmt := runNode([liteBin, "fmt", corpusTmp], "");
 test.checkInt("second corpus fmt: " + secondFmt.stderr, 0, secondFmt.status);
 var cfIdx := 0;
 loop cfIdx < copiedFiles.length {
-    test.checkText("idempotent on " + copiedFiles[cfIdx], afterFirst[cfIdx], fs.readText(copiedFiles[cfIdx]).text);
+    test.checkText("idempotent on " + copiedFiles[cfIdx], afterFirst[cfIdx], (fs.readText(copiedFiles[cfIdx]) else { "" }));
     cfIdx = cfIdx + 1;
 }
 _rmCorpus := fs.remove(corpusTmp);
@@ -112,7 +112,7 @@ cComp := compilerBuild.selectCompilerPath(root, "c");
 test.check("select c compiler", cComp.ok);
 fmtSrcPath := path.join(root, "tools/src/fmt.lts");
 fmtSrc := fs.readText(fmtSrcPath);
-test.check("read tools/src/fmt.lts", fmtSrc.ok);
+test.check("read tools/src/fmt.lts", (match fmtSrc { .ok(_) { true } .err(_) { false } }));
 compiledFmt := compilerTest.compileFile(cComp.path, root, ["--emit=c", "--project", root, "--stdlib", path.join(root, "lib"), fmtSrcPath]);
 test.checkInt("compile tools/src/fmt.lts: " + compiledFmt.stderr, 0, compiledFmt.status);
 
@@ -146,69 +146,69 @@ stdinClean := runNode([liteBin, "fmt", "--check", "-"], "if 1<2 {\n}\n");
 test.checkInt("fmt --check - clean", 0, stdinClean.status);
 
 exclTmpRes := fs.makeTempDir("lite-fmt-exclude-test-");
-test.check("exclTmp makeTempDir", exclTmpRes.ok);
-exclTmp := exclTmpRes.path;
+test.check("exclTmp makeTempDir", (match exclTmpRes { .ok(_) { true } .err(_) { false } }));
+exclTmp := (exclTmpRes else { "" });
 ignoredDirs: List<String> = ["node_modules", "dist", ".hidden"];
 loop ignoredDirs as ig {
-    test.check("mkdir " + ig, fs.makeDir(path.join(exclTmp, ig)).ok);
-    test.check("write bad.lts in " + ig, fs.writeText(path.join(path.join(exclTmp, ig), "bad.lts"), "if 1<2{\n}\n\n").ok);
+    test.check("mkdir " + ig, (match fs.makeDir(path.join(exclTmp, ig)) { .ok(_) { true } .err(_) { false } }));
+    test.check("write bad.lts in " + ig, (match fs.writeText(path.join(path.join(exclTmp, ig), "bad.lts"), "if 1<2{\n}\n\n") { .ok(_) { true } .err(_) { false } }));
 }
-test.check("write clean.lts", fs.writeText(path.join(exclTmp, "clean.lts"), "x := 1;\n").ok);
+test.check("write clean.lts", (match fs.writeText(path.join(exclTmp, "clean.lts"), "x := 1;\n") { .ok(_) { true } .err(_) { false } }));
 checkIgnored := runNode([liteBin, "fmt", "--check", exclTmp], "");
 test.checkInt("fmt --check ignores excluded dirs: " + checkIgnored.stdout + checkIgnored.stderr, 0, checkIgnored.status);
 _rmExcl := fs.remove(exclTmp);
 
 /* 5. lite fmt CLI routes through ./bin/lite and supports --check and file formatting */
 t5Res := fs.makeTempDir("lite-fmt-test-");
-test.check("t5 makeTempDir", t5Res.ok);
-sample5 := path.join(t5Res.path, "sample.lts");
-test.check("write sample5", fs.writeText(sample5, "if 1 < 2{\nio.outputLine(\"hi\");\n}\n\n").ok);
+test.check("t5 makeTempDir", (match t5Res { .ok(_) { true } .err(_) { false } }));
+sample5 := path.join((t5Res else { "" }), "sample.lts");
+test.check("write sample5", (match fs.writeText(sample5, "if 1 < 2{\nio.outputLine(\"hi\");\n}\n\n") { .ok(_) { true } .err(_) { false } }));
 test.checkInt("sample5 checkFail", 1, runNode([liteBin, "fmt", "--check", sample5], "").status);
 test.checkInt("sample5 writeOk", 0, runNode([liteBin, "fmt", sample5], "").status);
 test.checkInt("sample5 checkPass", 0, runNode([liteBin, "fmt", "--check", sample5], "").status);
-test.checkText("sample5 content", "if 1 < 2 {\n    io.outputLine(\"hi\");\n}\n", fs.readText(sample5).text);
-_rm5 := fs.remove(t5Res.path);
+test.checkText("sample5 content", "if 1 < 2 {\n    io.outputLine(\"hi\");\n}\n", (fs.readText(sample5) else { "" }));
+_rm5 := fs.remove((t5Res else { "" }));
 
 /* 6. lite fmt formats subjectless match blocks consistently and passes --check */
 t6Res := fs.makeTempDir("lite-fmt-match-test-");
-test.check("t6 makeTempDir", t6Res.ok);
-sample6 := path.join(t6Res.path, "match.lts");
-test.check("write sample6", fs.writeText(sample6, "match{\ntier==3{\nnote=\"top tier\";\n}\n_{\nnote=\"other\";\n}\n}\n\n").ok);
+test.check("t6 makeTempDir", (match t6Res { .ok(_) { true } .err(_) { false } }));
+sample6 := path.join((t6Res else { "" }), "match.lts");
+test.check("write sample6", (match fs.writeText(sample6, "match{\ntier==3{\nnote=\"top tier\";\n}\n_{\nnote=\"other\";\n}\n}\n\n") { .ok(_) { true } .err(_) { false } }));
 test.checkInt("sample6 fmt", 0, runNode([liteBin, "fmt", sample6], "").status);
 test.checkInt("sample6 check", 0, runNode([liteBin, "fmt", "--check", sample6], "").status);
-test.checkText("sample6 content", "match {\n    tier==3 {\n        note=\"top tier\";\n    }\n    _ {\n        note=\"other\";\n    }\n}\n", fs.readText(sample6).text);
-_rm6 := fs.remove(t6Res.path);
+test.checkText("sample6 content", "match {\n    tier==3 {\n        note=\"top tier\";\n    }\n    _ {\n        note=\"other\";\n    }\n}\n", (fs.readText(sample6) else { "" }));
+_rm6 := fs.remove((t6Res else { "" }));
 
 /* 7. lite fmt formats narrow numeric width declarations and passes --check */
 t7Res := fs.makeTempDir("lite-fmt-widths-test-");
-test.check("t7 makeTempDir", t7Res.ok);
-sample7 := path.join(t7Res.path, "widths.lts");
-test.check("write sample7", fs.writeText(sample7, "a: Int8 = -128;\nf: Float32 = 0.5;\nxs: List<Int8> = [1, 2];\n\n").ok);
+test.check("t7 makeTempDir", (match t7Res { .ok(_) { true } .err(_) { false } }));
+sample7 := path.join((t7Res else { "" }), "widths.lts");
+test.check("write sample7", (match fs.writeText(sample7, "a: Int8 = -128;\nf: Float32 = 0.5;\nxs: List<Int8> = [1, 2];\n\n") { .ok(_) { true } .err(_) { false } }));
 test.checkInt("sample7 fmt", 0, runNode([liteBin, "fmt", sample7], "").status);
 test.checkInt("sample7 check", 0, runNode([liteBin, "fmt", "--check", sample7], "").status);
-test.checkText("sample7 content", "a: Int8 = -128;\nf: Float32 = 0.5;\nxs: List<Int8> = [1, 2];\n", fs.readText(sample7).text);
-_rm7 := fs.remove(t7Res.path);
+test.checkText("sample7 content", "a: Int8 = -128;\nf: Float32 = 0.5;\nxs: List<Int8> = [1, 2];\n", (fs.readText(sample7) else { "" }));
+_rm7 := fs.remove((t7Res else { "" }));
 
 /* 8. lite fmt formats tagged loops with then clauses and metadata reads */
 t8Res := fs.makeTempDir("lite-fmt-loop-test-");
-test.check("t8 makeTempDir", t8Res.ok);
-sample8 := path.join(t8Res.path, "tagged_loop.lts");
-test.check("write sample8", fs.writeText(sample8, "@outer loop [1, 2, 3]{\nif .item==2{\nbreak .value+10;\n}\n}then{\n.count+.value\n}\n\n").ok);
+test.check("t8 makeTempDir", (match t8Res { .ok(_) { true } .err(_) { false } }));
+sample8 := path.join((t8Res else { "" }), "tagged_loop.lts");
+test.check("write sample8", (match fs.writeText(sample8, "@outer loop [1, 2, 3]{\nif .item==2{\nbreak .value+10;\n}\n}then{\n.count+.value\n}\n\n") { .ok(_) { true } .err(_) { false } }));
 test.checkInt("sample8 fmt", 0, runNode([liteBin, "fmt", sample8], "").status);
 test.checkInt("sample8 check", 0, runNode([liteBin, "fmt", "--check", sample8], "").status);
-test.checkText("sample8 content", "@outer loop [1, 2, 3] {\n    if .item==2 {\n        break .value+10;\n    }\n} then {\n    .count+.value\n}\n", fs.readText(sample8).text);
-_rm8 := fs.remove(t8Res.path);
+test.checkText("sample8 content", "@outer loop [1, 2, 3] {\n    if .item==2 {\n        break .value+10;\n    }\n} then {\n    .count+.value\n}\n", (fs.readText(sample8) else { "" }));
+_rm8 := fs.remove((t8Res else { "" }));
 
 /* 9. lite fmt formats construct-level then and finally clauses idempotently */
 t9Res := fs.makeTempDir("lite-fmt-finally-test-");
-test.check("t9 makeTempDir", t9Res.ok);
-sample9 := path.join(t9Res.path, "then_finally.lts");
+test.check("t9 makeTempDir", (match t9Res { .ok(_) { true } .err(_) { false } }));
+sample9 := path.join((t9Res else { "" }), "then_finally.lts");
 test.check(
     "write sample9",
-    fs.writeText(
+    (match fs.writeText(
         sample9,
         "io := import \"core/io\";\n\n\n@outer loop [1, 2]{\nio.outputLine(.item);\n}then{\nio.outputLine(\"then\");\n}finally{\nio.outputLine(\"fin\");\n}\nx := if true{ 1 }else{ 2 }finally{ io.outputLine(\"cond\"); }\n\n"
-    ).ok
+        ) { .ok(_) { true } .err(_) { false } })
 );
 fmt9 := runNode([liteBin, "fmt", sample9], "");
 test.checkInt("sample9 fmt: " + fmt9.stderr, 0, fmt9.status);
@@ -226,19 +226,19 @@ expected9Lines: List<String> = [
     ""
 ];
 expected9 := expected9Lines.join("\n");
-test.checkText("sample9 content", expected9, fs.readText(sample9).text);
+test.checkText("sample9 content", expected9, (fs.readText(sample9) else { "" }));
 chk9 := runNode([liteBin, "fmt", "--check", sample9], "");
 test.checkInt("sample9 check: " + chk9.stderr, 0, chk9.status);
 fmt9b := runNode([liteBin, "fmt", sample9], "");
 test.checkInt("sample9 second fmt: " + fmt9b.stderr, 0, fmt9b.status);
-test.checkText("sample9 idempotent content", expected9, fs.readText(sample9).text);
-_rm9 := fs.remove(t9Res.path);
+test.checkText("sample9 idempotent content", expected9, (fs.readText(sample9) else { "" }));
+_rm9 := fs.remove((t9Res else { "" }));
 
 t10Res := fs.makeTempDir("lite-fmt-test-10-");
-test.check("t10 dir: " + t10Res.error, t10Res.ok);
-sample10 := path.join(t10Res.path, "sample10.lts");
+test.check("t10 dir: " + (match t10Res { .ok(_) { "" } .err(e) { e.format() } }), (match t10Res { .ok(_) { true } .err(_) { false } }));
+sample10 := path.join((t10Res else { "" }), "sample10.lts");
 sample10Raw := "pub TestType1<T: Type>.SubRec := record<U: Type>{\na: T;\nb: U;\n}\npub TestType1<T: Type>.SubType := alias<V: Type> TestType1<T>.SubRec<List<V>>;\npub TestType1<T>.SubRec<U>.make := fn(a: T, b: U): Self{\nSelf { a = a, b = b }\n}\npub Box<T>.Visitor := interface{\nvisit: fn(self: Self): Int;\n}\n";
-test.check("write sample10", fs.writeText(sample10, sample10Raw).ok);
+test.check("write sample10", (match fs.writeText(sample10, sample10Raw) { .ok(_) { true } .err(_) { false } }));
 fmt10 := runNode([liteBin, "fmt", sample10], "");
 test.checkInt("sample10 fmt: " + fmt10.stderr, 0, fmt10.status);
 expected10Lines: List<String> = [
@@ -256,13 +256,13 @@ expected10Lines: List<String> = [
     ""
 ];
 expected10 := expected10Lines.join("\n");
-test.checkText("sample10 content", expected10, fs.readText(sample10).text);
+test.checkText("sample10 content", expected10, (fs.readText(sample10) else { "" }));
 chk10 := runNode([liteBin, "fmt", "--check", sample10], "");
 test.checkInt("sample10 check: " + chk10.stderr, 0, chk10.status);
 fmt10b := runNode([liteBin, "fmt", sample10], "");
 test.checkInt("sample10 second fmt: " + fmt10b.stderr, 0, fmt10b.status);
-test.checkText("sample10 idempotent content", expected10, fs.readText(sample10).text);
-_rm10 := fs.remove(t10Res.path);
+test.checkText("sample10 idempotent content", expected10, (fs.readText(sample10) else { "" }));
+_rm10 := fs.remove((t10Res else { "" }));
 
 /* 11. Canonical 3-group import sorting (stdlib, /abs, ./rel), multiline destructuring, and --no-sort-imports */
 impRaw := [
@@ -372,10 +372,10 @@ test.checkText("fmt indent+width single-pass idempotent", w1.stdout, w2.stdout);
 
 /* 14. lite.lt FormatConfig auto-discovery, exclude, workspace inheritance, and CLI override precedence */
 t14Res := fs.makeTempDir("lite-fmt-manifest-test-");
-test.check("t14 makeTempDir", t14Res.ok);
-t14Dir := t14Res.path;
-test.check("mkdir t14/src", fs.makeDir(path.join(t14Dir, "src")).ok);
-test.check("mkdir t14/gen", fs.makeDir(path.join(t14Dir, "gen")).ok);
+test.check("t14 makeTempDir", (match t14Res { .ok(_) { true } .err(_) { false } }));
+t14Dir := (t14Res else { "" });
+test.check("mkdir t14/src", (match fs.makeDir(path.join(t14Dir, "src")) { .ok(_) { true } .err(_) { false } }));
+test.check("mkdir t14/gen", (match fs.makeDir(path.join(t14Dir, "gen")) { .ok(_) { true } .err(_) { false } }));
 t14Manifest := [
     "m := import \"lite/manifest\";",
     "build := fn(): m.ProjectConfig {",
@@ -393,25 +393,25 @@ t14Manifest := [
     "pub project := build();",
     ""
 ].join("\n");
-test.check("write t14/lite.lt", fs.writeText(path.join(t14Dir, "lite.lt"), t14Manifest).ok);
+test.check("write t14/lite.lt", (match fs.writeText(path.join(t14Dir, "lite.lt"), t14Manifest) { .ok(_) { true } .err(_) { false } }));
 t14App := path.join(t14Dir, "src/app.lts");
 t14Gen := path.join(t14Dir, "gen/skip.lts");
-test.check("write t14/src/app.lts", fs.writeText(t14App, "/* Demo app. */\n\nb := import \"./b\";\na := import \"core/io\";\n\nf := fn(): Int {\n1\n};\n").ok);
-test.check("write t14/gen/skip.lts", fs.writeText(t14Gen, "if 1<2{\n}\n\n").ok);
+test.check("write t14/src/app.lts", (match fs.writeText(t14App, "/* Demo app. */\n\nb := import \"./b\";\na := import \"core/io\";\n\nf := fn(): Int {\n1\n};\n") { .ok(_) { true } .err(_) { false } }));
+test.check("write t14/gen/skip.lts", (match fs.writeText(t14Gen, "if 1<2{\n}\n\n") { .ok(_) { true } .err(_) { false } }));
 
 fmt14 := runNode([liteBin, "fmt", t14Dir], "");
 test.checkInt("fmt discovers lite.lt on explicit dir: " + fmt14.stderr, 0, fmt14.status);
 expected14App := "f := fn(): Int {\n  1\n};\n\na := import \"core/io\";\nb := import \"./b\";\n\n/* Demo app. */\n";
-test.checkText("fmt applies lite.lt FormatConfig", expected14App, fs.readText(t14App).text);
-test.checkText("fmt honors lite.lt exclude", "if 1<2{\n}\n\n", fs.readText(t14Gen).text);
+test.checkText("fmt applies lite.lt FormatConfig", expected14App, (fs.readText(t14App) else { "" }));
+test.checkText("fmt honors lite.lt exclude", "if 1<2{\n}\n\n", (fs.readText(t14Gen) else { "" }));
 chk14 := runNode([liteBin, "fmt", "--check", t14Dir], "");
 test.checkInt("fmt --check passes with lite.lt config: " + chk14.stdout + chk14.stderr, 0, chk14.status);
 /* CLI --indent-width=4 overrides lite.lt indentWidth=2 */
 chk14Cli := runNode([liteBin, "fmt", "--check", "--indent-width=4", t14App], "");
 test.checkInt("CLI flag overrides lite.lt FormatConfig", 1, chk14Cli.status);
 /* --exclude flag skips extra dir */
-test.check("mkdir t14/extra_skip", fs.makeDir(path.join(t14Dir, "extra_skip")).ok);
-test.check("write extra_skip/bad.lts", fs.writeText(path.join(t14Dir, "extra_skip/bad.lts"), "if 1<2{\n}\n\n").ok);
+test.check("mkdir t14/extra_skip", (match fs.makeDir(path.join(t14Dir, "extra_skip")) { .ok(_) { true } .err(_) { false } }));
+test.check("write extra_skip/bad.lts", (match fs.writeText(path.join(t14Dir, "extra_skip/bad.lts"), "if 1<2{\n}\n\n") { .ok(_) { true } .err(_) { false } }));
 chk14Excl := runNode([liteBin, "fmt", "--check", "--exclude", "extra_skip", t14Dir], "");
 test.checkInt("fmt --exclude skips CLI-excluded dir: " + chk14Excl.stdout + chk14Excl.stderr, 0, chk14Excl.status);
 _rm14 := fs.remove(t14Dir);

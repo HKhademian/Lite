@@ -221,7 +221,7 @@ checkFragmentInMd := fn(
         cached.value
     } else {
         targetRead := fs.readText(destination);
-        built := if targetRead.ok { packAnchors(md.collectAnchors(targetRead.text)) } else { "\n" };
+        built := if (match targetRead { .ok(_) { true } .err(_) { false } }) { packAnchors(md.collectAnchors((targetRead else { "" }))) } else { "\n" };
         mut anchorCache.set(destination, built);
         built
     };
@@ -309,8 +309,8 @@ catalogHasLearnTarget := fn(directory: String, rawTarget: String): Bool {
     catPath := path.resolve(directory, "language/learn/catalog.json");
     if fs.kind(catPath) =!= fs.FILE_KIND_FILE { return false; }
     catRead := fs.readText(catPath);
-    if not catRead.ok { return false; }
-    catJson := catRead.text;
+    if not (match catRead { .ok(_) { true } .err(_) { false } }) { return false; }
+    catJson := (catRead else { "" });
     tracksF := json.findField(catJson, 0, "tracks");
     if not tracksF.found { return false; }
     loop json.arrayOffsets(catJson, tracksF.valuePos) as tp {
@@ -351,8 +351,8 @@ catalogHasGymTarget := fn(directory: String, rawTarget: String): Bool {
     catPath := path.resolve(directory, "language/gym/catalog.json");
     if fs.kind(catPath) =!= fs.FILE_KIND_FILE { return false; }
     catRead := fs.readText(catPath);
-    if not catRead.ok { return false; }
-    catJson := catRead.text;
+    if not (match catRead { .ok(_) { true } .err(_) { false } }) { return false; }
+    catJson := (catRead else { "" });
     exF := json.findField(catJson, 0, "exercises");
     if not exF.found { return false; }
     loop json.arrayOffsets(catJson, exF.valuePos) as ep {
@@ -377,7 +377,7 @@ siteSamplesContainId := fn(directory: String, targetId: String): Bool {
         abs := path.resolve(directory, rel);
         if fs.kind(abs) == fs.FILE_KIND_FILE {
             r := fs.readText(abs);
-            if r.ok and (r.text.contains(singlePat) or r.text.contains(doublePat)) {
+            if (match r { .ok(_) { true } .err(_) { false } }) and ((r else { "" }).contains(singlePat) or (r else { "" }).contains(doublePat)) {
                 return true;
             }
         }
@@ -647,10 +647,10 @@ pub checkDocuments := fn(directory: String): List<String> {
         relPath := path.relative(directory, fullFile);
         isPublicDoc := isPublicDocPath(relPath);
         readRes := fs.readText(fullFile);
-        if not readRes.ok {
-            mut failures.pushBack(relPath + ": " + readRes.error);
+        if not (match readRes { .ok(_) { true } .err(_) { false } }) {
+            mut failures.pushBack(relPath + ": " + (match readRes { .ok(_) { "" } .err(e) { e.format() } }));
         } else {
-            docText := readRes.text;
+            docText := (readRes else { "" });
             if md.hasUnclosedFence(docText) {
                 mut failures.pushBack(relPath + ": unclosed code fence");
             }
@@ -692,11 +692,11 @@ pub checkDocuments := fn(directory: String): List<String> {
     configPath := path.join(directory, "config/documentation.json");
     if fs.kind(configPath) == fs.FILE_KIND_FILE {
         cfgRead := fs.readText(configPath);
-        if not cfgRead.ok {
-            mut failures.pushBack("config/documentation.json: " + cfgRead.error);
+        if not (match cfgRead { .ok(_) { true } .err(_) { false } }) {
+            mut failures.pushBack("config/documentation.json: " + (match cfgRead { .ok(_) { "" } .err(e) { e.format() } }));
             return failures;
         }
-        cfgText := cfgRead.text;
+        cfgText := (cfgRead else { "" });
         cfgCheck := json.validate(cfgText);
         if not cfgCheck.ok {
             mut failures.pushBack("config/documentation.json: " + cfgCheck.error);
@@ -723,8 +723,8 @@ pub checkDocuments := fn(directory: String): List<String> {
                 id := json.readFieldString(cfgText, evidencePos, "id").value;
                 manifestRead := fs.readText(path.resolve(directory, manifest));
                 if doc == "" or fs.kind(path.resolve(directory, doc)) =!= fs.FILE_KIND_FILE
-                or manifest == "" or not manifestRead.ok or id == ""
-                or json.readFieldString(manifestRead.text, 0, "id").value =!= id {
+                or manifest == "" or not (match manifestRead { .ok(_) { true } .err(_) { false } }) or id == ""
+                or json.readFieldString((manifestRead else { "" }), 0, "id").value =!= id {
                     mut failures.pushBack("config/documentation.json: invalid verified example " + doc + " → " + manifest + " (" + id + ")");
                 }
             }
@@ -746,12 +746,12 @@ pub checkDocuments := fn(directory: String): List<String> {
                 } else {
                     docRead := fs.readText(docFull);
                     srcRead := fs.readText(srcFull);
-                    if not docRead.ok or not srcRead.ok {
+                    if not (match docRead { .ok(_) { true } .err(_) { false } }) or not (match srcRead { .ok(_) { true } .err(_) { false } }) {
                         mut failures.pushBack("config/documentation.json: cannot read snippet " + srcRel);
                     } else {
-                        fences := md.extractBacktickFenceBodies(docRead.text);
+                        fences := md.extractBacktickFenceBodies((docRead else { "" }));
                         skipCount := if skipRes.found and skipRes.ok { skipRes.value } else { 0 };
-                        expected := dropFirstLines(srcRead.text, skipCount);
+                        expected := dropFirstLines((srcRead else { "" }), skipCount);
                         fenceIdx := if fenceRes.found and fenceRes.ok { fenceRes.value } else { -1 };
                         if fenceIdx < 0 or fenceIdx >= fences.length or fences[fenceIdx] =!= expected {
                             mut failures.pushBack(docRel + ": code fence " + fenceIdx.toText() + " differs from " + srcRel);
@@ -771,18 +771,18 @@ pub navigationSummary := fn(directory: String): (ok: Bool, text: String, error: 
         return (ok = false, text = "", error = "documentation navigation configuration is missing");
     }
     cfgRead := fs.readText(configPath);
-    if not cfgRead.ok {
-        return (ok = false, text = "", error = cfgRead.error);
+    if not (match cfgRead { .ok(_) { true } .err(_) { false } }) {
+        return (ok = false, text = "", error = (match cfgRead { .ok(_) { "" } .err(e) { e.format() } }));
     }
-    navField := json.findField(cfgRead.text, 0, "navigation");
+    navField := json.findField((cfgRead else { "" }), 0, "navigation");
     if not navField.found {
         return (ok = false, text = "", error = "documentation navigation configuration is missing");
     }
     mut lines: List<String> = [];
-    navItems := json.arrayOffsets(cfgRead.text, navField.valuePos);
+    navItems := json.arrayOffsets((cfgRead else { "" }), navField.valuePos);
     loop navItems as navPos {
-        labelRes := json.readFieldString(cfgRead.text, navPos, "label");
-        pathRes := json.readFieldString(cfgRead.text, navPos, "path");
+        labelRes := json.readFieldString((cfgRead else { "" }), navPos, "label");
+        pathRes := json.readFieldString((cfgRead else { "" }), navPos, "path");
         label := if labelRes.found and labelRes.ok { labelRes.value } else { "" };
         navPath := if pathRes.found and pathRes.ok { pathRes.value } else { "" };
         mut lines.pushBack(label + ": " + navPath);
@@ -811,7 +811,7 @@ pub searchDocsText := fn(directory: String, query: String): (count: Int, text: S
     loop files as fullFile {
         relPath := path.relative(directory, fullFile);
         readRes := fs.readText(fullFile);
-        docText := if readRes.ok { readRes.text } else { "" };
+        docText := if (match readRes { .ok(_) { true } .err(_) { false } }) { (readRes else { "" }) } else { "" };
         headings := md.extractHeadings(md.stripCodeBlocks(docText));
         title := if headings.length > 0 { headings[0] } else { path.baseName(fullFile) };
         if docMatchesQuery(relPath, title, headings, queryLower) {
@@ -831,7 +831,7 @@ pub docsJson := fn(directory: String, query: String): String {
     loop files as fullFile {
         relPath := path.relative(directory, fullFile);
         readRes := fs.readText(fullFile);
-        docText := if readRes.ok { readRes.text } else { "" };
+        docText := if (match readRes { .ok(_) { true } .err(_) { false } }) { (readRes else { "" }) } else { "" };
         headings := md.extractHeadings(md.stripCodeBlocks(docText));
         title := if headings.length > 0 { headings[0] } else { path.baseName(fullFile) };
         if docMatchesQuery(relPath, title, headings, queryLower) {

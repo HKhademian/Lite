@@ -15,7 +15,7 @@ isHiddenCmd := fn(name: String): Bool {
 listInstalledExtras := fn(binDir: String, taskNames: List<String>): List<String> {
     mut out: List<String> = [];
     if binDir == "" or fs.kind(binDir) =!= fs.FILE_KIND_DIR { return out; }
-    entries := fs.listDir(binDir);
+    entries := fs.listDir(binDir) else { [] };
     loop entries as entry {
         if not entry.startsWith("lite-") or entry.length <= 5 { continue; }
         cmd := entry.slice("lite-".length, entry.length);

@@ -33,21 +33,21 @@ test.checkText("relative sibling", "../other/a.lts", path.relative("/repo/tools"
 test.checkText("relative same", "", path.relative("/repo", "/repo"));
 
 tmp := file.makeTempDir("lite-core-path-");
-test.checkBool("path temp dir", true, tmp.ok);
-sample := path.join(tmp.path, "sample.txt");
+test.checkBool("path temp dir", true, (match tmp { .ok(_) { true } .err(_) { false } }));
+sample := path.join((tmp else { "" }), "sample.txt");
 _w := file.writeText(sample, "ok");
-test.checkBool("exists dir", true, path.exists(tmp.path));
-test.checkBool("isDirectory dir", true, path.isDirectory(tmp.path));
-test.checkBool("isFile dir", false, path.isFile(tmp.path));
+test.checkBool("exists dir", true, path.exists((tmp else { "" })));
+test.checkBool("isDirectory dir", true, path.isDirectory((tmp else { "" })));
+test.checkBool("isFile dir", false, path.isFile((tmp else { "" })));
 test.checkBool("exists file", true, path.exists(sample));
 test.checkBool("isFile file", true, path.isFile(sample));
 test.checkBool("isDirectory file", false, path.isDirectory(sample));
-test.checkBool("exists missing", false, path.exists(path.join(tmp.path, "absent")));
-_rm := file.remove(tmp.path);
+test.checkBool("exists missing", false, path.exists(path.join((tmp else { "" }), "absent")));
+_rm := file.remove((tmp else { "" }));
 
 walkTmp := file.makeTempDir("lite-path-walk-");
-test.checkBool("walk temp dir ok", true, walkTmp.ok);
-walkRoot := walkTmp.path;
+test.checkBool("walk temp dir ok", true, (match walkTmp { .ok(_) { true } .err(_) { false } }));
+walkRoot := (walkTmp else { "" });
 nested := path.join(walkRoot, "sub/inner");
 ignoreDir := path.join(walkRoot, "node_modules");
 distDir := path.join(walkRoot, "dist");
@@ -80,11 +80,11 @@ _wNestedIgnored := file.writeText(path.join(nested, "node_modules/pkg.txt"), "sk
 _wLink := file.symlink("a.lts", path.join(walkRoot, "link.lts"));
 
 copyTmp := file.makeTempDir("lite-path-copy-");
-test.checkBool("make copy temp dir ok", true, copyTmp.ok);
-copyDst := copyTmp.path;
+test.checkBool("make copy temp dir ok", true, (match copyTmp { .ok(_) { true } .err(_) { false } }));
+copyDst := (copyTmp else { "" });
 copyRes := path.copyFiltered(walkRoot, copyDst, ["node_modules", "dist"], ["node_modules"]);
-test.checkText("copyFiltered error", "", copyRes.error);
-test.checkBool("copyFiltered ok", true, copyRes.ok);
+test.checkText("copyFiltered error", "", (match copyRes { .ok(_) { "" } .err(e) { e.format() } }));
+test.checkBool("copyFiltered ok", true, (match copyRes { .ok(_) { true } .err(_) { false } }));
 test.checkText("copied top file", file.FILE_KIND_FILE, file.kind(path.join(copyDst, "a.lts")));
 test.checkText("copied nested file", file.FILE_KIND_FILE, file.kind(path.join(copyDst, "sub/inner/b.lts")));
 test.checkText("copied symlink preserved", file.FILE_KIND_FILE, file.kind(path.join(copyDst, "link.lts")));

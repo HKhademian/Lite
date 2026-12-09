@@ -11,21 +11,24 @@ header := ("stem=" + path.stem(cleanPath)).padRight(12) + "ext=" + path.extName(
 io.outputLine(header);
 
 /* Isolate temporary filesystem writes and clean them up deterministically via `finally`. */
-tmp := fs.makeTempDir("lite-showcase-");
-if not tmp.ok {
-    io.errorLine(tmp.error);
+mut host := fs.hostFs();
+tmpDir := mut host.makeTempDir("lite-showcase-") else(e) {
+    io.errorLine(e.format());
     io.exit(2);
-}
+    ""
+};
 
 {
-    docsDir := path.join(tmp.path, "notes");
-    mk := fs.makeDir(docsDir);
+    docsDir := path.join(tmpDir, "notes");
+    mkOk := match mut host.makeDir(docsDir) { .ok(_) { true } .err(_) { false } };
     noteFile := path.join(docsDir, "lesson.txt");
-    w := fs.writeText(noteFile, "alpha");
-    a := fs.appendText(noteFile, "|beta");
-    r := fs.readText(noteFile);
-    dirNames := fs.listDir(tmp.path);
-    io.outputLine("fsOk:", mk.ok and w.ok and a.ok and r.ok, "dir:", dirNames[0], "text:", r.text);
+    wOk := match mut host.writeText(noteFile, "alpha") { .ok(_) { true } .err(_) { false } };
+    aOk := match mut host.appendText(noteFile, "|beta") { .ok(_) { true } .err(_) { false } };
+    rRes := mut host.readText(noteFile);
+    rOk := match rRes { .ok(_) { true } .err(_) { false } };
+    rText := rRes else { "" };
+    dirNames := host.listDir(tmpDir) else { [] };
+    io.outputLine("fsOk:", mkOk and wOk and aOk and rOk, "dir:", dirNames[0], "text:", rText);
 } finally {
-    _ := fs.remove(tmp.path);
+    _ := mut host.remove(tmpDir);
 };

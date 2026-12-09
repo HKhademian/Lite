@@ -19,12 +19,12 @@ test.check("cc available", ccInfo.available);
 emptyEnv: List<String> = [];
 
 tmpRes := fs.makeTempDir("lite-topic023-");
-test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
-wsDir := tmpRes.path;
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
 
 runAll3 := fn(name: String, src: String, wantOut: String): Unit {
     fp := path.join(wsDir, name + ".lts");
-    test.check("write " + name + ".lts", fs.writeText(fp, src).ok);
+    test.check("write " + name + ".lts", (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
 
     /* 1. Check + Lower Native64 + C11 (-Wall -Wextra -Werror) */
     var mut sess := check.newCheckSession(root);
@@ -40,7 +40,7 @@ runAll3 := fn(name: String, src: String, wantOut: String): Unit {
     test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
     cPath := path.join(wsDir, name + ".c");
     binPath := path.join(wsDir, name + ".bin");
-    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    test.check("write " + name + ".c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
     ccFlags := ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-value", cPath, "-lm", "-o", binPath];
     cc := proc.run(ccInfo.cc, ccFlags, wsDir, emptyEnv, true, "");
     test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
@@ -58,7 +58,7 @@ runAll3 := fn(name: String, src: String, wantOut: String): Unit {
         wRes := emitWasm.emitWasm(mW);
         test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
         wasmPath := path.join(wsDir, name + ".wasm");
-        test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+        test.check("write " + name + ".wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
         runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
         rW := proc.run(host.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
         test.checkInt(name + " Direct .wasm exit 0: " + rW.stderr, 0, rW.status);
@@ -74,7 +74,7 @@ runAll3 := fn(name: String, src: String, wantOut: String): Unit {
 
 expectAccept := fn(name: String, src: String): Unit {
     fp := path.join(wsDir, name + ".lts");
-    test.check("write " + name + ".lts", fs.writeText(fp, src).ok);
+    test.check("write " + name + ".lts", (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     var mut sess := check.newCheckSession(root);
     res := check.checkProject(mut sess, fp, .ActiveAll);
     test.check(name + " accepted (err=" + res.error + ")", res.ok);
@@ -82,7 +82,7 @@ expectAccept := fn(name: String, src: String): Unit {
 
 expectReject := fn(name: String, src: String, wantSub: String): Unit {
     fp := path.join(wsDir, name + ".lts");
-    test.check("write " + name + ".lts", fs.writeText(fp, src).ok);
+    test.check("write " + name + ".lts", (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
     var mut sess := check.newCheckSession(root);
     res := check.checkProject(mut sess, fp, .ActiveAll);
     test.check(name + " rejected (got ok=" + res.ok.toText() + ", err=" + res.error + ")", not res.ok);
@@ -421,6 +421,7 @@ emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
 host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
