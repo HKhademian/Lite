@@ -1767,7 +1767,22 @@ Parser.parseDoGuardBlockExpr := fn(p: mut Self, doTokId: Int): Int {
 Parser.parseIfExpr := fn(p: mut Self): Int {
     tokenId := p.tokenId;
     _ifKw := mut p.advance();
-    var condId := mut p.parseExpr(0, false);
+    var condId := -1;
+    if p.peek().isSym("{") {
+        cIdxIf := p.peek().matchTokenId;
+        if cIdxIf >= 0 and cIdxIf + 1 < p.tokenCount and p.m.tokens[cIdxIf + 1].isSym(":=") {
+            condId = mut p.parseRecordMatchPattern(-1);
+        }
+    }
+    if condId < 0 {
+        condId = mut p.parseExpr(0, false);
+        if p.peek().isSym("{") {
+            cIdxIf2 := p.peek().matchTokenId;
+            if cIdxIf2 >= 0 and cIdxIf2 + 1 < p.tokenCount and p.m.tokens[cIdxIf2 + 1].isSym(":=") {
+                condId = mut p.parseRecordMatchPattern(condId);
+            }
+        }
+    }
     if p.peek().isSym(":") and not p.peekAt(1).isSym("/") and not p.peekAt(1).isSym("%") {
         /* Type-test condition `if v: Int { ... }` */
         cIdx := p.tokenId;
@@ -1853,40 +1868,45 @@ Parser.parseIfExpr := fn(p: mut Self): Int {
     resIfId
 };
 
-/** Parses a braced record pattern `{ >= 90 = score, name }` inside a match arm. */
-Parser.parseRecordMatchPattern := fn(p: mut Self): Int {
-    tokenId := p.tokenId;
-    _lb := mut p.expectSym("{");
-    mut itemIds: List<Int> = [];
-    loop not p.atEnd() and not p.peek().isSym("}") {
-        var patId := -1;
-        if p.peek().isSym("=") {
-            _eq := mut p.advance();
-            patId = mut p.parseMatchArmPattern();
-        } else {
-            patId = mut p.parseMatchArmPattern();
-            if p.peek().isSym("=") {
-                eqIdx := p.tokenId;
-                _eq := mut p.advance();
-                rhs := mut p.parseMatchArmPattern();
-                mut ae := makeExpr(.Assign, eqIdx);
-                ae.lhsId = patId;
-                ae.rhsId = rhs;
-                patId = ast.pushExpr(mut p.m, ae);
-            }
-        }
-        mut itemIds.pushBack(patId);
-        if p.peek().isSym(",") or p.peek().isSym(";") {
-            _sep := mut p.advance();
-        } else {
-            break;
-        }
+/** True when the brace group at `lbIdx` looks like a record destructuring pattern rather than a match arm block body. */
+Parser.looksLikeRecordPatBody := fn(p: Self, lbIdx: Int): Bool {
+    if lbIdx < 0 or lbIdx >= p.tokenCount or not p.m.tokens[lbIdx].isSym("{") { return false; }
+    closeIdx := p.m.tokens[lbIdx].matchTokenId;
+    if closeIdx < 0 or closeIdx + 1 >= p.tokenCount { return false; }
+    afterTok := p.m.tokens[closeIdx + 1];
+    if not afterTok.isSym("{") and not afterTok.isKw("if") and not afterTok.isSym(",") and not afterTok.isKw("or") {
+        return false;
     }
-    _rb := mut p.expectSym("}");
-    span := ast.pushChildren(mut p.m, itemIds);
-    mut e := makeExpr(.RecordLit, tokenId);
-    e.childStart = span.start;
-    e.childCount = span.count;
+    t1 := p.m.tokens[lbIdx + 1];
+    if t1.isSym("}") or t1.isSym("...") { return true; }
+    if not t1.isNameOrKw() { return false; }
+    t2 := if lbIdx + 2 < p.tokenCount { p.m.tokens[lbIdx + 2] } else { p.eofTok() };
+    if t2.isSym(",") or t2.isName("as") or t2.isSym("{") or t2.isSym(":") or
+        t2.isSym("==") or t2.isSym("=!=") or t2.isSym("<") or t2.isSym("<=") or
+        t2.isSym(">") or t2.isSym(">=") or t2.isSym("<!") or t2.isSym(">!") or
+        t2.isSym("<!=") or t2.isSym(">!=") {
+        return true;
+    }
+    if t2.isSym("}") {
+        if not afterTok.isSym("{") { return true; }
+        afterClose := afterTok.matchTokenId;
+        if afterClose >= 0 and afterClose + 1 < p.tokenCount and p.m.tokens[afterClose + 1].isSym("{") {
+            return false;
+        }
+        return true;
+    }
+    false
+};
+
+/** Parses a headless `{ name, age as years, ... }` or nominal `Student { ... }` record pattern. */
+Parser.parseRecordMatchPattern := fn(p: mut Self, headExprId: Int): Int {
+    tokenId := if headExprId >= 0 { p.m.exprs[headExprId].tokenId } else { p.tokenId };
+    deSpan := mut p.parseBraceDestructureEntries(true);
+    mut e := makeExpr(.RecordPat, tokenId);
+    e.lhsId = headExprId;
+    e.childStart = deSpan.start;
+    e.childCount = deSpan.count;
+    e.flag = deSpan.hasSpread;
     e.endTokenId = p.tokenId - 1;
     ast.pushExpr(mut p.m, e)
 };
@@ -1899,8 +1919,8 @@ Parser.isBraceEndedExpr := fn(p: Self, exprId: Int): Bool {
         return false;
     }
     if e.kind == ast.ExprKind.Block or e.kind == ast.ExprKind.If or e.kind == ast.ExprKind.Match or
-        e.kind == ast.ExprKind.Loop or e.kind == ast.ExprKind.RecordLit or e.kind == ast.ExprKind.Comptime or
-        e.kind == ast.ExprKind.PropertyExpr or e.kind == ast.ExprKind.MacroTag or
+        e.kind == ast.ExprKind.Loop or e.kind == ast.ExprKind.RecordLit or e.kind == ast.ExprKind.RecordPat or
+        e.kind == ast.ExprKind.Comptime or e.kind == ast.ExprKind.PropertyExpr or e.kind == ast.ExprKind.MacroTag or
         e.kind == ast.ExprKind.ModuleLit or (e.kind == ast.ExprKind.Try and e.op == "try_block") {
         if e.kind == ast.ExprKind.MacroTag and e.rhsId < 0 { return false; }
         return true;
@@ -1925,7 +1945,7 @@ Parser.parseMatchArmPattern := fn(p: mut Self): Int {
     tok := p.peek();
     tokenId := p.tokenId;
     if tok.isSym("{") {
-        return mut p.parseRecordMatchPattern();
+        return mut p.parseRecordMatchPattern(-1);
     }
     if tok.isSym(":") and not p.peekAt(1).isSym("/") and not p.peekAt(1).isSym("%") {
         cIdx := p.tokenId;
@@ -1953,6 +1973,12 @@ Parser.parseMatchArmPattern := fn(p: mut Self): Int {
         return ast.pushExpr(mut p.m, e);
     }
     var patId := mut p.parseExpr(0, false);
+    if p.peek().isSym("{") and p.looksLikeRecordPatBody(p.tokenId) {
+        patE := p.m.exprs[patId];
+        if patE.kind == .Name or patE.kind == .Field or (patE.kind == .Cast and patE.op == "generic") {
+            patId = mut p.parseRecordMatchPattern(patId);
+        }
+    }
     if p.peek().isSym(":") and not p.peekAt(1).isSym("/") and not p.peekAt(1).isSym("%") {
         cIdx := p.tokenId;
         _c := mut p.advance();
@@ -3199,52 +3225,211 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
     ast.pushExpr(mut p.m, makeExpr(.Error, tokenId))
 };
 
-/** Parses `{ a, b }`, `{ =a: Int, py = y }`, or `{ a = orig, b as c }` destructuring binding entries. */
-Parser.parseBraceDestructureNames := fn(p: mut Self): (start: Int, count: Int) {
+/** True when `tok` is a comparison shorthand operator allowed directly after a field name inside a `{ ... }` pattern. */
+isPatCmpOp := fn(tok: lexer.Token): Bool {
+    tok.isSym("==") or tok.isSym("=!=") or tok.isSym("<") or tok.isSym("<=") or
+        tok.isSym(">") or tok.isSym(">=") or tok.isSym("<!") or tok.isSym(">!") or
+        tok.isSym("<!=") or tok.isSym(">!=")
+};
+
+/** Unified recursive parser for `{ a, b as c, sub { d, ... }, score as >= 90, ... }` across imports, aliases, copy destructuring, and `match` patterns. */
+Parser.parseBraceDestructureEntries := fn(p: mut Self, allowPatterns: Bool): (start: Int, count: Int, hasSpread: Bool) {
     _lb := mut p.expectSym("{");
-    mut names: List<String> = [];
+    mut entries: List<ast.DestrEntryNode> = [];
+    var hasSpread := false;
     loop not p.atEnd() and not p.peek().isSym("}") {
+        entryTokIdx := p.tokenId;
+        if p.peek().isSym("...") {
+            _dots := mut p.advance();
+            hasSpread = true;
+            mut entries.pushBack(ast.DestrEntryNode {
+                kind = .Spread, fieldName = "", localName = "", patExprId = -1,
+                typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+            });
+            if p.peek().isSym(",") or p.peek().isSym(";") { _sep := mut p.advance(); }
+            if not p.peek().isSym("}") {
+                mut p.failTok(p.peek(), "spread '...' must be the final entry inside { ... }");
+                break;
+            }
+            break;
+        }
         if p.peek().isSym("=") {
-            _eq := mut p.advance();
+            mut p.failTok(p.peek(), "legacy '=name' destructuring syntax is retired; write bare 'name' instead ('=' is reserved for record/tuple construction & assignment)");
+            break;
         }
         nmTok := p.peek();
         if not nmTok.isNameOrKw() {
-            mut p.failTok(nmTok, "expected imported symbol name inside { ... }");
+            mut p.failTok(nmTok, "expected field name or '...' inside { ... } (legacy 'pattern = field' syntax is retired; write 'field as pattern')");
             break;
         }
         _nm := mut p.advance();
-        var pushed := nmTok.text;
-        if p.peek().isSym(":") {
-            _c := mut p.advance();
-            _ty := mut p.parseTypeExpr();
-        }
         if p.peek().isSym("=") {
-            _eq := mut p.advance();
-            origTok := p.peek();
-            if origTok.isNameOrKw() {
-                _o := mut p.advance();
-                pushed = origTok.text + " as " + nmTok.text;
-            }
-            if p.peek().isSym(":") {
-                _c := mut p.advance();
-                _ty := mut p.parseTypeExpr();
-            }
+            mut p.failTok(p.peek(), "legacy 'local = field' destructuring syntax is retired; write 'field as local' instead ('=' is reserved for record/tuple construction & assignment)");
+            break;
+        }
+        if p.peek().isSym("{") {
+            sub := mut p.parseBraceDestructureEntries(allowPatterns);
+            mut entries.pushBack(ast.DestrEntryNode {
+                kind = .Nested, fieldName = nmTok.text, localName = "", patExprId = -1,
+                typeId = -1, childStart = sub.start, childCount = sub.count, hasSpread = sub.hasSpread, tokenId = entryTokIdx
+            });
         } else if p.peek().isName("as") {
             _as := mut p.advance();
-            aliasTok := p.peek();
-            if aliasTok.isNameOrKw() {
-                pushed = nmTok.text + " as " + mut p.advance().text;
+            if p.peek().isSym("{") {
+                sub := mut p.parseBraceDestructureEntries(allowPatterns);
+                mut entries.pushBack(ast.DestrEntryNode {
+                    kind = .Nested, fieldName = nmTok.text, localName = "", patExprId = -1,
+                    typeId = -1, childStart = sub.start, childCount = sub.count, hasSpread = sub.hasSpread, tokenId = entryTokIdx
+                });
+            } else {
+                aTok := p.peek();
+                nxtAfterA := p.peekAt(1);
+                isSimpleAlias := aTok.isNameOrKw() and aTok.text =!= "true" and aTok.text =!= "false" and
+                    (nxtAfterA.isSym(",") or nxtAfterA.isSym("}") or nxtAfterA.isSym(";") or
+                        (nxtAfterA.isSym(":") and not p.peekAt(2).isSym("/") and not p.peekAt(2).isSym("%")));
+                if isSimpleAlias {
+                    _at := mut p.advance();
+                    var tyId := -1;
+                    if p.peek().isSym(":") {
+                        _c := mut p.advance();
+                        tyId = mut p.parseTypeExpr();
+                    }
+                    mut entries.pushBack(ast.DestrEntryNode {
+                        kind = .Rename, fieldName = nmTok.text, localName = aTok.text, patExprId = -1,
+                        typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+                    });
+                } else if allowPatterns {
+                    patId := mut p.parseMatchArmPattern();
+                    mut entries.pushBack(ast.DestrEntryNode {
+                        kind = .Pattern, fieldName = nmTok.text, localName = "", patExprId = patId,
+                        typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+                    });
+                } else {
+                    mut p.failTok(aTok, "expected alias identifier after 'as'");
+                    break;
+                }
             }
+        } else if allowPatterns and isPatCmpOp(p.peek()) {
+            opTokIdx := p.tokenId;
+            opTok := mut p.advance();
+            rhsId := mut p.parseExpr(6, false);
+            mut cmpE := makeExpr(.Unary, opTokIdx);
+            cmpE.op = opTok.text;
+            cmpE.rhsId = rhsId;
+            cmpE.endTokenId = p.tokenId - 1;
+            cmpId := ast.pushExpr(mut p.m, cmpE);
+            mut entries.pushBack(ast.DestrEntryNode {
+                kind = .CmpShorthand, fieldName = nmTok.text, localName = "", patExprId = cmpId,
+                typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+            });
+        } else {
+            var tyId := -1;
+            if p.peek().isSym(":") {
+                _c := mut p.advance();
+                tyId = mut p.parseTypeExpr();
+            }
+            if p.peek().isSym("=") {
+                mut p.failTok(p.peek(), "legacy 'local: Type = field' destructuring syntax is retired; write 'field as local: Type' instead");
+                break;
+            }
+            mut entries.pushBack(ast.DestrEntryNode {
+                kind = .Bind, fieldName = nmTok.text, localName = nmTok.text, patExprId = -1,
+                typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+            });
         }
-        mut names.pushBack(pushed);
-        if p.peek().isSym(",") {
-            _cm := mut p.advance();
+        if p.peek().isSym(",") or p.peek().isSym(";") {
+            _sep := mut p.advance();
         } else {
             break;
         }
     }
     _rb := mut p.expectSym("}");
-    ast.pushNames(mut p.m, names)
+    sp := ast.pushDestrEntries(mut p.m, entries);
+    (start = sp.start, count = sp.count, hasSpread = hasSpread)
+};
+
+/** True when the tokens at `startIdx` after `alias` represent a runtime place/value expression (`users[10]`, `getUser()`, `(a + b)`, `42`) rather than a pure type/path syntax. */
+Parser.looksLikeValueOrPlaceAliasTarget := fn(p: Self, startIdx: Int): Bool {
+    if startIdx < 0 or startIdx >= p.tokenCount { return false; }
+    tok := p.m.tokens[startIdx];
+    if tok.kind == lexer.TokenKind.Int or tok.kind == lexer.TokenKind.Float or tok.kind == lexer.TokenKind.String {
+        return true;
+    }
+    if tok.text == "true" or tok.text == "false" or tok.isSym("-") or tok.isKw("not") {
+        return true;
+    }
+    if tok.isSym("(") {
+        closeI := tok.matchTokenId;
+        if closeI < 0 { return false; }
+        var i := startIdx + 1;
+        var hasColon := false;
+        var hasComma := false;
+        var hasValOp := false;
+        loop i < closeI {
+            t := p.m.tokens[i];
+            if t.isSym(":") { hasColon = true; }
+            else if t.isSym(",") { hasComma = true; }
+            else if t.isSym("+") or t.isSym("-") or t.isSym("*") or t.isSym("/") or t.isSym("%") or t.isSym("==") or t.isSym("=!=") or t.isSym("[") or t.isKw("and") or t.isKw("or") {
+                hasValOp = true;
+            } else if t.isNameOrKw() and i + 1 < closeI and p.m.tokens[i + 1].isSym("(") {
+                hasValOp = true;
+            }
+            i += 1;
+        }
+        if hasValOp and not hasColon and not hasComma { return true; }
+        return false;
+    }
+    if tok.isSym("[") {
+        closeI := tok.matchTokenId;
+        if closeI < 0 { return false; }
+        var i := startIdx + 1;
+        var depth := 0;
+        var hasSemi := false;
+        loop i < closeI {
+            t := p.m.tokens[i];
+            if t.isSym("[") or t.isSym("(") or t.isSym("{") { depth += 1; }
+            else if t.isSym("]") or t.isSym(")") or t.isSym("}") { if depth > 0 { depth -= 1; } }
+            else if depth == 0 and t.isSym(";") { hasSemi = true; }
+            i += 1;
+        }
+        return not hasSemi;
+    }
+    if tok.isKw("fn") or tok.isKw("mut") or tok.isKw("import") or tok.isKw("comptime") or tok.isName("module") {
+        return false;
+    }
+    if tok.isNameOrKw() {
+        var cur := startIdx + 1;
+        loop cur < p.tokenCount {
+            ct := p.m.tokens[cur];
+            if ct.isSym("[") or ct.isSym("(") { return true; }
+            if ct.isSym(".") and cur + 1 < p.tokenCount and p.m.tokens[cur + 1].isNameOrKw() {
+                cur = cur + 2;
+                continue;
+            }
+            if ct.isSym("<") {
+                var ang := 1;
+                var scan := cur + 1;
+                loop scan < p.tokenCount and ang > 0 {
+                    st := p.m.tokens[scan];
+                    if st.isSym("<") { ang += 1; }
+                    else if st.isSym(">") { ang -= 1; }
+                    else if st.isSym(";") or st.isSym("{") or st.isSym("}") or st.kind == lexer.TokenKind.EOF { break; }
+                    scan += 1;
+                }
+                if ang == 0 {
+                    cur = scan;
+                    continue;
+                }
+                return true;
+            }
+            if ct.isSym("+") or ct.isSym("-") or ct.isSym("*") or ct.isSym("/") or ct.isSym("%") or ct.isSym("**") or
+                ct.isSym("==") or ct.isSym("=!=") or ct.isSym("<=") or ct.isSym(">=") or ct.isKw("and") or ct.isKw("or") {
+                return true;
+            }
+            break;
+        }
+    }
+    false
 };
 
 /** Parses RHS of `TypeDeclName := record/enum/interface/alias/distinct ...`. */
@@ -3340,7 +3525,7 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         tpSpan := mut p.parseTypeParamList();
         var targetId := -1;
         var initExprId := -1;
-        if p.peek().isKw("comptime") or (p.peek().isKw("import") and p.peekAt(1).kind =!= lexer.TokenKind.String) {
+        if p.peek().isKw("comptime") or (p.peek().isKw("import") and p.peekAt(1).kind =!= lexer.TokenKind.String) or (tpSpan.count == 0 and p.looksLikeValueOrPlaceAliasTarget(p.tokenId)) {
             initExprId = mut p.parseExpr(0, true);
         } else {
             targetId = mut p.parseTypeExpr();
@@ -3608,39 +3793,118 @@ Parser.looksLikeTypeMemberDecl := fn(p: Self, idx: Int): Bool {
     p.m.tokens[cur].isSym(":=") or p.m.tokens[cur].isSym(":")
 };
 
-/** Parses `{ A, B } := import "..."` / `expr` or `(a, b)` / `[a, b] := expr` destructuring declarations. */
+/** Parses `[pub] { ... } := [alias] <target>` or `(a, b as c)` / `[a, b, ...rest] := expr` destructuring declarations. */
 Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isVar: Bool, isMut: Bool): Int {
     if p.peek().isSym("{") {
         closeIdx := p.peek().matchTokenId;
         if closeIdx >= 0 and closeIdx + 1 < p.tokenCount and (p.m.tokens[closeIdx + 1].isSym(":=") or p.m.tokens[closeIdx + 1].isSym(":")) {
-            nSpan := mut p.parseBraceDestructureNames();
+            deSpan := mut p.parseBraceDestructureEntries(true);
+            if p.hasError { return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx)); }
             _ce := mut p.expectSym(":=");
+            if p.hasError { return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx)); }
+            hadAlias := p.peek().isName("alias");
+            if hadAlias { _al := mut p.advance(); }
+            if p.peek().isName("distinct") {
+                mut p.failTok(p.peek(), "anonymous destructuring of 'distinct' is not allowed; bind a named distinct module first ('left := distinct ...; { ... } := alias left;')");
+                return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+            }
             if p.peek().isKw("import") {
-                _im := mut p.advance();
-                spTok := p.peek();
-                if spTok.kind =!= lexer.TokenKind.String {
-                    mut p.failTok(spTok, "expected module specifier string after import");
-                    return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+                if p.peekAt(1).kind =!= lexer.TokenKind.String {
+                    rhsImp := mut p.parseExpr(0, true);
+                    mut d := makeDecl(.Destructure, startIdx);
+                    d.isPub = isPub; d.isVar = isVar; d.isMut = isMut; d.isReexport = isPub;
+                    d.isAliasDestr = true; d.hasDestrSpread = deSpan.hasSpread;
+                    d.specifier = "{"; d.initExprId = rhsImp;
+                    d.destrStart = deSpan.start; d.destrCount = deSpan.count;
+                    d.endTokenId = p.tokenId - 1;
+                    return ast.pushDecl(mut p.m, d);
                 }
-                _sp := mut p.advance();
+                _im := mut p.advance();
+                spTok := mut p.advance();
+                if p.peek().isSym("<") or p.peek().isSym(".") {
+                    baseTy := mut p.pushSyntheticImportType(startIdx, spTok.text);
+                    tgtTy := mut p.parseTypePostfix(startIdx, baseTy);
+                    mut d := makeDecl(.Destructure, startIdx);
+                    d.isPub = isPub; d.isVar = isVar; d.isMut = isMut; d.isReexport = isPub;
+                    d.isAliasDestr = true; d.hasDestrSpread = deSpan.hasSpread;
+                    d.specifier = "{"; d.typeId = tgtTy;
+                    d.destrStart = deSpan.start; d.destrCount = deSpan.count;
+                    d.endTokenId = p.tokenId - 1;
+                    return ast.pushDecl(mut p.m, d);
+                }
                 mut d := makeDecl(.DestructureImport, startIdx);
-                d.isPub = isPub; d.isVar = isVar; d.isMut = isMut;
+                d.isPub = isPub; d.isVar = isVar; d.isMut = isMut; d.isReexport = isPub;
+                d.isAliasDestr = hadAlias; d.hasDestrSpread = deSpan.hasSpread;
                 d.specifier = spTok.text;
-                d.nameStart = nSpan.start; d.nameCount = nSpan.count;
+                d.destrStart = deSpan.start; d.destrCount = deSpan.count;
                 d.endTokenId = p.tokenId - 1;
                 dId := ast.pushDecl(mut p.m, d);
                 mut p.m.imports.pushBack(ast.ImportEdge {
                     specifier = spTok.text, bindingName = "", isPubBarrel = isPub,
-                    nameStart = nSpan.start, nameCount = nSpan.count, declId = dId, tokenId = startIdx,
+                    nameStart = 0, nameCount = 0, declId = dId, tokenId = startIdx,
                     isConditional = p.inComptimeDepth > 0
                 });
                 return dId;
             }
+            if p.peek().isName("module") and (p.peekAt(1).isSym("{") or p.peekAt(1).isSym("<")) {
+                if p.peekAt(1).isSym("<") {
+                    mut p.failTok(p.peek(), "cannot destructure uninstantiated generic module; bind it and destructure an instantiation with <...>");
+                    return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+                }
+                _mkw := mut p.advance();
+                cSpan := mut p.parseModuleBody();
+                synNm := "$spread_mod_" + startIdx.toText();
+                mut md := makeDecl(.Module, startIdx);
+                md.name = synNm; md.isPub = false;
+                md.childStart = cSpan.start; md.childCount = cSpan.count;
+                md.endTokenId = p.tokenId - 1;
+                mdId := ast.pushDecl(mut p.m, md);
+                mut p.pendingExtraDecls.pushBack(mdId);
+                mut refTyN := makeType(.Name, startIdx);
+                refTyN.name = synNm;
+                refTy := ast.pushType(mut p.m, refTyN);
+                mut d := makeDecl(.Destructure, startIdx);
+                d.isPub = isPub; d.isVar = isVar; d.isMut = isMut; d.isReexport = isPub;
+                d.isAliasDestr = true; d.hasDestrSpread = deSpan.hasSpread;
+                d.specifier = "{"; d.typeId = refTy;
+                d.destrStart = deSpan.start; d.destrCount = deSpan.count;
+                d.endTokenId = p.tokenId - 1;
+                return ast.pushDecl(mut p.m, d);
+            }
+            if p.peek().isKw("comptime") {
+                ctId := mut p.parseExpr(0, true);
+                mut d := makeDecl(.Destructure, startIdx);
+                d.isPub = isPub; d.isVar = isVar; d.isMut = isMut; d.isReexport = isPub;
+                d.isAliasDestr = true; d.hasDestrSpread = deSpan.hasSpread;
+                d.specifier = "{"; d.initExprId = ctId;
+                d.destrStart = deSpan.start; d.destrCount = deSpan.count;
+                d.endTokenId = p.tokenId - 1;
+                return ast.pushDecl(mut p.m, d);
+            }
+            if hadAlias {
+                mut d := makeDecl(.Destructure, startIdx);
+                d.isPub = isPub; d.isVar = isVar; d.isMut = isMut; d.isReexport = isPub;
+                d.isAliasDestr = true; d.hasDestrSpread = deSpan.hasSpread;
+                d.specifier = "{";
+                d.destrStart = deSpan.start; d.destrCount = deSpan.count;
+                if p.looksLikeValueOrPlaceAliasTarget(p.tokenId) {
+                    d.initExprId = mut p.parseExpr(0, true);
+                } else {
+                    d.typeId = mut p.parseTypeExpr();
+                }
+                d.endTokenId = p.tokenId - 1;
+                return ast.pushDecl(mut p.m, d);
+            }
+            if deSpan.hasSpread {
+                mut p.failTok(p.m.tokens[startIdx], "wildcard spread '{ ... }' requires explicit 'alias' for runtime places and named module/type references (write '{ ... } := alias <target>;')");
+                return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+            }
             rhsId := mut p.parseExpr(0, true);
             mut d := makeDecl(.Destructure, startIdx);
             d.isPub = isPub; d.isVar = isVar; d.isMut = isMut;
+            d.isAliasDestr = false; d.hasDestrSpread = false;
             d.specifier = "{"; d.initExprId = rhsId;
-            d.nameStart = nSpan.start; d.nameCount = nSpan.count;
+            d.destrStart = deSpan.start; d.destrCount = deSpan.count;
             d.endTokenId = p.tokenId - 1;
             return ast.pushDecl(mut p.m, d);
         }
@@ -3652,37 +3916,70 @@ Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, is
         closeIdx := p.peek().matchTokenId;
         if closeIdx >= 0 and closeIdx + 1 < p.tokenCount and p.m.tokens[closeIdx + 1].isSym(":=") {
             _lp := mut p.advance();
-            mut names: List<String> = [];
+            mut entries: List<ast.DestrEntryNode> = [];
+            var hasSp := false;
             loop not p.atEnd() and not p.peek().isSym(closeSym) {
-                if p.peek().isSym("=") { _eq := mut p.advance(); }
-                if p.peek().isSym("...") { _sp := mut p.advance(); }
-                t := mut p.advance();
-                var pushed := if t.isNameOrKw() { t.text } else { "" };
+                eTokIdx := p.tokenId;
                 if p.peek().isSym("=") {
-                    _eq := mut p.advance();
-                    orig := mut p.advance();
-                    if pushed =!= "" and orig.isNameOrKw() { pushed = orig.text + " as " + pushed; }
-                } else if p.peek().isName("as") {
-                    _as := mut p.advance();
-                    aliasTok := mut p.advance();
-                    if pushed =!= "" and aliasTok.isNameOrKw() { pushed = pushed + " as " + aliasTok.text; }
+                    mut p.failTok(p.peek(), "legacy '=name' destructuring syntax is retired; write bare 'name' instead ('=' is reserved for record/tuple construction & assignment)");
+                    return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
                 }
-                if p.peek().isSym(":") {
-                    _c := mut p.advance();
-                    _ty := mut p.parseTypeExpr();
+                if p.peek().isSym("...") {
+                    _sp := mut p.advance();
+                    hasSp = true;
+                    restNm := if p.peek().isNameOrKw() { mut p.advance().text } else { "" };
+                    mut entries.pushBack(ast.DestrEntryNode {
+                        kind = .Spread, fieldName = "", localName = restNm, patExprId = -1,
+                        typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
+                    });
+                } else {
+                    t := mut p.advance();
+                    if p.peek().isSym("=") {
+                        mut p.failTok(p.peek(), "legacy 'local = field' destructuring syntax is retired; write 'field as local' instead ('=' is reserved for record/tuple construction & assignment)");
+                        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+                    }
+                    if t.isNameOrKw() {
+                        if p.peek().isName("as") {
+                            _as := mut p.advance();
+                            aliasTok := mut p.advance();
+                            var tyId := -1;
+                            if p.peek().isSym(":") {
+                                _c := mut p.advance();
+                                tyId = mut p.parseTypeExpr();
+                            }
+                            mut entries.pushBack(ast.DestrEntryNode {
+                                kind = .Rename, fieldName = t.text, localName = aliasTok.text, patExprId = -1,
+                                typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
+                            });
+                        } else {
+                            var tyId := -1;
+                            if p.peek().isSym(":") {
+                                _c := mut p.advance();
+                                tyId = mut p.parseTypeExpr();
+                            }
+                            if p.peek().isSym("=") {
+                                mut p.failTok(p.peek(), "legacy 'local: Type = field' destructuring syntax is retired; write 'field as local: Type' instead");
+                                return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+                            }
+                            mut entries.pushBack(ast.DestrEntryNode {
+                                kind = .Bind, fieldName = t.text, localName = t.text, patExprId = -1,
+                                typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
+                            });
+                        }
+                    }
                 }
-                if pushed =!= "" { mut names.pushBack(pushed); }
                 if p.peek().isSym(",") { _cm := mut p.advance(); }
             }
             _rp := mut p.expectSym(closeSym);
             _ce := mut p.expectSym(":=");
             rhsId := mut p.parseExpr(0, true);
-            nSpan := ast.pushNames(mut p.m, names);
+            deSpan := ast.pushDestrEntries(mut p.m, entries);
             mut d := makeDecl(.Destructure, startIdx);
             d.isVar = isVar; d.isMut = isMut;
+            d.hasDestrSpread = hasSp;
             d.specifier = if openIsParen { "(" } else { "[" };
             d.initExprId = rhsId;
-            d.nameStart = nSpan.start; d.nameCount = nSpan.count;
+            d.destrStart = deSpan.start; d.destrCount = deSpan.count;
             d.endTokenId = p.tokenId - 1;
             return ast.pushDecl(mut p.m, d);
         }
@@ -3797,176 +4094,13 @@ Parser.parseTypeMemberDecl := fn(p: mut Self, startIdx: Int, nameTok: lexer.Toke
     dId
 };
 
-/** Parses one declaration if the current cursor begins a declaration, or returns `-1`. */
-/** Parses module spread declarations:
-    - `[pub] ...import "./f";`
-    - `[pub] ...module { ... };` (private helper island)
-    - `[pub] ...sub := <alias ... | import ... | module { ... }>;` (named spread S1 -> 1-to-1 desugaring)
-    - `[pub] ...other;` / `[pub] ...other<A, B>;` / `[pub] ...a.b;` / `[pub] ...M;` */
-Parser.parseModuleSpreadDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTopLevel: Bool): Int {
-    if not isTopLevel {
-        mut p.failTok(p.peek(), "module spread '...' is only allowed at file root or inside a module body");
-        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-    }
-    _dots := mut p.advance();
-    /* Case 1: `[pub] ...import "./f"` */
-    if p.peek().isKw("import") {
-        _im := mut p.advance();
-        spTok := p.peek();
-        if spTok.kind =!= lexer.TokenKind.String {
-            mut p.failTok(spTok, "expected module specifier string after '...import'");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-        }
-        _sp := mut p.advance();
-        if p.peek().isSym("<") or p.peek().isSym(".") {
-            baseTy := mut p.pushSyntheticImportType(startIdx, spTok.text);
-            tgtTy := mut p.parseTypePostfix(startIdx, baseTy);
-            mut d := makeDecl(.ModuleSpread, startIdx);
-            d.isPub = isPub;
-            d.isReexport = isPub;
-            d.typeId = tgtTy;
-            d.endTokenId = p.tokenId - 1;
-            return ast.pushDecl(mut p.m, d);
-        }
-        mut d := makeDecl(.ModuleSpread, startIdx);
-        d.isPub = isPub;
-        d.isReexport = isPub;
-        d.specifier = spTok.text;
-        d.endTokenId = p.tokenId - 1;
-        dId := ast.pushDecl(mut p.m, d);
-        mut p.m.imports.pushBack(ast.ImportEdge {
-            specifier = spTok.text, bindingName = "", isPubBarrel = isPub,
-            nameStart = 0, nameCount = 0, declId = dId, tokenId = startIdx,
-            isConditional = p.inComptimeDepth > 0
-        });
-        return dId;
-    }
-    /* Case 2: `[pub] ...module { ... }` (private helper island) or rejected `...module<T> { ... }` */
-    if p.peek().isName("module") and (p.peekAt(1).isSym("{") or p.peekAt(1).isSym("<")) {
-        if p.peekAt(1).isSym("<") {
-            mut p.failTok(p.peek(), "cannot spread uninstantiated generic module; bind it without '...' and spread an instantiation with <...>");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-        }
-        _mkw := mut p.advance();
-        cSpan := mut p.parseModuleBody();
-        synNm := "$spread_mod_" + startIdx.toText();
-        mut md := makeDecl(.Module, startIdx);
-        md.name = synNm;
-        md.isPub = false;
-        md.childStart = cSpan.start;
-        md.childCount = cSpan.count;
-        md.endTokenId = p.tokenId - 1;
-        mdId := ast.pushDecl(mut p.m, md);
-        mut p.pendingExtraDecls.pushBack(mdId);
-        mut refTyN := makeType(.Name, startIdx);
-        refTyN.name = synNm;
-        refTy := ast.pushType(mut p.m, refTyN);
-        mut sd := makeDecl(.ModuleSpread, startIdx);
-        sd.isPub = isPub;
-        sd.isReexport = isPub;
-        sd.typeId = refTy;
-        sd.endTokenId = p.tokenId - 1;
-        return ast.pushDecl(mut p.m, sd);
-    }
-    /* Case 2b: Unnamed generative spread `[pub] ...distinct <mod | import "..." | mod<...> | comptime ...>` */
-    if p.peek().isName("distinct") {
-        _dkw := mut p.advance();
-        dtpSpan := mut p.parseTypeParamList();
-        if dtpSpan.count > 0 {
-            mut p.failTok(p.m.tokens[startIdx], "cannot spread uninstantiated generic distinct module; bind it without '...' and spread an instantiation with <...>");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-        }
-        var dTgtTy := -1;
-        var dInitExpr := -1;
-        if p.peek().isKw("comptime") or (p.peek().isKw("import") and p.peekAt(1).kind =!= lexer.TokenKind.String) {
-            dInitExpr = mut p.parseExpr(0, true);
-        } else {
-            dTgtTy = mut p.parseTypeExpr();
-        }
-        synDNm := "$spread_distinct_" + startIdx.toText();
-        mut dd := makeDecl(.Distinct, startIdx);
-        dd.name = synDNm;
-        dd.isPub = false;
-        dd.typeId = dTgtTy;
-        dd.initExprId = dInitExpr;
-        dd.endTokenId = p.tokenId - 1;
-        ddId := ast.pushDecl(mut p.m, dd);
-        mut p.pendingExtraDecls.pushBack(ddId);
-        mut refDTyN := makeType(.Name, startIdx);
-        refDTyN.name = synDNm;
-        refDTy := ast.pushType(mut p.m, refDTyN);
-        mut sd := makeDecl(.ModuleSpread, startIdx);
-        sd.isPub = isPub;
-        sd.isReexport = isPub;
-        sd.typeId = refDTy;
-        sd.endTokenId = p.tokenId - 1;
-        return ast.pushDecl(mut p.m, sd);
-    }
-    /* Case 2c: Comptime module spread `[pub] ...comptime ...;` */
-    if p.peek().isKw("comptime") {
-        ctId := mut p.parseExpr(0, true);
-        mut sd := makeDecl(.ModuleSpread, startIdx);
-        sd.isPub = isPub;
-        sd.isReexport = isPub;
-        sd.typeId = -1;
-        sd.initExprId = ctId;
-        sd.endTokenId = p.tokenId - 1;
-        return ast.pushDecl(mut p.m, sd);
-    }
-    /* Case 3: Named spread S1 `[pub] ...sub := <alias ... | distinct ... | import ... | module { ... }>` */
-    if p.peek().isNameOrKw() and p.peekAt(1).isSym(":=") {
-        nmTok := mut p.advance();
-        d1Id := mut p.parseDeclAfterColonEq(startIdx, nmTok.text, "", isPub, false, false);
-        if p.hasError { return d1Id; }
-        d1 := p.m.decls[d1Id];
-        if d1.kind == .Module and d1.paramCount > 0 {
-            mut p.failTok(nmTok, "cannot spread uninstantiated generic module '" + d1.name + "'; bind it without '...' and spread an instantiation like '..." + d1.name + "<...>;'");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-        }
-        if d1.kind == .Alias and d1.paramCount > 0 {
-            mut p.failTok(nmTok, "cannot spread uninstantiated generic module alias '" + d1.name + "'");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-        }
-        if d1.kind == .Distinct and d1.paramCount > 0 {
-            mut p.failTok(nmTok, "cannot spread uninstantiated generic distinct module '" + d1.name + "'");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-        }
-        if d1.kind == .Distinct and d1.typeId < 0 and d1.initExprId < 0 {
-            mut p.failTok(nmTok, "named module spread '..." + d1.name + " := distinct ...' requires a module target");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-        }
-        if d1.kind =!= .Import and d1.kind =!= .Alias and d1.kind =!= .Distinct and d1.kind =!= .Module {
-            mut p.failTok(nmTok, "named module spread '..." + d1.name + " := ...' requires an import, alias, distinct, or module");
-            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
-        }
-        mut p.pendingExtraDecls.pushBack(d1Id);
-        mut refTyN := makeType(.Name, startIdx);
-        refTyN.name = nmTok.text;
-        refTy := ast.pushType(mut p.m, refTyN);
-        mut sd := makeDecl(.ModuleSpread, startIdx);
-        sd.isPub = isPub;
-        sd.isReexport = isPub;
-        sd.typeId = refTy;
-        sd.endTokenId = p.tokenId - 1;
-        return ast.pushDecl(mut p.m, sd);
-    }
-    /* Case 4: Flat module reference/instantiation spread `[pub] ...other` / `...other<A, B>` / `...a.b` / `...M` */
-    tgtTy := mut p.parseTypeExpr();
-    mut sd := makeDecl(.ModuleSpread, startIdx);
-    sd.isPub = isPub;
-    sd.isReexport = isPub;
-    sd.typeId = tgtTy;
-    sd.endTokenId = p.tokenId - 1;
-    ast.pushDecl(mut p.m, sd)
-};
-
 Parser.parseFileModuleDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, isTopLevel: Bool): Int {
     if isPub {
         mut p.failTok(p.m.tokens[startIdx], "file-level 'module' cannot be marked 'pub'");
         return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
     }
     if not isTopLevel or p.moduleBodyDepth > 0 {
-        mut p.failTok(p.peek(), "anonymous 'module' is only allowed at file root; bind a name ('Sub := module { ... };') or spread ('...module { ... };')");
+        mut p.failTok(p.peek(), "anonymous 'module' is only allowed at file root; bind a name ('Sub := module { ... };') or spread ('{ ... } := module { ... };')");
         return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
     }
     _mkw := mut p.advance();
@@ -4121,7 +4255,16 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
     }
 
     if p.peek().isSym("...") {
-        return mut p.parseModuleSpreadDecl(startIdx, isPub, isTopLevel);
+        dotTok := p.peek();
+        if p.peekAt(1).isSym(":=") {
+            mut p.failTok(dotTok, "bare '... := ...' is retired; write '{ ... } := alias <target>;'");
+        } else if p.peekAt(1).isNameOrKw() and p.peekAt(2).isSym(":=") {
+            nmSp := p.peekAt(1).text;
+            mut p.failTok(dotTok, "legacy named module spread '..." + nmSp + " := ...' is retired; write '" + nmSp + " := ...; { ... } := alias " + nmSp + ";'");
+        } else {
+            mut p.failTok(dotTok, "legacy module spread '...<target>;' is retired; write '{ ... } := alias <target>;'");
+        }
+        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
     }
 
     if p.peek().isKw("import") {
@@ -4131,7 +4274,7 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
         if not isTopLevel and p.inComptimeDepth > 0 {
             return -1;
         }
-        mut p.failTok(p.peek(), "bare 'import \"...\"' requires a module alias, destructuring, 'pub import \"...\"' barrel, or spread ('...import \"...\"')");
+        mut p.failTok(p.peek(), "bare 'import \"...\"' requires a module alias, destructuring ('{ ... } := import \"...\"'), or 'pub import \"...\"' barrel");
         _im := mut p.advance();
         if p.peek().kind == lexer.TokenKind.String { _sp := mut p.advance(); }
         return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
@@ -4413,6 +4556,30 @@ Parser.parseModuleBody := fn(p: mut Self): (start: Int, count: Int) {
     ast.pushChildren(mut p.m, declIds)
 };
 
+/** Recursively registers leaf `Bind`/`Rename` entries from `m.destrEntries` into `pubIndex` and `pubExports`. */
+Parser.registerPubDestrEntries := fn(p: mut Self, dId: Int, d: ast.DeclNode, start: Int, count: Int): Unit {
+    var i := 0;
+    loop i < count {
+        ent := p.m.destrEntries[start + i];
+        if ent.kind == .Bind or ent.kind == .Rename {
+            if ent.localName =!= "" and ent.localName =!= "_" {
+                mut p.m.pubIndex.set(ent.localName, dId);
+                mut p.m.pubExports.pushBack(ast.PubExport {
+                    name = ent.localName,
+                    declId = dId,
+                    ownerType = "",
+                    kind = d.kind,
+                    isReexport = true,
+                    sourceModule = d.specifier
+                });
+            }
+        } else if ent.kind == .Nested {
+            mut p.registerPubDestrEntries(dId, d, ent.childStart, ent.childCount);
+        }
+        i += 1;
+    }
+};
+
 /** Indexes `pub` declarations into `pubIndex` and `pubExports`. */
 Parser.registerTopDecl := fn(p: mut Self, dId: Int): Unit {
     mut p.m.topDecls.pushBack(dId);
@@ -4434,23 +4601,18 @@ Parser.registerTopDecl := fn(p: mut Self, dId: Int): Unit {
             sourceModule = d.specifier
         });
     } else if d.kind == ast.DeclKind.DestructureImport or (d.kind == ast.DeclKind.Destructure and d.specifier == "{") {
-        var i := 0;
-        loop i < d.nameCount {
-            rawNm := p.m.namePool[d.nameStart + i];
-            asPos := rawNm.indexOf(" as ", 0);
-            pubNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
-            mut p.m.pubIndex.set(pubNm, dId);
+        mut p.registerPubDestrEntries(dId, d, d.destrStart, d.destrCount);
+        if d.hasDestrSpread {
             mut p.m.pubExports.pushBack(ast.PubExport {
-                name = pubNm,
+                name = "",
                 declId = dId,
                 ownerType = "",
                 kind = d.kind,
                 isReexport = true,
                 sourceModule = d.specifier
             });
-            i = i + 1;
         }
-    } else if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.ModuleSpread {
+    } else if d.kind == ast.DeclKind.PubImport {
         mut p.m.pubExports.pushBack(ast.PubExport {
             name = "",
             declId = dId,
@@ -4565,16 +4727,25 @@ Parser.finalizeFileModule := fn(p: mut Self): Unit {
             }
         }
         if fm.paramCount == 0 {
-            /* Non-parameterized F1: materialize as `$file_module` and re-export its `pub` surface via synthetic `pub ...$file_module;` */
+            /* Non-parameterized F1: materialize as `$file_module` and re-export its `pub` surface via synthetic `pub { ... } := alias $file_module;` */
             fm.name = "$file_module";
             mut p.m.decls.setAt(fmId, fm);
             mut refTy := makeType(.Name, fm.tokenId);
             refTy.name = "$file_module";
             refTyId := ast.pushType(mut p.m, refTy);
-            mut spD := makeDecl(.ModuleSpread, fm.tokenId);
+            deSpanF := ast.pushDestrEntries(mut p.m, [ast.DestrEntryNode {
+                kind = .Spread, fieldName = "", localName = "", patExprId = -1,
+                typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = fm.tokenId
+            }]);
+            mut spD := makeDecl(.Destructure, fm.tokenId);
             spD.isPub = true;
             spD.isReexport = true;
+            spD.isAliasDestr = true;
+            spD.hasDestrSpread = true;
+            spD.specifier = "{";
             spD.typeId = refTyId;
+            spD.destrStart = deSpanF.start;
+            spD.destrCount = deSpanF.count;
             spD.endTokenId = fm.endTokenId;
             spId := ast.pushDecl(mut p.m, spD);
             mut p.registerTopDecl(spId);

@@ -145,6 +145,32 @@ appendCanonicalExprTokens := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, startTo
     }
 };
 
+/** Recursively appends canonical destructuring entries to the Layer 2 interface hash builder. */
+appendCanonicalDestrEntries := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, start: Int, count: Int): Unit {
+    var di := 0;
+    loop di < count {
+        ent := m.destrEntries[start + di];
+        mut b.append("|D(");
+        mut b.append(ent.kind.name);
+        mut b.append(",");
+        mut b.append(ent.fieldName);
+        mut b.append(",");
+        mut b.append(ent.localName);
+        if ent.hasSpread { mut b.append(",..."); }
+        if ent.typeId >= 0 {
+            mut b.append(":");
+            appendCanonicalType(mut b, m, ent.typeId);
+        }
+        if ent.childCount > 0 {
+            mut b.append("{");
+            appendCanonicalDestrEntries(mut b, m, ent.childStart, ent.childCount);
+            mut b.append("}");
+        }
+        mut b.append(")");
+        di += 1;
+    }
+};
+
 /** Appends one `pub` declaration (including recursively hashing `pub` members of inline/parameterized modules) to `b`. */
 appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): Unit {
     d := m.decls[dId];
@@ -202,7 +228,7 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         mut b.append("|CT=");
         appendCanonicalType(mut b, m, d.contractTypeId);
     }
-    if (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct or d.kind == ast.DeclKind.ModuleSpread or d.kind == ast.DeclKind.Import) and d.initExprId >= 0 and d.initExprId < m.exprs.length {
+    if (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct or (d.kind == ast.DeclKind.Destructure and d.isAliasDestr) or d.kind == ast.DeclKind.Import) and d.initExprId >= 0 and d.initExprId < m.exprs.length {
         ce := m.exprs[d.initExprId];
         mut b.append("|CE=");
         appendCanonicalExprTokens(mut b, m, ce.tokenId, ce.endTokenId);
@@ -218,7 +244,12 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         }
     }
 
-    /* Destructured re-export names */
+    /* Destructured re-export entries */
+    if d.isAliasDestr { mut b.append("|ALIAS_DESTR"); }
+    if d.hasDestrSpread { mut b.append("|SPREAD"); }
+    if d.destrCount > 0 {
+        appendCanonicalDestrEntries(mut b, m, d.destrStart, d.destrCount);
+    }
     var ni := 0;
     loop ni < d.nameCount {
         mut b.append("|N=");
@@ -255,8 +286,8 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         }
     }
 
-    /* Recursively include `pub` children of inline/parameterized `module` declarations and `pub ...module { ... }` islands (private helpers stay excluded for early cutoff!) */
-    if d.kind == ast.DeclKind.Module or (d.kind == ast.DeclKind.ModuleSpread and d.childCount > 0) {
+    /* Recursively include `pub` children of inline/parameterized `module` declarations and `pub { ... } := module { ... };` islands (private helpers stay excluded for early cutoff!) */
+    if d.kind == ast.DeclKind.Module {
         mut b.append("|MOD{\n");
         var ci := 0;
         loop ci < d.childCount {
@@ -264,6 +295,23 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
             ci = ci + 1;
         }
         mut b.append("}");
+    } else if d.kind == ast.DeclKind.Destructure and d.isAliasDestr and d.typeId >= 0 and d.typeId < m.types.length {
+        tRef := m.types[d.typeId];
+        if tRef.kind == ast.TypeKind.Name and (tRef.name.startsWith("$spread_mod_") or tRef.name == "$file_module") {
+            loop m.topDecls as mdId {
+                md := m.decls[mdId];
+                if md.kind == ast.DeclKind.Module and md.name == tRef.name {
+                    mut b.append("|MOD{\n");
+                    var mci := 0;
+                    loop mci < md.childCount {
+                        appendPubDeclToIface(mut b, m, m.childIds[md.childStart + mci]);
+                        mci += 1;
+                    }
+                    mut b.append("}");
+                    break;
+                }
+            }
+        }
     }
     mut b.append("\n");
 };

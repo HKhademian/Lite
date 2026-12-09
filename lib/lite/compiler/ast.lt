@@ -98,6 +98,7 @@ pub ExprKind := enum {
     ResumableBlock;
     ModuleLit;
     DistinctExpr;
+    RecordPat;
     Error;
 };
 
@@ -210,9 +211,36 @@ pub DeclNode := record {
     pub childCount: Int;
     pub nameStart: Int;
     pub nameCount: Int;
+    pub isAliasDestr: Bool = false;
+    pub hasDestrSpread: Bool = false;
+    pub destrStart: Int = 0;
+    pub destrCount: Int = 0;
     pub tagName: String = "";
     pub tokenId: lexer.TokenId;
     pub endTokenId: lexer.TokenId;
+};
+
+/** Discriminator for one entry inside unified `{ ... }` / `( ... )` / `[ ... ]` destructuring or a `RecordPat`. */
+pub DestrEntryKind := enum {
+    Bind;
+    Rename;
+    Pattern;
+    Nested;
+    CmpShorthand;
+    Spread;
+};
+
+/** One structured entry inside unified destructuring or a `RecordPat`. */
+pub DestrEntryNode := record {
+    pub kind: DestrEntryKind;
+    pub fieldName: String;
+    pub localName: String;
+    pub patExprId: AstExprId = -1;
+    pub typeId: AstTypeId = -1;
+    pub childStart: Int = 0;
+    pub childCount: Int = 0;
+    pub hasSpread: Bool = false;
+    pub tokenId: lexer.TokenId = 0;
 };
 
 /** Compile-time attribute attachment (`#expr`, `#(expr)`, leading or inline). */
@@ -319,6 +347,7 @@ pub ModuleAst := record {
     pub params: List<ParamNode>;
     pub fields: List<FieldNode>;
     pub arms: List<MatchArmNode>;
+    pub destrEntries: List<DestrEntryNode>;
     pub childIds: List<Int>;
     pub namePool: List<String>;
     pub topDecls: List<AstDeclId>;
@@ -339,6 +368,7 @@ pub newModuleAst := fn(filePath: String, srcHash: String, lex: lexer.LexResult):
     emptyParams: List<ParamNode> = [];
     emptyFields: List<FieldNode> = [];
     emptyArms: List<MatchArmNode> = [];
+    emptyDestr: List<DestrEntryNode> = [];
     emptyChildren: List<Int> = [];
     emptyNames: List<String> = [];
     emptyTop: List<AstDeclId> = [];
@@ -361,6 +391,7 @@ pub newModuleAst := fn(filePath: String, srcHash: String, lex: lexer.LexResult):
         params = emptyParams,
         fields = emptyFields,
         arms = emptyArms,
+        destrEntries = emptyDestr,
         childIds = emptyChildren,
         namePool = emptyNames,
         topDecls = emptyTop,
@@ -450,6 +481,15 @@ pub pushArms := fn(m: mut ModuleAst, items: List<MatchArmNode>): (start: Int, co
     start := m.arms.length;
     loop items as item {
         mut m.arms.pushBack(item);
+    }
+    (start = start, count = items.length)
+};
+
+/** Appends a `DestrEntryNode` span into `m.destrEntries` and returns `(start, count)`. */
+pub pushDestrEntries := fn(m: mut ModuleAst, items: List<DestrEntryNode>): (start: Int, count: Int) {
+    start := m.destrEntries.length;
+    loop items as item {
+        mut m.destrEntries.pushBack(item);
     }
     (start = start, count = items.length)
 };
