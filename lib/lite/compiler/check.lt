@@ -18244,7 +18244,7 @@ checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, recvT
                         foundPubImplMem = true;
                         if foundImplFnTy == TY_UNKNOWN and memExprId >= 0 and memExprId < imP.exprs.length {
                             fnEP := imP.exprs[memExprId];
-                            if (fnEP.kind == .FnLit or fnEP.kind == .Lambda) and fnEP.typeId >= 0 {
+                            if (fnEP.kind == .FnLit or fnEP.kind == .Lambda) and (fnEP.typeId >= 0 or fnEP.op =!= "") {
                                 mut svNms: List<String> = [];
                                 mut svHad: List<Bool> = [];
                                 mut svVals: List<Int> = [];
@@ -18252,25 +18252,39 @@ checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, recvT
                                 var piP := 0;
                                 loop piP < idP.paramCount {
                                     tpP := imP.params[idP.paramStart + piP];
-                                    if tpP.isTypeParam and tpP.name =!= "" {
-                                        var argTyP := TY_UNKNOWN;
-                                        if piP < rTd.childCount {
-                                            argTyP = sess.tyChildren[rTd.childStart + piP];
-                                        } else if rTd.kind == .Array or rTd.kind == .List or rTd.kind == .Slice or rTd.kind == .Set {
-                                            if piP == 0 { argTyP = rTd.elemTy; }
-                                        } else if rTd.kind == .Map {
-                                            if piP == 0 { argTyP = rTd.keyTy; } else if piP == 1 { argTyP = rTd.elemTy; }
-                                        }
-                                        if argTyP >= 0 and argTyP =!= TY_UNKNOWN {
-                                            mut svNms.pushBack(tpP.name);
-                                            mut svHad.pushBack(hasLocalAliasType(sess, tpP.name));
-                                            mut svVals.pushBack(getLocalAliasType(sess, tpP.name));
-                                            setLocalAliasType(mut sess, tpP.name, argTyP);
-                                        } else {
-                                            mut implTps.pushBack(tpP.name);
+                                    if tpP.isTypeParam and tpP.name =!= "" { mut implTps.pushBack(tpP.name); }
+                                    piP += 1;
+                                }
+                                mut boundP: Map<String, Int> = [];
+                                if idP.typeId >= 0 and idP.typeId < imP.types.length and implTps.length > 0 {
+                                    tNodeP := imP.types[idP.typeId];
+                                    if tNodeP.kind == .Array and tNodeP.secondaryId >= 0 and tNodeP.secondaryId < imP.exprs.length and imP.exprs[tNodeP.secondaryId].kind == .Name {
+                                        nPNm := imP.exprs[tNodeP.secondaryId].text;
+                                        if implTps.contains(nPNm) {
+                                            nCTy := if rTd.kind == .Array and rTd.declId >= 0 {
+                                                makeConstIntTy(mut sess, rTd.declId)
+                                            } else if rTd.childCount >= 2 {
+                                                sess.tyChildren[rTd.childStart + 1]
+                                            } else { -1 };
+                                            if nCTy >= 0 { mut boundP.set(nPNm, nCTy); }
                                         }
                                     }
-                                    piP += 1;
+                                    patTyP := resolveAstTypeIn(mut sess, imP, ieP.modPath, idP.typeId, -1, implTps);
+                                    _uOk := unifyImplTargetPattern(sess, patTyP, recvTy, implTps, mut boundP, 0);
+                                }
+                                mut remTpsP: List<String> = [];
+                                loop implTps as tpNmP {
+                                    if boundP.has(tpNmP) {
+                                        bValP := boundP[tpNmP];
+                                        if bValP >= 0 and bValP =!= TY_UNKNOWN {
+                                            mut svNms.pushBack(tpNmP);
+                                            mut svHad.pushBack(hasLocalAliasType(sess, tpNmP));
+                                            mut svVals.pushBack(getLocalAliasType(sess, tpNmP));
+                                            setLocalAliasType(mut sess, tpNmP, bValP);
+                                        }
+                                    } else {
+                                        mut remTpsP.pushBack(tpNmP);
+                                    }
                                 }
                                 if idP.paramCount == 0 and idP.typeId >= 0 and idP.typeId < imP.types.length and imP.types[idP.typeId].kind == .Generic {
                                     tGnP := imP.types[idP.typeId];
@@ -18290,13 +18304,16 @@ checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, recvT
                                         giP += 1;
                                     }
                                 }
-                                retTyP := resolveAstTypeIn(mut sess, imP, ieP.modPath, fnEP.typeId, recvTy, implTps);
+                                var retTyP := if fnEP.typeId >= 0 { resolveAstTypeIn(mut sess, imP, ieP.modPath, fnEP.typeId, recvTy, remTpsP) } else { TY_UNIT };
+                                if not sess.hasError and (fnEP.op == "async" or fnEP.op == "gen" or fnEP.op == "flow") {
+                                    retTyP = resolvePrefixSugarResumableTy(mut sess, ieP.modPath, fnEP.op, retTyP, fnEP.typeId >= 0, tokLoc(imP, fnEP.tokenId));
+                                }
                                 mut fnPrmTysP: List<Int> = [];
                                 var fpiP := 0;
                                 loop fpiP < fnEP.paramCount {
                                     fprmP := imP.params[fnEP.paramStart + fpiP];
                                     if not fprmP.isTypeParam {
-                                        ptP := if fprmP.typeId >= 0 { resolveAstTypeIn(mut sess, imP, ieP.modPath, fprmP.typeId, recvTy, implTps) } else { TY_UNKNOWN };
+                                        ptP := if fprmP.typeId >= 0 { resolveAstTypeIn(mut sess, imP, ieP.modPath, fprmP.typeId, recvTy, remTpsP) } else { TY_UNKNOWN };
                                         mut fnPrmTysP.pushBack(ptP);
                                     }
                                     fpiP += 1;

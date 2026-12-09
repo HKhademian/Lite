@@ -2245,7 +2245,7 @@ emitAddrOfIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmit
             var fi := 0;
             loop fi < rTd.fieldCount {
                 if m.fields[rTd.fieldStart + fi].name == ae.strVal {
-                    off = m.fields[rTd.fieldStart + fi].byteOffset;
+                    off = wasmTypes.wasmFieldByteOffset(m, recvTy, fi);
                     break;
                 }
                 fi += 1;
@@ -3828,8 +3828,9 @@ emitHeapEnvInit := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSt
     var fei := 0;
     loop fei < td.fieldCount {
         ff := m.fields[td.fieldStart + fei];
+        ffOff := wasmTypes.wasmFieldByteOffset(m, e.typeId, fei);
         ffSz := wasmFrame.typeMemSizeAlign(m, ff.typeId).size;
-        if ff.byteOffset + ffSz > maxEnd { maxEnd = ff.byteOffset + ffSz; }
+        if ffOff + ffSz > maxEnd { maxEnd = ffOff + ffSz; }
         fei += 1;
     }
     allocBytes := if maxEnd > 0 { maxEnd } else { 8 };
@@ -3861,14 +3862,15 @@ emitHeapEnvInit := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSt
     var rfi := nArgs - 1;
     loop rfi >= 0 {
         fld := m.fields[td.fieldStart + rfi];
+        fldOff := wasmTypes.wasmFieldByteOffset(m, e.typeId, rfi);
         if wasmTypes.isValueMemType(m, fld.typeId) {
             fldSz := wasmFrame.typeMemSizeAlign(m, fld.typeId).size;
             emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpSrc);
-            emitPushDestAddr(mut code, destLocalPtr(tmpPtr, fld.byteOffset), 0);
+            emitPushDestAddr(mut code, destLocalPtr(tmpPtr, fldOff), 0);
             emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSrc);
             emitCopyBytes(st, mut code, fldSz);
         } else if not wasmTypes.isZeroSizedType(m, fld.typeId) {
-            emitStoreValAtPtrLocal(m, mut st, mut code, tmpPtr, fld.typeId, fld.byteOffset);
+            emitStoreValAtPtrLocal(m, mut st, mut code, tmpPtr, fld.typeId, fldOff);
         }
         rfi -= 1;
     }
@@ -3912,21 +3914,22 @@ emitRecordInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
     loop fi < nArgs {
         argId := m.childIds[e.argStart + fi];
         fld := m.fields[td.fieldStart + fi];
+        fldOff := wasmTypes.wasmFieldByteOffset(m, e.typeId, fi);
         if wasmTypes.isValueMemType(m, fld.typeId) {
             if argId >= 0 and argId < m.exprs.length and wasmTypes.isZeroSizedType(m, m.exprs[argId].typeId) {
                 fldSz := wasmFrame.typeMemSizeAlign(m, fld.typeId).size;
                 if fldSz > 0 {
-                    emitPushDestAddr(mut code, dest, fld.byteOffset);
+                    emitPushDestAddr(mut code, dest, fldOff);
                     emitI32Const(mut code, 0);
                     emitI32Const(mut code, fldSz);
                     emitMisc(mut code, .MemoryFill); mut code.pushBack(0);
                 }
                 emitExpr(ctx, m, mut st, mut code, argId);
             } else {
-                emitExprInto(ctx, m, mut st, mut code, argId, destWithOffset(dest, fld.byteOffset));
+                emitExprInto(ctx, m, mut st, mut code, argId, destWithOffset(dest, fldOff));
             }
         } else {
-            emitScalarOrPairIntoDest(ctx, m, mut st, mut code, argId, fld.typeId, dest, fld.byteOffset);
+            emitScalarOrPairIntoDest(ctx, m, mut st, mut code, argId, fld.typeId, dest, fldOff);
         }
         fi += 1;
     }
@@ -4069,7 +4072,7 @@ emitWasmFieldGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
         loop fi < rTd.fieldCount {
             f := m.fields[rTd.fieldStart + fi];
             if f.name == e.strVal {
-                offset = f.byteOffset;
+                offset = wasmTypes.wasmFieldByteOffset(m, recvTy, fi);
                 fldTyId = f.typeId;
                 break;
             }
@@ -4541,7 +4544,7 @@ emitWasmFieldSetStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
         var fi := 0;
         loop fi < rTd.fieldCount {
             if m.fields[rTd.fieldStart + fi].name == s.strVal {
-                offset = m.fields[rTd.fieldStart + fi].byteOffset;
+                offset = wasmTypes.wasmFieldByteOffset(m, recvTy, fi);
                 fldTyId = m.fields[rTd.fieldStart + fi].typeId;
                 break;
             }

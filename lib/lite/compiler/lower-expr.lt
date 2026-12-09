@@ -5889,31 +5889,50 @@ lowerRawListLitForRecord := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     ctx.curExpectedLitTargetTy = savedLitP;
     ctx.expectedFnTypeId = savedFnP;
 
+    var effTargetRecTy := targetRecTy;
+    var effFromListFn := fromListFn;
+    var effPtrTy := ptrTy;
+    if expElTy >= 0 and expElTy < mod.types.length and mod.types[expElTy].kind == .Any and elemExprs.length > 0 {
+        actElTy := mod.exprs[elemExprs[0]].typeId;
+        if actElTy >= 0 and actElTy =!= expElTy and ctx.coroFrameMetaByTypeId.has(actElTy.toText()) and ctx.genInstBaseByTyKey.has(targetRecTy.toText()) {
+            newRecTy := lowerTypes.instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, ctx.genInstBaseByTyKey[targetRecTy.toText()], [false], [actElTy]);
+            if newRecTy >= 0 {
+                newFlFn := lowerDecl.ensureLitImplForType(mut mod, mut ctx, sess, newRecTy, intrinsics.KEY_LIT_FROM_RAW_LIST);
+                if newFlFn =!= "" {
+                    expElTy = actElTy;
+                    effTargetRecTy = newRecTy;
+                    effFromListFn = newFlFn;
+                    effPtrTy = lowerTypes.ensureRawPtrTypeId(mut mod, ctx, actElTy);
+                }
+            }
+        }
+    }
+
     arrBufTy := lowerTypes.ensureArrayTypeId(mut mod, expElTy, elemExprs.length);
     aSpan := lmir.pushChildren(mut mod, elemExprs);
     mut ri := lmir.makeExpr(.ArrayInit, arrBufTy); ri.strVal = mod.types[arrBufTy].name; ri.argStart = aSpan.start; ri.argCount = aSpan.count;
     bufNm := "$lbuf_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
     bufNeedsDrop := lowerTypes.typeHasDrop(mod, ctx, arrBufTy, 0) and not lowerTypes.isLmirTypeMoveOnly(mod, ctx, expElTy, 0);
-    isSliceTgt := lowerTypes.isBorrowedSliceLmirTy(mod, ctx, targetRecTy);
+    isSliceTgt := lowerTypes.isBorrowedSliceLmirTy(mod, ctx, effTargetRecTy);
     mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = bufNm, typeId = arrBufTy, isMut = false, hasInitGuard = false, needsDrop = bufNeedsDrop and isSliceTgt, defInit = true, scopeDepth = depth });
     mut dsBuf := lmir.makeStmt(.LocalDecl); dsBuf.strVal = bufNm; dsBuf.exprId = lmir.pushExpr(mut mod, ri); mut outStmts.pushBack(dsBuf);
     if bufNeedsDrop and isSliceTgt {
         mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry { scopeDepth = depth, isLoopBoundary = false, isDrop = true, targetName = bufNm, exprId = -1, astBlockId = -1 });
     }
     mut lgBuf := lmir.makeExpr(.LocalGet, arrBufTy); lgBuf.strVal = bufNm;
-    dataPtr := lmir.makeIntrinsicCall(mut mod, .ArrayDataPtr, ptrTy, [lmir.pushExpr(mut mod, lgBuf)]);
+    dataPtr := lmir.makeIntrinsicCall(mut mod, .ArrayDataPtr, effPtrTy, [lmir.pushExpr(mut mod, lgBuf)]);
     mut nLen := lmir.makeExpr(.IntConst, 2); nLen.intVal = elemExprs.length;
     fArgs := lmir.pushChildren(mut mod, [dataPtr, lmir.pushExpr(mut mod, nLen)]);
-    mut dcF := lmir.makeExpr(.DirectCall, targetRecTy); dcF.strVal = fromListFn; dcF.argStart = fArgs.start; dcF.argCount = fArgs.count;
+    mut dcF := lmir.makeExpr(.DirectCall, effTargetRecTy); dcF.strVal = effFromListFn; dcF.argStart = fArgs.start; dcF.argCount = fArgs.count;
     callRes := lmir.pushExpr(mut mod, dcF);
     if bufNeedsDrop and not isSliceTgt {
         resNm := "$lres_" + ctx.tmpCounter.toText();
         ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = resNm, typeId = targetRecTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = resNm, typeId = effTargetRecTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
         mut dsRes := lmir.makeStmt(.LocalDecl); dsRes.strVal = resNm; dsRes.exprId = callRes; mut outStmts.pushBack(dsRes);
         lowerTypes.emitDropStmtForLocal(mut mod, mut ctx, bufNm, mut outStmts);
-        mut lgRes := lmir.makeExpr(.LocalGet, targetRecTy); lgRes.strVal = resNm;
+        mut lgRes := lmir.makeExpr(.LocalGet, effTargetRecTy); lgRes.strVal = resNm;
         return lmir.pushExpr(mut mod, lgRes);
     }
     callRes

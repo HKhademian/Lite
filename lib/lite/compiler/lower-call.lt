@@ -286,7 +286,13 @@ lowerPayloadEnumCaseCtor := fn(
         loop ti < payTd.fieldCount {
             fTyT := mod.fields[payTd.fieldStart + ti].typeId;
             rawV := if slotVals[ti] >= 0 { slotVals[ti] } else { lowerTypes.zeroExprForLmirType(mut mod, fTyT) };
-            mut tupVals.pushBack(lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, fTyT, rawV, mut outStmts, depth));
+            var slotCoerced := lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, fTyT, rawV, mut outStmts, depth);
+            if lowerTypes.isLmirTypeMoveOnly(mod, ctx, fTyT, 0) {
+                lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, slotCoerced, mut outStmts);
+            } else if lowerTypes.typeHasCustomCopy(mod, ctx, fTyT, 0) {
+                slotCoerced = lowerTypes.emitRecordCopy(mut mod, mut ctx, fTyT, slotCoerced, mut outStmts, depth);
+            }
+            mut tupVals.pushBack(slotCoerced);
             ti += 1;
         }
         tSp := lmir.pushChildren(mut mod, tupVals);
@@ -327,6 +333,11 @@ lowerPayloadEnumCaseCtor := fn(
                     mut evP := lmir.makeStmt(.ExprEval); evP.exprId = vExpr; mut outStmts.pushBack(evP);
                 }
                 vExpr = lowerTypes.zeroExprForLmirType(mut mod, payTy);
+            }
+            if lowerTypes.isLmirTypeMoveOnly(mod, ctx, payTy, 0) {
+                lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, vExpr, mut outStmts);
+            } else if lowerTypes.typeHasCustomCopy(mod, ctx, payTy, 0) {
+                vExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, payTy, vExpr, mut outStmts, depth);
             }
         }
     } else {
@@ -2420,6 +2431,9 @@ tryLowerMetaReflectCall := fn(
         dstE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, dstAst, mut outStmts, depth);
         valE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + 1], mut outStmts, depth);
         if sl.found {
+            if lowerTypes.isLmirTypeMoveOnly(mod, ctx, sl.fieldTy, 0) {
+                lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, valE, mut outStmts);
+            }
             if tTy >= 0 and tTy < mod.types.length and mod.types[tTy].kind == .Array {
                 ptrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, sl.fieldTy);
                 baseP := lmir.makeIntrinsicCall(mut mod, .ArrayDataPtrMut, ptrTy, [dstE]);
@@ -2554,6 +2568,20 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     mut preArgMutFlags: List<Bool> = [];
     instRes := tryInstantiateMethodCallee(mut mod, mut ctx, sess, m, modPath, e, calleeNode, recvArg, calleeName, mut preArgIds, mut preArgMutFlags, mut outStmts, depth);
     calleeName = instRes.calleeName;
+    if calleeNode.kind == .Field and recvArg >= 0 and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
+        recvTyAw := mod.exprs[recvArg].typeId;
+        resCanonKey := if calleeNode.text == "await" {
+            intrinsics.KEY_SUGAR_AWAITABLE
+        } else if calleeNode.text == "yieldAll" {
+            intrinsics.KEY_SUGAR_YIELDABLE
+        } else if calleeNode.text == "resume" {
+            intrinsics.KEY_SUGAR_RESUMABLE
+        } else { "" };
+        if resCanonKey =!= "" {
+            resFnC := lowerDecl.ensureResumableImplForType(mut mod, mut ctx, sess, recvTyAw, resCanonKey);
+            if resFnC =!= "" { calleeName = resFnC; }
+        }
+    }
 
     mut argIds: List<Int> = [];
     mut argMutFlags: List<Bool> = [];
@@ -2636,7 +2664,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         loop mai < argIds.length {
             aIdM := argIds[mai];
             aTyM := if aIdM >= 0 and aIdM < mod.exprs.length { mod.exprs[aIdM].typeId } else { -1 };
-            var paramIsMutOrRecv := mai == 0 and (recvArg >= 0 or ctx.fnFirstParamIsBorrowedRecv.has(calleeName));
+            var paramIsMutOrRecv := mai == 0 and (recvArg >= 0 or ctx.fnFirstParamIsBorrowedRecv.has(calleeName)) and not ctx.coroFrameMetaByTypeId.has(retTy.toText());
             if not paramIsMutOrRecv and calleeFnIdxM >= 0 and calleeFnIdxM < mod.fns.length and mai < mod.fns[calleeFnIdxM].paramCount {
                 pLocM := mod.locals[mod.fns[calleeFnIdxM].localStart + mai];
                 if pLocM.isMut { paramIsMutOrRecv = true; }

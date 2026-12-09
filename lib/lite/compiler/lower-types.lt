@@ -3568,12 +3568,30 @@ matchGenericImplArgAst := fn(
         return true;
     }
     if argAst.kind == .Generic and argAst.targetId >= 0 and argAst.targetId < implMod.types.length {
+        var hasCoroSlots := false;
+        var cY := -1;
+        var cIn := -1;
+        var cR := -1;
         if ctx.coroFrameMetaByTypeId.has(actualTy.toText()) {
             cm := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[actualTy.toText()]];
+            hasCoroSlots = true;
+            cY = cm.yTyId;
+            cIn = cm.inTyId;
+            cR = cm.rTyId;
+        } else if actualTy >= 0 and actualTy < mod.types.length and mod.types[actualTy].kind == .Any and ctx.genInstSigByTyKey.has(actualTy.toText()) {
+            cSig := parseCommaInts(ctx.genInstSigByTyKey[actualTy.toText()]);
+            if cSig.length == 3 {
+                hasCoroSlots = true;
+                cY = cSig[0];
+                cIn = cSig[1];
+                cR = cSig[2];
+            }
+        }
+        if hasCoroSlots {
             if argAst.childCount == 3 {
-                return matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart], cm.yTyId, mut tryTP, mut tryCP, depth + 1) and
-                    matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart + 1], cm.inTyId, mut tryTP, mut tryCP, depth + 1) and
-                    matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart + 2], cm.rTyId, mut tryTP, mut tryCP, depth + 1);
+                return matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart], cY, mut tryTP, mut tryCP, depth + 1) and
+                    matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart + 1], cIn, mut tryTP, mut tryCP, depth + 1) and
+                    matchGenericImplArgAst(mod, ctx, sess, implMod, implModPath, implDecl, implMod.childIds[argAst.childStart + 2], cR, mut tryTP, mut tryCP, depth + 1);
             }
             /* Resolve generic alias (e.g. `Task<R> = Coro<TaskWait, HostIn, R>`) to map its type parameter(s) to Coro slots */
             baseNd := implMod.types[argAst.targetId];
@@ -3597,7 +3615,7 @@ matchGenericImplArgAst := fn(
                     ad := am.decls[aDeclId];
                     if ad.kind == .Alias and ad.typeId >= 0 and ad.typeId < am.types.length and am.types[ad.typeId].kind == .Generic and am.types[ad.typeId].childCount >= 3 {
                         coroT := am.types[ad.typeId];
-                        slotTys: List<Int> = [cm.yTyId, cm.inTyId, cm.rTyId];
+                        slotTys: List<Int> = [cY, cIn, cR];
                         var si := 0;
                         loop si < 3 {
                             sAst := am.types[am.childIds[coroT.childStart + si]];
@@ -3628,7 +3646,13 @@ matchGenericImplArgAst := fn(
             }
             return false;
         }
-        if ctx.genInstSigByTyKey.has(actualTy.toText()) {
+        if ctx.genInstSigByTyKey.has(actualTy.toText()) and ctx.genInstBaseByTyKey.has(actualTy.toText()) {
+            baseNdB := implMod.types[argAst.targetId];
+            bNmB := lastDotTail(baseNdB.name);
+            actBaseB := ctx.genInstBaseByTyKey[actualTy.toText()];
+            hpB := actBaseB.indexOf("#", 0);
+            actBaseNmB := if hpB >= 0 { actBaseB.slice(hpB + 1, actBaseB.length) } else { actBaseB };
+            if bNmB =!= actBaseNmB { return false; }
             subVals := parseCommaInts(ctx.genInstSigByTyKey[actualTy.toText()]);
             var sj := 0;
             loop sj < argAst.childCount and sj < subVals.length {

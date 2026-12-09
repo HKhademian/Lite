@@ -3532,6 +3532,10 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
                 mut bodyStmts.pushBack(retS);
             }
             bodyBlkId = lmir.pushBlock(mut mod, bodyStmts, -1);
+        } else if retTy =!= 0 {
+            mut retZ := lmir.makeStmt(.Return);
+            retZ.exprId = lowerTypes.zeroExprForLmirType(mut mod, retTy);
+            bodyBlkId = lmir.pushBlock(mut mod, [retZ], -1);
         }
 
         mut lmirLocals: List<lmir.LmirLocal> = [];

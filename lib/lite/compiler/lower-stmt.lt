@@ -679,6 +679,14 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             ctx.curExpectedResumableAstTy = savedResAstL;
             ctx.curExpectedResumableModPath = savedResModL;
             if lTy == 6 { lTy = mod.exprs[initE].typeId; }
+            if initE >= 0 and initE < mod.exprs.length and lTy >= 0 and lTy < mod.types.length {
+                initTyD := mod.exprs[initE].typeId;
+                if mod.types[lTy].kind == .Array and mod.types[lTy].elemTypeId >= 0 and mod.types[lTy].elemTypeId < mod.types.length and mod.types[mod.types[lTy].elemTypeId].kind == .Any and initTyD >= 0 and initTyD < mod.types.length and mod.types[initTyD].kind == .Array and ctx.coroFrameMetaByTypeId.has(mod.types[initTyD].elemTypeId.toText()) {
+                    lTy = initTyD;
+                } else if initTyD >= 0 and initTyD =!= lTy and ctx.genInstBaseByTyKey.has(lTy.toText()) and ctx.genInstBaseByTyKey.getOr(initTyD.toText(), "") == ctx.genInstBaseByTyKey[lTy.toText()] and ctx.coroFrameMetaByTypeId.has(ctx.genInstSigByTyKey.getOr(initTyD.toText(), "")) {
+                    lTy = initTyD;
+                }
+            }
             if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Record {
                 initE = coerceArrayExprToList(mut mod, mut ctx, sess, modPath, lTy, initE, mut outStmts, depth);
             } else if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Array {
@@ -1071,6 +1079,9 @@ lowerAssignToField := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         var tgtRecv := recv;
         var tgtField := lhsNode.text;
         var tgtFldInf := lowerTypes.findFieldTypeAndIdx(mod, rTy, lhsNode.text);
+        if tgtFldInf.found and rTy >= 0 and rTy < mod.types.length and tgtFldInf.idx >= 0 and tgtFldInf.idx < mod.types[rTy].fieldCount {
+            tgtField = mod.fields[mod.types[rTy].fieldStart + tgtFldInf.idx].name;
+        }
         if not tgtFldInf.found {
             promA := lowerTypes.emitPromotedFieldParent(mut mod, ctx, recv, rTy, lhsNode.text);
             if promA.found {
