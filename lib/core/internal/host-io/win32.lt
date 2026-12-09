@@ -1,0 +1,128 @@
+/* Win32 host I/O backend (`target.OS == "windows"`). */
+
+/** Reads up to `cap` bytes from descriptor `fd` into `dst`. */
+pub fdRead := fn(fd: Int, dst: BytePtr, cap: Int): Int #extern("lite_host", "sys_fd_read");
+
+/** Writes up to `len` bytes from `src` to descriptor `fd`. */
+pub fdWrite := fn(fd: Int, src: BytePtr, len: Int): Int #extern("lite_host", "sys_fd_write");
+
+/** Flushes buffered output on descriptor `fd`. */
+pub fdFlush := fn(fd: Int): Int #extern("lite_host", "sys_fd_flush");
+
+/** Seeks descriptor `fd` by `offset` bytes relative to `whence`. */
+pub fdSeek := fn(fd: Int, offset: Int, whence: Int): Int #extern("lite_host", "sys_fd_seek");
+
+/** Closes descriptor `fd`. */
+pub fdClose := fn(fd: Int): Int #extern("lite_host", "sys_fd_close");
+
+/** Enables (`1`) or disables (`0`) non-blocking mode on descriptor `fd`. */
+pub fdSetNonblock := fn(fd: Int, enabled: Int): Int #extern("lite_host", "sys_fd_set_nonblock");
+
+/** Opens a filesystem path with `flags` and creation `mode`. */
+pub fsOpen := fn(
+    pathPtr: BytePtr,
+    pathLen: Int,
+    flags: Int,
+    mode: Int,
+): Int #extern("lite_host", "sys_fs_open");
+
+/** Queries entry kind, byte size, and mtime nanoseconds for a filesystem path. */
+pub fsStat := fn(
+    pathPtr: BytePtr,
+    pathLen: Int,
+    outSize: IntPtr,
+    outMtime: IntPtr,
+): Int #extern("lite_host", "sys_fs_stat");
+
+/** Creates a directory (recursively when `recursive != 0`). */
+pub fsMakeDir := fn(
+    pathPtr: BytePtr,
+    pathLen: Int,
+    recursive: Int,
+): Int #extern("lite_host", "sys_fs_mkdir");
+
+/** Removes a file or directory (recursively when `recursive != 0`). */
+pub fsRemove := fn(
+    pathPtr: BytePtr,
+    pathLen: Int,
+    recursive: Int,
+): Int #extern("lite_host", "sys_fs_remove");
+
+/** Creates a symbolic link at `linkPtr` pointing to `targetPtr`. */
+pub fsSymlink := fn(
+    targetPtr: BytePtr,
+    targetLen: Int,
+    linkPtr: BytePtr,
+    linkLen: Int,
+): Int #extern("lite_host", "sys_fs_symlink");
+
+/** Resolves a path to its canonical real path into `dst`. */
+pub fsRealPath := fn(
+    pathPtr: BytePtr,
+    pathLen: Int,
+    dst: BytePtr,
+    cap: Int,
+): Int #extern("lite_host", "sys_fs_realpath");
+
+/** Creates a unique temporary directory with the given prefix and writes its path into `dst`. */
+pub fsMakeTempDir := fn(
+    prefixPtr: BytePtr,
+    prefixLen: Int,
+    dst: BytePtr,
+    cap: Int,
+): Int #extern("lite_host", "sys_fs_mktemp_dir");
+
+/** Opens a directory handle for iteration. */
+pub dirOpen := fn(pathPtr: BytePtr, pathLen: Int): Int #extern("lite_host", "sys_dir_open");
+
+/** Reads the next directory entry name into `dst`, returning `0` at end of directory. */
+pub dirNext := fn(handle: Int, dst: BytePtr, cap: Int): Int #extern("lite_host", "sys_dir_next");
+
+/** Closes a directory iteration handle. */
+pub dirClose := fn(handle: Int): Int #extern("lite_host", "sys_dir_close");
+
+/** Binds and listens on a TCP address/port. */
+pub netTcpListen := fn(
+    hostPtr: BytePtr,
+    hostLen: Int,
+    port: Int,
+    nonblock: Int,
+): Int #extern("lite_host", "sys_net_tcp_listen");
+
+/** Accepts an incoming TCP connection from `listenFd`. */
+pub netTcpAccept := fn(listenFd: Int, nonblock: Int): Int #extern("lite_host", "sys_net_tcp_accept");
+
+/** Opens an outbound TCP connection to host/port. */
+pub netTcpConnect := fn(
+    hostPtr: BytePtr,
+    hostLen: Int,
+    port: Int,
+    nonblock: Int,
+): Int #extern("lite_host", "sys_net_tcp_connect");
+
+/** Binds a UDP socket on host/port. */
+pub netUdpBind := fn(
+    hostPtr: BytePtr,
+    hostLen: Int,
+    port: Int,
+    nonblock: Int,
+): Int #extern("lite_host", "sys_net_udp_bind");
+
+/** Queries the local bound port number of socket `fd`. */
+pub netLocalPort := fn(fd: Int): Int #extern("lite_host", "sys_net_local_port");
+
+/** Polls descriptor `fd` for `events` with `timeoutMs` millisecond timeout. */
+pub pollWait := fn(fd: Int, events: Int, timeoutMs: Int): Int #extern("lite_host", "sys_poll_wait");
+
+/** Returns the number of CLI arguments passed to the program. */
+pub argCount := fn(): Int #extern("lite_host", "sys_arg_count");
+
+/** Copies CLI argument `index` into `dst` and returns its full byte length. */
+pub argAt := fn(index: Int, dst: BytePtr, cap: Int): Int #extern("lite_host", "sys_arg_at");
+
+/** Exits the process with `code`. */
+pub exit := fn(code: Int): Unit #extern("lite_host", "sys_exit");
+
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+{ BytePtr, IntPtr } := import "./contract";

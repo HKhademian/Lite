@@ -1,0 +1,20 @@
+/* Zero-cost compile-time selection of the target `Module<HostIoBackend>` implementation. */
+
+/** Selected platform host I/O backend module for the active compilation target. */
+pub backend: Module<c.HostIoBackend> = alias comptime if target.OS == "wasi" {
+    import "./wasi"
+} else if target.OS == "wasm" {
+    import "./browser"
+} else if target.FREESTANDING {
+    import "./freestanding"
+} else if target.OS == "windows" {
+    import "./win32"
+} else if target.OS == "macos" or target.OS == "linux" {
+    import "./posix"
+} else {
+    import "./freestanding"
+};
+
+target := import "core/target";
+c := import "./contract";
+pub import "./contract";

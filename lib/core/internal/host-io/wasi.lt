@@ -1,0 +1,322 @@
+/* WASI Preview 1 host I/O backend (`target.OS == "wasi"`, direct `wasi_snapshot_preview1` imports). */
+
+wasiFdRead := fn(
+    fd: Int32,
+    iovs: RawPtr<Int32>,
+    iovsLen: Int32,
+    nreadOut: RawPtr<Int32>,
+): Int32 #extern("wasi_snapshot_preview1", "fd_read");
+
+wasiFdWrite := fn(
+    fd: Int32,
+    iovs: RawPtr<Int32>,
+    iovsLen: Int32,
+    nwrittenOut: RawPtr<Int32>,
+): Int32 #extern("wasi_snapshot_preview1", "fd_write");
+
+wasiFdSeek := fn(
+    fd: Int32,
+    offset: Int,
+    whence: Int32,
+    newOffOut: IntPtr,
+): Int32 #extern("wasi_snapshot_preview1", "fd_seek");
+
+wasiFdClose := fn(fd: Int32): Int32 #extern("wasi_snapshot_preview1", "fd_close");
+wasiProcExit := fn(code: Int32): Unit #extern("wasi_snapshot_preview1", "proc_exit");
+wasiArgsSizesGet := fn(
+    argcOut: RawPtr<Int32>,
+    argvBufSizeOut: RawPtr<Int32>,
+): Int32 #extern("wasi_snapshot_preview1", "args_sizes_get");
+
+wasiArgsGet := fn(
+    argvOut: RawPtr<Int32>,
+    argvBufOut: BytePtr,
+): Int32 #extern("wasi_snapshot_preview1", "args_get");
+
+wasiErrCode := fn(err: Int32): Int {
+    code := cast<Int>(err);
+    if code == 0 { return 0; }
+    match code {
+        44 { -1 }
+        2 | 63 { -2 }
+        20 { -3 }
+        6 { -4 }
+        27 { -5 }
+        28 | 8 { -6 }
+        64 { -7 }
+        73 { -8 }
+        31 { -9 }
+        54 { -10 }
+        55 { -11 }
+        58 | 52 { -14 }
+        _ { -16 }
+    }
+};
+
+/** Reads up to `cap` bytes from WASI descriptor `fd` into `dst`. */
+pub fdRead := fn(fd: Int, dst: BytePtr, cap: Int): Int {
+    if cap <= 0 { return 0; }
+    iov := alloc.allocTyped<Int32>(3);
+    addr := cast<Int32>(mem.ptrDiff<Byte>(dst, mem.ptrNull<Byte>()));
+    mem.ptrStore<Int32>(iov, addr);
+    mem.ptrStore<Int32>(mem.ptrOffset<Int32>(iov, 1), cast<Int32>(cap));
+    nreadPtr := mem.ptrOffset<Int32>(iov, 2);
+    mem.ptrStore<Int32>(nreadPtr, 0);
+    rc := wasiFdRead(cast<Int32>(fd), iov, 1, nreadPtr);
+    nread := cast<Int>(mem.ptrLoad<Int32>(nreadPtr));
+    alloc.freeTyped<Int32>(iov);
+    if rc =!= 0 { return wasiErrCode(rc); }
+    nread
+};
+
+/** Writes up to `len` bytes from `src` to WASI descriptor `fd`. */
+pub fdWrite := fn(fd: Int, src: BytePtr, len: Int): Int {
+    if len <= 0 { return 0; }
+    iov := alloc.allocTyped<Int32>(3);
+    addr := cast<Int32>(mem.ptrDiff<Byte>(src, mem.ptrNull<Byte>()));
+    mem.ptrStore<Int32>(iov, addr);
+    mem.ptrStore<Int32>(mem.ptrOffset<Int32>(iov, 1), cast<Int32>(len));
+    nwPtr := mem.ptrOffset<Int32>(iov, 2);
+    mem.ptrStore<Int32>(nwPtr, 0);
+    rc := wasiFdWrite(cast<Int32>(fd), iov, 1, nwPtr);
+    nw := cast<Int>(mem.ptrLoad<Int32>(nwPtr));
+    alloc.freeTyped<Int32>(iov);
+    if rc =!= 0 { return wasiErrCode(rc); }
+    nw
+};
+
+/** Flushes a WASI descriptor (WASI writes are unbuffered at the fd level). */
+pub fdFlush := fn(fd: Int): Int {
+    _ := fd;
+    0
+};
+
+/** Seeks WASI descriptor `fd` by `offset` bytes relative to `whence`. */
+pub fdSeek := fn(fd: Int, offset: Int, whence: Int): Int {
+    out := alloc.allocTyped<Int>(1);
+    mem.ptrStore<Int>(out, 0);
+    rc := wasiFdSeek(cast<Int32>(fd), offset, cast<Int32>(whence), out);
+    pos := mem.ptrLoad<Int>(out);
+    alloc.freeTyped<Int>(out);
+    if rc =!= 0 { return wasiErrCode(rc); }
+    pos
+};
+
+/** Closes WASI descriptor `fd`. */
+pub fdClose := fn(fd: Int): Int {
+    if fd < 0 { return 0; }
+    wasiErrCode(wasiFdClose(cast<Int32>(fd)))
+};
+
+/** Unsupported in WASI Preview 1. */
+pub fdSetNonblock := fn(fd: Int, enabled: Int): Int {
+    _ := fd;
+    _ := enabled;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported without preopened directory mapping in WASI Preview 1. */
+pub fsOpen := fn(pathPtr: BytePtr, pathLen: Int, flags: Int, mode: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := flags;
+    _ := mode;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported without preopened directory mapping in WASI Preview 1. */
+pub fsStat := fn(
+    pathPtr: BytePtr,
+    pathLen: Int,
+    outSize: IntPtr,
+    outMtime: IntPtr,
+): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := outSize;
+    _ := outMtime;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported without preopened directory mapping in WASI Preview 1. */
+pub fsMakeDir := fn(pathPtr: BytePtr, pathLen: Int, recursive: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := recursive;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported without preopened directory mapping in WASI Preview 1. */
+pub fsRemove := fn(pathPtr: BytePtr, pathLen: Int, recursive: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := recursive;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub fsSymlink := fn(
+    targetPtr: BytePtr,
+    targetLen: Int,
+    linkPtr: BytePtr,
+    linkLen: Int,
+): Int {
+    _ := targetPtr;
+    _ := targetLen;
+    _ := linkPtr;
+    _ := linkLen;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub fsRealPath := fn(pathPtr: BytePtr, pathLen: Int, dst: BytePtr, cap: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := dst;
+    _ := cap;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub fsMakeTempDir := fn(prefixPtr: BytePtr, prefixLen: Int, dst: BytePtr, cap: Int): Int {
+    _ := prefixPtr;
+    _ := prefixLen;
+    _ := dst;
+    _ := cap;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub dirOpen := fn(pathPtr: BytePtr, pathLen: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub dirNext := fn(handle: Int, dst: BytePtr, cap: Int): Int {
+    _ := handle;
+    _ := dst;
+    _ := cap;
+    c.ERR_UNSUPPORTED
+};
+
+/** Closes a directory handle (no-op in WASI Preview 1). */
+pub dirClose := fn(handle: Int): Int {
+    _ := handle;
+    0
+};
+
+/** Unsupported in WASI Preview 1. */
+pub netTcpListen := fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int {
+    _ := hostPtr;
+    _ := hostLen;
+    _ := port;
+    _ := nonblock;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub netTcpAccept := fn(listenFd: Int, nonblock: Int): Int {
+    _ := listenFd;
+    _ := nonblock;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub netTcpConnect := fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int {
+    _ := hostPtr;
+    _ := hostLen;
+    _ := port;
+    _ := nonblock;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub netUdpBind := fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int {
+    _ := hostPtr;
+    _ := hostLen;
+    _ := port;
+    _ := nonblock;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub netLocalPort := fn(fd: Int): Int {
+    _ := fd;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in WASI Preview 1. */
+pub pollWait := fn(fd: Int, events: Int, timeoutMs: Int): Int {
+    _ := fd;
+    _ := events;
+    _ := timeoutMs;
+    c.ERR_UNSUPPORTED
+};
+
+/** Returns the number of user CLI arguments passed to the WASI module (`argc - 1`). */
+pub argCount := fn(): Int {
+    sz := alloc.allocTyped<Int32>(2);
+    rc := wasiArgsSizesGet(sz, mem.ptrOffset<Int32>(sz, 1));
+    argc := cast<Int>(mem.ptrLoad<Int32>(sz));
+    alloc.freeTyped<Int32>(sz);
+    if rc =!= 0 or argc <= 1 { return 0; }
+    argc - 1
+};
+
+copyWasiCString := fn(abuf: BytePtr, bufSz: Int, argOff: Int, dst: BytePtr, cap: Int): Int {
+    var n := 0;
+    loop argOff + n < bufSz {
+        ch := mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(abuf, argOff + n));
+        if ch == 0 { break; }
+        n += 1;
+    }
+    copyLen := if cap < n { cap } else { n };
+    if copyLen > 0 {
+        src := mem.ptrOffset<Byte>(abuf, argOff);
+        cnt := cast<IntegerBits<mem.TARGET_PTR_BITS>>(copyLen);
+        mem.memCopy<Byte>(dst, src, cnt);
+    }
+    n
+};
+
+/** Copies user CLI argument `index` (`argv[index + 1]`) into `dst` and returns its byte length. */
+pub argAt := fn(index: Int, dst: BytePtr, cap: Int): Int {
+    if index < 0 { return c.ERR_INVALID_INPUT; }
+    sz := alloc.allocTyped<Int32>(2);
+    rc := wasiArgsSizesGet(sz, mem.ptrOffset<Int32>(sz, 1));
+    argc := cast<Int>(mem.ptrLoad<Int32>(sz));
+    bufSz := cast<Int>(mem.ptrLoad<Int32>(mem.ptrOffset<Int32>(sz, 1)));
+    alloc.freeTyped<Int32>(sz);
+    targetIdx := index + 1;
+    if rc =!= 0 or targetIdx >= argc or bufSz <= 0 { return c.ERR_INVALID_INPUT; }
+    argv := alloc.allocTyped<Int32>(argc);
+    abuf := alloc.allocTyped<Byte>(bufSz);
+    rc2 := wasiArgsGet(argv, abuf);
+    if rc2 =!= 0 {
+        alloc.freeTyped<Byte>(abuf);
+        alloc.freeTyped<Int32>(argv);
+        return wasiErrCode(rc2);
+    }
+    baseAddr := cast<Int>(mem.ptrDiff<Byte>(abuf, mem.ptrNull<Byte>()));
+    argOff := cast<Int>(mem.ptrLoad<Int32>(mem.ptrOffset<Int32>(argv, targetIdx))) - baseAddr;
+    n := copyWasiCString(abuf, bufSz, argOff, dst, cap);
+    alloc.freeTyped<Byte>(abuf);
+    alloc.freeTyped<Int32>(argv);
+    n
+};
+
+/** Exits the WASI module with `code`. */
+pub exit := fn(code: Int): Unit {
+    wasiProcExit(cast<Int32>(code));
+};
+
+alloc := import "core/internal/alloc";
+mem := import "core/internal/mem";
+{ IntegerBits, RawPtr } := import "lite/intrinsic/primitives";
+{ Int, Int32 } := import "type/int";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
+c := import "./contract";
+{ BytePtr, IntPtr } := import "./contract";

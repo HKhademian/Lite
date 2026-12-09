@@ -1,0 +1,192 @@
+/* Freestanding / bare-metal host I/O backend (console read/write/flush/exit only; fs/net return Unsupported). */
+
+/** Reads up to `cap` bytes from console input (`fd == 0`). */
+pub fdRead := fn(fd: Int, dst: BytePtr, cap: Int): Int #extern("lite_host", "sys_fd_read");
+
+/** Writes up to `len` bytes to console output (`fd == 1` or `2`). */
+pub fdWrite := fn(fd: Int, src: BytePtr, len: Int): Int #extern("lite_host", "sys_fd_write");
+
+/** Flushes console output (`fd == 1` or `2`). */
+pub fdFlush := fn(fd: Int): Int #extern("lite_host", "sys_fd_flush");
+
+/** Unsupported in freestanding targets. */
+pub fdSeek := fn(fd: Int, offset: Int, whence: Int): Int {
+    _ := fd;
+    _ := offset;
+    _ := whence;
+    c.ERR_UNSUPPORTED
+};
+
+/** Closes a descriptor (no-op success in freestanding targets). */
+pub fdClose := fn(fd: Int): Int {
+    _ := fd;
+    0
+};
+
+/** Unsupported in freestanding targets. */
+pub fdSetNonblock := fn(fd: Int, enabled: Int): Int {
+    _ := fd;
+    _ := enabled;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub fsOpen := fn(pathPtr: BytePtr, pathLen: Int, flags: Int, mode: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := flags;
+    _ := mode;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub fsStat := fn(
+    pathPtr: BytePtr,
+    pathLen: Int,
+    outSize: IntPtr,
+    outMtime: IntPtr,
+): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := outSize;
+    _ := outMtime;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub fsMakeDir := fn(pathPtr: BytePtr, pathLen: Int, recursive: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := recursive;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub fsRemove := fn(pathPtr: BytePtr, pathLen: Int, recursive: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := recursive;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub fsSymlink := fn(
+    targetPtr: BytePtr,
+    targetLen: Int,
+    linkPtr: BytePtr,
+    linkLen: Int,
+): Int {
+    _ := targetPtr;
+    _ := targetLen;
+    _ := linkPtr;
+    _ := linkLen;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub fsRealPath := fn(pathPtr: BytePtr, pathLen: Int, dst: BytePtr, cap: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    _ := dst;
+    _ := cap;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub fsMakeTempDir := fn(prefixPtr: BytePtr, prefixLen: Int, dst: BytePtr, cap: Int): Int {
+    _ := prefixPtr;
+    _ := prefixLen;
+    _ := dst;
+    _ := cap;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub dirOpen := fn(pathPtr: BytePtr, pathLen: Int): Int {
+    _ := pathPtr;
+    _ := pathLen;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub dirNext := fn(handle: Int, dst: BytePtr, cap: Int): Int {
+    _ := handle;
+    _ := dst;
+    _ := cap;
+    c.ERR_UNSUPPORTED
+};
+
+/** Closes a directory handle (no-op in freestanding targets). */
+pub dirClose := fn(handle: Int): Int {
+    _ := handle;
+    0
+};
+
+/** Unsupported in freestanding targets. */
+pub netTcpListen := fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int {
+    _ := hostPtr;
+    _ := hostLen;
+    _ := port;
+    _ := nonblock;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub netTcpAccept := fn(listenFd: Int, nonblock: Int): Int {
+    _ := listenFd;
+    _ := nonblock;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub netTcpConnect := fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int {
+    _ := hostPtr;
+    _ := hostLen;
+    _ := port;
+    _ := nonblock;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub netUdpBind := fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int {
+    _ := hostPtr;
+    _ := hostLen;
+    _ := port;
+    _ := nonblock;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub netLocalPort := fn(fd: Int): Int {
+    _ := fd;
+    c.ERR_UNSUPPORTED
+};
+
+/** Unsupported in freestanding targets. */
+pub pollWait := fn(fd: Int, events: Int, timeoutMs: Int): Int {
+    _ := fd;
+    _ := events;
+    _ := timeoutMs;
+    c.ERR_UNSUPPORTED
+};
+
+/** Returns `0` arguments in freestanding targets. */
+pub argCount := fn(): Int {
+    0
+};
+
+/** Returns `InvalidInput` for CLI arguments in freestanding targets. */
+pub argAt := fn(index: Int, dst: BytePtr, cap: Int): Int {
+    _ := index;
+    _ := dst;
+    _ := cap;
+    c.ERR_INVALID_INPUT
+};
+
+/** Exits or traps the freestanding program with `code`. */
+pub exit := fn(code: Int): Unit #extern("lite_host", "sys_exit");
+
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+c := import "./contract";
+{ BytePtr, IntPtr } := import "./contract";

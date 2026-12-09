@@ -1,0 +1,172 @@
+/* Minimal stateless reentrant host I/O backend contract and canonical error normalization. */
+
+/** Open for reading. */
+pub OPEN_READ := 1;
+
+/** Open for writing. */
+pub OPEN_WRITE := 2;
+
+/** Create the file if it does not exist. */
+pub OPEN_CREATE := 4;
+
+/** Truncate an existing file to zero bytes on open. */
+pub OPEN_TRUNCATE := 8;
+
+/** Append writes to the end of the file. */
+pub OPEN_APPEND := 16;
+
+/** Fail with `AlreadyExists` when creating a file that already exists. */
+pub OPEN_CREATE_NEW := 32;
+
+/** Open the descriptor in non-blocking mode. */
+pub OPEN_NONBLOCK := 64;
+
+/** Default POSIX creation mode (`0644`). */
+pub DEFAULT_FILE_MODE := 420;
+
+/** Seek relative to the start of the stream. */
+pub SEEK_START := 0;
+
+/** Seek relative to the current stream position. */
+pub SEEK_CURRENT := 1;
+
+/** Seek relative to the end of the stream. */
+pub SEEK_END := 2;
+
+/** Stat kind code for a regular file. */
+pub STAT_FILE := 1;
+
+/** Stat kind code for a directory. */
+pub STAT_DIR := 2;
+
+/** Stat kind code for a symbolic link. */
+pub STAT_SYMLINK := 3;
+
+/** Stat kind code for another filesystem entry kind. */
+pub STAT_OTHER := 4;
+
+/** Poll event mask bit for readability. */
+pub POLL_READ := 1;
+
+/** Poll event mask bit for writability. */
+pub POLL_WRITE := 2;
+
+/** Poll event mask bit for error or hangup. */
+pub POLL_ERR := 4;
+
+/** Canonical negative error code for `Unsupported`. */
+pub ERR_UNSUPPORTED := -14;
+
+/** Canonical negative error code for `InvalidInput`. */
+pub ERR_INVALID_INPUT := -6;
+
+/** Canonical negative error code for `Other`. */
+pub ERR_OTHER := -16;
+
+/** Transparent internal alias for a raw byte pointer (`RawPtr<Byte>`). */
+pub BytePtr := alias RawPtr<Byte>;
+
+/** Transparent internal alias for a raw integer pointer (`RawPtr<Int>`). */
+pub IntPtr := alias RawPtr<Int>;
+
+/** Raw metadata returned by `fsStat`. */
+pub StatInfo := record {
+    pub kind: Int;
+    pub size: Int;
+    pub mtimeNs: Int;
+};
+
+/** Stateless, reentrant platform host I/O module contract (`comptime` selected via `select.lt`). */
+pub HostIoBackend := interface {
+    pub fdRead: fn(fd: Int, dst: BytePtr, cap: Int): Int;
+    pub fdWrite: fn(fd: Int, src: BytePtr, len: Int): Int;
+    pub fdFlush: fn(fd: Int): Int;
+    pub fdSeek: fn(fd: Int, offset: Int, whence: Int): Int;
+    pub fdClose: fn(fd: Int): Int;
+    pub fdSetNonblock: fn(fd: Int, enabled: Int): Int;
+    pub fsOpen: fn(pathPtr: BytePtr, pathLen: Int, flags: Int, mode: Int): Int;
+    pub fsStat: fn(pathPtr: BytePtr, pathLen: Int, outSize: IntPtr, outMtime: IntPtr): Int;
+    pub fsMakeDir: fn(pathPtr: BytePtr, pathLen: Int, recursive: Int): Int;
+    pub fsRemove: fn(pathPtr: BytePtr, pathLen: Int, recursive: Int): Int;
+    pub fsSymlink: fn(targetPtr: BytePtr, targetLen: Int, linkPtr: BytePtr, linkLen: Int): Int;
+    pub fsRealPath: fn(pathPtr: BytePtr, pathLen: Int, dst: BytePtr, cap: Int): Int;
+    pub fsMakeTempDir: fn(prefixPtr: BytePtr, prefixLen: Int, dst: BytePtr, cap: Int): Int;
+    pub dirOpen: fn(pathPtr: BytePtr, pathLen: Int): Int;
+    pub dirNext: fn(handle: Int, dst: BytePtr, cap: Int): Int;
+    pub dirClose: fn(handle: Int): Int;
+    pub netTcpListen: fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int;
+    pub netTcpAccept: fn(listenFd: Int, nonblock: Int): Int;
+    pub netTcpConnect: fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int;
+    pub netUdpBind: fn(hostPtr: BytePtr, hostLen: Int, port: Int, nonblock: Int): Int;
+    pub netLocalPort: fn(fd: Int): Int;
+    pub pollWait: fn(fd: Int, events: Int, timeoutMs: Int): Int;
+    pub argCount: fn(): Int;
+    pub argAt: fn(index: Int, dst: BytePtr, cap: Int): Int;
+    pub exit: fn(code: Int): Unit;
+};
+
+/** Converts a negative `sys_*` status code into a normalized `Error` with `IoErrorKind`. */
+pub errFromCode := fn(code: Int, context: String): Error {
+    kind := stream.ioErrorKindFromCode(code);
+    base := stream.ioErrorKindMessage(kind);
+    msg := if context == "" { base } else { context + ": " + base };
+    stream.ioError(kind, msg)
+};
+
+/** Checks a raw `sys_*` status code, returning it on success (`>= 0`) or a normalized `Error`. */
+pub checkCode := fn(code: Int, context: String): Int ! Error {
+    if code < 0 { return .err(errFromCode(code, context)); }
+    code
+};
+
+/** Checks a raw `sys_*` status code, returning `.ok` on success (`>= 0`) or a normalized `Error`. */
+pub checkUnit := fn(code: Int, context: String): Unit ! Error {
+    if code < 0 { return .err(errFromCode(code, context)); }
+    .ok
+};
+
+/** Decodes `len` UTF-8 bytes from `buf` into a `String` using lossy replacement for invalid sequences. */
+pub bytesToStringLossy := fn(buf: List<Byte>, len: Int): String {
+    if len <= 0 { return ""; }
+    mut raw: List<Int> = List<Int>.withCapacity(len);
+    var i := 0;
+    loop i < len {
+        mut raw.pushBack(cast<Int>(buf[i]));
+        i += 1;
+    }
+    String.fromUtf8Lossy(raw)
+};
+
+/** Decodes `len` strict UTF-8 bytes from `buf` into a `String`, returning `InvalidInput` on malformed UTF-8. */
+pub bytesToStringStrict := fn(buf: List<Byte>, len: Int): String ! Error {
+    if len <= 0 { return ""; }
+    mut raw: List<Int> = List<Int>.withCapacity(len);
+    var i := 0;
+    loop i < len {
+        mut raw.pushBack(cast<Int>(buf[i]));
+        i += 1;
+    }
+    dec := String.fromUtf8Strict(raw);
+    if not dec.ok { return .err(stream.ioError(.InvalidInput, dec.error)); }
+    dec.text
+};
+
+/** Allocates a zero-filled `List<Byte>` of `size` bytes for host output buffers. */
+pub zeroBuffer := fn(size: Int): List<Byte> {
+    mut buf: List<Byte> = List<Byte>.withCapacity(size);
+    var i := 0;
+    loop i < size {
+        mut buf.pushBack(0);
+        i += 1;
+    }
+    buf
+};
+
+stream := import "core/stream";
+{ RawPtr } := import "lite/intrinsic/primitives";
+{ Error } := import "type/error";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
