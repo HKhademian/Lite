@@ -1764,9 +1764,10 @@ lowerCoroMatchExpr := fn(
         arm := m.arms[e.armStart + bi];
         cb.curState = armBodySts[bi];
         cb.curStateTerminated = false;
-        savedLenB := ctx.curFnLocals.length;
         loop armSavedLocs[bi] as bl {
-            mut ctx.curFnLocals.pushBack(bl);
+            if not lowerTypes.findLowerLocal(ctx, bl.name).found {
+                mut ctx.curFnLocals.pushBack(bl);
+            }
         }
         bVal := lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, arm.bodyExprId, depth + 1);
         if not cb.curStateTerminated {
@@ -1780,7 +1781,6 @@ lowerCoroMatchExpr := fn(
             }
             emitStateJump(mut mod, ctx, mut cb, joinSt);
         }
-        loop ctx.curFnLocals.length > savedLenB { _popB := mut ctx.curFnLocals.popBack(); }
         bi += 1;
     }
 
@@ -2140,6 +2140,22 @@ lowerCoroCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         mut callArgs.pushBack(emitSelfFieldGet(mut mod, cb.frameTyId, hoistedFlds[hi], hoistedTys[hi]));
         hi += 1;
     }
+    if calleeNode.kind == .DotName and callArgs.length == 1 {
+        peTy := if ctx.curExpectedPayloadEnumTy >= 0 {
+            ctx.curExpectedPayloadEnumTy
+        } else if cb.rTy >= 0 and ctx.payloadEnumNamesCount.has(cb.rTy.toText()) {
+            cb.rTy
+        } else if ctx.payloadEnumTypeId.has("." + calleeNode.text) {
+            ctx.payloadEnumTypeId["." + calleeNode.text]
+        } else { -1 };
+        if peTy >= 0 and peTy < mod.types.length {
+            cKey := mod.types[peTy].name + "." + calleeNode.text;
+            if ctx.payloadEnumCaseIdx.has(cKey) {
+                payFldNm := ctx.payloadEnumCasePayField.getOr(cKey, "__pay");
+                return lowerTypes.buildPayloadEnumRecordInit(mut mod, peTy, ctx.payloadEnumCaseIdx[cKey], payFldNm, callArgs[0]);
+            }
+        }
+    }
     var calleeNm := "";
     if calleeNode.kind == .Name { calleeNm = ctx.modFnNameMap.getOr(modPath + "#" + calleeNode.text, calleeNode.text); }
     retTy := ctx.fnRetTypes.getOr(calleeNm, 2);
@@ -2298,7 +2314,10 @@ lowerCoroStmt := fn(
                 var lTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 6 };
                 if d.initExprId >= 0 and not d.isUninit {
                     initVal = lowerCoroExpr(mut mod, mut ctx, sess, m, modPath, mut cb, d.initExprId, depth);
-                    if lTy == 6 { lTy = mod.exprs[initVal].typeId; }
+                    initValTy := if initVal >= 0 and initVal < mod.exprs.length { mod.exprs[initVal].typeId } else { -1 };
+                    if lTy == 6 or (lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind == .Any and initValTy >= 0 and ctx.coroFrameMetaByTypeId.has(initValTy.toText())) {
+                        lTy = initValTy;
+                    }
                 } else {
                     if lTy == 6 { lTy = 2; }
                     initVal = lowerTypes.zeroExprForLmirType(mut mod, storageTyId(lTy));

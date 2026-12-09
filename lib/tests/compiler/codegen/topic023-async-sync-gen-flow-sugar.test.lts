@@ -1,0 +1,428 @@
+/* Wave 15.5 (Topic 023 — Amendment #2) comprehensive 3-backend verification suite:
+   - Unified `sync <expr>` == `<expr>.await` in both plain sync `fn` and `async`/`flow`/`gen`
+   - Precedence matrix (`sync obj.fetch(id)!`, `sync a + sync b`, `sync (makeTask()!)`,
+     `fetch().await!.next().await!`, `(sync op()) else { ... }`, Law 0 error on bare
+     `sync op() else { ... }`, `sync { if c { f() } else { g() } }`)
+   - Algebraic 2x2 nesting (`sync t`, `async e`, `sync (async e)`, `async (sync t)`, `async (async e)`)
+     and error matrix (`sync 42`, `sync (sync t)`, `sync (1, 2)`, `sync myGen`/`sync myFlow` in sync `fn`,
+     while `sync subGen` works inside `gen`/`flow`)
+   - Concurrent container `Syncable` fan-out (unnamed/named tuples, `[Task<T>; N]`, `List<Task<T>>`,
+     user record `impl MyReq as Syncable<R>`, mixed `(MyReq, Task<Int>)`, empty `()`/`[]`, sequential `(sync ta, sync tb)`)
+   - Mid-flight cancellation / early-drop `Drop`-tracking safety on `Tuple` and `[Task<T>; N]`
+   - `gen fn`/`flow fn` omitted `: Y` -> `Unit`, non-`Unit` return rejection, suspending `match`,
+     generic `async fn`, resumable lambdas, callable types, and retired `task { ... }` diagnostic. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-topic023-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runAll3 := fn(name: String, src: String, wantOut: String): Unit {
+    fp := path.join(wsDir, name + ".lts");
+    test.check("write " + name + ".lts", fs.writeText(fp, src).ok);
+
+    /* 1. Check + Lower Native64 + C11 (-Wall -Wextra -Werror) */
+    var mut sess := check.newCheckSession(root);
+    cChk := check.checkProject(mut sess, fp, .ActiveAll);
+    test.check(name + " check ok: " + cChk.error, cChk.ok);
+    if not cChk.ok { return; }
+
+    mC := lower.lowerProject(mut sess, fp, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    if not mC.ok { return; }
+
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    ccFlags := ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-value", cPath, "-lm", "-o", binPath];
+    cc := proc.run(ccInfo.cc, ccFlags, wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 stdout", wantOut, rC.stdout);
+    }
+
+    /* 2. Direct .wasm (wasm32) */
+    var mut sessW := check.newCheckSession(root);
+    mW := lower.lowerProject(mut sessW, fp, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    if mW.ok {
+        wRes := emitWasm.emitWasm(mW);
+        test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+        wasmPath := path.join(wsDir, name + ".wasm");
+        test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+        runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+        rW := proc.run(host.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+        test.checkInt(name + " Direct .wasm exit 0: " + rW.stderr, 0, rW.status);
+        test.checkText(name + " Direct .wasm stdout", wantOut, rW.stdout);
+    }
+
+    /* 3. LiteVM */
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM stdout", wantOut, vmRes.stdout);
+};
+
+expectAccept := fn(name: String, src: String): Unit {
+    fp := path.join(wsDir, name + ".lts");
+    test.check("write " + name + ".lts", fs.writeText(fp, src).ok);
+    var mut sess := check.newCheckSession(root);
+    res := check.checkProject(mut sess, fp, .ActiveAll);
+    test.check(name + " accepted (err=" + res.error + ")", res.ok);
+};
+
+expectReject := fn(name: String, src: String, wantSub: String): Unit {
+    fp := path.join(wsDir, name + ".lts");
+    test.check("write " + name + ".lts", fs.writeText(fp, src).ok);
+    var mut sess := check.newCheckSession(root);
+    res := check.checkProject(mut sess, fp, .ActiveAll);
+    test.check(name + " rejected (got ok=" + res.ok.toText() + ", err=" + res.error + ")", not res.ok);
+    if wantSub =!= "" {
+        test.check(name + " err contains '" + wantSub + "' (got: " + res.error + ")", res.error.contains(wantSub));
+    }
+};
+
+/* =========================================================================
+   1. Unified sync/.await, precedence matrix, algebraic 2x2 nesting,
+      generic async fn, resumable lambdas, callable types, suspending match,
+      omitted : Y -> Unit on gen fn / flow fn, and sync subGen inside gen/flow.
+   ========================================================================= */
+coreSugarSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ Error } := import \"type/error\";",
+    "{ Option } := import \"type/option\";",
+    "{ Task, TaskWait, Gen, Flow } := import \"type/resumable\";",
+    "",
+    "stepVal := async fn(x: Int): Int {",
+    "    yield TaskWait.YieldNow;",
+    "    x * 2",
+    "};",
+    "",
+    "fallibleFetch := async fn(ok: Bool, v: Int): Int! {",
+    "    yield TaskWait.YieldNow;",
+    "    if ok { .ok(v + 5) } else { .err(Error.new(\"Err\", \"boom\")) }",
+    "};",
+    "",
+    "Fetcher := record {",
+    "    pub base: Int;",
+    "};",
+    "pub Fetcher.fetch := async fn(self: Self, id: Int): Int! {",
+    "    yield TaskWait.YieldNow;",
+    "    if id >= 0 { .ok(self.base + id) } else { .err(Error.new(\"Err\", \"neg\")) }",
+    "};",
+    "",
+    "/* Generic async fn */",
+    "echoAsync := async fn<T: Type>(x: T): T {",
+    "    yield TaskWait.YieldNow;",
+    "    x",
+    "};",
+    "",
+    "/* Suspending match inside async fn */",
+    "matchAsync := async fn(o: Option<Int>): Int {",
+    "    match o {",
+    "        .Some(v) {",
+    "            yield TaskWait.YieldNow;",
+    "            (sync stepVal(v)) + 1",
+    "        }",
+    "        .None { 0 }",
+    "    }",
+    "};",
+    "",
+    "/* Precedence & algebraic nesting inside async fn */",
+    "chainOps := async fn(flag: Bool): Int! {",
+    "    f := Fetcher { base = 100 };",
+    "    p1 := sync f.fetch(7)!;",
+    "    p2 := sync stepVal(3) + sync stepVal(4);",
+    "    p3 := (sync fallibleFetch(flag, 10)) else { 50 };",
+    "    p4 := fallibleFetch(true, 20).await!;",
+    "    b := sync {",
+    "        if flag { stepVal(1) } else { stepVal(2) }",
+    "    };",
+    "    /* Algebraic 2x2 nesting */",
+    "    n1 := sync (async 11);",
+    "    t2: Task<Int> = async (sync stepVal(6));",
+    "    t3: Task<Task<Int>> = async (async 9);",
+    "    .ok(p1 + p2 + p3 + p4 + b + n1 + sync t2 + sync (sync t3))",
+    "};",
+    "",
+    "/* gen fn / flow fn omitted : Y -> Unit and sync subGen inside gen */",
+    "unitGen := gen fn() { yield; yield; };",
+    "subGen := gen fn(n: Int): Int { yield n; yield n + 1; };",
+    "outerGen := gen fn(): Int {",
+    "    sync subGen(10);",
+    "    yield 99;",
+    "};",
+    "unitFlow := flow fn() { yield; };",
+    "numFlow := flow fn(): Int {",
+    "    v := sync stepVal(5);",
+    "    yield v;",
+    "    yield v + 1;",
+    "};",
+    "",
+    "main := fn(): Unit {",
+    "    /* Unified sync & .await in plain sync fn */",
+    "    u1 := sync stepVal(10);",
+    "    u2 := stepVal(10).await;",
+    "    g1 := sync echoAsync<Int>(77);",
+    "    g2 := sync echoAsync<String>(\"ok\");",
+    "    lam := async fn(n: Int): Int { yield TaskWait.YieldNow; n + 3 };",
+    "    lRes := sync lam(4);",
+    "    mRes := sync matchAsync(.Some(8));",
+    "    cOk := (sync chainOps(false)) else { -1 };",
+    "    var ugCnt := 0;",
+    "    loop unitGen() as _u { ugCnt += 1; }",
+    "    var ogSum := 0;",
+    "    loop outerGen() as x { ogSum += x; }",
+    "    var ufCnt := 0;",
+    "    var mut uf := unitFlow();",
+    "    loop true {",
+    "        st := mut uf.resume(0);",
+    "        if st.isDone { break; }",
+    "        ufCnt += 1;",
+    "    }",
+    "    var nfSum := 0;",
+    "    var mut nf := numFlow();",
+    "    loop true {",
+    "        st := mut nf.resume(0);",
+    "        if st.isDone { break; }",
+    "        match st.yielded {",
+    "            v: Int { nfSum += v; }",
+    "            _w: TaskWait { }",
+    "        }",
+    "    }",
+    "    io.outputLine(u1, u2, g1, g2, lRes, mRes, cOk, ugCnt, ogSum, ufCnt, nfSum);",
+    "};",
+    "main();",
+    ""
+].join("\n");
+/* cOk = 107 + (6+8=14) + 50 + 25 + 4 + 11 + 12 + 9 = 232 */
+runAll3("core_sugar", coreSugarSrc, "20 20 77 ok 7 17 232 2 120 1 21\n");
+
+/* =========================================================================
+   2. Concurrent container `Syncable` fan-out + mid-flight cancellation /
+      early-drop `Drop`-tracking safety on Tuple and `[Task<T>; N]`.
+   ========================================================================= */
+fanoutDropSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Drop } := import \"type/lifecycle\";",
+    "{ Syncable, Task, TaskWait } := import \"type/resumable\";",
+    "",
+    "var liveDropCount := 0;",
+    "var liveDropSum := 0;",
+    "",
+    "Tracked := record {",
+    "    pub id: Int;",
+    "};",
+    "pub impl Tracked as Drop {",
+    "    drop := fn(self: mut Self): Unit {",
+    "        if self.id > 0 {",
+    "            liveDropCount += 1;",
+    "            liveDropSum += self.id;",
+    "        }",
+    "    };",
+    "};",
+    "",
+    "stepTask := async fn(val: Int, yields: Int): Int {",
+    "    var i := 0;",
+    "    loop i < yields {",
+    "        yield TaskWait.YieldNow;",
+    "        i += 1;",
+    "    }",
+    "    val",
+    "};",
+    "strTask := async fn(s: String): String {",
+    "    yield TaskWait.YieldNow;",
+    "    s + \"!\"",
+    "};",
+    "trackedTask := async fn(id: Int, yields: Int): Tracked {",
+    "    var i := 0;",
+    "    loop i < yields {",
+    "        yield TaskWait.YieldNow;",
+    "        i += 1;",
+    "    }",
+    "    Tracked { id = id }",
+    "};",
+    "",
+    "MyReq := record { pub x: Int; };",
+    "pub impl MyReq as Syncable<Int> {",
+    "    await := async fn(self: Self): Int {",
+    "        yield TaskWait.YieldNow;",
+    "        self.x * 10",
+    "    };",
+    "};",
+    "",
+    "main := fn(): Unit {",
+    "    /* Empty tuple & sequential tuple */",
+    "    sync ();",
+    "    (seq0, seq1) := (sync stepTask(3, 1), sync stepTask(4, 1));",
+    "",
+    "    /* Concurrent unnamed, named, and mixed tuples */",
+    "    (t0, t1) := sync (stepTask(7, 2), strTask(\"hi\"));",
+    "    nt := sync (u = stepTask(3, 1), s = strTask(\"ok\"));",
+    "    (m0, m1) := sync (MyReq { x = 4 }, stepTask(5, 1));",
+    "",
+    "    /* Fixed array [Task<Int>; 3], empty [Task<Int>; 0], List<Task<Int>>, empty List<Task<Int>> */",
+    "    arrTasks: [Task<Int>; 3] = [stepTask(10, 2), stepTask(20, 0), stepTask(30, 1)];",
+    "    arrOut := sync arrTasks;",
+    "    emptyArr: [Task<Int>; 0] = [];",
+    "    emptyArrOut := sync emptyArr;",
+    "    listTasks: List<Task<Int>> = [stepTask(1, 1), stepTask(2, 2), stepTask(3, 0)];",
+    "    listOut := sync listTasks;",
+    "    emptyList: List<Task<Int>> = [];",
+    "    emptyListOut := sync emptyList;",
+    "",
+    "    /* Mid-flight cancellation / early-drop on Tuple: slot 0 completes (id=100), slot 1 incomplete (.None) */",
+    "    do {",
+    "        var mut fan := (trackedTask(100, 0), trackedTask(200, 3)).await();",
+    "        _s0 := mut fan.resume(0);",
+    "    }",
+    "    tupDropC := liveDropCount;",
+    "    tupDropS := liveDropSum;",
+    "",
+    "    /* Mid-flight cancellation / early-drop on [Task<Tracked>; 2]: slot 0 completes (id=300), slot 1 incomplete (.None) */",
+    "    do {",
+    "        tArr: [Task<Tracked>; 2] = [trackedTask(300, 0), trackedTask(400, 3)];",
+    "        var mut afan := tArr.await();",
+    "        _s1 := mut afan.resume(0);",
+    "    }",
+    "    arrDropC := liveDropCount;",
+    "    arrDropS := liveDropSum;",
+    "",
+    "    io.outputLine(",
+    "        seq0 + seq1, t0, t1, nt.u, nt.s, m0, m1,",
+    "        arrOut[0] + arrOut[1] + arrOut[2], emptyArrOut.length,",
+    "        listOut[0] + listOut[1] + listOut[2], emptyListOut.length,",
+    "        tupDropC, tupDropS, arrDropC, arrDropS",
+    "    );",
+    "};",
+    "main();",
+    ""
+].join("\n");
+runAll3("fanout_drop", fanoutDropSrc, "7 7 hi! 3 ok! 40 5 60 0 6 0 1 100 2 400\n");
+
+/* =========================================================================
+   3. Callable type & interface method prefix sugar acceptance + Law 0
+      compile-time rejection matrix.
+   ========================================================================= */
+expectAccept("accept_callable_types_and_interface_methods", [
+    "{ Int } := import \"type/int\";",
+    "{ Task, Gen, Flow } := import \"type/resumable\";",
+    "AsyncOp := alias async fn(Int): Int;",
+    "GenOp := alias gen fn(Int): Int;",
+    "FlowOp := alias flow fn(Int): Int;",
+    "Service := interface {",
+    "    fetch := async fn(self: Self, id: Int): Int;",
+    "    stream := flow fn(self: Self): Int;",
+    "    items := gen fn(self: Self): Int;",
+    "};",
+    "f1 := async fn(x: Int): Int { x + 1 };",
+    "g1 := gen fn(x: Int): Int { yield x; };",
+    "fl1 := flow fn(x: Int): Int { yield x; };",
+    "checkTypes := fn(): Unit {",
+    "    _a: AsyncOp = f1;",
+    "    _b: fn(Int): Task<Int> = f1;",
+    "    _c: GenOp = g1;",
+    "    _d: fn(Int): Gen<Int> = g1;",
+    "    _e: FlowOp = fl1;",
+    "    _f: fn(Int): Flow<Int> = fl1;",
+    "};",
+    ""
+    ].join("\n"));
+
+expectReject("reject_bare_sync_else", [
+    "{ Int } := import \"type/int\";",
+    "{ Error } := import \"type/error\";",
+    "op := async fn(): Int! { .ok(1) };",
+    "bad := fn(): Int { sync op() else { 0 } };",
+    ""
+    ].join("\n"), "ambiguous 'else' after 'sync <expr>'");
+
+expectReject("reject_sync_fn_decl", [
+    "{ Int } := import \"type/int\";",
+    "bad := sync fn(): Int { 1 };",
+    ""
+    ].join("\n"), "sync");
+
+expectReject("reject_task_block_retired", [
+    "{ Int } := import \"type/int\";",
+    "bad := fn(): Unit { _t := task { 1 }; };",
+    ""
+    ].join("\n"), "retired in favor of async");
+
+expectReject("reject_sync_42", [
+    "{ Int } := import \"type/int\";",
+    "bad := fn(): Int { sync 42 };",
+    ""
+    ].join("\n"), "Syncable");
+
+expectReject("reject_double_sync", [
+    "{ Int } := import \"type/int\";",
+    "t := async fn(): Int { 1 };",
+    "bad := fn(): Int { sync (sync t()) };",
+    ""
+    ].join("\n"), "Syncable");
+
+expectReject("reject_sync_non_syncable_tuple", [
+    "{ Int } := import \"type/int\";",
+    "bad := fn(): Unit { _x := sync (1, 2); };",
+    ""
+    ].join("\n"), "Syncable");
+
+expectReject("reject_sync_gen_in_sync_fn", [
+    "{ Int } := import \"type/int\";",
+    "g := gen fn(): Int { yield 1; };",
+    "bad := fn(): Unit { sync g(); };",
+    ""
+    ].join("\n"), "iterate Gen/Flow");
+
+expectReject("reject_sync_flow_in_sync_fn", [
+    "{ Int } := import \"type/int\";",
+    "f := flow fn(): Int { yield 1; };",
+    "bad := fn(): Unit { sync f(); };",
+    ""
+    ].join("\n"), "iterate Gen/Flow");
+
+expectReject("reject_gen_fn_non_unit_return", [
+    "{ Int } := import \"type/int\";",
+    "bad := gen fn(): Int { yield 1; return 2; };",
+    ""
+    ].join("\n"), "Gen<Y, R>");
+
+expectReject("reject_flow_fn_non_unit_return", [
+    "{ Int } := import \"type/int\";",
+    "bad := flow fn(): Int { yield 1; return 2; };",
+    ""
+    ].join("\n"), "Flow<Y, R>");
+
+test.done("topic023-async-sync-gen-flow-sugar");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+host := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

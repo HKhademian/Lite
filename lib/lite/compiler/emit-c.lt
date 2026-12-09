@@ -258,7 +258,8 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
                         mut b.append(td.explicitAlign.toText());
                         mut b.append(") ");
                     }
-                    mut b.append(cTypeName(m, fld.typeId));
+                    fldCty := cTypeName(m, fld.typeId);
+                    mut b.append(if fldCty == "void" { "uint8_t" } else { fldCty });
                     mut b.append(" ");
                     mut b.append(sanitizeIdent(fld.name));
                     mut b.append(";\n");
@@ -1540,7 +1541,10 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                 var fi := 0;
                 loop fi < td.fieldCount {
                     fld := m.fields[td.fieldStart + fi];
-                    valS := if fi < e.argCount { em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + fi], true, false, canHoist, mut stCtx) } else { cZeroInitForType(m, fld.typeId) };
+                    rawValS := if fi < e.argCount { em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + fi], true, false, canHoist, mut stCtx) } else { cZeroInitForType(m, fld.typeId) };
+                    valS := if cTypeName(m, fld.typeId) == "void" {
+                        if rawValS == "((void)0)" or rawValS == "(void)0" { "0" } else { "((" + rawValS + "), 0)" }
+                    } else { rawValS };
                     mut inits.pushBack("." + sanitizeIdent(fld.name) + " = " + valS);
                     fi += 1;
                 }

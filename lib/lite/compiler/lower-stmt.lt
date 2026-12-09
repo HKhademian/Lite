@@ -681,7 +681,9 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             if lTy == 6 { lTy = mod.exprs[initE].typeId; }
             if initE >= 0 and initE < mod.exprs.length and lTy >= 0 and lTy < mod.types.length {
                 initTyD := mod.exprs[initE].typeId;
-                if mod.types[lTy].kind == .Array and mod.types[lTy].elemTypeId >= 0 and mod.types[lTy].elemTypeId < mod.types.length and mod.types[mod.types[lTy].elemTypeId].kind == .Any and initTyD >= 0 and initTyD < mod.types.length and mod.types[initTyD].kind == .Array and ctx.coroFrameMetaByTypeId.has(mod.types[initTyD].elemTypeId.toText()) {
+                if mod.types[lTy].kind == .Any and initTyD >= 0 and ctx.coroFrameMetaByTypeId.has(initTyD.toText()) {
+                    lTy = initTyD;
+                } else if mod.types[lTy].kind == .Array and mod.types[lTy].elemTypeId >= 0 and mod.types[lTy].elemTypeId < mod.types.length and mod.types[mod.types[lTy].elemTypeId].kind == .Any and initTyD >= 0 and initTyD < mod.types.length and mod.types[initTyD].kind == .Array and ctx.coroFrameMetaByTypeId.has(mod.types[initTyD].elemTypeId.toText()) {
                     lTy = initTyD;
                 } else if initTyD >= 0 and initTyD =!= lTy and ctx.genInstBaseByTyKey.has(lTy.toText()) and ctx.genInstBaseByTyKey.getOr(initTyD.toText(), "") == ctx.genInstBaseByTyKey[lTy.toText()] and ctx.coroFrameMetaByTypeId.has(ctx.genInstSigByTyKey.getOr(initTyD.toText(), "")) {
                     lTy = initTyD;

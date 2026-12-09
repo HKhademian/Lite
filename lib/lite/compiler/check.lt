@@ -16975,6 +16975,31 @@ inferAssignTargetExpTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
     TY_UNKNOWN
 };
 
+wrapDeclFnRetTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, d: ast.DeclNode, rawRet: Int): Int {
+    if d.initExprId >= 0 and d.initExprId < m.exprs.length {
+        op := m.exprs[d.initExprId].op;
+        if op == "async" or op == "gen" or op == "flow" {
+            return resolvePrefixSugarResumableTy(mut sess, modPath, op, rawRet, d.typeId >= 0, tokLoc(m, d.tokenId));
+        }
+    }
+    rawRet
+};
+
+/** True when `exprId` (or the final statement of a `.Block`) is a `yield`/`yieldAll` expression rather than a return value. */
+bodyTailIsYieldExpr := fn(m: ast.ModuleAst, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length { return false; }
+    bNodeY := m.exprs[exprId];
+    if bNodeY.kind == .Yield or bNodeY.kind == .YieldAll { return true; }
+    if bNodeY.kind == .Block and bNodeY.childCount > 0 {
+        lastStY := m.stmts[m.childIds[bNodeY.childStart + bNodeY.childCount - 1]];
+        if lastStY.kind == .Expr and lastStY.rhsId >= 0 and lastStY.rhsId < m.exprs.length {
+            lkY := m.exprs[lastStY.rhsId].kind;
+            if lkY == .Yield or lkY == .YieldAll { return true; }
+        }
+    }
+    false
+};
+
 /** Checks a `return [expr];` statement against the enclosing function or coroutine completion type. */
 checkReturnStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, st: ast.StmtNode, loc: (line: Int, column: Int), retExpectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     effRet := if sess.currentFnRetTy >= 0 { sess.currentFnRetTy } else { retExpectedTy };
@@ -17137,7 +17162,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                     }
                     fpi = fpi + 1;
                 }
-                fRet := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTyId, fTParams) } else { TY_UNIT };
+                fRet := wrapDeclFnRetTy(mut sess, m, modPath, d, if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTyId, fTParams) } else { TY_UNIT });
                 fpSpan := pushTyChildren(mut sess, fPTys);
                 annTy = pushTy(mut sess, TyDesc {
                     kind = .Fn, name = d.name, modulePath = modPath, declId = -1,
@@ -20520,7 +20545,7 @@ preDeclareBlockSiblings := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
                             else { mut ptList.pushBack(if fprm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, fprm.typeId, selfTyId, fTps) } else { TY_ANY }); }
                             fpi += 1;
                         }
-                        fRet := if pd.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, pd.typeId, selfTyId, fTps) } else { TY_UNIT };
+                        fRet := wrapDeclFnRetTy(mut sess, m, modPath, pd, if pd.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, pd.typeId, selfTyId, fTps) } else { TY_UNIT });
                         fpSp := pushTyChildren(mut sess, ptList);
                         preTy = pushTy(mut sess, TyDesc { kind = .Fn, name = pd.name, modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = fRet, childStart = fpSp.start, childCount = fpSp.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                     } else if pd.typeId >= 0 {
@@ -21752,7 +21777,7 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         popTypeParamBounds(mut sess, savedTpBoundLen);
         if sess.hasError or not tailNonEscOk { return TY_ERROR; }
         if not rejectModuleValueUse(mut sess, modPath, loc, bodyTy, "as a runtime return value") { return TY_ERROR; }
-        if (e.op == "gen" or e.op == "flow") and bodyTy =!= TY_UNIT and bodyTy =!= TY_NEVER and bodyTy =!= TY_UNKNOWN and bodyTy =!= TY_ERROR {
+        if (e.op == "gen" or e.op == "flow") and not bodyTailIsYieldExpr(m, e.rhsId) and bodyTy =!= TY_UNIT and bodyTy =!= TY_NEVER and bodyTy =!= TY_UNKNOWN and bodyTy =!= TY_ERROR {
             expKind := if e.op == "gen" { "Gen<Y, R>" } else { "Flow<Y, R>" };
             setError(mut sess, modPath, loc.line, loc.column, "cannot return " + formatType(sess, bodyTy) + " from '" + e.op + " fn' (completion type is Unit; use 'fn(...): " + expKind + "' for a non-Unit return value)");
             return TY_ERROR;
