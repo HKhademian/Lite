@@ -190,9 +190,9 @@ ioUtf8Src :=
     "raRest := stream.readAllSync(mut rd2) else { [] };\n" +
     "io.outputLine(match ra { .ok(_) { true } .err(_) { false } }, raText.length, raRest.length);\n" +
     "mut bw := writer.ByteWriter.create();\n" +
-    "wt1 := stream.writeLineSync(mut bw, \"one\");\n" +
+    "wt1 := stream.writeLine(mut bw, \"one\");\n" +
     "wt2 := stream.writeTextSync(mut bw, \"two\");\n" +
-    "bwt := bw.text();\n" +
+    "bwt := bw.toText();\n" +
     "io.outputLine(match wt1 { .ok(_) { true } .err(_) { false } }, match wt2 { .ok(_) { true } .err(_) { false } }, match bwt { .ok(_) { true } .err(_) { false } }, (bwt else { \"\" }) == \"one\\ntwo\");\n" +
     "u := \"Aé🙂\".utf8Encode();\n" +
     "stOk := String.fromUtf8Strict(u);\n" +

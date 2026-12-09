@@ -34,11 +34,11 @@ src :=
     "mut bw := writer.ByteWriter.create();\n" +
     "w1 := stream.writeTextSync(mut bw, \"hello \");\n" +
     "w2 := stream.writeTextSync(mut bw, \"streams\");\n" +
-    "wt := bw.text();\n" +
+    "wt := bw.toText();\n" +
     "io.outputLine((match w1 { .ok(_) { true } .err(_) { false } }) and (match w2 { .ok(_) { true } .err(_) { false } }) and (match wt { .ok(_) { true } .err(_) { false } }));\n" +
     "io.outputLine(wt else { \"\" });\n" +
     "mut bw.clear();\n" +
-    "io.outputLine(bw.text() else { \"\" });\n" +
+    "io.outputLine(bw.toText() else { \"\" });\n" +
     "\n" +
     "mut br := reader.ByteReader.fromText(\"ABC\");\n" +
     "rt := stream.readAllTextSync(mut br);\n" +

@@ -2,6 +2,8 @@
 
 root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
+nodeBin := host.nodeExecPath();
+nodeBinLit := json.quoteString(nodeBin);
 
 selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
@@ -34,8 +36,8 @@ coreHostSrc := [
     "io := import \"core/io\";",
     "{ Byte } := import \"type/uint\";",
     "writeTwoLines := fn(w: mut stream.SyncWriter, a: String, b: String): Bool {",
-    "    r1 := stream.writeLineSync(mut w, a);",
-    "    r2 := stream.writeLineSync(mut w, b);",
+    "    r1 := stream.writeLine(mut w, a);",
+    "    r2 := stream.writeLine(mut w, b);",
     "    (match r1 { .ok(_) { true } .err(_) { false } }) and (match r2 { .ok(_) { true } .err(_) { false } })",
     "};",
     "collectAllLines := fn(r: mut stream.SyncBufferedReader): String {",
@@ -51,7 +53,7 @@ coreHostSrc := [
     "};",
     "mut bw := writer.ByteWriter.create();",
     "bwOk := writeTwoLines(mut bw, \"alpha\", \"beta\");",
-    "bwTxt := bw.text();",
+    "bwTxt := bw.toText();",
     "mut tr := reader.ByteReader.fromText(\"alpha\\r\\nbeta\\ngamma\");",
     "trLines := collectAllLines(mut tr);",
     "tmp := fs.makeTempDir(\"lite-os-host-\");",
@@ -67,8 +69,7 @@ coreHostSrc := [
     "_fwFlush := mut fw.flushSync();",
     "_fwClose := mut fw.close();",
     "appRes := fs.appendText(appFile, \"third\\n\");",
-    "frFile := fs.openRead(appFile) else { io.exit(1); fs.openRead(appFile) else { return; } };",
-    "mut fr := buf.BufReader<fs.File>.create(frFile);",
+    "mut fr := buf.BufReader<fs.File>.create(fs.openRead(appFile) else { io.exit(1); fs.openRead(appFile) else { return; } });",
     "frLines := collectAllLines(mut fr);",
     "_frClose := mut fr.inner.close();",
     "badOpen := fs.openRead(dir + \"/absent.txt\");",
@@ -93,12 +94,12 @@ coreHostSrc := [
     "removedMissing := fs.remove(subCopy);",
     "unsetEnv := proc.envGet(\"LITE_DEFINITELY_UNSET_XYZ\");",
     "homeEnv := proc.envGet(\"PATH\");",
-    "childOk := proc.run(proc.execPath(), [\"-e\", \"process.stdout.write(process.env.LITE_ENV_CHILD + ':' + process.getBuiltinModule('node:fs').readFileSync(0,'utf8'))\"], dir, [\"LITE_ENV_CHILD=ok\"], true, \"ping\");",
+    "childOk := proc.run(" + nodeBinLit + ", [\"-e\", \"process.stdout.write(process.env.LITE_ENV_CHILD + ':' + process.getBuiltinModule('node:fs').readFileSync(0,'utf8'))\"], dir, [\"LITE_ENV_CHILD=ok\"], true, \"ping\");",
     "childFail := proc.run(\"/no/such/binary-lite-xyz\", [], \"\", [], true, \"\");",
     "bytesOutPath := dir + \"/child-out.bin\";",
     "bytesErrPath := dir + \"/child-err.bin\";",
-    "childBytes := proc.runBytes(proc.execPath(), [\"-e\", \"const b = process.getBuiltinModule('node:fs').readFileSync(0); process.stdout.write(b); process.stderr.write(Buffer.from([b.length, 42])); process.exit(3);\"], dir, [], 5000, rawBytes.slice(0, rawBytes.length), bytesOutPath, bytesErrPath);",
-    "childTimeout := proc.runBytes(proc.execPath(), [\"-e\", \"setTimeout(() => {}, 2000)\"], dir, [], 50, \"\".bytes(), dir + \"/t-out.bin\", dir + \"/t-err.bin\");",
+    "childBytes := proc.runBytes(" + nodeBinLit + ", [\"-e\", \"const b = process.getBuiltinModule('node:fs').readFileSync(0); process.stdout.write(b); process.stderr.write(Buffer.from([b.length, 42])); process.exit(3);\"], dir, [], 5000, rawBytes.slice(0, rawBytes.length), bytesOutPath, bytesErrPath);",
+    "childTimeout := proc.runBytes(" + nodeBinLit + ", [\"-e\", \"setTimeout(() => {}, 2000)\"], dir, [], 50, \"\".bytes(), dir + \"/t-out.bin\", dir + \"/t-err.bin\");",
     "mut childOutInts: List<Int> = [];",
     "loop (fs.readBytes(bytesOutPath) else { [] }) as cb { mut childOutInts.pushBack(cast<Int>(cb)); }",
     "mut childErrInts: List<Int> = [];",
@@ -281,14 +282,12 @@ standaloneSrc := [
 standaloneComp := host.compileStdin(root, tsComp, standaloneSrc, fixtureName);
 test.checkInt("standalone compile", 0, standaloneComp.status);
 test.check("standalone tsc", host.checkCCode(root, standaloneComp.stdout).ok);
-tmpStandalone := fs.makeTempDir("lite-standalone-cli-");
-test.check("standalone makeTempDir", (match tmpStandalone { .ok(_) { true } .err(_) { false } }));
-toolScript := path.join((tmpStandalone else { "" }), "tool.ts");
-_wtTool := fs.writeText(toolScript, standaloneComp.stdout);
-standaloneRun := proc.run(proc.execPath(), [toolScript, "alpha", "beta"], (tmpStandalone else { "" }), emptyArgs(), true, "");
+standalonePrep := host.prepareBin(root, standaloneComp.stdout);
+test.check("standalone build bin", standalonePrep.exePath =!= "");
+standaloneRun := host.runPreparedBinWithInput(standalonePrep, "", ["alpha", "beta"]);
 test.checkInt("standalone run status", 0, standaloneRun.status);
 test.checkText("standalone run stdout", "true [alpha, beta]\n", standaloneRun.stdout);
-_rmStandalone := fs.remove((tmpStandalone else { "" }));
+host.cleanupPreparedBin(standalonePrep);
 
 /* proc.runStreams + crypto.sha256Reader + stream.copySync + ByteWriter */
 streamChildSrc := [
@@ -301,7 +300,7 @@ streamChildSrc := [
     "_w1 := stream.writeAllSync(mut so, bytes.slice(0, bytes.length));",
     "_w2 := stream.writeTextSync(mut so, \"|done\");",
     "_f1 := mut so.flushSync();",
-    "_w3 := stream.writeLineSync(mut se, \"warn\");",
+    "_w3 := stream.writeLine(mut se, \"warn\");",
     "_f2 := mut se.flushSync();"
 ].join("\n");
 streamChildComp := host.compileStdin(root, tsComp, streamChildSrc, fixtureName);
@@ -309,9 +308,9 @@ test.checkInt("stream-child compile", 0, streamChildComp.status);
 test.check("stream-child tsc", host.checkCCode(root, streamChildComp.stdout).ok);
 tmpStream := fs.makeTempDir("lite-proc-streams-test-");
 test.check("stream makeTempDir", (match tmpStream { .ok(_) { true } .err(_) { false } }));
-childScript := path.join((tmpStream else { "" }), "echo-stream.ts");
+streamChildPrep := host.prepareBin(root, streamChildComp.stdout);
+test.check("stream-child build bin", streamChildPrep.exePath =!= "");
 multiBin := path.join((tmpStream else { "" }), "multi-chunk.bin");
-_wtChild := fs.writeText(childScript, streamChildComp.stdout);
 parentSrc := [
     "crypto := import \"core/crypto\";",
     "file := import \"core/file\";",
@@ -324,10 +323,10 @@ parentSrc := [
     "mut inR := reader.ByteReader.fromBytes([cast<Byte>(65), cast<Byte>(0), cast<Byte>(66)]);",
     "mut outW := writer.ByteWriter.create();",
     "mut errW := writer.ByteWriter.create();",
-    "res := proc.runStreams(proc.execPath(), [" + json.quoteString(childScript) + "], \"\", [], 10000, mut inR, mut outW, mut errW);",
+    "res := proc.runStreams(" + json.quoteString(streamChildPrep.exePath) + ", [], \"\", [], 10000, mut inR, mut outW, mut errW);",
     "mut outInts: List<Int> = [];",
     "loop outW.bytes() as b { mut outInts.pushBack(cast<Int>(b)); }",
-    "errTxt := errW.text();",
+    "errTxt := errW.toText();",
     "bigFile := " + json.quoteString(multiBin) + ";",
     "var mut big: List<Byte> = [];",
     "loop big.length < 20000 { mut big.pushBack(cast<Byte>((big.length * 13) % 256)); }",
@@ -342,14 +341,15 @@ parentSrc := [
     "mut ioR := reader.ByteReader.fromText(\"via-io\");",
     "mut ioW := writer.ByteWriter.create();",
     "ioCopied := stream.copySync(mut ioR, mut ioW);",
-    "ioWTxt := ioW.text();",
+    "ioWTxt := ioW.toText();",
     "mut wcWriter := writer.ByteWriter.create();",
     "wcData: List<Byte> = [cast<Byte>(120), cast<Byte>(121)];",
     "wcRes := stream.writeAllSync(mut wcWriter, wcData.slice(0, wcData.length));",
     "_wcClose := mut wcWriter.close();",
+    "wcClosedReject := match stream.writeAllSync(mut wcWriter, wcData.slice(0, 1)) { .ok(_) { false } .err(_) { true } };",
     "mut wcInts: List<Int> = [];",
     "loop wcWriter.bytes() as b { mut wcInts.pushBack(cast<Int>(b)); }",
-    "io.outputLine(res else { -1 }, match res { .ok(_) { true } .err(_) { false } }, outInts, match errTxt { .ok(_) { true } .err(_) { false } }, (errTxt else { \"\" }) == \"warn\\n\", match hStreamFile { .ok(_) { true } .err(_) { false } }, (hStreamFile else { \"\" }) == (hFastFile else { \"\" }), match hStream { .ok(_) { true } .err(_) { false } }, (hStream else { \"\" }) == crypto.sha256Text(\"hello\"), h512 == crypto.sha512Text(\"abc\"), match ioCopied { .ok(_) { true } .err(_) { false } }, ioCopied else { -1 }, match ioWTxt { .ok(_) { true } .err(_) { false } }, ioWTxt else { \"\" }, match wcRes { .ok(_) { true } .err(_) { false } }, wcInts, wcWriter.isClosed());"
+    "io.outputLine(res else { -1 }, match res { .ok(_) { true } .err(_) { false } }, outInts, match errTxt { .ok(_) { true } .err(_) { false } }, (errTxt else { \"\" }) == \"warn\\n\", match hStreamFile { .ok(_) { true } .err(_) { false } }, (hStreamFile else { \"\" }) == (hFastFile else { \"\" }), match hStream { .ok(_) { true } .err(_) { false } }, (hStream else { \"\" }) == crypto.sha256Text(\"hello\"), h512 == crypto.sha512Text(\"abc\"), match ioCopied { .ok(_) { true } .err(_) { false } }, ioCopied else { -1 }, match ioWTxt { .ok(_) { true } .err(_) { false } }, ioWTxt else { \"\" }, match wcRes { .ok(_) { true } .err(_) { false } }, wcInts, wcClosedReject);"
 ].join("\n");
 host.assertCompileRunNamed(
     root,
@@ -359,6 +359,7 @@ host.assertCompileRunNamed(
     fixtureName,
     "0 true [65, 0, 66, 124, 100, 111, 110, 101] true true true true true true true true 6 true via-io true [120, 121] true\n"
 );
+host.cleanupPreparedBin(streamChildPrep);
 _rmStream := fs.remove((tmpStream else { "" }));
 
 host.assertCompileErrorContainsNamed(
