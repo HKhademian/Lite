@@ -1,6 +1,6 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **In Discussion — Pillar 1 (`245f445b`), Phase 1.25 (`b8e598c4`), Phase 1.5 (`9230921b`) & Phase 1.75 Locked (2026-12-09); Phases 2–3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
+Status: **In Discussion — Pillar 1 (`245f445b`), Phase 1.25 (`b8e598c4`), Phase 1.5 (`9230921b`), Phase 1.75 (`389959de`) & Phase 2 Locked (2026-12-09); Phases 2.5–3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
 
 ## Standing North Star & Repo Ground Truth (2026-12-08)
 
@@ -43,11 +43,18 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
 
 ### Phase 0 — Sync Programming *(95%)*
 - Plain `fn`, `var`/`mut`, CoW, `T ! E`, `Drop`, thread-local `context`.
+- **Idiomatic `do`-header RAII style across all phases:** `do f := File.open(...)! { ... }`, `do arena := Arena.create() { ... }` (powered purely by `Drop`, zero closure nesting).
+- **General Phase 0 building blocks brought back from Phases 1.75–2 (0% ST overhead):**
+  - **`#noescape` parameter attribute** (`lib/lite/intrinsic/attrs.lt`, zero new keywords) so everyday callbacks (`List.forEach`, `Map.forEach`, `File.withOpen`, `State.transact`) accept live `[mut acc]` captures cleanly without `#inline(.Always)`.
+  - **`Slice.withSplit(mid, fn(mut left, mut right))`:** Disjoint mutable slice splitting usable in plain sync divide-and-conquer / buffer framing as well as Phase 1.75 `Parallel.join`.
+  - **`OnceLock<T>` & `LazyLock<T>`:** Safe lazy-initialized module constants (compiles to a plain `inited: Bool` check under ST `--threads=auto`, upgrades automatically to thread-safe in Phase 2).
+  - **`#local` / `#shared` scoped locality attributes** recognized early (0-cost no-op in ST builds, letting stdlib modules like `lib/type/string.lt` mark `#local var mut utf8Cache` cleanly from day one).
 - **`Module<Contract>` + `distinct module`:** Opt-in for library authors needing zero-byte layout policies (`Cache<NoLock>` = `0B` vs `Cache<OsLock>` = `4B`) or isolated per-subsystem module state — never forced on core containers.
 - **Ambient `context(...)`:** Dynamic swapping of execution/runtime policies (`alloc`, `exec`, `io`, `clock`, `cancel`) across call trees without viral generics.
 
 ### Phase 1 — Single-Thread Cooperative Concurrency *(4.9% — `Coro`: `Gen`, `Task`, `Flow`)*
 - `Gen`, `Task`, `Flow`, `sync`/`async`, `.await`, `.yieldAll`, `Drop` cancellation.
+- **General `#noSuspend` type attribute** (brought back from Phase 2 — zero hardcoded guard names in the compiler): prevents holding *any* non-suspendable RAII guard (transaction guard, C-FFI pin, raw slice view, sync lock guard) across a `sync`/`.await` suspension point even on 1 thread.
 - Pure-Lite `Executor` (`lib/core/executor.lt`, ~200 LOC, 0 KB if unused); browsers/games can also drive `task.resume(...)` directly from `requestAnimationFrame`.
 - **JS `Promise` Integration:** Submit/Park (`lib/core/host-io.lt`) + ~25-line JS trampoline maps Lite `async fn -> Promise<R>`, `flow fn -> AsyncIterable<T>`, and `Drop` cancellation → `AbortController.abort()` (0 Asyncify, 0 JSPI required; tracked in [Topic 030](./030-cross-platform-host-bridges-and-unified-async-abstraction.md)).
 
@@ -69,8 +76,9 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
    - Retire all raw `PollOut` / `TaskStepFn` callback adapters in `lib/core/task.lt` & `lib/core/executor.lt`. Drivers (`Task.*`, `TaskGroup`, `SingleThreadExecutor`, and later Phase 2 `ThreadPoolExecutor`) bind the active `Waker` in ambient `context` before `task.resume(...)` so every combinator and executor operates directly on real `Task<R>`.
    - **Opaque & non-`pub` runtime plumbing:** Keep `Waker`, `.wake()`, `WakeQueue`, `TaskId`, `ReqId`, and internal refcounted cell backing **non-`pub` / opaque** (never exposed in everyday public APIs), allowing Phase 2 to upgrade internal cells to thread-safe atomic/Biased-RC storage with zero public API breakage.
    - **Hard ban on append-only global slot tables:** Delete `wakeHubs` (`core/coro.lt`), `execSlots` (`core/executor.lt`), `cancelNodes` (`core/cancel.lt`), and `hostDrivers` (`core/host-io.lt`), replacing each with self-contained refcounted handles freed deterministically on `Drop` (with weak/generational `Waker` safety and parent-child detach on `CancelScope` `Drop`).
-4. **Structured `TaskGroup`:**
+4. **Structured `TaskGroup` & Per-Task Captured Ambient `context`:**
    - Dynamic fan-out defaults to structured concurrency (`TaskGroup`) — all spawned child tasks are guaranteed awaited or dropped/cancelled on scope exit. Detached background tasks require an explicit `Scope` / `Executor` handle rather than an unowned global `spawn(...)`.
+   - **Per-task captured ambient `context`** (brought back from Phase 2): `SingleThreadExecutor`, `TaskGroup`, and later Phase 2 `ThreadPoolExecutor` capture the spawning scope's ambient `context` (`cancel`, `logger`, `alloc`, `clock`) and restore it around each `task.resume(...)` so sibling tasks never bleed `context` changes across `sync` points even on 1 thread.
 
 ---
 
@@ -118,13 +126,35 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
    - **Sync `join`/`scope`** take `#noescape` closures (guaranteed join-before-return even on panic/error → `[mut left]` stack borrows are 100% sound; `mut data.withSplit(mid, fn(mut left, mut right) { ... })` guarantees disjoint mutable halves without Rust `'a` lifetimes; `Slice<T>` stays non-`Sendable` globally).
    - **Async `joinAsync`/`mapAsync`** omit `#noescape` on their closure parameters → Lite's existing closure checker automatically rejects `[mut local]` stack borrows and requires owned `Sendable` snapshot captures (`[cfg, chunk]` — O(1) zero-copy via Biased Sign-Bit RC, safe on `return`/`Task.timeout`/`Drop` with non-blocking cancellation).
 
-### Phase 2 — Multi-Threading *(0.1% — Shared-Memory Multi-Core & Sync↔Async)*
-- **Minimal Layer 0 intrinsics:** Inline `Atomic<T>` (`Ordering`: `Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`, C11 `<stdatomic.h>` & WASM atomics) + `atomicWait`/`atomicNotifyOne`/`atomicNotifyAll` (`futex` / `os_sync_wait_on_address` / `WaitOnAddress` / WASM `memory.atomic.wait32`/`notify`).
-- **Locks & `Coro` integration (candidates under review):**
-  - **L1:** Separate fast 4-byte futex sync locks (`Mutex<T>`, `RwLock<T>`, `Semaphore`, statically rejected across `.await`) + FIFO `Waker`-suspending `AsyncMutex`/`AsyncRwLock`/`AsyncSemaphore` (with optional `lockBlocking()`).
-  - **P3:** Non-poisoning `lock()` default (0 `!` boilerplate) + 1-bit `isPoisoned` inside the 32-bit futex state word (0 extra bytes) + `lockChecked(): MutexGuard<T> ! PoisonError`.
-  - Pure-Lite extras (0 new intrinsics): `SpinLock`, `OnceLock<T>`, `CondVar`, `Barrier`, `Latch`.
-- **Threads, Executors & Unified MPMC `Channel<T>`:** `ThreadPoolExecutor` (`context(exec)`), `spawnBlocking`, `Thread.spawn`/`JoinHandle<R>`, and **one unified MPMC `Channel<T>`** (`Sender`/`Receiver` with explicit `sendSync`/`recvSync` + `sendAsync`/`recvAsync` + `select`) bridging Thread↔Thread, Task↔Task, and Thread↔Task.
+---
+
+## Phase 2 — Multi-Threading & Shared-Memory Multi-Core (**LOCKED — Owner Accepted 2026-12-09**)
+
+1. **Minimal Layer 0 Intrinsics (Zero Magic — All Higher Primitives 100% Pure Lite):**
+   - Builds on Phase 1.5's `lib/lite/intrinsic/atomic.lt` (8 raw atomic ops) with only ~7 tiny Layer 0 additions:
+     - `atomicWait`, `atomicNotifyOne`, `atomicNotifyAll` (`futex` / `os_sync_wait_on_address` / `WaitOnAddress` / WASM `memory.atomic.wait32`/`notify`) + `spinHint` (`#intrinsic(.Op.SpinHint)` → `x86 pause` / `ARM64 yield`).
+     - `lib/lite/intrinsic/thread.lt`: `threadSpawn`, `threadJoin`, `threadCurrentId`, `hardwareConcurrency` (`pthread` / Win32 threads / WASM SharedArrayBuffer workers).
+   - Every higher primitive (`Mutex`, `RwLock`, `Semaphore`, `CondVar`, `Barrier`, `Latch`, `OnceLock`, `LazyLock`, `SpinLock`, `Arc`, `Channel`, `ThreadPoolExecutor`, `ParallelPool`) is **100% pure Lite**.
+2. **Pillar 2 — Fast Inline Sync Locks, `#noSuspend`, `do`-Header Blocks & 3-Mode Poisoning:**
+   - **Inline, move-only 4-byte futex locks (`Mutex<T>`, `RwLock<T>`, `Semaphore`):** Embed directly inside structs with zero extra indirection (`Server { stats: Mutex<Stats>, cache: RwLock<Cache> }` under one `Arc<Server>`), paired with pure-Lite standalone convenience aliases (`ArcMutex<T>`, `ArcRwLock<T>`, `ArcAtomic<T>`).
+   - **General `#noSuspend` guard attribute** (brought back to Phase 1, zero hardcoded `"MutexGuard"` name in the compiler): holding any `#noSuspend` guard (`MutexGuard`, `RwLockGuard`) across a `sync`/`.await` suspension point is a **compile error on BOTH single-thread and multi-thread executors** (beating Rust's single-thread deadlock gap!).
+   - **`do`-header blocks as primary idiomatic style** across all phases (`do mut g := stats.lock() { ... }`, `do _p := sync limit.acquire() { ... }`, `do mut g := sync conn.lock() { ... }` — powered purely by `Drop`, alongside optional `withLock`).
+   - **3-mode 0-extra-byte poisoning policy** (1 bit packed inside the 32-bit futex state word):
+     - `m.lock(): MutexGuard<T>` — clean default (0 `!` noise), panics on poison (`PoisonPanic`, catchable via `try`) to prevent silently reading half-updated corrupted state.
+     - `m.lockChecked(): MutexGuard<T> ! PoisonError` — explicit fallible recovery (+ `m.clearPoison()`).
+     - `m.lockUnchecked(): MutexGuard<T>` — explicitly ignores poison for simple counters/caches.
+   - **Pure-Lite extras:** `SpinLock`, `OnceLock<T>`, `LazyLock<T>`, `CondVar` (`wait(mut guard)` + `waitTimeout(mut guard, duration)`), `Barrier`, `Latch`.
+3. **Scoped `#local` / `#shared` Storage Policy (Safe Across Project, Module & Subscope):**
+   - Two explicit locality attributes: **`#local`** (thread-local storage; collapses to 0-overhead static global in single-threaded builds) and **`#shared`** (process-wide shared across all threads; **always enforces `Shareable`** in MT builds — `Atomic`/`Mutex`/`RwLock`/`OnceLock`/`LazyLock` pass with zero noise, while unsynchronized mutable `var` is a hard compile error).
+   - **Scoped policy switching (zero new syntax — reuses Topic 006 attributes + Topic 010 file-level `module;`):** Default is checked `#shared` (bare `var` works freely in 1-thread programs and errors cleanly in MT programs telling you to choose `#local` or `Atomic`/`Mutex`). Any project (`lite.lt`), file module (`#local @myOptionalModuleTag module;`), inline module (`#shared module { ... }`), or subscope can switch its default and override inner declarations/subscopes without ever weakening race safety.
+4. **Threads, `ThreadPoolExecutor`, Task-Propagating `context` & Unified MPMC `Channel<T>`:**
+   - **Raw OS threads:** `Thread.spawn` (optional `name`, `stackSize`) → `JoinHandle<R>`, `Thread.scope` (using `#noescape` for safe stack borrowing), plus `Thread.availableParallelism()`, `Thread.current()`, `Thread.yieldNow()`, `Thread.sleep(d)`.
+   - **`ThreadPoolExecutor`** implements the exact same abstract `Executor` contract as `SingleThreadExecutor` (`context(exec = pool)` upgrades Phase 1.5 async code to multi-core), plus `Task.spawnBlocking` (non-`#noescape`, owned `Sendable` captures).
+   - **Task-propagating ambient `context`:** `ThreadPoolExecutor` / `TaskGroup` capture the spawning scope's ambient `context` (`cancel`, `alloc`, `logger`, etc.) and restore it around each `task.resume(...)` even as a task hops across worker threads (matching Kotlin `CoroutineContext` / C# `AsyncLocal`).
+   - **Unified MPMC `Channel<T>`:** Same Phase 1.5 public API (`(tx, rx)`, `sync tx.send`, `sync rx.recv`, `SendChannel`/`RecvChannel`); internal opaque cell guards its ring with a 4B inline lock and wakes either `Waker` (async task) or futex (OS thread) — bridging Thread↔Thread, Task↔Task, and Thread↔Task (and eliding all locking on ST `--threads=auto` builds!).
+5. **Biased Sign-Bit RC Mechanics (`--threads=auto|on|off`):**
+   - `auto` (default): elides `rc < 0` completely when `threadSpawn` is unreachable (`0%` ST cost, 0 flags). `off`: compile error if `threadSpawn` is reachable. `on`: always emit Biased RC (for MT-exported shared libraries).
+   - `markShared` flips `rc = -rc` recursively on shared crossings (`rc > 1` or entering `Arc`), stopping at `<= 0` (cycle-free DAG); unique moves (`rc == 1`) stay `+1` (O(1) zero-copy). `lib/type/string.lt`'s `utf8Cache` becomes `#local` before Phase 2 ships.
 
 ### Phase 2.5 — Isolated Shared-Nothing Workers
 - `Worker<Req, Res>` typed message-passing isolates — uniform API across Browser Web Workers (`postMessage`, no `SharedArrayBuffer`/COOP-COEP needed), native OS threads, and child processes.
@@ -141,8 +171,6 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
 
 ## Open Items Still Under Exploration (Before Final Lock)
 
-1. Deep-check Phase 2 Biased Sign-Bit RC mechanics (`markShared` graph traversal, C FFI boundary, `--threads=auto|on|off`).
-2. Confirm Pillar 2 lock policy (`L1` separate sync vs `Async*`, `P3` non-poisoning + 1-bit `isPoisoned`/`lockChecked()`, guard/`withLock` API).
-3. Align [Topic 027 — Abstract `Channel`](./027-abstract-channel-architecture-and-variants.md) with Phase 1.5 / Phase 2 unified MPMC `Channel<T>` & `ProcessChannel<T>`.
-4. Finalize JS/WASM `#export async fn` / `#export flow fn` trampoline & Phase 2.5 Web Worker transport contract.
-5. Decide whether to split Future Phase 4 GPU Compute into queued **Topic 030**.
+1. **Phase 2.5 — Isolated Shared-Nothing Workers (`Worker<Req, Res>`):** Finalize UX, pool/transferables, Browser Web Worker transport contract (coordinating with [Topic 030](./030-cross-platform-host-bridges-and-unified-async-abstraction.md)), and native thread/process isolate backends.
+2. **Phase 3 — Multiprocessing & IPC:** Finalize live `ChildProcess` (`Process.spawn`, streaming Topic 018 pipes, `killOnDrop`, thread-safe `Process.run`), typed `ProcessChannel<T>`, and opt-in `core/shm`.
+3. **Phase 4 Horizon — GPU Compute:** Decide whether to split into its own dedicated queued topic.
