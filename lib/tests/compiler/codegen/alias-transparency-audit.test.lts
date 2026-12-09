@@ -268,13 +268,29 @@ expectCheckFail("reject-computed-expr-alias", wsDir,
     "a := 1;\nb := 2;\nc := alias (a + b);\n",
     "invalid alias target");
 
-expectCheckFail("reject-place-field-alias-local", wsDir,
-    "Pt := record { x: Int; };\nf := fn(): Int { p := Pt { x = 1 }; px := alias p.x; 0 };\n",
-    "place alias");
+/* Topic 020: Local and private top-level place aliases are transparent (zero storage); `pub` field aliases point to `pub property` (Q5). */
+placeAliasPath := path.join(wsDir, "place_alias_audit.lts");
+placeAliasSrc := [
+    "io := import \"core/io\";",
+    "Pt := record { x: Int; y: Int; };",
+    "mut g := Pt { x = 3, y = 4 };",
+    "gx := alias g.x;",
+    "bump := fn(): Int {",
+    "    mut p := Pt { x = 10, y = 20 };",
+    "    px := alias p.x;",
+    "    { x as ax, y as ay } := alias p;",
+    "    px = px + 5;",
+    "    ax + ay + gx",
+    "};",
+    "io.outputLine(bump());",
+    ""
+].join("\n");
+test.check("write place_alias_audit.lts", (match fs.writeText(placeAliasPath, placeAliasSrc) { .ok(_) { true } .err(_) { false } }));
+runAll3("place-alias-transparency", wsDir, placeAliasPath, "38\n");
 
-expectCheckFail("reject-place-field-alias-top", wsDir,
-    "Pt := record { x: Int; };\np := Pt { x = 1 };\npx := alias p.x;\n",
-    "place alias");
+expectCheckFail("reject-pub-field-place-alias", wsDir,
+    "Pt := record { x: Int; };\np := Pt { x = 1 };\npub px := alias p.x;\n",
+    "pub property");
 
 _rmExt := fs.remove(extDir);
 _rmWs := fs.remove(wsDir);

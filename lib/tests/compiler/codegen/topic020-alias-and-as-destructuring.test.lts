@@ -1,0 +1,386 @@
+/* Wave 16.5 (Topic 020 + Topic 002 Hard Purge): Unified `alias` destructuring, runtime place
+   aliasing, `as` destructuring, headless & nominal `RecordPat`, Q1–Q5 policy decisions, Law 0
+   collisions, `mut`+`mut` disjointness, coroutine place-alias lowering, and retired syntax errors.
+   Verified across C11 (`-Werror` + ASan/UBSan), Direct `.wasm`, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+tmpRes := fs.makeTempDir("lite-topic020-");
+test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+/* Helper modules for import / parameterized import / Module<Contract> / Q5 $preload exemption */
+mathModSrc := [
+    "pub FACTOR := 3;",
+    "pub scale := fn(x: Int): Int { x * FACTOR };",
+    "pub sub := module {",
+    "    pub offset := 10;",
+    "    pub shift := fn(x: Int): Int { x + offset };",
+    "};",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write t20_math.lt", (match fs.writeText(path.join(wsDir, "t20_math.lt"), mathModSrc) { .ok(_) { true } .err(_) { false } }));
+
+paramModSrc := [
+    "module<K: Int>;",
+    "pub addK := fn(x: Int): Int { x + K };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write t20_param.lt", (match fs.writeText(path.join(wsDir, "t20_param.lt"), paramModSrc) { .ok(_) { true } .err(_) { false } }));
+
+preloadShadowModSrc := [
+    "/* Export a name matching a $preload.lt symbol (`Range`) to verify Q5 Law 0 exemption. */",
+    "pub Range := fn(a: Int, b: Int): Int { b - a };",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+test.check("write t20_preload_ok.lt", (match fs.writeText(path.join(wsDir, "t20_preload_ok.lt"), preloadShadowModSrc) { .ok(_) { true } .err(_) { false } }));
+
+collideASrc := "pub dupVal := fn(): Int { 1 };\n{ Int } := import \"type/int\";\n";
+collideBSrc := "pub dupVal := fn(): Int { 2 };\n{ Int } := import \"type/int\";\n";
+test.check("write t20_col_a.lt", (match fs.writeText(path.join(wsDir, "t20_col_a.lt"), collideASrc) { .ok(_) { true } .err(_) { false } }));
+test.check("write t20_col_b.lt", (match fs.writeText(path.join(wsDir, "t20_col_b.lt"), collideBSrc) { .ok(_) { true } .err(_) { false } }));
+
+emptyEnv: List<String> = [];
+
+checkAll3WithAsan := fn(label: String, fileName: String, src: String, expOut: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
+
+    cRes := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.checkInt(label + " C compile: " + cRes.stderr, 0, cRes.status);
+    if cRes.status == 0 {
+        rC := host.compileAndRunC(cRes.stdout, ccInfo.cc, "");
+        test.checkInt(label + " C run: " + rC.stderr, 0, rC.status);
+        test.checkText(label + " C stdout", expOut, rC.stdout);
+
+        cPath := path.join(wsDir, label + "_asan.c");
+        bPath := path.join(wsDir, label + "_asan.bin");
+        _wc := fs.writeText(cPath, cRes.stdout);
+        ccA := proc.run(ccInfo.cc, ["-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", cPath, "-o", bPath, "-lm"], wsDir, emptyEnv, true, "");
+        test.checkInt(label + " ASan/UBSan build: " + ccA.stderr, 0, ccA.status);
+        if ccA.status == 0 {
+            rA := proc.run(bPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+            test.checkInt(label + " ASan/UBSan run: " + rA.stderr, 0, rA.status);
+            test.checkText(label + " ASan/UBSan stdout", expOut, rA.stdout);
+        }
+    }
+
+    rLvm := host.compileCheckRunLvm(root, src, fp);
+    test.checkInt(label + " LiteVM: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, fp);
+    test.checkInt(label + " Direct .wasm: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+expectReject := fn(label: String, fileName: String, src: String, wantSub: String): Unit {
+    fp := path.join(wsDir, fileName);
+    test.check("write " + fileName, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
+    r := host.compileFile(cComp, wsDir, ["--root", root, fp]);
+    test.check(label + " fails (got status=" + r.status.toText() + ")", r.status =!= 0);
+    if wantSub =!= "" {
+        test.check(label + " err contains '" + wantSub + "' (got: " + r.stderr + ")", r.stderr.contains(wantSub));
+    }
+};
+
+/* ============================================================================
+ * 1. All 11 Compile-Time Alias / Spread Targets + Q5 $preload Exemption
+ * ============================================================================ */
+ctTargetsSrc := [
+    "/* 1) Local module & 2) submod */",
+    "localMod := module {",
+    "    pub base := 5;",
+    "    pub inner := module { pub inc := fn(v: Int): Int { v + 1 }; };",
+    "};",
+    "{ base, ... } := alias localMod;",
+    "{ inc } := alias inner;",
+    "",
+    "/* 3) Parameterized module & 4) M: Module<Contract> */",
+    "Adder := module<N: Int> { pub addN := fn(x: Int): Int { x + N }; };",
+    "Add4 := alias Adder<4>;",
+    "{ addN } := alias Add4;",
+    "MathApi := interface { pub addN: fn(Int): Int; };",
+    "RunMod := module<M: Module<MathApi>> {",
+    "    { addN as runAdd } := alias M;",
+    "    pub compute := fn(v: Int): Int { runAdd(v) };",
+    "};",
+    "rm := alias RunMod<Add4>;",
+    "",
+    "/* 5) Direct import & 6) parameterized import<Args> (Q3: with or without alias) */",
+    "{ scale, sub } := import \"./t20_math\";",
+    "{ shift } := alias sub;",
+    "{ addK } := import \"./t20_param\"<7>;",
+    "",
+    "/* 7) comptime if/match/{} & 8) inline module {} (Q3: with or without alias) */",
+    "{ ctPick } := comptime if true { module { pub ctPick := 11; } } else { module { pub ctPick := 99; } };",
+    "{ inlVal } := module { pub inlVal := 13; };",
+    "",
+    "/* 9) Enum scope (unit + payload) */",
+    "Color := enum { Red; Green; Blue; };",
+    "{ Red, Blue as Navy } := alias Color;",
+    "Packet := enum { Ping; Data(Int); };",
+    "{ Data } := alias Packet;",
+    "pkt := Data(42);",
+    "pktVal := match pkt { .Data(n) { n } .Ping { 0 } };",
+    "",
+    "/* 10) Static type scopes (`MyRec`) & 11) `Type<T>` reflection */",
+    "BoxRec := record { pub x: Int; pub y: Int; };",
+    "BoxRec.make := fn(a: Int): BoxRec { BoxRec { x = a, y = a + 1 } };",
+    "{ make as makeBox } := alias BoxRec;",
+    "{ byteSize as boxBytes } := alias Type<BoxRec>;",
+    "b := makeBox(8);",
+    "",
+    "/* Q5 $preload exemption: spreading `Range` from t20_preload_ok.lt succeeds cleanly */",
+    "{ Range } := import \"./t20_preload_ok\";",
+    "",
+    "io.outputLine(base, inc(base), addN(6), rm.compute(10), scale(2), shift(3), addK(5), ctPick, inlVal, Red == .Red, Navy == .Blue, pktVal, b.x + b.y, boxBytes > 0, Range(3, 10));",
+    "",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+checkAll3WithAsan("ct_11_targets", "ct_11_targets.lts", ctTargetsSrc, "5 6 10 14 6 13 12 11 13 true true 42 17 true 7\n");
+
+/* ============================================================================
+ * 2. Runtime Place Aliases: Single, Nested, Indexed, Reallocation, Methods, Properties, `as _`, Q5 `pub` Global Alias
+ * ============================================================================ */
+placeAliasSrc := [
+    "Account := record {",
+    "    name: String;",
+    "    balance: Int;",
+    "    secret: String;",
+    "    tags: List<String>;",
+    "    pub doubleBal: property: Int {",
+    "        get := fn(me: Self): Int { me.balance * 2 };",
+    "        set := fn(me: mut Self, v: Int): Unit { me.balance = v / 2; };",
+    "    };",
+    "};",
+    "Account.deposit := fn(me: mut Self, amt: Int): Unit { me.balance += amt; };",
+    "",
+    "/* Q5: `pub` alias of named module global is allowed */",
+    "var gTotal := 10;",
+    "pub var gAlias := alias gTotal;",
+    "gAlias = gAlias + 5;",
+    "",
+    "mut accounts: List<Account> = [",
+    "    Account { name = \"Ada\", balance = 100, secret = \"s3cr3t\", tags = [\"vip\"] }",
+    "];",
+    "/* Indexed place alias + selective rename + `secret as _` exclusion */",
+    "{ name, balance as bal, secret as _, tags, doubleBal, deposit } := alias accounts[0];",
+    "/* Reallocate `accounts` via pushBack — live place aliases stay valid! */",
+    "var i := 0;",
+    "loop i < 16 {",
+    "    mut accounts.pushBack(Account { name = \"U\", balance = i, secret = \"x\", tags = [] });",
+    "    i += 1;",
+    "}",
+    "bal = bal + 25;",
+    "mut deposit(15);",
+    "mut tags.pushBack(\"gold\");",
+    "doubleBal = 400;",
+    "/* Method call directly on a runtime place alias (`bal.toText()`) */",
+    "io.outputLine(gTotal, name, bal.toText(), doubleBal, tags.length, accounts[0].balance, accounts[0].tags[1]);",
+    "",
+    "/* Read-only + mut CoW snapshot stays allowed while disjoint `mut`+`mut` works */",
+    "Cell := record { v: Int; };",
+    "swapCells := fn(a: mut Cell, b: mut Cell): Unit { tmp := a.v; a.v = b.v; b.v = tmp; };",
+    "Pair := record { a: Cell; b: Cell; };",
+    "mut pr := Pair { a = Cell { v = 3 }, b = Cell { v = 9 } };",
+    "{ a as pa, b as pb } := alias pr;",
+    "swapCells(mut pa, mut pb);",
+    "readAndBump := fn(snap: Int, p: mut Pair): Int { p.a.v += 100; snap + p.a.v };",
+    "rSum := readAndBump(pa.v, mut pr);",
+    "io.outputLine(pr.a.v, pr.b.v, rSum);",
+    "",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "{ String } := import \"type/string\";",
+    "{ Unit } := import \"type/unit\";",
+    ""
+].join("\n");
+checkAll3WithAsan("runtime_place_aliases", "runtime_place_aliases.lts", placeAliasSrc, "15 Ada 200 400 2 200 gold\n109 3 118\n");
+
+/* ============================================================================
+ * 3. Coroutines (`gen` / `async`) with Unused & Used Place Aliases Across Suspensions
+ * ============================================================================ */
+coroPlaceSrc := [
+    "Item := record { score: Int; unused: String; };",
+    "makeGen := fn(): Gen<Int> {",
+    "    mut it := Item { score = 10, unused = \"never-captured\" };",
+    "    { score as sc, unused as un } := alias it;",
+    "    gen {",
+    "        yield sc;",
+    "        sc = sc + 5;",
+    "        yield sc;",
+    "        yield it.score;",
+    "    }",
+    "};",
+    "mut g := makeGen();",
+    "mut out: List<Int> = [];",
+    "loop {",
+    "    step := mut g.next();",
+    "    match step {",
+    "        .Some(v) { mut out.pushBack(v); }",
+    "        .None { break; }",
+    "    }",
+    "}",
+    "aRes := sync async {",
+    "    mut box := Item { score = 7, unused = \"skip\" };",
+    "    s := alias box.score;",
+    "    delta := (async { 10 }).await;",
+    "    s = s + delta;",
+    "    s",
+    "};",
+    "io.outputLine(out[0], out[1], out[2], aRes);",
+    "",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+checkAll3WithAsan("coro_place_aliases", "coro_place_aliases.lts", coroPlaceSrc, "10 15 15 17\n");
+
+/* ============================================================================
+ * 4. Headless & Nominal `RecordPat` (Q1), Unions, Nested `.Pattern`, `if { ... } := expr`
+ * ============================================================================ */
+recordPatSrc := [
+    "Student := record { name: String; age: Int; grade: Option<Int>; };",
+    "Teacher := record { name: String; subject: String; };",
+    "Person := alias Student | Teacher;",
+    "",
+    "describe := fn(p: Person): String {",
+    "    match p {",
+    "        Student { name as who, age as 18 or 19, grade as .Some(g) } { \"freshman:\" + who + \":\" + g.toText() }",
+    "        Student { name, age as >= 20 } { \"senior:\" + name }",
+    "        Teacher { name, subject as sub } { \"prof:\" + name + \":\" + sub }",
+    "        _ { \"other\" }",
+    "    }",
+    "};",
+    "",
+    "s1 := Student { name = \"Ada\", age = 19, grade = .Some(98) };",
+    "s2 := Student { name = \"Bob\", age = 22, grade = .None };",
+    "t1 := Teacher { name = \"Grace\", subject = \"Compilers\" };",
+    "var ifOut := \"miss\";",
+    "if Student { name as n, age as a } := s1 and a >= 18 {",
+    "    ifOut = n + \":\" + a.toText();",
+    "}",
+    "/* Headless copy destructuring with `as` rename + nested + bare */",
+    "{ name as s2Name, age } := s2;",
+    "io.outputLine(describe(s1), describe(s2), describe(t1), ifOut, s2Name, age);",
+    "",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+checkAll3WithAsan("record_pat_q1", "record_pat_q1.lts", recordPatSrc, "freshman:Ada:98 senior:Bob prof:Grace:Compilers Ada:19 Bob 22\n");
+
+/* ============================================================================
+ * 5. Negative Diagnostics: Law 0, `mut`+`mut` Disjointness, Q2/Q3/Q4/Q5, Retired Syntax
+ * ============================================================================ */
+/* Law 0: same-block, outer local, sibling spreads, explicit top-level decl (all cite file:line) */
+expectReject("law0_same_block_explicit", "law0_same_ex.lts",
+    "Pt := record { x: Int; };\nf := fn(): Int { p := Pt { x = 1 }; x := 9; { x } := alias p; x };\n",
+    "duplicate local x");
+expectReject("law0_same_block_spread", "law0_same.lts",
+    "Pt := record { x: Int; };\nf := fn(): Int { p := Pt { x = 1 }; x := 9; { ... } := alias p; x };\n",
+    "x");
+expectReject("law0_outer_local", "law0_outer.lts",
+    "Pt := record { x: Int; };\nf := fn(): Int { x := 9; p := Pt { x = 1 }; if true { { ... } := alias p; } x };\n",
+    "x");
+expectReject("law0_sibling_spreads", "law0_sib.lts",
+    "{ ... } := import \"./t20_col_a\";\n{ ... } := import \"./t20_col_b\";\n",
+    "dupVal");
+expectReject("law0_explicit_top", "law0_top.lts",
+    "scale := fn(x: Int): Int { x };\n{ ... } := import \"./t20_math\";\n",
+    "scale");
+
+/* `mut`+`mut` disjointness rejections */
+expectReject("mut_overlap_parent_child", "mut_ov1.lts",
+    "Cell := record { v: Int; };\n" +
+        "U := record { c: Cell; };\n" +
+        "bump := fn(a: mut Cell, u: mut U): Unit { a.v = 1; u.c.v = 2; };\n" +
+        "mut u := U { c = Cell { v = 0 } };\n" +
+        "n := alias u.c;\n" +
+        "bump(mut n, mut u);\n",
+    "overlap");
+expectReject("mut_overlap_same_alias", "mut_ov2.lts",
+    "Cell := record { v: Int; };\n" +
+        "U := record { c: Cell; };\n" +
+        "swap := fn(a: mut Cell, b: mut Cell): Unit { t := a.v; a.v = b.v; b.v = t; };\n" +
+        "mut u := U { c = Cell { v = 1 } };\n" +
+        "a := alias u.c;\n" +
+        "swap(mut a, mut a);\n",
+    "overlap");
+expectReject("mut_overlap_indexed_same_container", "mut_ov3.lts",
+    "Cell := record { v: Int; };\n" +
+        "swap := fn(a: mut Cell, b: mut Cell): Unit { t := a.v; a.v = b.v; b.v = t; };\n" +
+        "mut xs: List<Cell> = [Cell { v = 1 }, Cell { v = 2 }];\n" +
+        "i := 0; j := 1;\n" +
+        "a := alias xs[i]; b := alias xs[j];\n" +
+        "swap(mut a, mut b);\n",
+    "overlap");
+
+/* Q2: reject anonymous `[pub] { ... } := distinct <Target>;` */
+expectReject("q2_anon_distinct_spread", "q2_dist.lts",
+    "{ ... } := distinct import \"./t20_math\";\n",
+    "distinct");
+
+/* Q3: require explicit `alias` for named module references */
+expectReject("q3_named_mod_needs_alias", "q3_mod.lts",
+    "m := import \"./t20_math\";\n{ scale } := m;\n",
+    "alias");
+
+/* Q4: hard-purge `=` / `=name` in `( ... ) :=` named-tuple destructuring */
+expectReject("q4_tuple_eq_shorthand", "q4_tup1.lts",
+    "t := (a = 1, b = 2);\n(= a, = b) := t;\n",
+    "retired");
+expectReject("q4_tuple_eq_rename", "q4_tup2.lts",
+    "t := (a = 1, b = 2);\n(x = a, y = b) := t;\n",
+    "retired");
+
+/* Q5: reject `pub` field/indexed place alias pointing to `pub property` */
+expectReject("q5_pub_field_alias", "q5_pub_fld.lts",
+    "Pt := record { x: Int; };\np := Pt { x = 1 };\npub px := alias p.x;\n",
+    "pub property");
+expectReject("q5_pub_index_alias", "q5_pub_idx.lts",
+    "xs: List<Int> = [1, 2];\npub x0 := alias xs[0];\n",
+    "pub property");
+
+/* Retired `...` module spread and `=` record destructuring migration errors */
+expectReject("retired_dots_import", "ret_dots1.lts",
+    "...import \"./t20_math\";\n",
+    "retired");
+expectReject("retired_pub_dots_mod", "ret_dots2.lts",
+    "sub := module { pub x := 1; };\npub ...sub;\n",
+    "retired");
+expectReject("retired_rec_eq_destr", "ret_rec1.lts",
+    "Pt := record { x: Int; };\np := Pt { x = 1 };\n{ a = x } := p;\n",
+    "retired");
+expectReject("retired_rec_eq_shorthand", "ret_rec2.lts",
+    "Pt := record { x: Int; };\np := Pt { x = 1 };\n{ = x } := p;\n",
+    "retired");
+
+_rm := fs.remove(wsDir);
+test.done("topic020-alias-and-as-destructuring");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

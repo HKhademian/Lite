@@ -1,0 +1,24 @@
+{
+  "id": "example.place-and-spread-aliasing",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/place-and-spread-aliasing.lts",
+    "hash": "sha256:6de7f1da1d30b1b98db866f07e36e18224c3e208b7859d1d2531699043ae2b7a"
+  },
+  "features": [
+    "feature.types.aliases.transparent-aliases",
+    "feature.types.patterns.aggregate-destructuring",
+    "feature.types.records.nominal-records"
+  ],
+  "description": "Zero-cost place & spread aliasing (alias), field-as-local renaming, secret as _ exclusion, and nominal RecordPat matching.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "Ada 60 Ada:60\n",
+        "hash": "sha256:587eb641911078808a9ed9a1928ab3b40f88ac5f958845233c2d211475ea91e7"
+      },
+      "exitCode": 0
+    }
+  ]
+}

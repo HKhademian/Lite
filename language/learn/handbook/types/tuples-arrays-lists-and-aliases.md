@@ -95,10 +95,10 @@ label := match s { .Ok or .Created { "ok" } .NotFound { "missing" } };
 io.outputLine(s, s.value, parsed, label);
 ```
 
-## Transparent `alias`, Static Properties & Scoped `Alias.op`
+## Transparent `alias`, Place & Spread Aliasing, and Scoped `Alias.op`
 
-The selected design spells a transparent alias `Name := alias TypeExpression`. For example, `Point := alias (x: Int, y: Int)` names a structural tuple type. A `distinct` declaration creates a fresh type identity. Local aliases (including narrowed generics) also support static properties (`Alias.PROP := expr;`) and lexically scoped operations (`Alias.op := fn(...) ...`). See
-[aliases and distinct type declarations](lite://doc/type-aliases).
+The selected design spells a transparent alias `Name := alias Target` across types, compile-time namespaces (`module`, `import`, `enum`, static type scopes, `Type<T>`), and live runtime places (`u.name`, `users[0]`). Spread/selective aliasing (`{ a, b as c, secret as _, ... } := alias target`) opens members one dot-level shallower with zero runtime storage—a place alias like `{ name, age as years } := alias users[0];` lexically re-evaluates `users[0]` on each access so mutations remain valid even after `mut users.pushBack(...)` reallocates. A `distinct` declaration creates a fresh type identity. Local aliases (including narrowed generics) also support static properties (`Alias.PROP := expr;`) and lexically scoped operations (`Alias.op := fn(...) ...`). See
+[aliases and distinct type declarations](lite://doc/type-aliases) and the runnable [place and spread aliasing example](lite://repo/language/examples/place-and-spread-aliasing.lts).
 
 ```lite
 io := import "core/io";

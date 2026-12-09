@@ -443,8 +443,31 @@ writerModTxt := fs.readText(path.join(libRoot, "core/writer.lt")) else { "" };
 test.check("core/writer.lt retired bare writeAll", not writerModTxt.contains("pub writeAll :="));
 test.check("core/writer.lt retired bare writeText", not writerModTxt.contains("pub writeText :="));
 
+/* ============================================================================
+ * 16. Topic 020 + Topic 002 Hard Purge (Wave 16.5):
+ *     Zero DeclKind.ModuleSpread, zero parseModuleSpreadDecl, zero
+ *     parseBraceDestructureNames, and zero legacy `namePool` `" as "` splitting
+ *     across compiler & docgen sources.
+ * ============================================================================ */
+compilerSubFiles: List<String> = [
+    "ast.lt", "parser.lt", "cache.lt", "check.lt", "format.lt", "lint.lt", "lsp.lt",
+    "lower.lt", "lower-types.lt", "lower-expr.lt", "lower-stmt.lt", "lower-call.lt", "lower-coro.lt"
+];
+loop compilerSubFiles as cf {
+    cfTxt := fs.readText(path.join(libRoot, "lite/compiler/" + cf)) else { "" };
+    test.check("read " + cf, cfTxt.length > 0);
+    test.check("zero DeclKind.ModuleSpread in " + cf, not cfTxt.contains("DeclKind.ModuleSpread") and not cfTxt.contains(".ModuleSpread") and not cfTxt.contains("ModuleSpread;"));
+    test.check("zero parseModuleSpreadDecl in " + cf, not cfTxt.contains("parseModuleSpreadDecl"));
+    test.check("zero parseBraceDestructureNames in " + cf, not cfTxt.contains("parseBraceDestructureNames"));
+    test.check("zero namePool ' as ' splitting in " + cf, not cfTxt.contains("indexOf(\" as \")"));
+}
+docgenTxt := fs.readText(path.join(libRoot, "lite/docgen.lt")) else { "" };
+test.check("zero DeclKind.ModuleSpread in docgen.lt", not docgenTxt.contains("DeclKind.ModuleSpread") and not docgenTxt.contains(".ModuleSpread"));
+test.check("zero namePool ' as ' splitting in docgen.lt", not docgenTxt.contains("indexOf(\" as \")"));
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
 project := import "lite/test-host";
+{ List } := import "type/list";
 { String } := import "type/string";

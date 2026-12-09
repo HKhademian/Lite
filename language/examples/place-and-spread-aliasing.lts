@@ -1,0 +1,30 @@
+/* Small-step example: zero-cost place & spread aliasing (`alias`), `field as local`, and nominal `RecordPat`. */
+
+User := record {
+    name: String;
+    age: Int;
+    secret: String;
+};
+
+math := module {
+    pub factor := 2;
+    pub bump := fn(x: Int): Int { x * factor };
+};
+
+{ bump, factor as scale } := alias math;
+
+mut users: List<User> = [User { name = "Ada", age = 29, secret = "hidden" }];
+{ name, age as years, secret as _ } := alias users[0];
+mut users.pushBack(User { name = "Lin", age = 31, secret = "x" });
+years = bump(years) + scale;
+
+label := match users[0] {
+    User { name as who, age as >= 60 } { who + ":" + years.toText() }
+    _ { "other" }
+};
+io.outputLine(name, years, label);
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
