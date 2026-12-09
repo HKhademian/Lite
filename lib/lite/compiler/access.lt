@@ -72,14 +72,24 @@ pub normalizeRootDir := fn(raw: String): String {
     s
 };
 
-/** Normalizes a package-relative path or glob pattern across POSIX and Windows separators. */
+/** Normalizes a package-relative path or glob pattern across POSIX and Windows separators, collapsing `.` and `..`. */
 pub normalizeRelPath := fn(raw: String): String {
-    var s := raw.trim().replace("\\", "/");
-    loop s.contains("//") { s = s.replace("//", "/"); }
-    loop s.startsWith("./") { s = s.slice(2, s.length); }
-    loop s.startsWith("/") { s = s.slice(1, s.length); }
-    loop s.length > 0 and s.endsWith("/") { s = s.slice(0, s.length - 1); }
-    s
+    s := raw.trim().replace("\\", "/");
+    parts := s.split("/");
+    mut stack: List<String> = [];
+    loop parts as seg {
+        if seg == "" or seg == "." { continue; }
+        if seg == ".." {
+            if stack.length > 0 and stack[stack.length - 1] =!= ".." {
+                _p := mut stack.popBack();
+            } else {
+                mut stack.pushBack("..");
+            }
+        } else {
+            mut stack.pushBack(seg);
+        }
+    }
+    stack.join("/")
 };
 
 /** Strips any synthetic inline-module suffix (`::name`) from a module path. */
@@ -290,25 +300,33 @@ pub loadPolicyFromManifestDir := fn(rootDir: String, pkgName: String, isRootProj
 
 /** Computes `modPath` relative to `rootDir`, returning `(matched = false, relPath = "")` if outside `rootDir`. */
 relPathUnderPolicyRoot := fn(modPath: String, rootDir: String, isRootProject: Bool, isStdlib: Bool): (matched: Bool, relPath: String, matchLen: Int) {
-    cleanMod := stripInlineModSuffix(modPath).replace("\\", "/");
-    normMod := if cleanMod.startsWith("./") { cleanMod.slice(2, cleanMod.length) } else { cleanMod };
+    cleanModRaw := stripInlineModSuffix(modPath).replace("\\", "/");
+    isAbsMod := cleanModRaw.startsWith("/");
+    collapsedMod := normalizeRelPath(cleanModRaw);
+    normMod := if isAbsMod { "/" + collapsedMod } else { collapsedMod };
     normRoot := normalizeRootDir(rootDir);
     if normRoot == "" { return (matched = false, relPath = "", matchLen = 0); }
     if normRoot == "." {
-        if not normMod.startsWith("/") {
-            return (matched = true, relPath = normalizeRelPath(normMod), matchLen = 1);
+        if not normMod.startsWith("/") and normMod =!= ".." and not normMod.startsWith("../") {
+            return (matched = true, relPath = normMod, matchLen = 1);
         }
         return (matched = false, relPath = "", matchLen = 0);
     }
     pref := normRoot + "/";
     if normMod.startsWith(pref) {
-        return (matched = true, relPath = normalizeRelPath(normMod.slice(pref.length, normMod.length)), matchLen = normRoot.length + 1);
+        relSub := normalizeRelPath(normMod.slice(pref.length, normMod.length));
+        if relSub =!= ".." and not relSub.startsWith("../") {
+            return (matched = true, relPath = relSub, matchLen = normRoot.length + 1);
+        }
     }
     if isStdlib and normMod.startsWith("lib/") and (normRoot == "lib" or normRoot.endsWith("/lib")) {
-        return (matched = true, relPath = normalizeRelPath(normMod.slice(4, normMod.length)), matchLen = normRoot.length + 1);
+        relLib := normalizeRelPath(normMod.slice(4, normMod.length));
+        if relLib =!= ".." and not relLib.startsWith("../") {
+            return (matched = true, relPath = relLib, matchLen = normRoot.length + 1);
+        }
     }
-    if isRootProject and not normMod.startsWith("/") {
-        return (matched = true, relPath = normalizeRelPath(normMod), matchLen = 1);
+    if isRootProject and not normMod.startsWith("/") and normMod =!= ".." and not normMod.startsWith("../") {
+        return (matched = true, relPath = normMod, matchLen = 1);
     }
     (matched = false, relPath = "", matchLen = 0)
 };

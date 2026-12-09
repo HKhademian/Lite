@@ -803,6 +803,17 @@ resolveBuiltinScalarLmirType := fn(mod: mut lmir.LmirModule, ptrBits: Int, name:
 
 lowerDistinctTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, fullName: String, modKey: String): Unit {
     if d.ownerType == "" {
+        dIntrBuilt := check.declIntrinsicKeyReadOnly(sess, modPath, declId);
+        if dIntrBuilt == intrinsics.KEY_TYPE_NEVER {
+            mut mod.typeIdxByKey.set(modKey, 5);
+            mut ctx.modTypeIdMap.set(modKey, 5);
+            return;
+        }
+        if dIntrBuilt == intrinsics.KEY_TYPE_RAW_STRING {
+            mut mod.typeIdxByKey.set(modKey, 4);
+            mut ctx.modTypeIdMap.set(modKey, 4);
+            return;
+        }
         knownBuilt := lowerTypes.resolveNamedLmirType(mod, d.name);
         if knownBuilt >= 0 and knownBuilt <= 6 {
             mut mod.typeIdxByKey.set(modKey, knownBuilt);
@@ -3972,7 +3983,6 @@ pub ensureBlanketImplForIface := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
     mut cands: List<String> = [];
     if targetName =!= "" { mut cands.pushBack(targetName); }
     if targetName == "Int" { mut cands.pushBack("SignedInt64"); }
-    else if targetName == "UInt" { mut cands.pushBack("UnsignedInt64"); }
     else if targetName == "Float" { mut cands.pushBack("Float64"); }
     ifaces := lowerTypes.collectLmirReachableInterfaces(mod, ctx, sess, targetTy);
     loop ifaces as ci {

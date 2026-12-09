@@ -496,12 +496,12 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
             return 2;
         }
         .UInt {
-            if td.name == "UInt1" or td.name == "UnsignedInt1" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
-            if td.name == "UInt2" or td.name == "UnsignedInt2" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
-            if td.name == "UInt4" or td.name == "Nibble" or td.name == "UnsignedInt4" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
-            if td.name == "UInt8" or td.name == "Byte" or td.name == "UnsignedInt8" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
-            if td.name == "UInt16" or td.name == "UnsignedInt16" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
-            if td.name == "UInt32" or td.name == "UnsignedInt32" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
+            if td.name == "UnsignedInt1" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
+            if td.name == "UnsignedInt2" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
+            if td.name == "Nibble" or td.name == "UnsignedInt4" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
+            if td.name == "Byte" or td.name == "UnsignedInt8" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
+            if td.name == "UnsignedInt16" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
+            if td.name == "UnsignedInt32" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
             return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64);
         }
         .Float {
@@ -939,9 +939,8 @@ pub resolveNamedLmirType := fn(m: lmir.LmirModule, name: String): Int {
     if name == "Bool" { return 1; }
     if name == "Int" or name == "Int64" or name == "SignedInt64" { return 2; }
     if name == "Float" or name == "Float64" { return 3; }
-    if name == "String" or name == "RawString" { return 4; }
+    if name == "String" { return 4; }
     if name == "Never" { return 5; }
-    if name == "Any" { return 6; }
     if m.typeIdxByKey.has(name) { return m.typeIdxByKey[name]; }
     -1
 };
@@ -995,13 +994,12 @@ pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, n
     if nm == "Bool" { return 1; }
     if nm == "Int" or nm == "Int64" or nm == "SignedInt64" { return 2; }
     if nm == "Float" or nm == "Float64" { return 3; }
-    if nm == "String" or nm == "RawString" {
+    if nm == "String" {
         if ctx.modTypeIdMap.has(modPath + "#" + nm) { return ctx.modTypeIdMap[modPath + "#" + nm]; }
         if aliasHasType(ctx, modPath + "#" + nm) and aliasGetType(ctx, modPath + "#" + nm, -1) >= 0 { return aliasGetType(ctx, modPath + "#" + nm, 4); }
         return 4;
     }
     if nm == "Never" { return 5; }
-    if nm == "Any" { return 6; }
     var walkM := modPath;
     var walkG := 0;
     loop walkG < 16 and walkM =!= "" {
@@ -1383,9 +1381,6 @@ pub collectLmirReachableInterfaces := fn(mod: lmir.LmirModule, ctx: LowerCtx, se
     if td.name == "Int" and not visited.has("SignedInt64") {
         mut visited.add("SignedInt64");
         mut queue.pushBack("SignedInt64");
-    } else if td.name == "UInt" and not visited.has("UnsignedInt64") {
-        mut visited.add("UnsignedInt64");
-        mut queue.pushBack("UnsignedInt64");
     } else if td.name == "Float" and not visited.has("Float64") {
         mut visited.add("Float64");
         mut queue.pushBack("Float64");
@@ -1453,7 +1448,7 @@ pub genImplParamsSatisfyConstraints := fn(mod: lmir.LmirModule, ctx: LowerCtx, s
                         ct := im.types[im.childIds[ptn.childStart + ci]];
                         cNm := if ct.kind == .Name or ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { im.types[ct.targetId].name } else { "" };
                         isOpOrIfaceBound := cNm == "Plus" or cNm == "Minus" or cNm == "Mul" or cNm == "Div" or cNm == "FloorDiv" or cNm == "Rem" or cNm == "FloorRem" or cNm == "Pow" or cNm == "Neg" or cNm == "Equatable" or cNm == "Comparable" or cNm == "RawComparable" or ctx.ifaceDeclIdByName.has(cNm);
-                        if isOpOrIfaceBound and cNm =!= "" and cNm =!= "Any" and cNm =!= "Type" {
+                        if isOpOrIfaceBound and cNm =!= "" and cNm =!= "Type" {
                             isStructEq := (cNm == "Equatable" or cNm == "IntrEquatable") and (aTd.kind == .Enum or aTd.kind == .Unit or aTd.kind == .RawPtr or isUnionType(mod, argLmirTy));
                             if not isStructEq and not ifaces.contains(cNm) and aTd.name =!= cNm {
                                 return false;
@@ -1749,7 +1744,7 @@ pub inferGenericStaticTypeForCall := fn(
     var pi := 0;
     loop pi < gd.paramCount {
         p := gm.params[gd.paramStart + pi];
-        isC := p.typeId >= 0 and p.typeId < gm.types.length and (gm.types[p.typeId].name == "Int" or gm.types[p.typeId].name == "CompilerInt" or gm.types[p.typeId].name == "RawInt");
+        isC := p.typeId >= 0 and p.typeId < gm.types.length and (gm.types[p.typeId].name == "Int" or gm.types[p.typeId].name == "RawInt");
         mut paramNames.pushBack(p.name);
         mut paramIsConst.pushBack(isC);
         if isC { mut constParamSet.add(p.name); } else { mut typeParamSet.add(p.name); }
@@ -4239,15 +4234,13 @@ lowerNamedTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: chec
     if nm == "Int32" or nm == "SignedInt32" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt32", 32); }
     if nm == "SignedIntPtrSize" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedIntPtrSize", ctx.target.ptrBits); }
     if nm == "UnsignedIntPtrSize" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedIntPtrSize", ctx.target.ptrBits); }
-    if nm == "CompilerInt" { return 2; }
-    if nm == "CompilerBool" { return 1; }
-    if nm == "UInt1" or nm == "UnsignedInt1" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
-    if nm == "UInt2" or nm == "UnsignedInt2" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
-    if nm == "UInt4" or nm == "Nibble" or nm == "UnsignedInt4" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
-    if nm == "UInt8" or nm == "Byte" or nm == "UnsignedInt8" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
-    if nm == "UInt16" or nm == "UnsignedInt16" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
-    if nm == "UInt32" or nm == "UnsignedInt32" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
-    if nm == "UInt64" or nm == "UnsignedInt64" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64); }
+    if nm == "UnsignedInt1" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
+    if nm == "UnsignedInt2" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
+    if nm == "Nibble" or nm == "UnsignedInt4" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
+    if nm == "Byte" or nm == "UnsignedInt8" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
+    if nm == "UnsignedInt16" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
+    if nm == "UnsignedInt32" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
+    if nm == "UnsignedInt64" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64); }
     if nm == "Float8" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float8", 8); }
     if nm == "Float16" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float16", 16); }
     if nm == "Float32" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
@@ -6323,7 +6316,7 @@ pub ensureUnionTypeId := fn(mod: mut lmir.LmirModule, mTys: List<Int>): Int {
     mut nParts: List<String> = [];
     loop uniq as t {
         mut kParts.pushBack(t.toText());
-        mut nParts.pushBack(if t >= 0 and t < mod.types.length { mod.types[t].name } else { "Any" });
+        mut nParts.pushBack(if t >= 0 and t < mod.types.length { mod.types[t].name } else { "?" });
     }
     key := "$Union#" + kParts.join("#");
     if mod.typeIdxByKey.has(key) { return mod.typeIdxByKey[key]; }

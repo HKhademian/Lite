@@ -1852,7 +1852,7 @@ implTargetArgMatchesAst := fn(sess: CheckSession, im: ast.ModuleAst, id: ast.Dec
         if argAst.name == "Int" or argAst.name == "Int64" or argAst.name == "SignedInt64" { return actTd.kind == .Int; }
         if argAst.name == "Bool" { return actTd.kind == .Bool; }
         if argAst.name == "Float" or argAst.name == "Float64" { return actTd.kind == .Float; }
-        if argAst.name == "String" or argAst.name == "RawString" { return actTd.kind == .String; }
+        if argAst.name == "String" { return actTd.kind == .String; }
         if id.paramCount == 0 and not isBuiltinBareTypeName(argAst.name) and not im.pubIndex.has(argAst.name) {
             var isLocalDecl := false;
             loop im.topDecls as dIdL {
@@ -3150,10 +3150,16 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
         return (ok = false, modPath = normalizeVirtualPath(base + ".lt"), isStdlib = false);
     }
 
+    /* Normalize non-relative import specifiers before package/stdlib resolution so `.` / `..` cannot bypass capability/restrictPaths checks. */
+    normSpec := access.normalizeRelPath(spec);
+    if normSpec == "" or normSpec == ".." or normSpec.startsWith("../") {
+        return (ok = false, modPath = "", isStdlib = false);
+    }
+
     /* Explicit named package root import (`pkgName/subpath` or `pkgName`) */
-    slashIdx := spec.indexOf("/", 0);
-    pkgName := if slashIdx >= 0 { spec.slice(0, slashIdx) } else { spec };
-    pkgRest := if slashIdx >= 0 { spec.slice(slashIdx + 1, spec.length) } else { "" };
+    slashIdx := normSpec.indexOf("/", 0);
+    pkgName := if slashIdx >= 0 { normSpec.slice(0, slashIdx) } else { normSpec };
+    pkgRest := if slashIdx >= 0 { normSpec.slice(slashIdx + 1, normSpec.length) } else { "" };
     if sess.packageRoots.has(pkgName) {
         pkgDir := sess.packageRoots[pkgName];
         if pkgDir =!= "" {
@@ -3178,7 +3184,7 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
                 }
                 if not sess.hasVirtualOnly {
                     absP := path.resolve(pkgDir, relP);
-                    if path.isFile(absP) {
+                    if isPathUnderRoot(absP, pkgDir) and path.isFile(absP) {
                         return (ok = true, modPath = normalizeVirtualPath(absP), isStdlib = false);
                     }
                 }
@@ -3187,34 +3193,34 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
     }
 
     /* Standard library import (`core/io`, `type/int`, `lite/project`, ...) */
-    libCand := "lib/" + spec + ".lt";
+    libCand := "lib/" + normSpec + ".lt";
     if sess.virtualFiles.has(libCand) {
         return (ok = true, modPath = libCand, isStdlib = true);
     }
-    if sess.virtualFiles.has(spec) {
-        return (ok = true, modPath = spec, isStdlib = isPathUnderRoot(spec, sess.stdlibRoot) or spec.startsWith("lib/"));
+    if sess.virtualFiles.has(normSpec) {
+        return (ok = true, modPath = normSpec, isStdlib = isPathUnderRoot(normSpec, sess.stdlibRoot) or normSpec.startsWith("lib/"));
     }
     if not sess.hasVirtualOnly {
         if sess.stdlibRoot =!= "" {
             stdRelCands: List<String> = [
-                spec + ".lt",
-                spec + ".lts",
-                spec + "/$preload.lt",
-                spec
+                normSpec + ".lt",
+                normSpec + ".lts",
+                normSpec + "/$preload.lt",
+                normSpec
             ];
             loop stdRelCands as relC {
                 absS := path.resolve(sess.stdlibRoot, relC);
-                if path.isFile(absS) {
+                if isPathUnderRoot(absS, sess.stdlibRoot) and path.isFile(absS) {
                     return (ok = true, modPath = "lib/" + relC, isStdlib = true);
                 }
             }
         }
         if sess.projectRoot =!= "" {
-            cleanSpec := if spec.endsWith(".lmir") { spec.slice(0, spec.length - 5) } else { spec };
+            cleanSpec := if normSpec.endsWith(".lmir") { normSpec.slice(0, normSpec.length - 5) } else { normSpec };
             projCands: List<String> = [cleanSpec + ".lt", cleanSpec + ".lti", cleanSpec];
             loop projCands as pc {
                 absP := path.resolve(sess.projectRoot, pc);
-                if path.isFile(absP) {
+                if isPathUnderRoot(absP, sess.projectRoot) and path.isFile(absP) {
                     return (ok = true, modPath = pc, isStdlib = isPathUnderRoot(absP, sess.stdlibRoot));
                 }
             }
@@ -3649,9 +3655,9 @@ targetSatisfiesDefaultKind := fn(
 
 /** Returns `true` for standard primitive names that should never be misread as free type parameters in `default` headers. */
 isConcretePrimitiveName := fn(nm: String): Bool {
-    nm == "Int" or nm == "Float" or nm == "Bool" or nm == "String" or nm == "Unit" or nm == "Byte" or nm == "Never" or
+    nm == "Int" or nm == "Float" or nm == "Bool" or nm == "String" or nm == "Unit" or nm == "Byte" or
         nm == "Int8" or nm == "Int16" or nm == "Int32" or nm == "Int64" or
-        nm == "UInt8" or nm == "UInt16" or nm == "UInt32" or nm == "UInt64" or
+        nm == "UnsignedInt8" or nm == "UnsignedInt16" or nm == "UnsignedInt32" or nm == "UnsignedInt64" or
         nm == "Float32" or nm == "Float64"
 };
 
@@ -4387,7 +4393,7 @@ resolveExprAsTypeRef := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             }
             return (isType = false, tyId = TY_UNKNOWN);
         }
-        if e.text == "Int" or e.text == "Int64" or e.text == "SignedInt64" or e.text == "Int32" or e.text == "SignedInt32" or e.text == "Int16" or e.text == "SignedInt16" or e.text == "Int8" or e.text == "SignedInt8" or e.text == "Int4" or e.text == "SignedInt4" or e.text == "Bool" or e.text == "Float" or e.text == "Float64" or e.text == "Float32" or e.text == "String" or e.text == "Byte" or e.text == "UnsignedInt8" or e.text == "UnsignedInt16" or e.text == "UnsignedInt32" or e.text == "UnsignedInt64" or e.text == "Never" {
+        if e.text == "Int" or e.text == "Int64" or e.text == "SignedInt64" or e.text == "Int32" or e.text == "SignedInt32" or e.text == "Int16" or e.text == "SignedInt16" or e.text == "Int8" or e.text == "SignedInt8" or e.text == "Int4" or e.text == "SignedInt4" or e.text == "Bool" or e.text == "Float" or e.text == "Float64" or e.text == "Float32" or e.text == "String" or e.text == "Byte" or e.text == "UnsignedInt8" or e.text == "UnsignedInt16" or e.text == "UnsignedInt32" or e.text == "UnsignedInt64" {
             pTy := resolveOwnerTypeByName(mut sess, modPath, e.text);
             if pTy >= 0 and pTy =!= TY_UNKNOWN { return (isType = true, tyId = pTy); }
         }
@@ -5974,7 +5980,7 @@ typeSatisfiesAstConstraintSilent := fn(
         return false;
     }
     cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { dm.types[ct.targetId].name } else { "" };
-    if cNm == "" or cNm == "Any" or cNm == "Type" { return true; }
+    if cNm == "" or cNm == "Type" { return true; }
     orig := resolveAstIfaceOrigin(mut sess, declMod, ctId, 0);
     if orig.found and orig.key == intrinsics.KEY_LIFECYCLE_INIT {
         return typeDescSatisfiesInit(sess, aTd, 0);
@@ -6292,7 +6298,7 @@ checkModuleSatisfiesInterfaceContract := fn(
     orig := resolveAstIfaceOrigin(mut sess, declMod, ctId, 0);
     if not orig.found or not sess.moduleIdxByPath.has(orig.declMod) {
         cNm := if ct.kind == .Name or ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { dm.types[ct.targetId].name } else { "contract" };
-        if cNm == "Any" or cNm == "Module" { return true; }
+        if cNm == "Module" { return true; }
         setError(mut sess, callMod, loc.line, loc.column, "unknown interface contract '" + cNm + "' in Module<...> constraint");
         return false;
     }
@@ -6805,7 +6811,7 @@ checkGenericCallConstraints := fn(sess: mut CheckSession, callMod: String, calle
                     ctId := cm.childIds[tn.childStart + ci];
                     ct := cm.types[ctId];
                     cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Qualified { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { cm.types[ct.targetId].name } else { "" };
-                    if cNm =!= "" and cNm =!= "Any" and cNm =!= "Type" {
+                    if cNm =!= "" and cNm =!= "Type" {
                         mut boundTps.pushBack(tp.name);
                         mut boundCtIds.pushBack(ctId);
                     }
@@ -8664,7 +8670,7 @@ canonicalTypeKey := fn(sess: CheckSession, tyId: Int, depth: Int): String {
     td := sess.types[tyId];
     match td.kind {
         .Int { if td.name =!= "" { td.name } else { "Int" } }
-        .UInt { if td.name =!= "" { td.name } else { "UInt64" } }
+        .UInt { if td.name =!= "" { td.name } else { "UnsignedInt64" } }
         .Float { if td.name =!= "" { td.name } else { "Float" } }
         .Bool { "Bool" }
         .String { "String" }
@@ -10701,7 +10707,7 @@ canonTypeBaseKey := fn(sess: CheckSession, typeId: Int): String {
     td := sess.types[typeId];
     match td.kind {
         .Int { if td.name == "SignedInt64" or td.name == "Int64" { "Int" } else { td.name } }
-        .UInt { if td.name == "Byte" { "UnsignedInt8" } else if td.name == "Nibble" { "UnsignedInt4" } else if td.name == "UInt" { "UnsignedInt64" } else { td.name } }
+        .UInt { if td.name == "Byte" { "UnsignedInt8" } else if td.name == "Nibble" { "UnsignedInt4" } else { td.name } }
         .Float { if td.name == "Float64" { "Float" } else { td.name } }
         .Tuple { "Tuple" }
         .Array { "Array" }
@@ -12208,16 +12214,9 @@ resolveAstNamedType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
     }
     mpArg := lookupModParamArg(sess, modPath, nm);
     if mpArg.found and (mpArg.arg.kind == 0 or mpArg.arg.kind == 5) { return mpArg.arg.boundTypeId; }
-    if nm == "Any" { return TY_ANY; }
-    if nm == "Type" {
-        tLoc := tokLoc(m, tn.tokenId);
-        setError(mut sess, modPath, tLoc.line, tLoc.column, "generic type 'Type' requires a type argument <T>");
-        return TY_ERROR;
-    }
-    if nm == "Never" { return TY_NEVER; }
     if nm == "Unit" { return TY_UNIT; }
-    if nm == "Bool" or nm == "CompilerBool" { return TY_BOOL; }
-    if nm == "Int" or nm == "Int64" or nm == "SignedInt64" or nm == "CompilerInt" or nm == "SignedIntPtrSize" or nm == "Int8" or nm == "SignedInt8" or nm == "Int16" or nm == "SignedInt16" or nm == "Int32" or nm == "SignedInt32" or nm == "Int4" or nm == "SignedInt4" or nm == "SignedInt2" or nm == "SignedInt1" {
+    if nm == "Bool" { return TY_BOOL; }
+    if nm == "Int" or nm == "Int64" or nm == "SignedInt64" or nm == "SignedIntPtrSize" or nm == "Int8" or nm == "SignedInt8" or nm == "Int16" or nm == "SignedInt16" or nm == "Int32" or nm == "SignedInt32" or nm == "Int4" or nm == "SignedInt4" or nm == "SignedInt2" or nm == "SignedInt1" {
         if nm == "SignedInt1" { return TY_INT1; }
         if nm == "SignedInt2" { return TY_INT2; }
         if nm == "Int4" or nm == "SignedInt4" { return TY_INT4; }
@@ -12239,7 +12238,7 @@ resolveAstNamedType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
     if nm == "Float8" { return TY_FLOAT8; }
     if nm == "Float16" { return TY_FLOAT16; }
     if nm == "Float32" { return TY_FLOAT32; }
-    if nm == "String" or nm == "RawString" {
+    if nm == "String" {
         var locOwnId := -1;
         loop m.topDecls as ldId {
             ld := m.decls[ldId];
@@ -13614,7 +13613,7 @@ validateDeclAttrsAndHeaders := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
         dotP := d.ownerType.indexOf(".", 0);
         rootOwnerNm := if dotP >= 0 { d.ownerType.slice(0, dotP) } else { d.ownerType };
         rSym := lookupLocalModuleSymbol(mut sess, modPath, rootOwnerNm);
-        isBuiltinOwner := rootOwnerNm == "Int" or rootOwnerNm == "Float" or rootOwnerNm == "String" or rootOwnerNm == "Bool" or rootOwnerNm == "Unit" or rootOwnerNm == "Never" or rootOwnerNm == "SignedIntPtrSize" or rootOwnerNm == "UnsignedIntPtrSize";
+        isBuiltinOwner := rootOwnerNm == "Int" or rootOwnerNm == "Float" or rootOwnerNm == "String" or rootOwnerNm == "Bool" or rootOwnerNm == "Unit" or rootOwnerNm == "SignedIntPtrSize" or rootOwnerNm == "UnsignedIntPtrSize";
         var isBlockLocalOwner := hasLocalAliasType(sess, rootOwnerNm);
         if not isBlockLocalOwner {
             var bki := sess.localBlockDeclKeys.length - 1;
@@ -15966,9 +15965,11 @@ resolveAliasOrDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
         if distModRes.handled { return distModRes.tyId; }
     }
     if isStdDistinct {
+        dIntrKey := resolveDeclIntrinsicKey(mut sess, modPath, declId);
+        if dIntrKey == intrinsics.KEY_TYPE_NEVER { return TY_NEVER; }
+        if dIntrKey == intrinsics.KEY_TYPE_RAW_STRING { return TY_STRING; }
         if d.name == "Unit" { return TY_UNIT; }
         if d.name == "Bool" { return TY_BOOL; }
-        if d.name == "Never" { return TY_NEVER; }
         if d.name == "SignedInt1" { return TY_INT1; }
         if d.name == "SignedInt2" { return TY_INT2; }
         if d.name == "SignedInt4" { return TY_INT4; }
@@ -15987,7 +15988,7 @@ resolveAliasOrDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
         if d.name == "Float16" { return TY_FLOAT16; }
         if d.name == "Float32" { return TY_FLOAT32; }
         if d.name == "Float64" { return TY_FLOAT; }
-        if d.name == "String" or d.name == "RawString" { return TY_STRING; }
+        if d.name == "String" { return TY_STRING; }
         if d.name == "Array" or d.name == "RawArray" { return pushTy(mut sess, TyDesc { kind = .Array, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }); }
     }
     mut dTParams: List<String> = [];
@@ -16225,8 +16226,8 @@ resolveFnOrTypeMemberDeclInner := fn(sess: mut CheckSession, m: ast.ModuleAst, m
 
 isBuiltinBareTypeName := fn(nm: String): Bool {
     nm == "Unit" or nm == "Bool" or nm == "Int" or nm == "Int8" or nm == "Int16" or nm == "Int32" or nm == "Int64"
-    or nm == "UInt" or nm == "UInt8" or nm == "UInt16" or nm == "UInt32" or nm == "UInt64" or nm == "Byte"
-    or nm == "Float" or nm == "Float32" or nm == "Float64" or nm == "String" or nm == "Never" or nm == "Any"
+    or nm == "UnsignedInt8" or nm == "UnsignedInt16" or nm == "UnsignedInt32" or nm == "UnsignedInt64" or nm == "Byte"
+    or nm == "Float" or nm == "Float32" or nm == "Float64" or nm == "String"
 };
 
 /** Infers unbound type parameter names referenced in generic arguments of `typeId` when `impl` omits `<...>`. */
@@ -16805,7 +16806,6 @@ resolveOwnerTypeByName := fn(sess: mut CheckSession, modPath: String, ownerName:
     if ownerName == "String" { return TY_STRING; }
     if ownerName == "Bool" { return TY_BOOL; }
     if ownerName == "Unit" { return TY_UNIT; }
-    if ownerName == "Never" { return TY_NEVER; }
     if ownerName == "SignedIntPtrSize" { return TY_INT; }
     if ownerName == "UnsignedIntPtrSize" { return TY_UINT64; }
     if ownerName.contains(".") {
@@ -18722,7 +18722,7 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
         }
         return paTop3.memberTy;
     }
-    if e.text == "Int" or e.text == "Int64" or e.text == "SignedInt64" or e.text == "CompilerInt" or e.text == "SignedIntPtrSize" or e.text == "Int32" or e.text == "SignedInt32" or e.text == "Int16" or e.text == "SignedInt16" or e.text == "Int8" or e.text == "SignedInt8" or e.text == "Int4" or e.text == "SignedInt4" or e.text == "SignedInt2" or e.text == "SignedInt1" {
+    if e.text == "Int" or e.text == "Int64" or e.text == "SignedInt64" or e.text == "SignedIntPtrSize" or e.text == "Int32" or e.text == "SignedInt32" or e.text == "Int16" or e.text == "SignedInt16" or e.text == "Int8" or e.text == "SignedInt8" or e.text == "Int4" or e.text == "SignedInt4" or e.text == "SignedInt2" or e.text == "SignedInt1" {
         primI := if e.text == "SignedInt1" { TY_INT1 }
         else if e.text == "SignedInt2" { TY_INT2 }
         else if e.text == "Int4" or e.text == "SignedInt4" { TY_INT4 }
@@ -18749,9 +18749,8 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
     if e.text == "Float16" { return if isTypeSingletonTy(sess, expectedTy) { wrapAsTypeSingleton(mut sess, TY_FLOAT16) } else { TY_FLOAT16 }; }
     if e.text == "Float32" { return if isTypeSingletonTy(sess, expectedTy) { wrapAsTypeSingleton(mut sess, TY_FLOAT32) } else { TY_FLOAT32 }; }
     if e.text == "String" { return if isTypeSingletonTy(sess, expectedTy) { wrapAsTypeSingleton(mut sess, TY_STRING) } else { TY_STRING }; }
-    if e.text == "Bool" or e.text == "CompilerBool" { return if isTypeSingletonTy(sess, expectedTy) { wrapAsTypeSingleton(mut sess, TY_BOOL) } else { TY_BOOL }; }
+    if e.text == "Bool" { return if isTypeSingletonTy(sess, expectedTy) { wrapAsTypeSingleton(mut sess, TY_BOOL) } else { TY_BOOL }; }
     if e.text == "Unit" { return if isTypeSingletonTy(sess, expectedTy) { wrapAsTypeSingleton(mut sess, TY_UNIT) } else { TY_UNIT }; }
-    if e.text == "Never" { return if isTypeSingletonTy(sess, expectedTy) { wrapAsTypeSingleton(mut sess, TY_NEVER) } else { TY_NEVER }; }
     if e.text == "Self" {
         if selfTyId >= 0 { return selfTyId; }
         if hasLocalAliasType(sess, "Self") {
@@ -20295,7 +20294,7 @@ isFieldLhsTypeBaseRef := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
             }
             return (isType = false, baseMod = modPath);
         }
-        if lhsE.text == "Int" or lhsE.text == "Int64" or lhsE.text == "SignedInt64" or lhsE.text == "Int32" or lhsE.text == "SignedInt32" or lhsE.text == "Int16" or lhsE.text == "SignedInt16" or lhsE.text == "Int8" or lhsE.text == "SignedInt8" or lhsE.text == "Int4" or lhsE.text == "SignedInt4" or lhsE.text == "SignedInt2" or lhsE.text == "SignedInt1" or lhsE.text == "SignedIntPtrSize" or lhsE.text == "UnsignedInt1" or lhsE.text == "UnsignedInt2" or lhsE.text == "UnsignedInt4" or lhsE.text == "Nibble" or lhsE.text == "UnsignedInt8" or lhsE.text == "Byte" or lhsE.text == "UnsignedInt16" or lhsE.text == "UnsignedInt32" or lhsE.text == "UnsignedInt64" or lhsE.text == "UnsignedIntPtrSize" or lhsE.text == "Float" or lhsE.text == "Float64" or lhsE.text == "Float32" or lhsE.text == "Float16" or lhsE.text == "Float8" or lhsE.text == "Bool" or lhsE.text == "String" or lhsE.text == "Unit" or lhsE.text == "Never" {
+        if lhsE.text == "Int" or lhsE.text == "Int64" or lhsE.text == "SignedInt64" or lhsE.text == "Int32" or lhsE.text == "SignedInt32" or lhsE.text == "Int16" or lhsE.text == "SignedInt16" or lhsE.text == "Int8" or lhsE.text == "SignedInt8" or lhsE.text == "Int4" or lhsE.text == "SignedInt4" or lhsE.text == "SignedInt2" or lhsE.text == "SignedInt1" or lhsE.text == "SignedIntPtrSize" or lhsE.text == "UnsignedInt1" or lhsE.text == "UnsignedInt2" or lhsE.text == "UnsignedInt4" or lhsE.text == "Nibble" or lhsE.text == "UnsignedInt8" or lhsE.text == "Byte" or lhsE.text == "UnsignedInt16" or lhsE.text == "UnsignedInt32" or lhsE.text == "UnsignedInt64" or lhsE.text == "UnsignedIntPtrSize" or lhsE.text == "Float" or lhsE.text == "Float64" or lhsE.text == "Float32" or lhsE.text == "Float16" or lhsE.text == "Float8" or lhsE.text == "Bool" or lhsE.text == "String" or lhsE.text == "Unit" {
             return (isType = true, baseMod = rTd.modulePath);
         }
     } else if lhsE.kind == .Cast and lhsE.op == "generic" {
