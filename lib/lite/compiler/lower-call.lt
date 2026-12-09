@@ -655,6 +655,15 @@ lowerDotNameCallee := fn(
 };
 
 /** Resolves a `base.method(...)` field callee target (static/module/property/enum/instance receiver). */
+/** True when `exprId` is a `.Name` resolved to a runtime place alias (not a type-scope or bound-method alias), so method calls fall through to general receiver lowering. */
+isRuntimePlaceAliasExpr := fn(sess: check.CheckSession, modPath: String, exprId: Int): Bool {
+    if exprId < 0 { return false; }
+    pk := modPath + "#" + exprId.toText();
+    if not sess.resolvedPlaceAliasByExpr.has(pk) { return false; }
+    pa := sess.placeAliasPool[sess.resolvedPlaceAliasByExpr[pk]];
+    not pa.isTypeScope and not pa.isMethod
+};
+
 lowerFieldCalleeTarget := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
     m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
@@ -680,7 +689,7 @@ lowerFieldCalleeTarget := fn(
         cSub := lowerTypes.resolveMethodFnName(ctx, mod, modPath, mod.exprs[rSub].typeId, calleeNode.text);
         return (handled = false, exprId = -1, calleeName = cSub, recvArg = rSub);
     }
-    if recvAstId >= 0 and m.exprs[recvAstId].kind == .Name {
+    if recvAstId >= 0 and m.exprs[recvAstId].kind == .Name and not isRuntimePlaceAliasExpr(sess, modPath, recvAstId) {
         rawBaseNm := m.exprs[recvAstId].text;
         baseNm := lowerTypes.resolveLocalName(ctx, rawBaseNm);
         locRes := lowerTypes.findLowerLocal(ctx, baseNm);

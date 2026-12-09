@@ -4374,8 +4374,15 @@ resolveExprAsTypeRef := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
         sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
         if sym.found and sym.kind == .Decl {
             tag := sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DeclTag.TagOther.code());
-            if tag == DeclTag.TagRecord.code() or tag == DeclTag.TagEnum.code() or tag == DeclTag.TagDistinct.code() or tag == DeclTag.TagInterface.code() or tag == DeclTag.TagAlias.code() {
+            var effTag := tag;
+            if tag == DeclTag.TagAlias.code() {
+                if sess.topPlaceAliasByModName.has(sym.targetMod + "\n" + e.text) { return (isType = false, tyId = TY_UNKNOWN); }
+                unwA := unwrapAliasDeclTarget(mut sess, sym.targetMod, sym.targetDeclId);
+                effTag = sess.declKindByKey.getOr(unwA.modPath + "#" + unwA.declId.toText(), DeclTag.TagOther.code());
+            }
+            if effTag == DeclTag.TagRecord.code() or effTag == DeclTag.TagEnum.code() or effTag == DeclTag.TagDistinct.code() or effTag == DeclTag.TagInterface.code() or effTag == DeclTag.TagAlias.code() {
                 rTy := ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
+                if sess.topPlaceAliasByModName.has(sym.targetMod + "\n" + e.text) { return (isType = false, tyId = TY_UNKNOWN); }
                 return (isType = true, tyId = rTy);
             }
             return (isType = false, tyId = TY_UNKNOWN);
@@ -4394,8 +4401,15 @@ resolveExprAsTypeRef := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
             exp := lookupExportedDecl(mut sess, mRes.targetMod, e.text, mut vis);
             if exp.found {
                 tag := sess.declKindByKey.getOr(exp.ownerMod + "#" + exp.declId.toText(), DeclTag.TagOther.code());
-                if tag == DeclTag.TagRecord.code() or tag == DeclTag.TagEnum.code() or tag == DeclTag.TagDistinct.code() or tag == DeclTag.TagInterface.code() or tag == DeclTag.TagAlias.code() {
+                var effTagF := tag;
+                if tag == DeclTag.TagAlias.code() {
+                    if sess.topPlaceAliasByModName.has(exp.ownerMod + "\n" + e.text) { return (isType = false, tyId = TY_UNKNOWN); }
+                    unwF := unwrapAliasDeclTarget(mut sess, exp.ownerMod, exp.declId);
+                    effTagF = sess.declKindByKey.getOr(unwF.modPath + "#" + unwF.declId.toText(), DeclTag.TagOther.code());
+                }
+                if effTagF == DeclTag.TagRecord.code() or effTagF == DeclTag.TagEnum.code() or effTagF == DeclTag.TagDistinct.code() or effTagF == DeclTag.TagInterface.code() or effTagF == DeclTag.TagAlias.code() {
                     rTy := ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
+                    if sess.topPlaceAliasByModName.has(exp.ownerMod + "\n" + e.text) { return (isType = false, tyId = TY_UNKNOWN); }
                     return (isType = true, tyId = rTy);
                 }
             }
@@ -17230,9 +17244,16 @@ isRootWritable := fn(sess: mut CheckSession, modPath: String, locals: List<Local
     if nm == "" { return true; }
     locRes := lookupLocal(locals, nm);
     if locRes.found {
+        if locRes.binding.isPlaceAlias and locRes.binding.placeAliasIdx >= 0 {
+            return sess.placeAliasPool[locRes.binding.placeAliasIdx].isWritable;
+        }
         bTy := locRes.binding.typeId;
         if extractBorrowedSliceInfo(sess, bTy).ok { return true; }
         return locRes.binding.isMut or locRes.binding.isVar;
+    }
+    topPaKeyW := modPath + "\n" + nm;
+    if sess.topPlaceAliasByModName.has(topPaKeyW) {
+        return sess.placeAliasPool[sess.topPlaceAliasByModName[topPaKeyW]].isWritable;
     }
     sym := lookupLocalModuleSymbol(mut sess, modPath, nm);
     if sym.found and sym.kind == .Decl {
@@ -20263,7 +20284,13 @@ isFieldLhsTypeBaseRef := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
         sym := lookupLocalModuleSymbol(mut sess, modPath, lhsE.text);
         if sym.found and sym.kind == .Decl {
             dKindTag := sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DeclTag.TagOther.code());
-            if dKindTag == DeclTag.TagRecord.code() or dKindTag == DeclTag.TagEnum.code() or dKindTag == DeclTag.TagDistinct.code() or dKindTag == DeclTag.TagInterface.code() or dKindTag == DeclTag.TagAlias.code() {
+            var effDTag := dKindTag;
+            if dKindTag == DeclTag.TagAlias.code() {
+                if sess.topPlaceAliasByModName.has(sym.targetMod + "\n" + lhsE.text) { return (isType = false, baseMod = modPath); }
+                unwD := unwrapAliasDeclTarget(mut sess, sym.targetMod, sym.targetDeclId);
+                effDTag = sess.declKindByKey.getOr(unwD.modPath + "#" + unwD.declId.toText(), DeclTag.TagOther.code());
+            }
+            if effDTag == DeclTag.TagRecord.code() or effDTag == DeclTag.TagEnum.code() or effDTag == DeclTag.TagDistinct.code() or effDTag == DeclTag.TagInterface.code() or effDTag == DeclTag.TagAlias.code() {
                 return (isType = true, baseMod = sym.targetMod);
             }
             return (isType = false, baseMod = modPath);
@@ -20288,7 +20315,13 @@ isFieldLhsTypeBaseRef := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
                 expF := lookupExportedDecl(mut sess, mResF.targetMod, lhsE.text, mut visF);
                 if expF.found {
                     eTagF := sess.declKindByKey.getOr(expF.ownerMod + "#" + expF.declId.toText(), DeclTag.TagOther.code());
-                    if eTagF == DeclTag.TagRecord.code() or eTagF == DeclTag.TagEnum.code() or eTagF == DeclTag.TagDistinct.code() or eTagF == DeclTag.TagInterface.code() or eTagF == DeclTag.TagAlias.code() {
+                    var effETagF := eTagF;
+                    if eTagF == DeclTag.TagAlias.code() {
+                        if sess.topPlaceAliasByModName.has(expF.ownerMod + "\n" + lhsE.text) { return (isType = false, baseMod = modPath); }
+                        unwEF := unwrapAliasDeclTarget(mut sess, expF.ownerMod, expF.declId);
+                        effETagF = sess.declKindByKey.getOr(unwEF.modPath + "#" + unwEF.declId.toText(), DeclTag.TagOther.code());
+                    }
+                    if effETagF == DeclTag.TagRecord.code() or effETagF == DeclTag.TagEnum.code() or effETagF == DeclTag.TagDistinct.code() or effETagF == DeclTag.TagInterface.code() or effETagF == DeclTag.TagAlias.code() {
                         return (isType = true, baseMod = expF.ownerMod);
                     }
                 }

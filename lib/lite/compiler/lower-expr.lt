@@ -3911,12 +3911,22 @@ lowerTypeScopePlaceAliasExpr := fn(
                 }
                 innerLmirTy := lowerTypes.resolveTypeInMod(ctx, mod, if innerTd.modulePath =!= "" { innerTd.modulePath } else { modPath }, innerTd.name);
                 if innerLmirTy >= 0 and innerLmirTy < mod.types.length {
-                    if memNm == "size" {
+                    if memNm == "byteSize" or memNm == "size" {
                         mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = mod.types[innerLmirTy].byteSize;
                         return lmir.pushExpr(mut mod, ic);
                     }
                     if memNm == "align" {
                         mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = mod.types[innerLmirTy].byteAlign;
+                        return lmir.pushExpr(mut mod, ic);
+                    }
+                    if memNm == "stride" {
+                        bSz := mod.types[innerLmirTy].byteSize;
+                        bAl := if mod.types[innerLmirTy].byteAlign > 0 { mod.types[innerLmirTy].byteAlign } else { 1 };
+                        mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = ((bSz + bAl - 1) / bAl) * bAl;
+                        return lmir.pushExpr(mut mod, ic);
+                    }
+                    if memNm == "fieldCount" or memNm == "variantCount" {
+                        mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = mod.types[innerLmirTy].fieldCount;
                         return lmir.pushExpr(mut mod, ic);
                     }
                     if memNm == "length" {

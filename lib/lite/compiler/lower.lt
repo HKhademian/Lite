@@ -5814,7 +5814,57 @@ scanModuleImportsAndMeta := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSe
     }
 };
 
+/** Seeds module-parameter aliases (`M: Module<C>`) and checked spread-exported bindings before `propagateModuleAliases` fixed-point runs. */
+seedSpreadAndModParamAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession): Unit {
+    loop sess.modInstMetaList as meta {
+        var ai := 0;
+        loop ai < meta.argCount {
+            arg := sess.modConstArgPool[meta.argStart + ai];
+            if arg.kind == 5 and arg.strVal =!= "" {
+                lowerTypes.aliasSetMod(mut ctx, meta.instModPath + "#" + arg.name, arg.strVal);
+            }
+            ai += 1;
+        }
+    }
+    loop sess.modulePaths as spMp {
+        if not sess.spreadExportedStartByMod.has(spMp) { continue; }
+        spSt := sess.spreadExportedStartByMod[spMp];
+        spCnt := sess.spreadExportedCountByMod[spMp];
+        var si := 0;
+        loop si < spCnt {
+            sNm := sess.spreadExportedSymNames[spSt + si];
+            cMod := sess.spreadExportedSymOwnerMods[spSt + si];
+            cDecl := sess.spreadExportedSymDeclIds[spSt + si];
+            sIsMod := sess.spreadExportedSymIsMod[spSt + si];
+            sModTgt := sess.spreadExportedSymModTarget[spSt + si];
+            sIsBarrel := spSt + si < sess.spreadExportedSymIsBarrel.length and sess.spreadExportedSymIsBarrel[spSt + si];
+            lKey := spMp + "#" + sNm;
+            if sIsMod and sModTgt =!= "" {
+                if sIsBarrel { mut ctx.pubBarrelSubMod.set(lKey, sModTgt); }
+                if not lowerTypes.aliasHasMod(ctx, lKey) {
+                    lowerTypes.aliasSetMod(mut ctx, lKey, sModTgt);
+                }
+            } else if sNm =!= "" and cMod =!= "" {
+                origNm := if sess.moduleIdxByPath.has(cMod) and cDecl >= 0 and cDecl < check.getModule(sess, cMod).decls.length and check.getModule(sess, cMod).decls[cDecl].name =!= "" {
+                    check.getModule(sess, cMod).decls[cDecl].name
+                } else { sNm };
+                if sIsBarrel {
+                    mut ctx.pubBarrelTargetKey.set(lKey, cMod + "#" + origNm);
+                    mut ctx.pubBarrelTargetMod.set(lKey, cMod);
+                    mut ctx.pubBarrelTargetOrig.set(lKey, origNm);
+                }
+                if not ctx.modImportSymMod.has(lKey) {
+                    mut ctx.modImportSymMod.set(lKey, cMod);
+                    mut ctx.modImportSymOrig.set(lKey, origNm);
+                }
+            }
+            si += 1;
+        }
+    }
+};
+
 propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession): Unit {
+    seedSpreadAndModParamAliases(mut ctx, sess);
     var modAliasRound := 0;
     loop modAliasRound < 16 {
         var modAliasChanged := false;
@@ -5981,43 +6031,6 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
         }
         if not modAliasChanged { break; }
         modAliasRound += 1;
-    }
-
-    /* Register spread & export-only `pub import` barrel symbols into `aliasMod`, `modImportSymMod`, and `pubBarrelTarget*` */
-    loop sess.modulePaths as spMp {
-        if not sess.spreadExportedStartByMod.has(spMp) { continue; }
-        spSt := sess.spreadExportedStartByMod[spMp];
-        spCnt := sess.spreadExportedCountByMod[spMp];
-        var si := 0;
-        loop si < spCnt {
-            sNm := sess.spreadExportedSymNames[spSt + si];
-            cMod := sess.spreadExportedSymOwnerMods[spSt + si];
-            cDecl := sess.spreadExportedSymDeclIds[spSt + si];
-            sIsMod := sess.spreadExportedSymIsMod[spSt + si];
-            sModTgt := sess.spreadExportedSymModTarget[spSt + si];
-            sIsBarrel := spSt + si < sess.spreadExportedSymIsBarrel.length and sess.spreadExportedSymIsBarrel[spSt + si];
-            lKey := spMp + "#" + sNm;
-            if sIsMod and sModTgt =!= "" {
-                if sIsBarrel { mut ctx.pubBarrelSubMod.set(lKey, sModTgt); }
-                if not lowerTypes.aliasHasMod(ctx, lKey) {
-                    lowerTypes.aliasSetMod(mut ctx, lKey, sModTgt);
-                }
-            } else if sNm =!= "" and cMod =!= "" {
-                origNm := if sess.moduleIdxByPath.has(cMod) and cDecl >= 0 and cDecl < check.getModule(sess, cMod).decls.length and check.getModule(sess, cMod).decls[cDecl].name =!= "" {
-                    check.getModule(sess, cMod).decls[cDecl].name
-                } else { sNm };
-                if sIsBarrel {
-                    mut ctx.pubBarrelTargetKey.set(lKey, cMod + "#" + origNm);
-                    mut ctx.pubBarrelTargetMod.set(lKey, cMod);
-                    mut ctx.pubBarrelTargetOrig.set(lKey, origNm);
-                }
-                if not ctx.modImportSymMod.has(lKey) {
-                    mut ctx.modImportSymMod.set(lKey, cMod);
-                    mut ctx.modImportSymOrig.set(lKey, origNm);
-                }
-            }
-            si += 1;
-        }
     }
 
     var symHopRound := 0;
@@ -6634,13 +6647,15 @@ drainReachTypeStack := fn(
     mp: String,
     typeStack: mut List<Int>,
     exprStack: mut List<Int>,
+    visitedTypes: mut Set<Int>,
     reachable: mut Set<String>,
     workMods: mut List<String>,
     workDecls: mut List<Int>
 ): Unit {
     loop typeStack.length > 0 {
         tId := mut typeStack.popBack();
-        if tId < 0 or tId >= m.types.length { continue; }
+        if tId < 0 or tId >= m.types.length or visitedTypes.has(tId) { continue; }
+        mut visitedTypes.add(tId);
         tn := m.types[tId];
         if tn.kind == .Name and tn.name =!= "" {
             enqueueReachSym(ctx, sess, idx, mut reachable, mut workMods, mut workDecls, mp, tn.name);
@@ -6700,13 +6715,17 @@ drainReachExprAndStmtStacks := fn(
     workMods: mut List<String>,
     workDecls: mut List<Int>
 ): Unit {
+    mut visitedTypes: Set<Int> = [];
+    mut visitedStmts: Set<Int> = [];
+    mut visitedExprs: Set<Int> = [];
     loop exprStack.length > 0 or stmtStack.length > 0 or typeStack.length > 0 {
         if typeStack.length > 0 {
-            drainReachTypeStack(ctx, sess, idx, m, mp, mut typeStack, mut exprStack, mut reachable, mut workMods, mut workDecls);
+            drainReachTypeStack(ctx, sess, idx, m, mp, mut typeStack, mut exprStack, mut visitedTypes, mut reachable, mut workMods, mut workDecls);
         }
         if stmtStack.length > 0 {
             sId := mut stmtStack.popBack();
-            if sId < 0 or sId >= m.stmts.length { continue; }
+            if sId < 0 or sId >= m.stmts.length or visitedStmts.has(sId) { continue; }
+            mut visitedStmts.add(sId);
             s := m.stmts[sId];
             if s.lhsId >= 0 and s.lhsId < m.exprs.length { mut exprStack.pushBack(s.lhsId); }
             if s.rhsId >= 0 and s.rhsId < m.exprs.length { mut exprStack.pushBack(s.rhsId); }
@@ -6717,7 +6736,8 @@ drainReachExprAndStmtStacks := fn(
         }
         if exprStack.length > 0 {
             eId := mut exprStack.popBack();
-            if eId < 0 or eId >= m.exprs.length { continue; }
+            if eId < 0 or eId >= m.exprs.length or visitedExprs.has(eId) { continue; }
+            mut visitedExprs.add(eId);
             e := m.exprs[eId];
             if e.kind == .Name and e.text =!= "" {
                 enqueueReachSym(ctx, sess, idx, mut reachable, mut workMods, mut workDecls, mp, e.text);
@@ -6739,13 +6759,13 @@ drainReachExprAndStmtStacks := fn(
             if e.extraId >= 0 and e.extraId < m.exprs.length { mut exprStack.pushBack(e.extraId); }
             if e.typeId >= 0 and e.typeId < m.types.length { mut typeStack.pushBack(e.typeId); }
             if e.childCount > 0 and e.childStart >= 0 {
-                if e.kind == .Block or e.kind == .ResumableBlock or e.kind == .Comptime {
+                if (e.kind == .Block and e.op =!= "context") or e.kind == .ResumableBlock or e.kind == .Comptime {
                     var ci := 0;
                     loop ci < e.childCount and e.childStart + ci < m.childIds.length {
                         mut stmtStack.pushBack(m.childIds[e.childStart + ci]);
                         ci += 1;
                     }
-                } else if e.kind == .Cast and e.op == "generic" {
+                } else if (e.kind == .Cast and e.op == "generic") or e.kind == .Import {
                     var ci := 0;
                     loop ci < e.childCount and e.childStart + ci < m.childIds.length {
                         mut typeStack.pushBack(m.childIds[e.childStart + ci]);
@@ -6769,7 +6789,7 @@ drainReachExprAndStmtStacks := fn(
                             di += 1;
                         }
                     }
-                } else if e.kind =!= .ModuleLit {
+                } else if e.kind == .Call or e.kind == .TupleLit or e.kind == .ListLit or e.kind == .RecordLit or e.kind == .ArrayRepeatLit or (e.kind == .Block and e.op == "context") {
                     var ci := 0;
                     loop ci < e.childCount and e.childStart + ci < m.childIds.length {
                         mut exprStack.pushBack(m.childIds[e.childStart + ci]);
