@@ -188,6 +188,8 @@ pub LowerCtx := record {
     pub fnParamTypesPool: List<Int>;
     pub fnParamTypeStartByName: Map<String, Int>;
     pub fnParamTypeCountByName: Map<String, Int>;
+    pub fnParamMutMaskByName: Map<String, Int> = [];
+    pub blanketIfaceLoweredKeys: Set<String> = [];
     pub optionRawByTypeId: Map<Int, OptionRawFns> = [];
     pub sliceSugarTypeIds: Set<Int> = [];
     pub listLitTypeIds: Set<Int> = [];
@@ -3754,6 +3756,42 @@ pub registerCopyFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tar
     mut mod.types.setAt(targetTy, td);
 };
 
+/** Finds the lowered blanket `Drop` method name (`<specName>$<DropIface>.<dropMethod>`) if `ifaceName` reaches canonical `Drop` via blanket interface impls. */
+findBlanketDropFnNameForIface := fn(sess: check.CheckSession, specName: String, ifaceName: String): String {
+    if specName == "" or ifaceName == "" { return ""; }
+    mut visited: Set<String> = [];
+    mut queue: List<String> = [ifaceName];
+    mut visited.add(ifaceName);
+    var head := 0;
+    loop head < queue.length and head < 32 {
+        cur := queue[head];
+        head += 1;
+        var bi := 0;
+        loop bi < sess.implDeclList.length {
+            be := sess.implDeclList[bi];
+            if be.targetName == cur {
+                beCanon := sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "");
+                if beCanon == intrinsics.KEY_LIFECYCLE_DROP and be.ifaceName =!= "" {
+                    var dropMethod := "drop";
+                    if sess.moduleIdxByPath.has(be.modPath) {
+                        bm := check.getModule(sess, be.modPath);
+                        if be.declId >= 0 and be.declId < bm.decls.length and bm.decls[be.declId].fieldCount > 0 {
+                            dropMethod = bm.fields[bm.decls[be.declId].fieldStart].name;
+                        }
+                    }
+                    return specName + "$" + be.ifaceName + "." + dropMethod;
+                }
+                if be.ifaceName =!= "" and not visited.has(be.ifaceName) {
+                    mut visited.add(be.ifaceName);
+                    mut queue.pushBack(be.ifaceName);
+                }
+            }
+            bi += 1;
+        }
+    }
+    ""
+};
+
 /** Pre-registers matching generic `impl` signatures (`implMethodByTargetMethod`, `fnRetTypes`, `dropFnByTypeId`, `copyFnByTypeId`)
     and queues `rId` for on-demand method body lowering in `lower.lt`. */
 pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, rId: Int): Unit {
@@ -3830,6 +3868,11 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             mut ctx.sliceSugarTypeIds.add(rId);
         } else if canonK == intrinsics.KEY_LIT_FROM_RAW_LIST {
             mut ctx.listLitTypeIds.add(rId);
+        } else if not ctx.dropFnByTypeId.has(rId) {
+            blanketDropFn := findBlanketDropFnNameForIface(sess, specName, ifaceName);
+            if blanketDropFn =!= "" {
+                registerDropFnForType(mut mod, mut ctx, rId, blanketDropFn);
+            }
         }
 
         prevSelfNm := ctx.curSelfTypeName;
@@ -7059,6 +7102,57 @@ pub boxValueToInterface := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, expPT
         mut ao := lmir.makeExpr(.AddrOf, ifld.typeId);
         ao.strVal = wName;
         ao.lhsId = bRef;
+        mut ifFields.pushBack(lmir.pushExpr(mut mod, ao));
+        mfi += 1;
+    }
+    ifSp := lmir.pushChildren(mut mod, ifFields);
+    mut iRi := lmir.makeExpr(.RecordInit, expPTy);
+    iRi.strVal = iName; iRi.argStart = ifSp.start; iRi.argCount = ifSp.count;
+    lmir.pushExpr(mut mod, iRi)
+};
+
+/** Pointer-backed in-place `mut` interface borrow (`$_ifwm_<T>_<I>_<m>`, 0 heap alloc): mutations persist in the caller's lvalue across C11, Direct `.wasm`, and LiteVM. */
+pub boxMutValueToInterface := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, expPTy: Int, valExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    gotATy := mod.exprs[valExpr].typeId;
+    iName := mod.types[expPTy].name;
+    iTd := mod.types[expPTy];
+    if isUnionType(mod, gotATy) or gotATy == 0 {
+        return boxValueToInterface(mut mod, mut ctx, expPTy, valExpr, mut outStmts, depth);
+    }
+    cName := mod.types[gotATy].name;
+    iDol := iName.indexOf("$", 0);
+    baseIName := if iDol >= 0 { iName.slice(0, iDol) } else { iName };
+    var hasAllMutTramps := true;
+    var chkI := 0;
+    loop chkI < iTd.fieldCount {
+        ifldC := mod.fields[iTd.fieldStart + chkI];
+        wmCand := "$_ifwm_" + cName + "_" + iName + "_" + ifldC.name;
+        wmBase := "$_ifwm_" + cName + "_" + baseIName + "_" + ifldC.name;
+        if not mod.fnIdxByName.has(wmCand) and not (baseIName =!= iName and mod.fnIdxByName.has(wmBase)) {
+            hasAllMutTramps = false;
+            break;
+        }
+        chkI += 1;
+    }
+    if not hasAllMutTramps {
+        return boxValueToInterface(mut mod, mut ctx, expPTy, valExpr, mut outStmts, depth);
+    }
+    ptrTy := ensureRawPtrTypeId(mut mod, ctx, gotATy);
+    addrE := lmir.makeIntrinsicCall(mut mod, .AddrOf, ptrTy, [valExpr]);
+    pNm := "$mref_" + ctx.tmpCounter.toText();
+    ctx.tmpCounter += 1;
+    mut ctx.curFnLocals.pushBack(LowerLocal { name = pNm, typeId = ptrTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+    mut dsP := lmir.makeStmt(.LocalDecl); dsP.strVal = pNm; dsP.exprId = addrE; mut outStmts.pushBack(dsP);
+    mut lgP := lmir.makeExpr(.LocalGet, ptrTy); lgP.strVal = pNm; pRef := lmir.pushExpr(mut mod, lgP);
+    mut ifFields: List<Int> = [];
+    var mfi := 0;
+    loop mfi < iTd.fieldCount {
+        ifld := mod.fields[iTd.fieldStart + mfi];
+        wCand := "$_ifwm_" + cName + "_" + iName + "_" + ifld.name;
+        wName := if mod.fnIdxByName.has(wCand) or baseIName == iName { wCand } else { "$_ifwm_" + cName + "_" + baseIName + "_" + ifld.name };
+        mut ao := lmir.makeExpr(.AddrOf, ifld.typeId);
+        ao.strVal = wName;
+        ao.lhsId = pRef;
         mut ifFields.pushBack(lmir.pushExpr(mut mod, ao));
         mfi += 1;
     }

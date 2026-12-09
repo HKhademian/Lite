@@ -2415,13 +2415,61 @@ unwrapBaseTy := fn(sess: CheckSession, tyId: Int): Int {
     cur
 };
 
-/** Returns `true` if `td` implements canonical `Drop` (`LifecycleDrop`) directly or structurally through a field/element. */
+/** Returns `true` if `td` reaches canonical `Drop` (`LifecycleDrop`) directly or through a blanket `impl InterfaceA as Drop` chain. */
+typeDescReachesCanonicalDrop := fn(sess: CheckSession, td: TyDesc): Bool {
+    if td.name == "" { return false; }
+    dropKey := "#" + intrinsics.KEY_LIFECYCLE_DROP;
+    if sess.canonicalImplKinds.has(td.name + dropKey) { return true; }
+    mut startNodes: List<String> = [td.name];
+    genPos := td.name.indexOf("<", 0);
+    if genPos > 0 {
+        baseNm := td.name.slice(0, genPos);
+        if baseNm =!= "" {
+            if sess.canonicalImplKinds.has(baseNm + dropKey) { return true; }
+            mut startNodes.pushBack(baseNm);
+        }
+    }
+    mut visited: Set<String> = [];
+    mut queue: List<String> = [];
+    loop startNodes as sn {
+        if not visited.has(sn) {
+            mut visited.add(sn);
+            mut queue.pushBack(sn);
+        }
+    }
+    var head := 0;
+    edgeCount := sess.implEdgeSources.length;
+    loop head < queue.length and head < 64 {
+        cur := queue[head];
+        isRootStep := head < startNodes.length;
+        head += 1;
+        var ei := 0;
+        loop ei < edgeCount {
+            if sess.implEdgeSources[ei] == cur {
+                nxt := sess.implEdgeTargets[ei];
+                if isRootStep and not implEdgeMatchesConcreteArgs(sess, cur, nxt, td) {
+                    ei += 1;
+                    continue;
+                }
+                if nxt =!= "" and sess.canonicalImplKinds.has(nxt + dropKey) { return true; }
+                if nxt =!= "" and not visited.has(nxt) {
+                    mut visited.add(nxt);
+                    mut queue.pushBack(nxt);
+                }
+            }
+            ei += 1;
+        }
+    }
+    false
+};
+
+/** Returns `true` if `td` implements canonical `Drop` (`LifecycleDrop`) directly, via blanket interface impl, or structurally through a field/element. */
 typeDescHasDrop := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     if depth > 16 { return false; }
     if td.kind == .Coro {
         return sess.hasCoroDropImpl or sess.canonicalImplKinds.has("Coro#" + intrinsics.KEY_LIFECYCLE_DROP);
     }
-    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_DROP) { return true; }
+    if typeDescReachesCanonicalDrop(sess, td) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -2435,14 +2483,18 @@ typeDescHasDrop := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     false
 };
 
-/** Returns `true` if `td` is move-only (implements canonical `Drop` without canonical `Copy`, or contains a move-only field/element). */
+/** Returns `true` if `td` is move-only (implements canonical `Drop` directly or via blanket interface impl without canonical `Copy`, or contains a move-only field/element). */
 isTypeDescMoveOnly := fn(sess: CheckSession, td: TyDesc, depth: Int): Bool {
     if depth > 16 { return false; }
     if td.kind == .Coro {
         return sess.hasCoroDropImpl or sess.canonicalImplKinds.has("Coro#" + intrinsics.KEY_LIFECYCLE_DROP);
     }
-    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_COPY) { return false; }
-    if td.name =!= "" and sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_DROP) { return true; }
+    if td.name =!= "" {
+        if sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIFECYCLE_COPY) { return false; }
+        gPos := td.name.indexOf("<", 0);
+        if gPos > 0 and sess.canonicalImplKinds.has(td.name.slice(0, gPos) + "#" + intrinsics.KEY_LIFECYCLE_COPY) { return false; }
+    }
+    if typeDescReachesCanonicalDrop(sess, td) { return true; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Enum {
         var fi := 0;
         loop fi < td.fieldCount {
@@ -18375,7 +18427,97 @@ checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, recvT
         setError(mut sess, modPath, loc.line, loc.column, "cannot access member '" + memberName + "' from private impl " + rTd.name + " as " + privImplIface + " outside its defining module (use 'pub impl' to export it)");
         return (ok = false, foundPubImpl = false, implFnTy = TY_ERROR);
     }
+    if not foundPubImplMem and targetNm =!= "" {
+        bHit := lookupBlanketIfaceImplMember(mut sess, modPath, recvTy, targetNm, memberName);
+        if bHit.found {
+            return (ok = true, foundPubImpl = true, implFnTy = bHit.implFnTy);
+        }
+    }
     (ok = true, foundPubImpl = foundPubImplMem, implFnTy = foundImplFnTy)
+};
+
+/** Checks visible blanket `impl InterfaceA as InterfaceB` bridges reachable from `targetNm` for `memberName`. */
+lookupBlanketIfaceImplMember := fn(sess: mut CheckSession, modPath: String, recvTy: Int, targetNm: String, memberName: String): (found: Bool, implFnTy: Int) {
+    chain := collectOpImplTargetChain(mut sess, modPath, targetNm);
+    var ci := 1;
+    loop ci < chain.length {
+        ifaceSrc := chain[ci];
+        var bi := 0;
+        loop bi < sess.implDeclList.length {
+            ieB := sess.implDeclList[bi];
+            if ieB.targetName == ifaceSrc and (ieB.isPub or canAccessModulePrivate(sess, modPath, ieB.modPath)) and sess.moduleIdxByPath.has(ieB.modPath) {
+                imB := getModule(sess, ieB.modPath);
+                if ieB.declId >= 0 and ieB.declId < imB.decls.length {
+                    idB := imB.decls[ieB.declId];
+                    var memExprId := -1;
+                    var hasMem := false;
+                    var fiB := 0;
+                    loop fiB < idB.fieldCount {
+                        fldB := imB.fields[idB.fieldStart + fiB];
+                        if fldB.name == memberName {
+                            hasMem = true;
+                            memExprId = fldB.defaultExprId;
+                            break;
+                        }
+                        fiB += 1;
+                    }
+                    var ifaceFldTyId := -1;
+                    var ifaceFldMod := "";
+                    if not hasMem and ieB.ifaceName =!= "" {
+                        iSymB := lookupLocalModuleSymbol(mut sess, ieB.modPath, ieB.ifaceName);
+                        if iSymB.found and iSymB.kind == .Decl and sess.moduleIdxByPath.has(iSymB.targetMod) {
+                            ifModB := getModule(sess, iSymB.targetMod);
+                            if iSymB.targetDeclId >= 0 and iSymB.targetDeclId < ifModB.decls.length {
+                                ifDB := ifModB.decls[iSymB.targetDeclId];
+                                var jB := 0;
+                                loop jB < ifDB.fieldCount {
+                                    ifFldB := ifModB.fields[ifDB.fieldStart + jB];
+                                    if ifFldB.name == memberName {
+                                        hasMem = true;
+                                        ifaceFldTyId = ifFldB.typeId;
+                                        ifaceFldMod = iSymB.targetMod;
+                                        break;
+                                    }
+                                    jB += 1;
+                                }
+                            }
+                        }
+                    }
+                    if hasMem {
+                        var fnTyB := TY_UNKNOWN;
+                        if memExprId >= 0 and memExprId < imB.exprs.length {
+                            fnEB := imB.exprs[memExprId];
+                            if (fnEB.kind == .FnLit or fnEB.kind == .Lambda) and (fnEB.typeId >= 0 or fnEB.op =!= "") {
+                                var retTyB := if fnEB.typeId >= 0 { resolveAstTypeIn(mut sess, imB, ieB.modPath, fnEB.typeId, recvTy, []) } else { TY_UNIT };
+                                if not sess.hasError and (fnEB.op == "async" or fnEB.op == "gen" or fnEB.op == "flow") {
+                                    retTyB = resolvePrefixSugarResumableTy(mut sess, ieB.modPath, fnEB.op, retTyB, fnEB.typeId >= 0, tokLoc(imB, fnEB.tokenId));
+                                }
+                                mut prmTysB: List<Int> = [];
+                                var piB := 0;
+                                loop piB < fnEB.paramCount {
+                                    prB := imB.params[fnEB.paramStart + piB];
+                                    if not prB.isTypeParam {
+                                        mut prmTysB.pushBack(if prB.typeId >= 0 { resolveAstTypeIn(mut sess, imB, ieB.modPath, prB.typeId, recvTy, []) } else { TY_UNKNOWN });
+                                    }
+                                    piB += 1;
+                                }
+                                if retTyB > 0 and retTyB =!= TY_UNKNOWN {
+                                    pSpB := pushTyChildren(mut sess, prmTysB);
+                                    fnTyB = pushTy(mut sess, TyDesc { kind = .Fn, name = memberName, modulePath = ieB.modPath, declId = ieB.declId, elemTy = recvTy, keyTy = TY_UNKNOWN, retTy = retTyB, childStart = pSpB.start, childCount = pSpB.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                                }
+                            }
+                        } else if ifaceFldTyId >= 0 and ifaceFldMod =!= "" and sess.moduleIdxByPath.has(ifaceFldMod) {
+                            fnTyB = resolveAstTypeIn(mut sess, getModule(sess, ifaceFldMod), ifaceFldMod, ifaceFldTyId, recvTy, []);
+                        }
+                        return (found = true, implFnTy = fnTyB);
+                    }
+                }
+            }
+            bi += 1;
+        }
+        ci += 1;
+    }
+    (found = false, implFnTy = TY_UNKNOWN)
 };
 
 /** Checks promoted record/tuple fields and promoted enum variants from named embedded spreads. */

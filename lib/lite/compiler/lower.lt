@@ -1642,6 +1642,102 @@ emitImplMethodTrampoline := fn(
         inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(wName, retTy);
+    /* Emit matching pointer-backed in-place `mut` borrow trampoline (`$_ifwm_...`) alongside `$_ifw_...`. */
+    if wName.startsWith("$_ifw_") {
+        wmName := "$_ifwm_" + wName.slice(6, wName.length);
+        emitImplMutRefMethodTrampoline(mut mod, mut ctx, wmName, targetTy, calleeFnName, retTy, extraParamTys, noPanic);
+    }
+};
+
+/** Pointer-backed in-place `mut` borrow trampoline (`__env: RawPtr<T>` -> `PtrDerefMut(__env)`), 0 heap allocation. */
+emitImplMutRefMethodTrampoline := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    wName: String,
+    targetTy: Int,
+    calleeFnName: String,
+    retTy: Int,
+    extraParamTys: List<Int>,
+    noPanic: Bool,
+): Unit {
+    if mod.fnIdxByName.has(wName) { return; }
+    ptrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, targetTy);
+    calleeMutRecv := targetTy =!= 0 and mod.fnIdxByName.has(calleeFnName) and mod.fns[mod.fnIdxByName[calleeFnName]].localCount > 0 and mod.locals[mod.fns[mod.fnIdxByName[calleeFnName]].localStart].isMut;
+    isScalarMutRecv := calleeMutRecv and targetTy >= 0 and targetTy < mod.types.length and mod.types[targetTy].kind =!= .Record;
+    mut wParamIds: List<Int> = [ptrTy];
+    mut wLocs: List<lmir.LmirLocal> = [lmir.LmirLocal { name = "__env", typeId = ptrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }];
+    mut wStmts: List<lmir.LmirStmt> = [];
+    mut callArgs: List<Int> = [];
+    if targetTy == 0 {
+        mut uc := lmir.makeExpr(.UnitConst, 0);
+        mut callArgs.pushBack(lmir.pushExpr(mut mod, uc));
+    } else if isScalarMutRecv {
+        mut lgE0 := lmir.makeExpr(.LocalGet, ptrTy); lgE0.strVal = "__env";
+        mut pd0 := lmir.makeExpr(.PtrDerefMut, targetTy); pd0.lhsId = lmir.pushExpr(mut mod, lgE0);
+        mut dsS0 := lmir.makeStmt(.LocalDecl); dsS0.strVal = "__s"; dsS0.exprId = lmir.pushExpr(mut mod, pd0);
+        mut wStmts.pushBack(dsS0);
+        mut lgS0 := lmir.makeExpr(.LocalGet, targetTy); lgS0.strVal = "__s";
+        mut callArgs.pushBack(lmir.pushExpr(mut mod, lgS0));
+    } else {
+        mut lgE := lmir.makeExpr(.LocalGet, ptrTy); lgE.strVal = "__env";
+        mut pd := lmir.makeExpr(.PtrDerefMut, targetTy); pd.lhsId = lmir.pushExpr(mut mod, lgE);
+        mut callArgs.pushBack(lmir.pushExpr(mut mod, pd));
+    }
+    var rpi := 0;
+    loop rpi < extraParamTys.length {
+        rTy := extraParamTys[rpi];
+        rNm := "a_" + (rpi + 1).toText();
+        mut wParamIds.pushBack(rTy);
+        mut wLocs.pushBack(lmir.LmirLocal { name = rNm, typeId = rTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true });
+        mut lgA := lmir.makeExpr(.LocalGet, rTy); lgA.strVal = rNm;
+        mut callArgs.pushBack(lmir.pushExpr(mut mod, lgA));
+        rpi += 1;
+    }
+    if isScalarMutRecv {
+        mut wLocs.pushBack(lmir.LmirLocal { name = "__s", typeId = targetTy, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true });
+    }
+    caSpan := lmir.pushChildren(mut mod, callArgs);
+    mut dc := lmir.makeExpr(.DirectCall, retTy);
+    dc.strVal = calleeFnName;
+    dc.argStart = caSpan.start;
+    dc.argCount = caSpan.count;
+    dcId := lmir.pushExpr(mut mod, dc);
+    if isScalarMutRecv {
+        if retTy =!= 0 {
+            mut wLocs.pushBack(lmir.LmirLocal { name = "__ret", typeId = retTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true });
+            mut dsRet := lmir.makeStmt(.LocalDecl); dsRet.strVal = "__ret"; dsRet.exprId = dcId;
+            mut wStmts.pushBack(dsRet);
+        } else {
+            mut ev := lmir.makeStmt(.ExprEval); ev.exprId = dcId;
+            mut wStmts.pushBack(ev);
+        }
+        mut lgEWB := lmir.makeExpr(.LocalGet, ptrTy); lgEWB.strVal = "__env";
+        mut lgSWB := lmir.makeExpr(.LocalGet, targetTy); lgSWB.strVal = "__s";
+        mut psWB := lmir.makeStmt(.PtrStore); psWB.targetId = lmir.pushExpr(mut mod, lgEWB); psWB.exprId = lmir.pushExpr(mut mod, lgSWB);
+        mut wStmts.pushBack(psWB);
+        if retTy =!= 0 {
+            mut lgRet := lmir.makeExpr(.LocalGet, retTy); lgRet.strVal = "__ret";
+            mut rs := lmir.makeStmt(.Return); rs.exprId = lmir.pushExpr(mut mod, lgRet);
+            mut wStmts.pushBack(rs);
+        }
+    } else if retTy =!= 0 {
+        mut rs := lmir.makeStmt(.Return); rs.exprId = dcId;
+        mut wStmts.pushBack(rs);
+    } else {
+        mut ev := lmir.makeStmt(.ExprEval); ev.exprId = dcId;
+        mut wStmts.pushBack(ev);
+    }
+    wBlk := lmir.pushBlock(mut mod, wStmts, -1);
+    wlSpan := lmir.pushLocals(mut mod, wLocs);
+    wpSpan := lmir.pushChildren(mut mod, wParamIds);
+    _wf := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = wName, fnTypeId = -1, retTypeId = retTy,
+        paramStart = wpSpan.start, paramCount = wpSpan.count,
+        localStart = wlSpan.start, localCount = wlSpan.count,
+        bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = noPanic, noSuspend = false,
+        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    mut ctx.fnRetTypes.set(wName, retTy);
 };
 
 emitImplPropSetterTrampoline := fn(
@@ -1688,6 +1784,10 @@ emitImplPropSetterTrampoline := fn(
         inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(wSetNm, 0);
+    if wSetNm.startsWith("$_ifw_") {
+        wmSetNm := "$_ifwm_" + wSetNm.slice(6, wSetNm.length);
+        emitImplMutRefMethodTrampoline(mut mod, mut ctx, wmSetNm, targetTy, propBase + ".set", 0, [propTyI], false);
+    }
 };
 
 bindImplAssocTypes := fn(
@@ -2505,7 +2605,7 @@ lowerImplForConcreteTarget := fn(
         ifi += 1;
     }
 
-    maybeBridgeComparableRaw(mut mod, mut ctx, sess, modPath, declId, targetTy, targetName, canonTarget, registerOnly);
+    lowerBlanketInterfaceBridges(mut mod, mut ctx, sess, modPath, declId, targetTy, targetName, canonTarget, ifaceName, registerOnly);
 
     ctx.curSelfTypeName = prevSelfNm;
     ctx.curSelfLmirTy = prevSelfTy;
@@ -2524,8 +2624,40 @@ lowerImplForConcreteTarget := fn(
     ctx.curConstParamMap = prevCP;
 };
 
-/** Bridges `Comparable` -> `RawComparable` via the stdlib blanket impl when no direct `RawComparable` exists. */
-maybeBridgeComparableRaw := fn(
+/** Returns `true` if `ifaceName` reaches an implicit lifecycle/canonical bridge (`Drop` or `RawComparable`) via blanket interface impls. */
+ifaceReachesImplicitBridge := fn(sess: check.CheckSession, ifaceName: String): Bool {
+    if ifaceName == "" { return false; }
+    dropKey := "#" + intrinsics.KEY_LIFECYCLE_DROP;
+    rawCmpKey := "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE;
+    if sess.canonicalImplKinds.has(ifaceName + dropKey) or sess.canonicalImplKinds.has(ifaceName + rawCmpKey) { return true; }
+    mut visited: Set<String> = [];
+    mut queue: List<String> = [ifaceName];
+    mut visited.add(ifaceName);
+    var head := 0;
+    edgeCount := sess.implEdgeSources.length;
+    loop head < queue.length and head < 32 {
+        cur := queue[head];
+        head += 1;
+        var ei := 0;
+        loop ei < edgeCount {
+            if sess.implEdgeSources[ei] == cur {
+                nxt := sess.implEdgeTargets[ei];
+                if nxt =!= "" {
+                    if sess.canonicalImplKinds.has(nxt + dropKey) or sess.canonicalImplKinds.has(nxt + rawCmpKey) { return true; }
+                    if not visited.has(nxt) {
+                        mut visited.add(nxt);
+                        mut queue.pushBack(nxt);
+                    }
+                }
+            }
+            ei += 1;
+        }
+    }
+    false
+};
+
+/** Transitively specializes implicit lifecycle/canonical blanket `impl InterfaceA as InterfaceB` bridges (e.g. `Closer as Drop`, `Comparable as RawComparable`) onto `targetTy` when no direct impl exists. Other blanket impls remain on-demand (`G6`). */
+lowerBlanketInterfaceBridges := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
     sess: check.CheckSession,
@@ -2534,24 +2666,60 @@ maybeBridgeComparableRaw := fn(
     targetTy: Int,
     targetName: String,
     canonTarget: String,
+    ifaceName: String,
     registerOnly: Bool,
 ): Unit {
-    implCanonDone := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
-    if implCanonDone =!= intrinsics.KEY_SUGAR_COMPARABLE { return; }
-    hasDirectRaw := sess.canonicalImplKinds.has(targetName + "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE) or
-        (canonTarget =!= "" and sess.canonicalImplKinds.has(canonTarget + "#" + intrinsics.KEY_SUGAR_RAW_COMPARABLE));
-    if hasDirectRaw { return; }
+    _ := modPath;
+    _ := declId;
+    if ifaceName == "" { return; }
+    iDol := ifaceName.indexOf("$", 0);
+    baseIface := if iDol >= 0 { ifaceName.slice(0, iDol) } else { ifaceName };
+    var genBaseTarget := "";
+    if ctx.genInstBaseByTyKey.has(targetTy.toText()) {
+        gbStr := ctx.genInstBaseByTyKey[targetTy.toText()];
+        hpG := gbStr.indexOf("#", 0);
+        genBaseTarget = if hpG >= 0 { gbStr.slice(hpG + 1, gbStr.length) } else { gbStr };
+    }
+    phaseTag := if registerOnly { "r" } else { "b" };
     var bi := 0;
     loop bi < sess.implDeclList.length {
         be := sess.implDeclList[bi];
-        if be.targetName == "Comparable" and
-            sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "") == intrinsics.KEY_SUGAR_RAW_COMPARABLE and
-            sess.moduleIdxByPath.has(be.modPath) {
-            bm := check.getModule(sess, be.modPath);
-            emptyBTP: Map<String, Int> = [];
-            emptyBCP: Map<String, Int> = [];
-            lowerImplForConcreteTarget(mut mod, mut ctx, sess, bm, be.modPath, be.declId, targetTy, targetName, emptyBTP, emptyBCP, registerOnly);
-            return;
+        if (be.targetName == ifaceName or (baseIface =!= "" and be.targetName == baseIface)) and sess.moduleIdxByPath.has(be.modPath) {
+            beCanon := sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "");
+            isImplicitBridge := beCanon == intrinsics.KEY_LIFECYCLE_DROP or beCanon == intrinsics.KEY_SUGAR_RAW_COMPARABLE or ifaceReachesImplicitBridge(sess, be.ifaceName);
+            if not isImplicitBridge {
+                bi += 1;
+                continue;
+            }
+            bKey := targetTy.toText() + "#" + be.modPath + "#" + be.declId.toText() + "#" + phaseTag;
+            if not ctx.blanketIfaceLoweredKeys.has(bKey) {
+                mut ctx.blanketIfaceLoweredKeys.add(bKey);
+                var hasDirect := false;
+                if beCanon =!= "" {
+                    hasDirect = sess.canonicalImplKinds.has(targetName + "#" + beCanon) or
+                        (canonTarget =!= "" and sess.canonicalImplKinds.has(canonTarget + "#" + beCanon)) or
+                        (genBaseTarget =!= "" and sess.canonicalImplKinds.has(genBaseTarget + "#" + beCanon));
+                }
+                if not hasDirect and be.ifaceName =!= "" {
+                    var di := 0;
+                    loop di < sess.implDeclList.length {
+                        de := sess.implDeclList[di];
+                        if (de.targetName == targetName or (canonTarget =!= "" and de.targetName == canonTarget) or (genBaseTarget =!= "" and de.targetName == genBaseTarget)) and de.ifaceName == be.ifaceName {
+                            hasDirect = true;
+                            break;
+                        }
+                        di += 1;
+                    }
+                }
+                if not hasDirect {
+                    bm := check.getModule(sess, be.modPath);
+                    if be.declId >= 0 and be.declId < bm.decls.length and bm.decls[be.declId].paramCount == 0 {
+                        emptyBTP: Map<String, Int> = [];
+                        emptyBCP: Map<String, Int> = [];
+                        lowerImplForConcreteTarget(mut mod, mut ctx, sess, bm, be.modPath, be.declId, targetTy, targetName, emptyBTP, emptyBCP, registerOnly);
+                    }
+                }
+            }
         }
         bi += 1;
     }
@@ -3670,6 +3838,49 @@ pub ensureBlanketImplForIface := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
         }
         ii += 1;
     }
+};
+
+/** On-demand lowering of a blanket `impl InterfaceA as InterfaceB` providing `methodName` for concrete `targetTy` (direct method call `x.methodName(...)`). */
+pub ensureBlanketMethodImplForType := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, targetTy: Int, methodName: String): String {
+    if targetTy < 0 or targetTy >= mod.types.length or methodName == "" { return ""; }
+    targetName := mod.types[targetTy].name;
+    if targetName == "" { return ""; }
+    ifaces := lowerTypes.collectLmirReachableInterfaces(mod, ctx, sess, targetTy);
+    emptyTP: Map<String, Int> = [];
+    emptyCP: Map<String, Int> = [];
+    var ii := 0;
+    loop ii < ifaces.length {
+        candName := ifaces[ii];
+        var di := 0;
+        loop di < sess.implDeclList.length {
+            ie := sess.implDeclList[di];
+            if ie.targetName == candName and sess.moduleIdxByPath.has(ie.modPath) {
+                im := check.getModule(sess, ie.modPath);
+                if ie.declId >= 0 and ie.declId < im.decls.length {
+                    idcl := im.decls[ie.declId];
+                    if idcl.paramCount == 0 and im.types[idcl.typeId].kind =!= .Generic and im.types[idcl.typeId].kind =!= .Array {
+                        var hasMethod := false;
+                        var fi := 0;
+                        loop fi < idcl.fieldCount {
+                            if im.fields[idcl.fieldStart + fi].name == methodName {
+                                hasMethod = true;
+                                break;
+                            }
+                            fi += 1;
+                        }
+                        if hasMethod {
+                            lowerImplForConcreteTarget(mut mod, mut ctx, sess, im, ie.modPath, ie.declId, targetTy, targetName, emptyTP, emptyCP, false);
+                            resolved := ctx.implMethodByTargetMethod.getOr(targetName + "." + methodName, "");
+                            if resolved =!= "" { return resolved; }
+                        }
+                    }
+                }
+            }
+            di += 1;
+        }
+        ii += 1;
+    }
+    ""
 };
 
 /** On-demand lowering of an `IndexGet` / `IndexGetMut` / `IndexSet` / `IndexModify` impl for concrete `(targetTy, ifaceName, keyTy)`. */
@@ -6672,6 +6883,8 @@ preRegisterModuleFnOrTmDecl := fn(
     pStart := ctx.fnParamNamesPool.length;
     ptStart := ctx.fnParamTypesPool.length;
     var pCnt := 0;
+    var mutMask := 0;
+    var mutPow := 1;
     if sess.expandedParamStartByDecl.has(mp + "#" + dId.toText()) {
         mut regPNms: List<String> = [];
         mut regPTys: List<Int> = [];
@@ -6681,6 +6894,8 @@ preRegisterModuleFnOrTmDecl := fn(
         loop rpi < regPTys.length {
             mut ctx.fnParamNamesPool.pushBack(regPNms[rpi]);
             mut ctx.fnParamTypesPool.pushBack(regPTys[rpi]);
+            if rpi < regPMuts.length and regPMuts[rpi] { mutMask = mutMask + mutPow; }
+            mutPow = mutPow * 2;
             pCnt += 1;
             rpi += 1;
         }
@@ -6706,6 +6921,8 @@ preRegisterModuleFnOrTmDecl := fn(
                     else if defK == .FloatLit { pTy = 3; }
                 }
                 mut ctx.fnParamTypesPool.pushBack(pTy);
+                if prm.isMut { mutMask = mutMask + mutPow; }
+                mutPow = mutPow * 2;
                 pCnt += 1;
             }
             pi += 1;
@@ -6715,6 +6932,7 @@ preRegisterModuleFnOrTmDecl := fn(
     mut ctx.fnParamCountByName.set(fnName, pCnt);
     mut ctx.fnParamTypeStartByName.set(fnName, ptStart);
     mut ctx.fnParamTypeCountByName.set(fnName, pCnt);
+    mut ctx.fnParamMutMaskByName.set(fnName, mutMask);
     if d.ownerType =!= "" and pCnt > 0 and ctx.curSelfLmirTy >= 0 and ctx.fnParamTypesPool[ptStart] == ctx.curSelfLmirTy {
         mut ctx.fnFirstParamIsBorrowedRecv.add(fnName);
     }

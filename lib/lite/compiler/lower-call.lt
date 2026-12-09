@@ -63,8 +63,10 @@ pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.
 
 pub emitIndirectCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, fnValExpr: Int, fnTy: Int, rawArgIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     fnTd := mod.types[fnTy];
+    mutMaskIc := fnTd.arrayLen;
     mut callArgs: List<Int> = [];
     var ki := 0;
+    var mutPowIc := 1;
     loop ki < fnTd.paramCount {
         expPTy := mod.childIds[fnTd.paramStart + ki];
         if ki < rawArgIds.length {
@@ -76,7 +78,12 @@ pub emitIndirectCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
                     argE = lowerDecl.emitOptionRawSome(mut mod, mut ctx, optRawP, expPTy, argE, mut outStmts, depth);
                 } else if mod.types[expPTy].kind == .Dyn or (mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name)) {
                     lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, gotTy, mod.types[expPTy].name);
-                    argE = lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argE, mut outStmts, depth);
+                    isMutP := ((mutMaskIc / mutPowIc) % 2) == 1;
+                    argE = if isMutP {
+                        lowerTypes.boxMutValueToInterface(mut mod, mut ctx, expPTy, argE, mut outStmts, depth)
+                    } else {
+                        lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argE, mut outStmts, depth)
+                    };
                 }
             }
             mut callArgs.pushBack(argE);
@@ -84,6 +91,7 @@ pub emitIndirectCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
             mut callArgs.pushBack(lowerTypes.zeroExprForLmirType(mut mod, expPTy));
         }
         ki += 1;
+        mutPowIc = mutPowIc * 2;
     }
     iclsNm := "$icls_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
@@ -116,11 +124,15 @@ pub emitFnSubtypingAdapter := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
     mut bodyStmts: List<lmir.LmirStmt> = [];
     mut callArgs: List<Int> = [];
     var pi := 0;
+    annMutMask := annTd.arrayLen;
+    var mutPowA := 1;
     loop pi < annTd.paramCount {
         pTy := mod.childIds[annTd.paramStart + pi];
         pNm := "$ap_" + pi.toText();
+        pIsMutA := ((annMutMask / mutPowA) % 2) == 1;
         mut wParamIds.pushBack(pTy);
-        mut wLocs.pushBack(lmir.LmirLocal { name = pNm, typeId = pTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true });
+        mut wLocs.pushBack(lmir.LmirLocal { name = pNm, typeId = pTy, isMut = pIsMutA, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true });
+        mutPowA = mutPowA * 2;
         mut lgP := lmir.makeExpr(.LocalGet, pTy); lgP.strVal = pNm;
         var aExpr := lmir.pushExpr(mut mod, lgP);
         if pi < ptCnt {
@@ -1606,6 +1618,10 @@ tryLowerStringArrayOptionDynMethod := fn(
         specIfaceFb := lowerDecl.instantiateInterfaceTypeMember(mut mod, mut ctx, sess, rtId, mNm);
         if specIfaceFb =!= "" { calleeName = specIfaceFb; }
     }
+    if rtId >= 0 and rtId < mod.types.length and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
+        blanketFb := lowerDecl.ensureBlanketMethodImplForType(mut mod, mut ctx, sess, rtId, mNm);
+        if blanketFb =!= "" { calleeName = blanketFb; }
+    }
     (handled = false, exprId = -1, calleeName = calleeName)
 };
 
@@ -1759,7 +1775,25 @@ resolveCalleeOverloadAndCoerceArgs := fn(
                     mut argIds.setAt(pai, lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth));
                 } else if mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name) {
                     lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, gotATy, mod.types[expPTy].name);
-                    mut argIds.setAt(pai, lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth));
+                    var isMutParam := false;
+                    if mod.fnIdxByName.has(calleeName) {
+                        cfB := mod.fns[mod.fnIdxByName[calleeName]];
+                        if pai < cfB.localCount and mod.locals[cfB.localStart + pai].isMut { isMutParam = true; }
+                    } else if ctx.fnParamMutMaskByName.has(calleeName) {
+                        mMask := ctx.fnParamMutMaskByName[calleeName];
+                        var mpB := 1;
+                        var mbi := 0;
+                        loop mbi < pai {
+                            mpB = mpB * 2;
+                            mbi += 1;
+                        }
+                        if ((mMask / mpB) % 2) == 1 { isMutParam = true; }
+                    }
+                    mut argIds.setAt(pai, if isMutParam {
+                        lowerTypes.boxMutValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth)
+                        } else {
+                            lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth)
+                    });
                 } else if lowerTypes.isUnionType(mod, expPTy) {
                     mut argIds.setAt(pai, lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth));
                 } else if lowerTypes.isScalarValueType(mod, expPTy) and lowerTypes.isScalarValueType(mod, gotATy) {

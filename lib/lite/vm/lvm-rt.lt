@@ -1929,8 +1929,12 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .MemLoad {
             addrV := popStack(mut vm);
-            loaded := lvmMemLoad(mut vm, addrV.intVal, op.intArg, op.intArg2);
-            mut vm.stack.pushBack(loaded);
+            if op.intArg2 == 6 and addrV.kind == .Record {
+                mut vm.stack.pushBack(addrV);
+            } else {
+                loaded := lvmMemLoad(mut vm, addrV.intVal, op.intArg, op.intArg2);
+                mut vm.stack.pushBack(loaded);
+            }
             vm.pc += 1;
         }
         .MemStore {

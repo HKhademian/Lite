@@ -1,0 +1,257 @@
+/* Wave 16 Stage 18.0.A + 18.0.B regression suite:
+   1. Blanket interface-to-interface impls (`pub impl Closer as Drop`, concrete + generic targets,
+      move-only enforcement, direct `impl T as Drop` precedence, and arbitrary blanket methods).
+   2. Pointer-backed in-place `mut` interface borrows (`boxMutValueToInterface`, `$_ifwm_*`,
+      zero heap alloc on C11/WASM, direct + nested + indirect fn calls across all 3 backends). */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-stage18-0ab-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runC11 := fn(name: String, mC: lmir.LmirModule, wantOut: String, checkNoBoxAllocInC: Bool): Unit {
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    if checkNoBoxAllocInC {
+        test.check(name + " LMIR has $_ifwm_ pointer-backed trampoline", mC.fnIdxByName.has("$_ifwm_Buf_Writer_write"));
+        test.check(name + " C11 has zero lt_box_alloc calls for mut borrow", not cRes.code.contains("lt_box_alloc("));
+    }
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    cc := proc.run(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+};
+
+runWasm := fn(name: String, entryPath: String, wantOut: String): Unit {
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+};
+
+runAll3 := fn(name: String, src: String, wantOut: String, checkNoBoxAllocInC: Bool): Unit {
+    entryPath := path.join(wsDir, name + ".lts");
+    test.check("write " + name, fs.writeText(entryPath, src).ok);
+    emptyPkgs: Map<String, String> = [];
+    libDir := path.join(root, "lib");
+    stdPreload := path.join(libDir, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, entryPath, .ActiveAll);
+    test.check(name + " checks ok: " + chk.error, chk.ok);
+    if not chk.ok { return; }
+
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    runC11(name, mC, wantOut, checkNoBoxAllocInC);
+    runWasm(name, entryPath, wantOut);
+
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+};
+
+expectCheckFail := fn(name: String, src: String): Unit {
+    res := check.checkSingleSource(root, "user/" + name + ".lts", src);
+    test.check(name + " rejected (got ok=" + res.ok.toText() + ", err=" + res.error + ")", not res.ok);
+};
+
+/* Case 1: Blanket `Closer as Drop` (concrete, generic, direct Drop precedence) + arbitrary blanket method */
+srcBlanket := "
+Closer := interface {
+close: fn(self: mut Self): Unit;
+};
+pub impl Closer as Drop {
+drop := fn(self: mut Self): Unit {
+self.close();
+};
+};
+
+MyFile := record {
+pub name: String;
+pub closed: Bool = false;
+};
+impl MyFile as Closer {
+close := fn(self: mut Self): Unit {
+if not self.closed {
+self.closed = true;
+io.outputLine(\"close:\" + self.name);
+}
+};
+};
+
+Boxed := record<T: Type> {
+pub tag: String;
+pub value: T;
+};
+impl<T: Type> Boxed<T> as Closer {
+close := fn(self: mut Self): Unit {
+io.outputLine(\"boxed:\" + self.tag);
+};
+};
+
+CustomDrop := record {
+pub id: Int;
+};
+impl CustomDrop as Closer {
+close := fn(self: mut Self): Unit {
+io.outputLine(\"closer-unused\");
+};
+};
+impl CustomDrop as Drop {
+drop := fn(self: mut Self): Unit {
+io.outputLine(\"direct-drop:\" + self.id.toText());
+};
+};
+
+Showable := interface {
+show: fn(self: Self): String;
+};
+Summary := interface {
+summarize: fn(self: Self): String;
+};
+pub impl Showable as Summary {
+summarize := fn(self: Self): String {
+\"sum[\" + self.show() + \"]\"
+};
+};
+Item := record { pub label: String; };
+impl Item as Showable {
+show := fn(self: Self): String { self.label };
+};
+printSummary := fn(s: Summary): Unit {
+io.outputLine(s.summarize());
+};
+
+{
+f := MyFile { name = \"a\" };
+io.outputLine(\"inside:\" + f.name);
+}
+{
+b := Boxed<Int> { tag = \"g\", value = 7 };
+io.outputLine(\"val:\" + b.value.toText());
+}
+{
+c := CustomDrop { id = 9 };
+io.outputLine(\"custom:\" + c.id.toText());
+}
+it := Item { label = \"ok\" };
+io.outputLine(it.summarize());
+printSummary(it);
+io := import \"core/io\";
+";
+
+runAll3(
+    "blanket_drop_and_iface",
+    srcBlanket,
+    "inside:a\nclose:a\nval:7\nboxed:g\ncustom:9\ndirect-drop:9\nsum[ok]\nsum[ok]\n",
+    false
+);
+
+/* Case 2: Move-only enforcement through blanket `Closer as Drop` */
+expectCheckFail(
+    "blanket_drop_move_only",
+    "
+    Closer := interface { close: fn(self: mut Self): Unit; };
+    pub impl Closer as Drop { drop := fn(self: mut Self): Unit { self.close(); }; };
+    Res := record { pub fd: Int; };
+    impl Res as Closer { close := fn(self: mut Self): Unit {}; };
+    consume := fn(r: Res): Int { r.fd };
+    r := Res { fd = 1 };
+    _ := consume(r);
+    _ := consume(r);
+    "
+);
+
+/* Case 3: Pointer-backed in-place `mut` interface borrow (direct, forward, nested, indirect) */
+srcMutBorrow := "
+Writer := interface {
+write: fn(self: mut Self, s: String): Int;
+len: fn(self: Self): Int;
+};
+
+Buf := record {
+pub data: String = \"\";
+pub count: Int = 0;
+};
+impl Buf as Writer {
+write := fn(self: mut Self, s: String): Int {
+self.data = self.data + s;
+self.count = self.count + 1;
+s.length
+};
+len := fn(self: Self): Int { self.data.length };
+};
+
+writeTwice := fn(w: mut Writer): Int {
+a := w.write(\"hi\");
+b := w.write(\"!\");
+a + b
+};
+
+forwardWrite := fn(w: mut Writer): Int {
+_ := w.write(\"<\");
+n := writeTwice(mut w);
+_ := w.write(\">\");
+n + w.len()
+};
+
+var mut b := Buf {};
+n1 := forwardWrite(mut b);
+io.outputLine(b.data + \"|\" + b.count.toText() + \"|\" + n1.toText());
+
+fnPtr: fn(w: mut Writer): Int = writeTwice;
+n2 := fnPtr(mut b);
+io.outputLine(b.data + \"|\" + b.count.toText() + \"|\" + n2.toText());
+
+io := import \"core/io\";
+";
+
+runAll3(
+    "mut_interface_borrow",
+    srcMutBorrow,
+    "<hi!>|4|8\n<hi!>hi!|6|3\n",
+    true
+);
+
+_ := fs.remove(wsDir);
+io.outputLine("stage18-0ab: ALL PASSED");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
