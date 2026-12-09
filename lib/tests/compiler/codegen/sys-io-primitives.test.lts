@@ -1,0 +1,191 @@
+/* Phase B1 verification: stateless reentrant `sys_*` host primitives across C11 (`-Wall -Wextra -Werror`), Direct `.wasm` (both `compiler-wasm-host.ts` and `site/wasm-runtime.ts`), and LiteVM. */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-sys-io-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+jsonStr := fn(s: String): String {
+    "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+};
+
+srcFull := "sysFdWrite := fn(fd: Int, src: RawPtr<Byte>, len: Int): Int #extern(\"lite_host\", \"sys_fd_write\");\n" +
+    "sysFdRead := fn(fd: Int, dst: RawPtr<Byte>, cap: Int): Int #extern(\"lite_host\", \"sys_fd_read\");\n" +
+    "sysFdFlush := fn(fd: Int): Int #extern(\"lite_host\", \"sys_fd_flush\");\n" +
+    "sysFdSeek := fn(fd: Int, off: Int, whence: Int): Int #extern(\"lite_host\", \"sys_fd_seek\");\n" +
+    "sysFdClose := fn(fd: Int): Int #extern(\"lite_host\", \"sys_fd_close\");\n" +
+    "sysFsOpen := fn(p: RawPtr<Byte>, l: Int, flags: Int, mode: Int): Int #extern(\"lite_host\", \"sys_fs_open\");\n" +
+    "sysFsStat := fn(p: RawPtr<Byte>, l: Int, outSz: RawPtr<Int>, outMt: RawPtr<Int>): Int #extern(\"lite_host\", \"sys_fs_stat\");\n" +
+    "sysFsMkdir := fn(p: RawPtr<Byte>, l: Int, rec: Int): Int #extern(\"lite_host\", \"sys_fs_mkdir\");\n" +
+    "sysFsRemove := fn(p: RawPtr<Byte>, l: Int, rec: Int): Int #extern(\"lite_host\", \"sys_fs_remove\");\n" +
+    "sysFsMktemp := fn(p: RawPtr<Byte>, l: Int, dst: RawPtr<Byte>, cap: Int): Int #extern(\"lite_host\", \"sys_fs_mktemp_dir\");\n" +
+    "sysDirOpen := fn(p: RawPtr<Byte>, l: Int): Int #extern(\"lite_host\", \"sys_dir_open\");\n" +
+    "sysDirNext := fn(h: Int, dst: RawPtr<Byte>, cap: Int): Int #extern(\"lite_host\", \"sys_dir_next\");\n" +
+    "sysDirClose := fn(h: Int): Int #extern(\"lite_host\", \"sys_dir_close\");\n" +
+    "sysNetListen := fn(h: RawPtr<Byte>, l: Int, port: Int, nb: Int): Int #extern(\"lite_host\", \"sys_net_tcp_listen\");\n" +
+    "sysNetAccept := fn(lfd: Int, nb: Int): Int #extern(\"lite_host\", \"sys_net_tcp_accept\");\n" +
+    "sysNetConnect := fn(h: RawPtr<Byte>, l: Int, port: Int, nb: Int): Int #extern(\"lite_host\", \"sys_net_tcp_connect\");\n" +
+    "sysNetPort := fn(fd: Int): Int #extern(\"lite_host\", \"sys_net_local_port\");\n" +
+    "sysPollWait := fn(fd: Int, ev: Int, tmo: Int): Int #extern(\"lite_host\", \"sys_poll_wait\");\n" +
+    "sysArgCount := fn(): Int #extern(\"lite_host\", \"sys_arg_count\");\n" +
+    "sysArgAt := fn(idx: Int, dst: RawPtr<Byte>, cap: Int): Int #extern(\"lite_host\", \"sys_arg_at\");\n" +
+    "toBytesList := fn(s: String): List<Byte> { s.bytes().toList() };\n" +
+    "fromBuf := fn(buf: List<Byte>, n: Int): String {\n" +
+    "    mut out: List<Int> = [];\n" +
+    "    var i := 0;\n" +
+    "    loop i < n { mut out.pushBack(cast<Int>(buf[i])); i += 1; }\n" +
+    "    String.fromUtf8Lossy(out)\n" +
+    "};\n" +
+    "strOut := fn(s: String): Unit { bs := toBytesList(s); _ := sysFdWrite(1, bs.rawDataPtr(), bs.length); };\n" +
+    "fail := fn(msg: String): Unit { strOut(\"FAIL:\" + msg + \"\\n\"); };\n" +
+    "run := fn(): Unit {\n" +
+    "    mut buf: List<Byte> = List<Byte>.withCapacity(512);\n" +
+    "    var bi := 0;\n" +
+    "    loop bi < 512 { mut buf.pushBack(0); bi += 1; }\n" +
+    "    bp := mut buf.rawMutDataPtr();\n" +
+    "    ac := sysArgCount();\n" +
+    "    a0n := sysArgAt(0, bp, 512);\n" +
+    "    a0 := if a0n > 0 { fromBuf(buf, a0n) } else { \"-\" };\n" +
+    "    a1n := sysArgAt(1, bp, 512);\n" +
+    "    a1 := if a1n > 0 { fromBuf(buf, a1n) } else { \"-\" };\n" +
+    "    pfx := toBytesList(\"lt-sys-\");\n" +
+    "    tdn := sysFsMktemp(pfx.rawDataPtr(), pfx.length, bp, 512);\n" +
+    "    td := fromBuf(buf, tdn);\n" +
+    "    subS := td + \"/nested\";\n" +
+    "    sub := toBytesList(subS);\n" +
+    "    if sysFsMkdir(sub.rawDataPtr(), sub.length, 1) < 0 { fail(\"mkdir\"); }\n" +
+    "    fpS := subS + \"/a.txt\";\n" +
+    "    fp := toBytesList(fpS);\n" +
+    "    fd := sysFsOpen(fp.rawDataPtr(), fp.length, 15, 420);\n" +
+    "    if fd < 0 { fail(\"open w\"); }\n" +
+    "    msg := toBytesList(\"hello-world\");\n" +
+    "    if sysFdWrite(fd, msg.rawDataPtr(), msg.length) =!= msg.length { fail(\"write\"); }\n" +
+    "    if sysFdSeek(fd, 0, 0) =!= 0 { fail(\"seek\"); }\n" +
+    "    rn := sysFdRead(fd, bp, 64);\n" +
+    "    got := fromBuf(buf, rn);\n" +
+    "    _ := sysFdClose(fd);\n" +
+    "    mut stOut: List<Int> = [0, 0];\n" +
+    "    stPtr := mut stOut.rawMutDataPtr();\n" +
+    "    kind := sysFsStat(fp.rawDataPtr(), fp.length, stPtr, stPtr);\n" +
+    "    if kind =!= 1 { fail(\"stat\"); }\n" +
+    "    dh := sysDirOpen(sub.rawDataPtr(), sub.length);\n" +
+    "    if dh <= 0 { fail(\"dir open\"); }\n" +
+    "    dn := sysDirNext(dh, bp, 64);\n" +
+    "    entry := fromBuf(buf, dn);\n" +
+    "    if entry =!= \"a.txt\" { fail(\"dir next: \" + entry); }\n" +
+    "    _ := sysDirClose(dh);\n" +
+    "    tdB := toBytesList(td);\n" +
+    "    if sysFsRemove(tdB.rawDataPtr(), tdB.length, 1) < 0 { fail(\"remove\"); }\n" +
+    "    lo := toBytesList(\"127.0.0.1\");\n" +
+    "    lfd := sysNetListen(lo.rawDataPtr(), lo.length, 0, 1);\n" +
+    "    var netTag := \"net-skip\";\n" +
+    "    if lfd >= 0 {\n" +
+    "        port := sysNetPort(lfd);\n" +
+    "        cfd := sysNetConnect(lo.rawDataPtr(), lo.length, port, 0);\n" +
+    "        _ := sysPollWait(lfd, 1, 1000);\n" +
+    "        afd := sysNetAccept(lfd, 0);\n" +
+    "        ping := toBytesList(\"hi\");\n" +
+    "        _ := sysFdWrite(cfd, ping.rawDataPtr(), ping.length);\n" +
+    "        _ := sysPollWait(afd, 1, 1000);\n" +
+    "        pn := sysFdRead(afd, bp, 16);\n" +
+    "        if pn == 2 and fromBuf(buf, pn) == \"hi\" { netTag = \"net-ok\"; }\n" +
+    "        _ := sysFdClose(afd); _ := sysFdClose(cfd); _ := sysFdClose(lfd);\n" +
+    "    }\n" +
+    "    strOut(\"sys-ok:\" + ac.toText() + \":\" + a0 + \":\" + a1 + \":\" + got + \":\" + netTag + \"\\n\");\n" +
+    "    _ := sysFdFlush(1);\n" +
+    "};\n" +
+    "run();\n";
+
+emptyPkgs: Map<String, String> = [];
+libDir := path.join(root, "lib");
+stdPreload := path.join(libDir, "$preload.lt");
+
+fullEntry := path.join(wsDir, "sys_full.lts");
+test.check("write sys_full.lts", fs.writeText(fullEntry, srcFull).ok);
+var mut sessC := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+chkC := check.checkProject(mut sessC, fullEntry, .ActiveAll);
+test.check("check sys_full ok: " + chkC.error, chkC.ok);
+mC := lower.lowerProject(mut sessC, fullEntry, lower.native64Profile(), true);
+test.check("lower sys_full native64 ok: " + mC.error, mC.ok);
+
+cRes := emitC.emitC(mC, false);
+test.check("emit C11: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "sys_full.c");
+binPath := path.join(wsDir, "sys_full.bin");
+test.check("write sys_full.c", fs.writeText(cPath, cRes.code).ok);
+cc := proc.run(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+test.checkInt("C11 compile ok: " + cc.stderr, 0, cc.status);
+if cc.status == 0 {
+    rC := proc.run(binPath, ["argA", "argB"], wsDir, emptyEnv, true, "");
+    test.checkInt("C11 exit 0: " + rC.stderr, 0, rC.status);
+    test.checkText("C11 stdout", "sys-ok:2:argA:argB:hello-world:net-ok\n", rC.stdout);
+}
+
+var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+mW := lower.lowerProject(mut sessW, fullEntry, lower.wasm32Profile(), true);
+test.check("lower sys_full wasm32 ok: " + mW.error, mW.ok);
+wRes := emitWasm.emitWasm(mW);
+test.check("emit Wasm: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "sys_full.wasm");
+test.check("write sys_full.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+
+nodeHostScript := "import { runCompilerWasm, createNodeFsHost, createVirtualFsHost } from './bootstrap/compiler-wasm-host.ts';" +
+    "import { readFileSync } from 'node:fs';" +
+    "const wb = readFileSync(" + jsonStr(wPath) + ");" +
+    "const hNode = await createNodeFsHost({ args: ['prog', 'argA', 'argB'] });" +
+    "const rNode = await runCompilerWasm(wb, hNode);" +
+    "if (rNode.exitCode !== 0) { console.error(rNode.stderr); process.exit(rNode.exitCode); }" +
+    "const hVfs = createVirtualFsHost({ args: ['prog', 'argA', 'argB'] });" +
+    "const rVfs = await runCompilerWasm(wb, hVfs);" +
+    "if (rVfs.exitCode !== 0) { console.error(rVfs.stderr); process.exit(rVfs.exitCode); }" +
+    "process.stdout.write(rNode.stdout + '|' + rVfs.stdout);";
+rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", nodeHostScript], root, emptyEnv, true, "");
+test.checkInt("compiler-wasm-host exit 0: " + rW.stderr, 0, rW.status);
+test.checkText("compiler-wasm-host stdout", "sys-ok:2:argA:argB:hello-world:net-skip\n|sys-ok:2:argA:argB:hello-world:net-skip\n", rW.stdout);
+
+siteScript := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts';" +
+    "const r = await runLiteWasm(new Uint8Array(readFileSync(" + jsonStr(wPath) + ")), { args: ['argA', 'argB'] });" +
+    "if (!r.ok) { console.error(r.error); process.exit(1); }" +
+    "process.stdout.write(r.stdout);";
+rSite := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", siteScript], root, emptyEnv, true, "");
+test.checkInt("site/wasm-runtime exit 0: " + rSite.stderr, 0, rSite.status);
+test.checkText("site/wasm-runtime stdout", "sys-ok:2:argA:argB:hello-world:net-skip\n", rSite.stdout);
+
+srcVm := "sysFdWrite := fn(fd: Int, src: RawPtr<Byte>, len: Int): Int #extern(\"lite_host\", \"sys_fd_write\");\n" +
+    "sysFdFlush := fn(fd: Int): Int #extern(\"lite_host\", \"sys_fd_flush\");\n" +
+    "bs := \"lvm-sys-ok\\n\".bytes().toList();\n" +
+    "n := sysFdWrite(1, bs.rawDataPtr(), bs.length);\n" +
+    "if n =!= bs.length { _ := sysFdWrite(1, bs.rawDataPtr(), 1); }\n" +
+    "_ := sysFdFlush(1);\n";
+vmEntry := path.join(wsDir, "sys_vm.lts");
+test.check("write sys_vm.lts", fs.writeText(vmEntry, srcVm).ok);
+var mut sessVm := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+mVm := lower.lowerProject(mut sessVm, vmEntry, lower.native64Profile(), true);
+test.check("lower sys_vm ok: " + mVm.error, mVm.ok);
+emptyVmArgs: List<lvm.LvmVal> = [];
+vmRes := lvm.evalLmir(mVm, "$main", emptyVmArgs);
+test.check("LVM ok: " + vmRes.error, vmRes.ok);
+test.checkText("LVM stdout", "lvm-sys-ok\n", vmRes.stdout);
+
+_ := fs.remove(wsDir);
+io.outputLine("phase-b1-sys-io: ALL PASSED");
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

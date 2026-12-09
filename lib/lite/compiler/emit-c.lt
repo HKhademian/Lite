@@ -3545,6 +3545,8 @@ C11RuntimeNeeds := record {
     needErrorLine: Bool;
     needIoExit: Bool;
     needCryptoRand: Bool;
+    needSysIo: Bool;
+    needSysNet: Bool;
     needClosures: Bool;
     hasEnvTypes: Bool;
     needSimd: Bool;
@@ -3578,6 +3580,8 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
     var needErrorLine := false;
     var needIoExit := false;
     var needCryptoRand := false;
+    var needSysIo := false;
+    var needSysNet := false;
     var needClosures := em.liveHasClosures;
     var hasEnvTypes := false;
     loop m.fns as f {
@@ -3603,7 +3607,9 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
             if en == "io_exit" { needIoExit = true; }
             if en == "crypto_random_fill" { needCryptoRand = true; }
             if en.startsWith("io_writer_") or en == "io_write_stream" or en == "io_flush_stream" { needIoWriter = true; }
-            if en == "io_arg_count" or en == "io_arg_at" { needArgs = true; }
+            if en == "io_arg_count" or en == "io_arg_at" or en == "sys_arg_count" or en == "sys_arg_at" { needArgs = true; }
+            if en.startsWith("sys_") { needSysIo = true; }
+            if en.startsWith("sys_net_") or en == "sys_poll_wait" { needSysNet = true; }
             if en.startsWith("read_") { needStdin = true; }
             if en.startsWith("io_reader_") {
                 needIoReader = true;
@@ -3644,7 +3650,8 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
         needSort = needSort, needStdin = needStdin, needIoReader = needIoReader, needIoWriter = needIoWriter,
         needArgs = needArgs, needWriteBool = needWriteBool, needWriteStr = needWriteStr, needErrorLine = needErrorLine,
         needIoExit = needIoExit,
-        needCryptoRand = needCryptoRand, needClosures = needClosures, hasEnvTypes = hasEnvTypes,
+        needCryptoRand = needCryptoRand, needSysIo = needSysIo, needSysNet = needSysNet,
+        needClosures = needClosures, hasEnvTypes = hasEnvTypes,
         needSimd = em.liveHasSimd, needSimdSqrt = em.liveHasSimdSqrt, needAlloc = needAlloc
     }
 };
@@ -3743,9 +3750,275 @@ emitC11SupportAndPools := fn(em: C11Emitter, b: mut tb.TextBuilder, needs: C11Ru
     }
 };
 
+/** Emits stateless reentrant C11 network & poll `sys_*` host primitives (POSIX + fallback). */
+emitC11SysNetRuntime := fn(b: mut tb.TextBuilder): Unit {
+    mut b.append("#if !defined(__wasm__) && !defined(LT_FREESTANDING) && !defined(_WIN32)\n");
+    mut b.append("static int LT_UNUSED lt_sys_resolve_ipv4(const char *host, int64_t port, struct sockaddr_in *out) {\n");
+    mut b.append("    lt_memset(out, 0, sizeof(*out)); out->sin_family = AF_INET; out->sin_port = htons((uint16_t)(port & 0xFFFF));\n");
+    mut b.append("    if (!host || host[0] == '\\0' || lt_strcmp(host, \"0.0.0.0\") == 0) { out->sin_addr.s_addr = htonl(INADDR_ANY); return 0; }\n");
+    mut b.append("    if (lt_strcmp(host, \"localhost\") == 0) { host = \"127.0.0.1\"; }\n");
+    mut b.append("    if (inet_pton(AF_INET, host, &out->sin_addr) == 1) { return 0; }\n");
+    mut b.append("    struct addrinfo hints; lt_memset(&hints, 0, sizeof(hints)); hints.ai_family = AF_INET; struct addrinfo *res = NULL;\n");
+    mut b.append("    if (getaddrinfo(host, NULL, &hints, &res) != 0 || !res) { return -1; }\n");
+    mut b.append("    struct sockaddr_in *sa = (struct sockaddr_in *)res->ai_addr; out->sin_addr = sa->sin_addr; freeaddrinfo(res); return 0;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_tcp_listen(void *hptr, int64_t hlen, int64_t port, int64_t nonblock) {\n");
+    mut b.append("    char hbuf[256]; char *hp = lt_sys_path(hptr, hlen, hbuf, sizeof(hbuf)); if (!hp) return -6;\n");
+    mut b.append("    struct sockaddr_in sa; int rc = lt_sys_resolve_ipv4(hp, port, &sa); lt_sys_path_free(hp, hbuf);\n");
+    mut b.append("    if (rc != 0) return -6;\n");
+    mut b.append("    int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) return lt_sys_errno(errno);\n");
+    mut b.append("    int one = 1; (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));\n");
+    mut b.append("    if (nonblock) { int fl = fcntl(fd, F_GETFL, 0); if (fl >= 0) (void)fcntl(fd, F_SETFL, fl | O_NONBLOCK); }\n");
+    mut b.append("    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0 || listen(fd, 128) != 0) { int e = errno; close(fd); return lt_sys_errno(e); }\n");
+    mut b.append("    return (int64_t)fd;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_tcp_accept(int64_t lfd, int64_t nonblock) {\n");
+    mut b.append("    int fd = accept((int)lfd, NULL, NULL); if (fd < 0) return lt_sys_errno(errno);\n");
+    mut b.append("    if (nonblock) { int fl = fcntl(fd, F_GETFL, 0); if (fl >= 0) (void)fcntl(fd, F_SETFL, fl | O_NONBLOCK); }\n");
+    mut b.append("    return (int64_t)fd;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_tcp_connect(void *hptr, int64_t hlen, int64_t port, int64_t nonblock) {\n");
+    mut b.append("    char hbuf[256]; char *hp = lt_sys_path(hptr, hlen, hbuf, sizeof(hbuf)); if (!hp) return -6;\n");
+    mut b.append("    struct sockaddr_in sa; int rc = lt_sys_resolve_ipv4(hp, port, &sa); lt_sys_path_free(hp, hbuf);\n");
+    mut b.append("    if (rc != 0) return -6;\n");
+    mut b.append("    int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) return lt_sys_errno(errno);\n");
+    mut b.append("    if (nonblock) { int fl = fcntl(fd, F_GETFL, 0); if (fl >= 0) (void)fcntl(fd, F_SETFL, fl | O_NONBLOCK); }\n");
+    mut b.append("    if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {\n");
+    mut b.append("        int e = errno;\n");
+    mut b.append("        if (nonblock && (e == EINPROGRESS || e == EAGAIN || e == EWOULDBLOCK)) return (int64_t)fd;\n");
+    mut b.append("        close(fd); return lt_sys_errno(e);\n");
+    mut b.append("    }\n");
+    mut b.append("    return (int64_t)fd;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_udp_bind(void *hptr, int64_t hlen, int64_t port, int64_t nonblock) {\n");
+    mut b.append("    char hbuf[256]; char *hp = lt_sys_path(hptr, hlen, hbuf, sizeof(hbuf)); if (!hp) return -6;\n");
+    mut b.append("    struct sockaddr_in sa; int rc = lt_sys_resolve_ipv4(hp, port, &sa); lt_sys_path_free(hp, hbuf);\n");
+    mut b.append("    if (rc != 0) return -6;\n");
+    mut b.append("    int fd = socket(AF_INET, SOCK_DGRAM, 0); if (fd < 0) return lt_sys_errno(errno);\n");
+    mut b.append("    int one = 1; (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));\n");
+    mut b.append("    if (nonblock) { int fl = fcntl(fd, F_GETFL, 0); if (fl >= 0) (void)fcntl(fd, F_SETFL, fl | O_NONBLOCK); }\n");
+    mut b.append("    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) { int e = errno; close(fd); return lt_sys_errno(e); }\n");
+    mut b.append("    return (int64_t)fd;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_local_port(int64_t fd) {\n");
+    mut b.append("    struct sockaddr_in sa; socklen_t sl = (socklen_t)sizeof(sa); lt_memset(&sa, 0, sizeof(sa));\n");
+    mut b.append("    if (getsockname((int)fd, (struct sockaddr *)&sa, &sl) != 0) return lt_sys_errno(errno);\n");
+    mut b.append("    return (int64_t)ntohs(sa.sin_port);\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_poll_wait(int64_t fd, int64_t events, int64_t timeout_ms) {\n");
+    mut b.append("    int tmo = timeout_ms < 0 ? -1 : (timeout_ms > 60000 ? 60000 : (int)timeout_ms);\n");
+    mut b.append("    if (fd < 0) { int rc = poll(NULL, 0, tmo); return rc < 0 ? lt_sys_errno(errno) : 0; }\n");
+    mut b.append("    struct pollfd pfd; pfd.fd = (int)fd; pfd.events = 0; pfd.revents = 0;\n");
+    mut b.append("    if (events & 1) pfd.events |= POLLIN;\n");
+    mut b.append("    if (events & 2) pfd.events |= POLLOUT;\n");
+    mut b.append("    int rc = poll(&pfd, 1, tmo);\n");
+    mut b.append("    if (rc < 0) return lt_sys_errno(errno);\n");
+    mut b.append("    if (rc == 0) return 0;\n");
+    mut b.append("    int64_t out = 0;\n");
+    mut b.append("    if (pfd.revents & POLLIN) out |= 1;\n");
+    mut b.append("    if (pfd.revents & POLLOUT) out |= 2;\n");
+    mut b.append("    if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) out |= 4;\n");
+    mut b.append("    return out;\n");
+    mut b.append("}\n");
+    mut b.append("#else\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_tcp_listen(void *h, int64_t l, int64_t p, int64_t nb) { (void)h; (void)l; (void)p; (void)nb; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_tcp_accept(int64_t fd, int64_t nb) { (void)fd; (void)nb; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_tcp_connect(void *h, int64_t l, int64_t p, int64_t nb) { (void)h; (void)l; (void)p; (void)nb; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_udp_bind(void *h, int64_t l, int64_t p, int64_t nb) { (void)h; (void)l; (void)p; (void)nb; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_net_local_port(int64_t fd) { (void)fd; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_poll_wait(int64_t fd, int64_t ev, int64_t tmo) { (void)fd; (void)ev; (void)tmo; return 0; }\n");
+    mut b.append("#endif\n");
+};
+
+/** Emits stateless reentrant C11 fd/fs/dir/args/exit `sys_*` host primitives (zero global side-channels). */
+emitC11SysIoRuntime := fn(b: mut tb.TextBuilder, needNet: Bool, libraryMode: Bool): Unit {
+    mut b.append("static void LT_UNUSED sys_exit(int64_t code) { lt_host_exit((int)code); }\n");
+    if not libraryMode {
+        mut b.append("static int64_t LT_UNUSED sys_arg_count(void) { return lt_argc > 1 ? (int64_t)(lt_argc - 1) : 0; }\n");
+        mut b.append("static int64_t LT_UNUSED sys_arg_at(int64_t idx, void *dst, int64_t cap) { if (idx < 0 || idx + 1 >= (int64_t)lt_argc || !lt_argv || !lt_argv[idx + 1]) return -1; const char *s = lt_argv[idx + 1]; size_t n = lt_strlen(s); if (dst && cap > 0) { size_t c = (size_t)cap < n ? (size_t)cap : n; if (c > 0u) lt_memcpy(dst, s, c); } return (int64_t)n; }\n");
+    } else {
+        mut b.append("static int64_t LT_UNUSED sys_arg_count(void) { return 0; }\n");
+        mut b.append("static int64_t LT_UNUSED sys_arg_at(int64_t idx, void *dst, int64_t cap) { (void)idx; (void)dst; (void)cap; return -1; }\n");
+    }
+    mut b.append("#if !defined(__wasm__) && !defined(LT_FREESTANDING) && !defined(_WIN32)\n");
+    mut b.append("static int64_t LT_UNUSED lt_sys_errno(int e) {\n");
+    mut b.append("    switch (e) {\n");
+    mut b.append("        case ENOENT: return -1;\n");
+    mut b.append("        case EACCES: case EPERM: return -2;\n");
+    mut b.append("        case EEXIST: return -3;\n");
+    mut b.append("        case EAGAIN:\n#if defined(EWOULDBLOCK) && EWOULDBLOCK != EAGAIN\n        case EWOULDBLOCK:\n#endif\n        case EINPROGRESS: return -4;\n");
+    mut b.append("        case EINTR: return -5;\n");
+    mut b.append("        case EINVAL: case EBADF: case ERANGE: case ENAMETOOLONG: return -6;\n");
+    mut b.append("        case EPIPE: case ECONNRESET: return -7;\n");
+    mut b.append("        case ETIMEDOUT: return -8;\n");
+    mut b.append("        case EISDIR: return -9;\n");
+    mut b.append("        case ENOTDIR: return -10;\n");
+    mut b.append("        case ENOTEMPTY: return -11;\n");
+    mut b.append("        case ECONNREFUSED: return -12;\n");
+    mut b.append("        case EADDRINUSE: return -13;\n");
+    mut b.append("        case ENOSYS:\n#ifdef ENOTSUP\n        case ENOTSUP:\n#endif\n#if defined(EOPNOTSUPP) && (!defined(ENOTSUP) || EOPNOTSUPP != ENOTSUP)\n        case EOPNOTSUPP:\n#endif\n        return -14;\n");
+    mut b.append("        default: return -16;\n");
+    mut b.append("    }\n");
+    mut b.append("}\n");
+    mut b.append("static char * LT_UNUSED lt_sys_path(const void *ptr, int64_t len, char *sbuf, size_t scap) {\n");
+    mut b.append("    if (len < 0) return NULL;\n");
+    mut b.append("    size_t n = (size_t)len;\n");
+    mut b.append("    char *p = (n + 1u <= scap) ? sbuf : (char *)malloc(n + 1u);\n");
+    mut b.append("    if (!p) return NULL;\n");
+    mut b.append("    if (n > 0u && ptr) lt_memcpy(p, ptr, n);\n");
+    mut b.append("    p[n] = '\\0'; return p;\n");
+    mut b.append("}\n");
+    mut b.append("static void LT_UNUSED lt_sys_path_free(char *p, char *sbuf) { if (p && p != sbuf) free(p); }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_read(int64_t fd, void *dst, int64_t cap) {\n");
+    mut b.append("    if (cap <= 0 || !dst) return 0;\n");
+    mut b.append("    ssize_t n = read((int)fd, dst, (size_t)cap);\n");
+    mut b.append("    return n < 0 ? lt_sys_errno(errno) : (int64_t)n;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_write(int64_t fd, void *src, int64_t len) {\n");
+    mut b.append("    if (len <= 0 || !src) return 0;\n");
+    mut b.append("    if (fd == 1) fflush(stdout); else if (fd == 2) fflush(stderr);\n");
+    mut b.append("    ssize_t n = write((int)fd, src, (size_t)len);\n");
+    mut b.append("    return n < 0 ? lt_sys_errno(errno) : (int64_t)n;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_flush(int64_t fd) {\n");
+    mut b.append("    if (fd == 1) return fflush(stdout) == 0 ? 0 : lt_sys_errno(errno);\n");
+    mut b.append("    if (fd == 2) return fflush(stderr) == 0 ? 0 : lt_sys_errno(errno);\n");
+    mut b.append("    if (fsync((int)fd) == 0) return 0;\n");
+    mut b.append("    int e = errno; if (e == EINVAL || e == EROFS || e == ENOTSUP) return 0;\n");
+    mut b.append("    return lt_sys_errno(e);\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_seek(int64_t fd, int64_t off, int64_t whence) {\n");
+    mut b.append("    int w = whence == 1 ? SEEK_CUR : (whence == 2 ? SEEK_END : SEEK_SET);\n");
+    mut b.append("    off_t r = lseek((int)fd, (off_t)off, w);\n");
+    mut b.append("    return r < 0 ? lt_sys_errno(errno) : (int64_t)r;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_close(int64_t fd) { if (fd < 0) return 0; return close((int)fd) == 0 ? 0 : lt_sys_errno(errno); }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_set_nonblock(int64_t fd, int64_t en) { int fl = fcntl((int)fd, F_GETFL, 0); if (fl < 0) return lt_sys_errno(errno); fl = en ? (fl | O_NONBLOCK) : (fl & ~O_NONBLOCK); return fcntl((int)fd, F_SETFL, fl) == 0 ? 0 : lt_sys_errno(errno); }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_open(void *pptr, int64_t plen, int64_t flags, int64_t mode) {\n");
+    mut b.append("    char sbuf[1024]; char *p = lt_sys_path(pptr, plen, sbuf, sizeof(sbuf)); if (!p) return -6;\n");
+    mut b.append("    int of = 0;\n");
+    mut b.append("    if ((flags & 3) == 3) of = O_RDWR; else if (flags & 2) of = O_WRONLY; else of = O_RDONLY;\n");
+    mut b.append("    if (flags & 4) of |= O_CREAT;\n");
+    mut b.append("    if (flags & 8) of |= O_TRUNC;\n");
+    mut b.append("    if (flags & 16) of |= O_APPEND;\n");
+    mut b.append("    if (flags & 32) of |= (O_CREAT | O_EXCL);\n");
+    mut b.append("    if (flags & 64) of |= O_NONBLOCK;\n");
+    mut b.append("#ifdef O_CLOEXEC\n    of |= O_CLOEXEC;\n#endif\n");
+    mut b.append("    int fd = open(p, of, mode > 0 ? (mode_t)mode : (mode_t)0644);\n");
+    mut b.append("    int e = errno; lt_sys_path_free(p, sbuf);\n");
+    mut b.append("    return fd < 0 ? lt_sys_errno(e) : (int64_t)fd;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_stat(void *pptr, int64_t plen, void *outSize, void *outMtimeNs) {\n");
+    mut b.append("    char sbuf[1024]; char *p = lt_sys_path(pptr, plen, sbuf, sizeof(sbuf)); if (!p) return -6;\n");
+    mut b.append("    struct stat st; int rc = stat(p, &st); int e = errno; lt_sys_path_free(p, sbuf);\n");
+    mut b.append("    if (rc != 0) return lt_sys_errno(e);\n");
+    mut b.append("    if (outSize) { int64_t sz = (int64_t)st.st_size; lt_memcpy(outSize, &sz, sizeof(sz)); }\n");
+    mut b.append("#ifdef __APPLE__\n    int64_t mt = (int64_t)st.st_mtimespec.tv_sec * INT64_C(1000000000) + (int64_t)st.st_mtimespec.tv_nsec;\n");
+    mut b.append("#else\n    int64_t mt = (int64_t)st.st_mtim.tv_sec * INT64_C(1000000000) + (int64_t)st.st_mtim.tv_nsec;\n#endif\n");
+    mut b.append("    if (outMtimeNs) { lt_memcpy(outMtimeNs, &mt, sizeof(mt)); }\n");
+    mut b.append("    if (S_ISREG(st.st_mode)) return 1; if (S_ISDIR(st.st_mode)) return 2; return 4;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_mkdir(void *pptr, int64_t plen, int64_t rec) {\n");
+    mut b.append("    char sbuf[1024]; char *p = lt_sys_path(pptr, plen, sbuf, sizeof(sbuf)); if (!p) return -6;\n");
+    mut b.append("    size_t n = (size_t)plen;\n");
+    mut b.append("    if (rec) {\n");
+    mut b.append("        for (size_t i = 1u; i < n; i++) { if (p[i] == '/') { p[i] = '\\0'; if (mkdir(p, 0755) != 0 && errno != EEXIST) { int e = errno; lt_sys_path_free(p, sbuf); return lt_sys_errno(e); } p[i] = '/'; } }\n");
+    mut b.append("        int rc = (n == 0u || mkdir(p, 0755) == 0 || errno == EEXIST) ? 0 : -1;\n");
+    mut b.append("        int e = errno; lt_sys_path_free(p, sbuf); return rc == 0 ? 0 : lt_sys_errno(e);\n");
+    mut b.append("    }\n");
+    mut b.append("    int rc = mkdir(p, 0755); int e = errno; lt_sys_path_free(p, sbuf);\n");
+    mut b.append("    return rc == 0 ? 0 : lt_sys_errno(e);\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED lt_sys_rm_rec(const char *path) {\n");
+    mut b.append("    struct stat st; if (lstat(path, &st) != 0) return errno == ENOENT ? 0 : lt_sys_errno(errno);\n");
+    mut b.append("    if (S_ISLNK(st.st_mode) || !S_ISDIR(st.st_mode)) return unlink(path) == 0 ? 0 : lt_sys_errno(errno);\n");
+    mut b.append("    DIR *d = opendir(path); if (!d) return lt_sys_errno(errno);\n");
+    mut b.append("    struct dirent *ent;\n");
+    mut b.append("    while ((ent = readdir(d)) != NULL) {\n");
+    mut b.append("        if ((ent->d_name[0] == '.' && ent->d_name[1] == '\\0') || (ent->d_name[0] == '.' && ent->d_name[1] == '.' && ent->d_name[2] == '\\0')) continue;\n");
+    mut b.append("        size_t lp = lt_strlen(path), le = lt_strlen(ent->d_name);\n");
+    mut b.append("        char *sub = (char *)malloc(lp + le + 2u); if (!sub) { closedir(d); return -16; }\n");
+    mut b.append("        lt_memcpy(sub, path, lp); sub[lp] = '/'; lt_memcpy(sub + lp + 1u, ent->d_name, le + 1u);\n");
+    mut b.append("        int64_t r = lt_sys_rm_rec(sub); free(sub); if (r < 0) { closedir(d); return r; }\n");
+    mut b.append("    }\n");
+    mut b.append("    closedir(d); return rmdir(path) == 0 ? 0 : lt_sys_errno(errno);\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_remove(void *pptr, int64_t plen, int64_t rec) {\n");
+    mut b.append("    char sbuf[1024]; char *p = lt_sys_path(pptr, plen, sbuf, sizeof(sbuf)); if (!p) return -6;\n");
+    mut b.append("    int64_t r = 0;\n");
+    mut b.append("    if (rec) { r = lt_sys_rm_rec(p); }\n");
+    mut b.append("    else { struct stat st; if (lstat(p, &st) != 0) r = lt_sys_errno(errno); else if (!S_ISLNK(st.st_mode) && S_ISDIR(st.st_mode)) r = rmdir(p) == 0 ? 0 : lt_sys_errno(errno); else r = unlink(p) == 0 ? 0 : lt_sys_errno(errno); }\n");
+    mut b.append("    lt_sys_path_free(p, sbuf); return r;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_symlink(void *tptr, int64_t tlen, void *lptr, int64_t llen) {\n");
+    mut b.append("    char tb[1024], lb[1024]; char *tp = lt_sys_path(tptr, tlen, tb, sizeof(tb)); char *lp = lt_sys_path(lptr, llen, lb, sizeof(lb));\n");
+    mut b.append("    if (!tp || !lp) { lt_sys_path_free(tp, tb); lt_sys_path_free(lp, lb); return -6; }\n");
+    mut b.append("    int rc = symlink(tp, lp); int e = errno; lt_sys_path_free(tp, tb); lt_sys_path_free(lp, lb);\n");
+    mut b.append("    return rc == 0 ? 0 : lt_sys_errno(e);\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_realpath(void *pptr, int64_t plen, void *dst, int64_t cap) {\n");
+    mut b.append("    char sbuf[1024]; char *p = lt_sys_path(pptr, plen, sbuf, sizeof(sbuf)); if (!p) return -6;\n");
+    mut b.append("    char rbuf[4096]; char *rp = realpath(p, rbuf); int e = errno; lt_sys_path_free(p, sbuf);\n");
+    mut b.append("    if (!rp) return lt_sys_errno(e);\n");
+    mut b.append("    size_t n = lt_strlen(rp);\n");
+    mut b.append("    if (dst && cap > 0) { size_t c = (size_t)cap < n ? (size_t)cap : n; if (c > 0u) lt_memcpy(dst, rp, c); }\n");
+    mut b.append("    return (int64_t)n;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_mktemp_dir(void *pptr, int64_t plen, void *dst, int64_t cap) {\n");
+    mut b.append("    const char *td = getenv(\"TMPDIR\"); if (!td || !td[0]) td = \"/tmp\";\n");
+    mut b.append("    size_t tdl = lt_strlen(td); while (tdl > 1u && td[tdl - 1u] == '/') tdl--;\n");
+    mut b.append("    char pbuf[256]; char *pfx = lt_sys_path(pptr, plen, pbuf, sizeof(pbuf));\n");
+    mut b.append("    const char *up = (pfx && pfx[0]) ? pfx : \"lt-\"; size_t upl = lt_strlen(up);\n");
+    mut b.append("    size_t need = tdl + 1u + upl + 7u; char *tmpl = (char *)malloc(need);\n");
+    mut b.append("    if (!tmpl) { lt_sys_path_free(pfx, pbuf); return -16; }\n");
+    mut b.append("    lt_memcpy(tmpl, td, tdl); tmpl[tdl] = '/'; lt_memcpy(tmpl + tdl + 1u, up, upl); lt_memcpy(tmpl + tdl + 1u + upl, \"XXXXXX\", 7u);\n");
+    mut b.append("    lt_sys_path_free(pfx, pbuf);\n");
+    mut b.append("    char *res = mkdtemp(tmpl); if (!res) { int e = errno; free(tmpl); return lt_sys_errno(e); }\n");
+    mut b.append("    size_t n = lt_strlen(res);\n");
+    mut b.append("    if (dst && cap > 0) { size_t c = (size_t)cap < n ? (size_t)cap : n; if (c > 0u) lt_memcpy(dst, res, c); }\n");
+    mut b.append("    free(tmpl); return (int64_t)n;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_dir_open(void *pptr, int64_t plen) {\n");
+    mut b.append("    char sbuf[1024]; char *p = lt_sys_path(pptr, plen, sbuf, sizeof(sbuf)); if (!p) return -6;\n");
+    mut b.append("    DIR *d = opendir(p); int e = errno; lt_sys_path_free(p, sbuf);\n");
+    mut b.append("    return d ? (int64_t)(intptr_t)d : lt_sys_errno(e);\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_dir_next(int64_t h, void *dst, int64_t cap) {\n");
+    mut b.append("    if (h <= 0) return -6;\n");
+    mut b.append("    DIR *d = (DIR *)(intptr_t)h; struct dirent *ent;\n");
+    mut b.append("    while ((ent = readdir(d)) != NULL) {\n");
+    mut b.append("        if ((ent->d_name[0] == '.' && ent->d_name[1] == '\\0') || (ent->d_name[0] == '.' && ent->d_name[1] == '.' && ent->d_name[2] == '\\0')) continue;\n");
+    mut b.append("        size_t n = lt_strlen(ent->d_name);\n");
+    mut b.append("        if (dst && cap > 0) { size_t c = (size_t)cap < n ? (size_t)cap : n; if (c > 0u) lt_memcpy(dst, ent->d_name, c); }\n");
+    mut b.append("        return (int64_t)n;\n");
+    mut b.append("    }\n");
+    mut b.append("    return 0;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED sys_dir_close(int64_t h) { if (h <= 0) return 0; return closedir((DIR *)(intptr_t)h) == 0 ? 0 : lt_sys_errno(errno); }\n");
+    mut b.append("#else\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_read(int64_t fd, void *dst, int64_t cap) { if (fd == 0 && dst && cap > 0) return lt_host_read(0, dst, (size_t)cap); return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_write(int64_t fd, void *src, int64_t len) { if ((fd == 1 || fd == 2) && src && len > 0) return lt_host_write((int)fd, src, (size_t)len) == 0 ? len : -16; if (len <= 0) return 0; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_flush(int64_t fd) { if (fd == 1 || fd == 2) { lt_host_flush((int)fd); return 0; } return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_seek(int64_t fd, int64_t o, int64_t w) { (void)fd; (void)o; (void)w; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_close(int64_t fd) { (void)fd; return 0; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fd_set_nonblock(int64_t fd, int64_t en) { (void)fd; (void)en; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_open(void *p, int64_t l, int64_t f, int64_t m) { (void)p; (void)l; (void)f; (void)m; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_stat(void *p, int64_t l, void *s, void *mt) { (void)p; (void)l; (void)s; (void)mt; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_mkdir(void *p, int64_t l, int64_t r) { (void)p; (void)l; (void)r; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_remove(void *p, int64_t l, int64_t r) { (void)p; (void)l; (void)r; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_symlink(void *t, int64_t tl, void *l, int64_t ll) { (void)t; (void)tl; (void)l; (void)ll; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_realpath(void *p, int64_t l, void *d, int64_t c) { (void)p; (void)l; (void)d; (void)c; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_fs_mktemp_dir(void *p, int64_t l, void *d, int64_t c) { (void)p; (void)l; (void)d; (void)c; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_dir_open(void *p, int64_t l) { (void)p; (void)l; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_dir_next(int64_t h, void *d, int64_t c) { (void)h; (void)d; (void)c; return -14; }\n");
+    mut b.append("static int64_t LT_UNUSED sys_dir_close(int64_t h) { (void)h; return 0; }\n");
+    mut b.append("#endif\n");
+    if needNet { emitC11SysNetRuntime(mut b); }
+};
+
 /** Emits the demand-selected `lite_host` C11 runtime functions (I/O, strings, readers, POSIX, time, crypto, surfaces). */
 emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libraryMode: Bool): Unit {
-    if needs.needPosix or needs.needStdin {
+    if needs.needPosix or needs.needStdin or needs.needSysIo {
         mut b.append("LT_INLINE int lt_strcmp(const char *a, const char *b) { const unsigned char *pa = (const unsigned char *)a, *pb = (const unsigned char *)b; while (*pa != '\\0' && *pa == *pb) { pa += 1; pb += 1; } return (int)*pa - (int)*pb; }\n");
     }
     if needs.needPosix {
@@ -3839,6 +4112,7 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
         mut b.append("static bool LT_UNUSED io_reader_close(int64_t h) { if (h >= 10 && h < 42) { lt_io_rbuf *rb = &lt_io_rbufs[h - 10]; if (rb->buf) { lt_free(rb->buf); rb->buf = NULL; } rb->len = 0u; rb->pos = 0u; rb->used = false; } return true; }\n");
         mut b.append("static bool LT_UNUSED io_reader_read_line_ok(int64_t h) { if (h >= 10 && h < 42) { lt_io_rbuf *rb = &lt_io_rbufs[h - 10]; if (!rb->buf || rb->pos >= rb->len) { lt_io_last_line = LT_EMPTY_STR; lt_io_last_err = LT_EMPTY_STR; return true; } size_t st = rb->pos; while (rb->pos < rb->len && rb->buf[rb->pos] != '\\n') rb->pos++; size_t end = rb->pos; if (rb->pos < rb->len && rb->buf[rb->pos] == '\\n') rb->pos++; if (end > st && rb->buf[end - 1u] == '\\r') end--; lt_io_last_line = lt_str_make(rb->buf + st, end - st, -1); lt_io_last_err = LT_EMPTY_STR; return true; } if (h != 0) { lt_io_last_line = LT_EMPTY_STR; lt_io_last_err = LT_STR_SSO(\"bad reader\", 10); return false; } size_t cap = 256u, len = 0u; char *buf = (char *)lt_alloc(cap); if (!buf) return false; char ch = 0; for (;;) { int64_t r = lt_host_read(0, &ch, 1u); if (r <= 0) { if (r < 0) lt_stdin_err = true; else lt_stdin_eof = true; break; } if (ch == '\\n') break; if (len + 2u > cap) { cap *= 2u; char *nb = (char *)lt_realloc(buf, cap); if (!nb) { lt_free(buf); return false; } buf = nb; } buf[len++] = ch; } if (len > 0u && buf[len - 1u] == '\\r') len--; buf[len] = '\\0'; lt_io_last_line = lt_str_from_owned(buf, len, -1); lt_io_last_err = LT_EMPTY_STR; return !lt_stdin_err; }\n");
     }
+    if needs.needSysIo { emitC11SysIoRuntime(mut b, needs.needSysNet, libraryMode); }
     if needs.needTime { emitCTimeHost(mut b); }
     if needs.needPosix {
         mut b.append("#if !defined(__wasm__) && !defined(LT_FREESTANDING)\n");
@@ -3951,13 +4225,17 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     mut b.append("#if defined(_WIN32)\n#include <windows.h>\n#elif defined(__unix__) || defined(__APPLE__)\n#include <sys/mman.h>\n#include <unistd.h>\n#endif\n");
     if needs.hasLiteHost {
         mut b.append("#include <stdio.h>\n");
-        if needs.needPosix {
-            mut b.append("#include <string.h>\n#include <sys/stat.h>\n#include <sys/wait.h>\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <signal.h>\n#include <time.h>\n");
-            mut b.append("#ifdef __APPLE__\n#include <mach-o/dyld.h>\n#endif\n");
+        if needs.needPosix or needs.needSysIo {
+            mut b.append("#include <string.h>\n#include <errno.h>\n#include <time.h>\n");
+            mut b.append("#if !defined(_WIN32)\n#include <sys/stat.h>\n#include <sys/wait.h>\n#include <dirent.h>\n#include <fcntl.h>\n#include <signal.h>\n");
+            if needs.needSysNet {
+                mut b.append("#include <sys/socket.h>\n#include <netinet/in.h>\n#include <arpa/inet.h>\n#include <netdb.h>\n");
+            }
+            mut b.append("#ifdef __APPLE__\n#include <mach-o/dyld.h>\n#endif\n#endif\n");
         } else if needs.needTime {
             mut b.append("#include <time.h>\n#include <errno.h>\n");
         }
-        if needs.needPool or needs.needTime { mut b.append("#include <poll.h>\n"); }
+        if needs.needPool or needs.needTime or needs.needSysIo { mut b.append("#if !defined(_WIN32)\n#include <poll.h>\n#endif\n"); }
     }
     mut b.append("#endif\n\n");
     em.emitTypeDefs(mut b);

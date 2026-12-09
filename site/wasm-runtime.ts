@@ -452,7 +452,178 @@ function createLiteHost(opts) {
   }
 
   let lastDirItems = [];
+  const stdinBytes = te.encode(stdinStr);
+  let stdinByteOff = 0;
+  const sysFds = new Map();
+  let nextSysFd = 3;
+  const sysDirs = new Map();
+  let nextSysDir = 1;
+  const writeBytesToDst = (bytes, dstPtr, cap) => {
+    const n = bytes.length;
+    const c = Math.max(0, Number(cap));
+    const ptr = dstPtr >>> 0;
+    if (ptr > 0 && c > 0 && n > 0) {
+      const take = Math.min(c, n);
+      u8().set(bytes.subarray(0, take), ptr);
+    }
+    return BigInt(n);
+  };
   return {
+    sys_fd_read(fd, dstPtr, cap) {
+      const f = Number(fd), c = Math.max(0, Number(cap));
+      if (c <= 0) return 0n;
+      if (f === 0) {
+        if (stdinByteOff >= stdinBytes.length) return 0n;
+        const take = Math.min(c, stdinBytes.length - stdinByteOff);
+        if (take > 0 && (dstPtr >>> 0) > 0) u8().set(stdinBytes.subarray(stdinByteOff, stdinByteOff + take), dstPtr >>> 0);
+        stdinByteOff += take;
+        return BigInt(take);
+      }
+      const st = sysFds.get(f);
+      if (!st) return -6n;
+      const take = Math.min(c, Math.max(0, st.buf.length - st.pos));
+      if (take > 0 && (dstPtr >>> 0) > 0) u8().set(st.buf.subarray(st.pos, st.pos + take), dstPtr >>> 0);
+      st.pos += take;
+      return BigInt(take);
+    },
+    sys_fd_write(fd, srcPtr, len) {
+      const f = Number(fd), n = Math.max(0, Number(len));
+      if (n <= 0) return 0n;
+      const raw = new Uint8Array(u8().subarray(srcPtr >>> 0, (srcPtr >>> 0) + n));
+      if (f === 1) { writeOutBytes(raw); return BigInt(n); }
+      if (f === 2) { writeErrLine(td.decode(raw)); return BigInt(n); }
+      const st = sysFds.get(f);
+      if (!st || (st.flags & 2) === 0) return -6n;
+      const pos = (st.flags & 16) !== 0 ? st.buf.length : st.pos;
+      const end = pos + raw.length;
+      if (end > st.buf.length) {
+        const nb = new Uint8Array(end);
+        nb.set(st.buf, 0);
+        st.buf = nb;
+      }
+      st.buf.set(raw, pos);
+      st.pos = end;
+      if (fsApi && fsApi.fsWriteBytes) fsApi.fsWriteBytes(st.path, st.buf);
+      return BigInt(n);
+    },
+    sys_fd_flush() { return 0n; },
+    sys_fd_seek(fd, off, whence) {
+      const st = sysFds.get(Number(fd));
+      if (!st) return -6n;
+      const w = Number(whence);
+      const base = w === 1 ? st.pos : (w === 2 ? st.buf.length : 0);
+      const next = base + Number(off);
+      if (next < 0) return -6n;
+      st.pos = next;
+      return BigInt(next);
+    },
+    sys_fd_close(fd) {
+      const f = Number(fd);
+      const st = sysFds.get(f);
+      if (st && (st.flags & 2) !== 0 && fsApi && fsApi.fsWriteBytes) fsApi.fsWriteBytes(st.path, st.buf);
+      sysFds.delete(f);
+      return 0n;
+    },
+    sys_fd_set_nonblock() { return 0n; },
+    sys_fs_open(p, l, flags) {
+      if (!fsApi) return -14n;
+      const pathStr = readStr(p, Number(l));
+      const fl = Number(flags);
+      const wantWrite = (fl & 2) !== 0;
+      const wantCreate = (fl & 4) !== 0;
+      const wantTrunc = (fl & 8) !== 0;
+      const wantAppend = (fl & 16) !== 0;
+      const wantCreateNew = (fl & 32) !== 0;
+      const kind = fsApi.fsKind ? fsApi.fsKind(pathStr) : 0;
+      if (kind === 2) return -9n;
+      const existing = fsApi.fsReadBytes ? fsApi.fsReadBytes(pathStr) : null;
+      if (wantCreateNew && existing) return -3n;
+      let buf;
+      if (!existing) {
+        if (!wantCreate && !wantCreateNew) return -1n;
+        buf = new Uint8Array(0);
+        if (fsApi.fsWriteBytes) fsApi.fsWriteBytes(pathStr, buf);
+      } else if (wantTrunc && wantWrite) {
+        buf = new Uint8Array(0);
+        if (fsApi.fsWriteBytes) fsApi.fsWriteBytes(pathStr, buf);
+      } else {
+        buf = new Uint8Array(existing);
+      }
+      const fd = nextSysFd++;
+      sysFds.set(fd, { path: pathStr, flags: fl, buf, pos: wantAppend ? buf.length : 0 });
+      return BigInt(fd);
+    },
+    sys_fs_stat(p, l, outSizePtr, outMtimePtr) {
+      if (!fsApi || !fsApi.fsKind) return -14n;
+      const pathStr = readStr(p, Number(l));
+      const k = fsApi.fsKind(pathStr);
+      if (k === 0) return -1n;
+      const bytes = k === 1 && fsApi.fsReadBytes ? fsApi.fsReadBytes(pathStr) : null;
+      const m = getMem();
+      if (m) {
+        const dv = new DataView(m.buffer);
+        if ((outSizePtr >>> 0) > 0) dv.setBigInt64(outSizePtr >>> 0, BigInt(bytes ? bytes.length : 0), true);
+        if ((outMtimePtr >>> 0) > 0) dv.setBigInt64(outMtimePtr >>> 0, 0n, true);
+      }
+      return BigInt(k === 1 ? 1 : (k === 2 ? 2 : 4));
+    },
+    sys_fs_mkdir(p, l, rec) {
+      if (!fsApi || !fsApi.fsMkdir) return -14n;
+      const pathStr = readStr(p, Number(l));
+      const k = fsApi.fsKind ? fsApi.fsKind(pathStr) : 0;
+      if (k === 1) return -3n;
+      if (Number(rec) === 0 && k === 2) return -3n;
+      return fsApi.fsMkdir(pathStr) === 0 ? 0n : -16n;
+    },
+    sys_fs_remove(p, l, rec) {
+      if (!fsApi || !fsApi.fsRemove) return -14n;
+      const pathStr = readStr(p, Number(l));
+      const k = fsApi.fsKind ? fsApi.fsKind(pathStr) : 0;
+      if (k === 0) return Number(rec) !== 0 ? 0n : -1n;
+      if (Number(rec) === 0 && k === 2 && fsApi.fsListDirArr && fsApi.fsListDirArr(pathStr).length > 0) return -11n;
+      return fsApi.fsRemove(pathStr) === 0 ? 0n : -16n;
+    },
+    sys_fs_symlink() { return -14n; },
+    sys_fs_realpath(p, l, dstPtr, cap) {
+      const rp = normPosix(getCwd ? getCwd() : '/', readStr(p, Number(l)));
+      return writeBytesToDst(te.encode(rp), dstPtr, cap);
+    },
+    sys_fs_mktemp_dir(p, l, dstPtr, cap) {
+      const prefix = readStr(p, Number(l)).replace(/[^a-zA-Z0-9._-]/g, '_') || 'lite-';
+      const dirPath = '/tmp/' + prefix + (tmpDirSeq++);
+      if (fsApi && fsApi.fsMkdir) fsApi.fsMkdir(dirPath);
+      return writeBytesToDst(te.encode(dirPath), dstPtr, cap);
+    },
+    sys_dir_open(p, l) {
+      if (!fsApi || !fsApi.fsListDirArr) return -14n;
+      const pathStr = readStr(p, Number(l));
+      if (fsApi.fsKind && fsApi.fsKind(pathStr) !== 2) return -1n;
+      const items = fsApi.fsListDirArr(pathStr);
+      const h = nextSysDir++;
+      sysDirs.set(h, { items, idx: 0 });
+      return BigInt(h);
+    },
+    sys_dir_next(h, dstPtr, cap) {
+      const d = sysDirs.get(Number(h));
+      if (!d) return -6n;
+      if (d.idx >= d.items.length) return 0n;
+      return writeBytesToDst(te.encode(d.items[d.idx++]), dstPtr, cap);
+    },
+    sys_dir_close(h) { sysDirs.delete(Number(h)); return 0n; },
+    sys_net_tcp_connect() { return -14n; },
+    sys_net_tcp_listen() { return -14n; },
+    sys_net_tcp_accept() { return -14n; },
+    sys_net_udp_bind() { return -14n; },
+    sys_net_local_port() { return -14n; },
+    sys_poll_wait() { return 0n; },
+    sys_arg_count() { return BigInt(getArgs ? getArgs().length : 0); },
+    sys_arg_at(idx, dstPtr, cap) {
+      const a = getArgs ? getArgs() : [];
+      const i = Number(idx);
+      if (i < 0 || i >= a.length) return -1n;
+      return writeBytesToDst(te.encode(String(a[i])), dstPtr, cap);
+    },
+    sys_exit(code) { if (onExit) onExit(Number(code)); },
     write_line_int(v) { writeOutStr(String(v) + '\\n'); },
     write_int(v) { writeOutStr(String(v)); },
     write_line_float(v) { writeOutStr(String(v) + '\\n'); },

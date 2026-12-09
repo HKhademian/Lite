@@ -4,6 +4,27 @@
 const te = new TextEncoder();
 const td = new TextDecoder();
 
+function mapNodeErrCode(err) {
+  const c = err && err.code ? String(err.code) : "";
+  switch (c) {
+    case "ENOENT": return -1;
+    case "EACCES": case "EPERM": return -2;
+    case "EEXIST": return -3;
+    case "EAGAIN": case "EWOULDBLOCK": case "EINPROGRESS": return -4;
+    case "EINTR": return -5;
+    case "EINVAL": case "EBADF": case "ERANGE": case "ENAMETOOLONG": return -6;
+    case "EPIPE": case "ECONNRESET": return -7;
+    case "ETIMEDOUT": return -8;
+    case "EISDIR": return -9;
+    case "ENOTDIR": return -10;
+    case "ENOTEMPTY": return -11;
+    case "ECONNREFUSED": return -12;
+    case "EADDRINUSE": return -13;
+    case "ENOSYS": case "ENOTSUP": case "EOPNOTSUPP": return -14;
+    default: return -16;
+  }
+}
+
 class WasmExit extends Error {
   constructor(code, panicMsg = "") {
     super(panicMsg || `exit:${code}`);
@@ -49,6 +70,7 @@ export function createVirtualFsHost({ files = {}, args = ["compiler.wasm"], cwd 
   }
   const fds = new Map();
   let nextFd = 3;
+  let tmpDirSeq = 1;
   const stdinBytes = typeof stdin === "string" ? te.encode(stdin) : new Uint8Array(stdin || 0);
   let stdinPos = 0;
 
@@ -192,6 +214,99 @@ export function createVirtualFsHost({ files = {}, args = ["compiler.wasm"], cwd 
       for (const [k, v] of fileMap.entries()) obj[k] = td.decode(v);
       return obj;
     },
+    sysOpen(p, flags) {
+      const np = normalizePosix(normCwd, p);
+      const wantWrite = (flags & 2) !== 0;
+      const wantCreate = (flags & 4) !== 0;
+      const wantTrunc = (flags & 8) !== 0;
+      const wantAppend = (flags & 16) !== 0;
+      const wantCreateNew = (flags & 32) !== 0;
+      const exists = fileMap.has(np);
+      if (dirSet.has(np)) return -9;
+      if (wantCreateNew && exists) return -3;
+      if (!exists) {
+        if (!wantCreate && !wantCreateNew) return -1;
+        addParentDirs(np);
+        fileMap.set(np, new Uint8Array(0));
+      } else if (wantTrunc && wantWrite) {
+        fileMap.set(np, new Uint8Array(0));
+      }
+      const cur = fileMap.get(np) || new Uint8Array(0);
+      const buf = new Uint8Array(cur);
+      const fd = nextFd++;
+      fds.set(fd, { path: np, sys: true, flags, buf, pos: wantAppend ? buf.length : 0 });
+      return fd;
+    },
+    sysRead(fd, cap) {
+      if (fd === 0) return this.readStdin(cap);
+      const st = fds.get(fd);
+      if (!st || !st.sys) return -6;
+      const take = Math.min(cap >>> 0, Math.max(0, st.buf.length - st.pos));
+      const slice = st.buf.subarray(st.pos, st.pos + take);
+      st.pos += take;
+      return slice;
+    },
+    sysWrite(fd, bytes) {
+      const st = fds.get(fd);
+      if (!st || !st.sys || (st.flags & 2) === 0) return -6;
+      const pos = (st.flags & 16) !== 0 ? st.buf.length : st.pos;
+      const end = pos + bytes.length;
+      if (end > st.buf.length) {
+        const nb = new Uint8Array(end);
+        nb.set(st.buf, 0);
+        st.buf = nb;
+      }
+      st.buf.set(bytes, pos);
+      st.pos = end;
+      fileMap.set(st.path, new Uint8Array(st.buf));
+      return bytes.length;
+    },
+    sysSeek(fd, offset, whence) {
+      const st = fds.get(fd);
+      if (!st || !st.sys) return -6;
+      const base = whence === 1 ? st.pos : (whence === 2 ? st.buf.length : 0);
+      const next = base + offset;
+      if (next < 0) return -6;
+      st.pos = next;
+      return next;
+    },
+    sysClose(fd) {
+      const st = fds.get(fd);
+      if (!st) return 0;
+      if (st.sys && (st.flags & 2) !== 0) fileMap.set(st.path, new Uint8Array(st.buf));
+      fds.delete(fd);
+      return 0;
+    },
+    sysStat(p) {
+      const np = normalizePosix(normCwd, p);
+      if (fileMap.has(np)) return { kind: 1, size: fileMap.get(np).length, mtimeNs: 0 };
+      if (this.fsKind(np) === 2) return { kind: 2, size: 0, mtimeNs: 0 };
+      return { kind: -1, size: 0, mtimeNs: 0 };
+    },
+    sysMkdir(p, recursive) {
+      const np = normalizePosix(normCwd, p);
+      if (fileMap.has(np)) return -3;
+      if (!recursive && dirSet.has(np)) return -3;
+      dirSet.add(np);
+      addParentDirs(np);
+      return 0;
+    },
+    sysRemove(p, recursive) {
+      const np = normalizePosix(normCwd, p);
+      const k = this.fsKind(np);
+      if (k === 0) return recursive ? 0 : -1;
+      if (!recursive && k === 2) {
+        const items = this.fsListDir(np);
+        if (items && items.length > 0) return -11;
+      }
+      return this.fsRemove(np);
+    },
+    sysMktempDir(prefix) {
+      const safe = String(prefix || "lt-").replace(/[^a-zA-Z0-9._-]/g, "_") || "lt-";
+      const dp = "/tmp/" + safe + (tmpDirSeq++);
+      this.fsMkdir(dp);
+      return dp;
+    },
   };
 }
 
@@ -202,6 +317,8 @@ export async function createNodeFsHost({ args = ["compiler.wasm"], cwd = process
   const stdinBytes = typeof stdin === "string" ? te.encode(stdin) : new Uint8Array(stdin || 0);
   let stdinPos = 0;
   const openFds = new Set();
+  const fdPositions = new Map();
+  const os = await import("node:os");
 
   return {
     args: Array.isArray(args) ? args.map(String) : ["compiler.wasm"],
@@ -317,6 +434,119 @@ export async function createNodeFsHost({ args = ["compiler.wasm"], cwd = process
         return { ok: true, err: "" };
       } catch (e) {
         return { ok: false, err: String(e?.message || e) };
+      }
+    },
+    sysOpen(p, flags, mode) {
+      const resolved = path.resolve(cwd, p);
+      try {
+        const C = fs.constants;
+        let of = 0;
+        if ((flags & 3) === 3) of = C.O_RDWR;
+        else if (flags & 2) of = C.O_WRONLY;
+        else of = C.O_RDONLY;
+        if (flags & 4) of |= C.O_CREAT;
+        if (flags & 8) of |= C.O_TRUNC;
+        if (flags & 16) of |= C.O_APPEND;
+        if (flags & 32) of |= C.O_CREAT | C.O_EXCL;
+        const fd = fs.openSync(resolved, of, mode > 0 ? mode : 0o644);
+        openFds.add(fd);
+        const st = (flags & 16) !== 0 ? fs.fstatSync(fd) : null;
+        fdPositions.set(fd, st ? st.size : 0);
+        return fd;
+      } catch (e) {
+        return mapNodeErrCode(e);
+      }
+    },
+    sysRead(fd, cap) {
+      if (fd === 0) return this.readStdin(cap);
+      try {
+        const pos = fdPositions.has(fd) ? fdPositions.get(fd) : null;
+        const buf = Buffer.allocUnsafe(cap >>> 0);
+        const n = fs.readSync(fd, buf, 0, buf.length, pos);
+        if (pos !== null) fdPositions.set(fd, pos + n);
+        return new Uint8Array(buf.buffer, buf.byteOffset, n);
+      } catch (e) {
+        return mapNodeErrCode(e);
+      }
+    },
+    sysWrite(fd, bytes) {
+      try {
+        const pos = fdPositions.has(fd) ? fdPositions.get(fd) : null;
+        const n = fs.writeSync(fd, bytes, 0, bytes.length, pos);
+        if (pos !== null) fdPositions.set(fd, pos + n);
+        return n;
+      } catch (e) {
+        return mapNodeErrCode(e);
+      }
+    },
+    sysSeek(fd, offset, whence) {
+      try {
+        const cur = fdPositions.get(fd) || 0;
+        let next = offset;
+        if (whence === 1) next = cur + offset;
+        else if (whence === 2) next = fs.fstatSync(fd).size + offset;
+        if (next < 0) return -6;
+        fdPositions.set(fd, next);
+        return next;
+      } catch (e) {
+        return mapNodeErrCode(e);
+      }
+    },
+    sysClose(fd) {
+      try {
+        if (openFds.has(fd)) { fs.closeSync(fd); openFds.delete(fd); }
+        fdPositions.delete(fd);
+        return 0;
+      } catch (e) {
+        return mapNodeErrCode(e);
+      }
+    },
+    sysStat(p) {
+      try {
+        const st = fs.statSync(path.resolve(cwd, p));
+        const kind = st.isFile() ? 1 : (st.isDirectory() ? 2 : 4);
+        return { kind, size: st.size, mtimeNs: Math.round(st.mtimeMs * 1000000) };
+      } catch (e) {
+        return { kind: mapNodeErrCode(e), size: 0, mtimeNs: 0 };
+      }
+    },
+    sysMkdir(p, recursive) {
+      try {
+        fs.mkdirSync(path.resolve(cwd, p), { recursive: Boolean(recursive) });
+        return 0;
+      } catch (e) {
+        return mapNodeErrCode(e);
+      }
+    },
+    sysRemove(p, recursive) {
+      const resolved = path.resolve(cwd, p);
+      try {
+        if (recursive) {
+          fs.rmSync(resolved, { recursive: true, force: true });
+          return 0;
+        }
+        const st = fs.lstatSync(resolved);
+        if (st.isDirectory()) fs.rmdirSync(resolved);
+        else fs.unlinkSync(resolved);
+        return 0;
+      } catch (e) {
+        return mapNodeErrCode(e);
+      }
+    },
+    sysSymlink(target, link) {
+      try {
+        fs.symlinkSync(target, path.resolve(cwd, link));
+        return 0;
+      } catch (e) {
+        return mapNodeErrCode(e);
+      }
+    },
+    sysMktempDir(prefix) {
+      try {
+        const pfx = path.join(os.tmpdir(), String(prefix || "lt-"));
+        return fs.mkdtempSync(pfx);
+      } catch {
+        return null;
       }
     },
   };
@@ -574,7 +804,127 @@ export async function runCompilerWasm(wasmSource, host) {
   const lf64 = listApi((v) => Number(v), (v) => v, 0);
 
   let lastDirItems: string[] = [];
+  const sysDirs = new Map();
+  let nextSysDirH = 1;
+  const writeBytesToDst = (bytes, dstPtr, cap) => {
+    const n = bytes.length;
+    const c = Math.max(0, Number(cap));
+    const ptr = dstPtr >>> 0;
+    if (ptr > 0 && c > 0 && n > 0) {
+      const take = Math.min(c, n);
+      u8().set(bytes.subarray(0, take), ptr);
+    }
+    return BigInt(n);
+  };
   const liteHost = {
+    sys_fd_read(fd, dstPtr, cap) {
+      const f = Number(fd), c = Math.max(0, Number(cap));
+      if (c <= 0) return 0n;
+      const res = host.sysRead ? host.sysRead(f, c) : (f === 0 && host.readStdin ? host.readStdin(c) : -14);
+      if (typeof res === "number") return BigInt(res);
+      if (!res) return -16n;
+      if (res.length > 0 && (dstPtr >>> 0) > 0) u8().set(res, dstPtr >>> 0);
+      return BigInt(res.length);
+    },
+    sys_fd_write(fd, srcPtr, len) {
+      const f = Number(fd), n = Math.max(0, Number(len));
+      if (n <= 0) return 0n;
+      const copy = new Uint8Array(u8().subarray(srcPtr >>> 0, (srcPtr >>> 0) + n));
+      if (f === 1) { outChunks.push(copy); return BigInt(n); }
+      if (f === 2) { errChunks.push(copy); return BigInt(n); }
+      if (host.sysWrite) return BigInt(host.sysWrite(f, copy));
+      return -14n;
+    },
+    sys_fd_flush(fd) {
+      const f = Number(fd);
+      if (f === 1 || f === 2) return 0n;
+      return 0n;
+    },
+    sys_fd_seek(fd, off, whence) {
+      if (host.sysSeek) return BigInt(host.sysSeek(Number(fd), Number(off), Number(whence)));
+      return -14n;
+    },
+    sys_fd_close(fd) {
+      const f = Number(fd);
+      if (f <= 2) return 0n;
+      if (host.sysClose) return BigInt(host.sysClose(f));
+      return 0n;
+    },
+    sys_fd_set_nonblock() { return 0n; },
+    sys_fs_open(p, l, flags, mode) {
+      const pathStr = readStr(p, Number(l));
+      if (host.sysOpen) return BigInt(host.sysOpen(pathStr, Number(flags), Number(mode)));
+      return -14n;
+    },
+    sys_fs_stat(p, l, outSizePtr, outMtimePtr) {
+      const pathStr = readStr(p, Number(l));
+      const st = host.sysStat ? host.sysStat(pathStr) : { kind: -14, size: 0, mtimeNs: 0 };
+      if (st.kind < 0) return BigInt(st.kind);
+      const dv = new DataView(mem.buffer);
+      if ((outSizePtr >>> 0) > 0) dv.setBigInt64(outSizePtr >>> 0, BigInt(st.size || 0), true);
+      if ((outMtimePtr >>> 0) > 0) dv.setBigInt64(outMtimePtr >>> 0, BigInt(st.mtimeNs || 0), true);
+      return BigInt(st.kind);
+    },
+    sys_fs_mkdir(p, l, rec) {
+      const pathStr = readStr(p, Number(l));
+      if (host.sysMkdir) return BigInt(host.sysMkdir(pathStr, Number(rec) !== 0));
+      return host.fsMkdir && host.fsMkdir(pathStr) === 0 ? 0n : -16n;
+    },
+    sys_fs_remove(p, l, rec) {
+      const pathStr = readStr(p, Number(l));
+      if (host.sysRemove) return BigInt(host.sysRemove(pathStr, Number(rec) !== 0));
+      return host.fsRemove && host.fsRemove(pathStr) === 0 ? 0n : -16n;
+    },
+    sys_fs_symlink(tp, tl, lp, ll) {
+      if (host.sysSymlink) return BigInt(host.sysSymlink(readStr(tp, Number(tl)), readStr(lp, Number(ll))));
+      return -14n;
+    },
+    sys_fs_realpath(p, l, dstPtr, cap) {
+      const rp = host.fsRealpath ? host.fsRealpath(readStr(p, Number(l))) : null;
+      if (!rp) return -1n;
+      return writeBytesToDst(te.encode(rp), dstPtr, cap);
+    },
+    sys_fs_mktemp_dir(p, l, dstPtr, cap) {
+      const dp = host.sysMktempDir ? host.sysMktempDir(readStr(p, Number(l))) : null;
+      if (!dp) return -16n;
+      return writeBytesToDst(te.encode(dp), dstPtr, cap);
+    },
+    sys_dir_open(p, l) {
+      const txt = host.fsListDir ? host.fsListDir(readStr(p, Number(l))) : null;
+      if (txt === null || txt === undefined) return -1n;
+      const items = txt.length > 0 ? txt.split("\n") : [];
+      const h = nextSysDirH++;
+      sysDirs.set(h, { items, idx: 0 });
+      return BigInt(h);
+    },
+    sys_dir_next(h, dstPtr, cap) {
+      const d = sysDirs.get(Number(h));
+      if (!d) return -6n;
+      if (d.idx >= d.items.length) return 0n;
+      const name = d.items[d.idx++];
+      return writeBytesToDst(te.encode(name), dstPtr, cap);
+    },
+    sys_dir_close(h) {
+      sysDirs.delete(Number(h));
+      return 0n;
+    },
+    sys_net_tcp_connect() { return -14n; },
+    sys_net_tcp_listen() { return -14n; },
+    sys_net_tcp_accept() { return -14n; },
+    sys_net_udp_bind() { return -14n; },
+    sys_net_local_port() { return -14n; },
+    sys_poll_wait() { return 0n; },
+    sys_arg_count() {
+      const a = Array.isArray(host.args) ? host.args.slice(1) : [];
+      return BigInt(a.length);
+    },
+    sys_arg_at(idx, dstPtr, cap) {
+      const a = Array.isArray(host.args) ? host.args.slice(1).map((x) => String(x)) : [];
+      const i = Number(idx);
+      if (i < 0 || i >= a.length) return -1n;
+      return writeBytesToDst(te.encode(a[i]), dstPtr, cap);
+    },
+    sys_exit(code) { throw new WasmExit(Number(code)); },
     write_line_int(v) { outChunks.push(te.encode(String(v) + "\n")); },
     write_int(v) { outChunks.push(te.encode(String(v))); },
     write_line_float(v) { outChunks.push(te.encode(String(v) + "\n")); },

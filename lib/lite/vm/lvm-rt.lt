@@ -1102,7 +1102,53 @@ lvmListIndexOf := fn(vm: LvmState, listId: Int, v: LvmVal): Int {
     -1
 };
 
+callLvmSysHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
+    if extNm == "sys_fd_write" and args.length >= 3 {
+        fd := args[0].intVal;
+        ptr := args[1].intVal;
+        n := args[2].intVal;
+        if n <= 0 or ptr <= 0 { return valInt(0); }
+        if fd == 1 or fd == 2 {
+            mut bs: List<Int> = [];
+            var bi := 0;
+            loop bi < n {
+                bv := lvmMemLoad(mut vm, ptr + bi, 1, 0);
+                mut bs.pushBack(bv.intVal.bitAnd(255));
+                bi += 1;
+            }
+            if fd == 1 { mut vm.stdoutChunks.pushBack(String.fromUtf8Lossy(bs)); }
+            return valInt(n);
+        }
+        return valInt(-14);
+    }
+    if extNm == "sys_fd_read" and args.length >= 3 {
+        fd := args[0].intVal;
+        if fd == 0 { return valInt(0); }
+        return valInt(-14);
+    }
+    if extNm == "sys_fd_flush" and args.length >= 1 {
+        fd := args[0].intVal;
+        return valInt(if fd == 1 or fd == 2 { 0 } else { -14 });
+    }
+    if extNm == "sys_fd_close" { return valInt(0); }
+    if extNm == "sys_fd_seek" or extNm == "sys_fd_set_nonblock" { return valInt(-14); }
+    if extNm == "sys_arg_count" { return valInt(0); }
+    if extNm == "sys_arg_at" { return valInt(-1); }
+    if extNm == "sys_poll_wait" { return valInt(0); }
+    if extNm == "sys_exit" and args.length >= 1 {
+        code := args[0].intVal;
+        vm.halted = true;
+        if code =!= 0 { vm.error = "exit(" + code.toText() + ")"; }
+        return valUnit();
+    }
+    if extNm == "sys_dir_close" { return valInt(0); }
+    valInt(-14)
+};
+
 callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
+    if extNm.startsWith("sys_") {
+        return callLvmSysHost(mut vm, extNm, args);
+    }
     if extNm == "write_line_int" and args.length >= 1 {
         mut vm.stdoutChunks.pushBack(args[0].intVal.toText() + "\n");
         return valUnit();
