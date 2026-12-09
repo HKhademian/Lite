@@ -4,6 +4,45 @@
 BYTE_LF: Byte := 10;
 BYTE_CR: Byte := 13;
 ARG_BUF_CAP := 4096;
+var ioUngotByte: Int = -1;
+
+isAsciiWs := fn(v: Int): Bool {
+    v == 32 or v == 9 or v == 10 or v == 13
+};
+
+readIoByte := fn() context(defaultIn: mut SyncReader): Int {
+    if ioUngotByte >= 0 {
+        b := ioUngotByte;
+        ioUngotByte = -1;
+        return b;
+    }
+    mut one: [Byte; 1] = [0];
+    n := mut defaultIn.readSync(mut one[0..1]) else { return -1; };
+    if n <= 0 { return -1; }
+    cast<Int>(one[0])
+};
+
+readIoToken := fn() context(defaultIn: mut SyncReader): String {
+    mut tok: List<Byte> = [];
+    loop {
+        v := readIoByte();
+        if v < 0 { return ""; }
+        if not isAsciiWs(v) {
+            mut tok.pushBack(cast<Byte>(v));
+            break;
+        }
+    }
+    loop {
+        v := readIoByte();
+        if v < 0 { break; }
+        if isAsciiWs(v) {
+            ioUngotByte = v;
+            break;
+        }
+        mut tok.pushBack(cast<Byte>(v));
+    }
+    hio.bytesToStringLossy(tok, tok.length)
+};
 
 writePrompt := fn(prompt: String) context(defaultOut: mut SyncWriter): Unit {
     if prompt =!= "" {
@@ -67,8 +106,14 @@ pub inputAll := fn(
     prompt: String = "",
 ) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): String {
     writePrompt(prompt);
-    bytes := readAllSync(mut defaultIn) else { return ""; };
-    hio.bytesToStringLossy(bytes, bytes.length)
+    var prefix := "";
+    if ioUngotByte >= 0 {
+        mut pre: List<Byte> = [cast<Byte>(ioUngotByte)];
+        ioUngotByte = -1;
+        prefix = hio.bytesToStringLossy(pre, 1);
+    }
+    bytes := readAllSync(mut defaultIn) else { return prefix; };
+    prefix + hio.bytesToStringLossy(bytes, bytes.length)
 };
 
 /** Reads one line from ambient `defaultIn` (stripping trailing `\r\n`), optionally writing `prompt` first. */
@@ -77,12 +122,10 @@ pub inputLine := fn(
 ) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): String {
     writePrompt(prompt);
     mut line: List<Byte> = [];
-    mut one := hio.zeroBuffer(1);
     loop {
-        mut s := Slice<Byte>.fromMutListRange(mut one, 0, 1);
-        n := mut defaultIn.readSync(mut s) else { break; };
-        if n <= 0 { break; }
-        b := one[0];
+        v := readIoByte();
+        if v < 0 { break; }
+        b := cast<Byte>(v);
         if b == BYTE_LF { break; }
         mut line.pushBack(b);
     }
@@ -96,8 +139,9 @@ pub inputInt := fn(
     prompt: String = "",
 ) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): Int {
     writePrompt(prompt);
-    opt := readParsedSync<Int>(mut defaultIn) else { Option<Int>.None };
-    opt.unwrapOr(0)
+    tok := readIoToken();
+    if tok == "" { return 0; }
+    parseValue<Int>(tok).unwrapOr(0)
 };
 
 /** Reads one finite `Float` token from ambient `defaultIn`, optionally writing `prompt` first. */
@@ -105,8 +149,9 @@ pub inputFloat := fn(
     prompt: String = "",
 ) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): Float {
     writePrompt(prompt);
-    opt := readParsedSync<Float>(mut defaultIn) else { Option<Float>.None };
-    opt.unwrapOr(0.0)
+    tok := readIoToken();
+    if tok == "" { return 0.0; }
+    parseValue<Float>(tok).unwrapOr(0.0)
 };
 
 /** Reads one `Bool` token (`"true"` or `"1"`) from ambient `defaultIn`, optionally writing `prompt` first. */
@@ -114,8 +159,7 @@ pub inputBool := fn(
     prompt: String = "",
 ) context(defaultIn: mut SyncReader, defaultOut: mut SyncWriter): Bool {
     writePrompt(prompt);
-    optTok := readTokenSync(mut defaultIn) else { return false; };
-    tok := optTok.unwrapOr("");
+    tok := readIoToken();
     tok == "true" or tok == "1"
 };
 
@@ -129,8 +173,6 @@ hio := import "core/internal/host-io/select";
     SyncReader,
     SyncWriter,
     readAllSync,
-    readParsedSync,
-    readTokenSync,
     writeTextSync,
 } := import "core/stream";
 { Bool } := import "type/bool";
@@ -138,8 +180,7 @@ hio := import "core/internal/host-io/select";
 { Formattable } := import "type/formattable";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Option } := import "type/option";
-{ Slice } := import "type/slice";
+{ parseValue } := import "type/parsable";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
