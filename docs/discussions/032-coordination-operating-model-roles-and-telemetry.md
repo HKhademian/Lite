@@ -1,6 +1,6 @@
 # Topic 032 — Coordination Operating Model, Optional Team Roles & Automated Telemetry
 
-Status: **Queued (not yet opened — awaiting owner pick)**.
+Status: **Implemented / Aligned (2026-12-09 — Owner-Approved Team Upgrade: Ledger, DX Curator, QA Auditor, Telemetry + Pull-Based `.agents/ledger/`)**.
 
 ## Initial Queue Scope
 - Spawned per Owner review of Manager's Section 3 coordination recommendations following integration of Verifications.
