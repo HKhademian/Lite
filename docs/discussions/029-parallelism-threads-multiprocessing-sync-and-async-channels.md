@@ -1,6 +1,6 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **In Discussion — Pillar 1 (`245f445b`), Phase 1.25 (`b8e598c4`), Phase 1.5 (`9230921b`), Phase 1.75 (`389959de`) & Phase 2 Locked (2026-12-09); Phases 2.5–3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
+Status: **In Discussion — Pillar 1 (`245f445b`), Phase 1.25 (`b8e598c4`), Phase 1.5 (`9230921b`), Phase 1.75 (`389959de`), Phase 2 (`019ac1b8`) & Phase 2.5 Locked (2026-12-09); Phase 3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
 
 ## Standing North Star & Repo Ground Truth (2026-12-08)
 
@@ -156,8 +156,25 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
    - `auto` (default): elides `rc < 0` completely when `threadSpawn` is unreachable (`0%` ST cost, 0 flags). `off`: compile error if `threadSpawn` is reachable. `on`: always emit Biased RC (for MT-exported shared libraries).
    - `markShared` flips `rc = -rc` recursively on shared crossings (`rc > 1` or entering `Arc`), stopping at `<= 0` (cycle-free DAG); unique moves (`rc == 1`) stay `+1` (O(1) zero-copy). `lib/type/string.lt`'s `utf8Cache` becomes `#local` before Phase 2 ships.
 
-### Phase 2.5 — Isolated Shared-Nothing Workers
-- `Worker<Req, Res>` typed message-passing isolates — uniform API across Browser Web Workers (`postMessage`, no `SharedArrayBuffer`/COOP-COEP needed), native OS threads, and child processes.
+---
+
+## Phase 2.5 — Isolated Shared-Nothing Workers (**LOCKED — Owner Accepted 2026-12-09**)
+
+1. **Why Phase 2.5 Exists (Shared-Nothing Isolation Across Browser, Native & Remote):**
+   - Strictly shared-nothing message passing (`Worker<Req, Res>`): runs multi-core on **every browser** via standard Web Workers (`postMessage`, **zero `SharedArrayBuffer` / COOP-COEP headers required**), identically on native OS threads, crash-isolated child processes (`.Process`), deterministic 1-thread tests (`.Inline`), and remote/GPU RPC services (`.Remote`) — with zero locks, zero `Arc`, and zero data races possible by construction.
+2. **Everyday Ergonomic Surface (100% Pure Lite over `WorkerTransport`):**
+   - **Stateless request/reply (`Worker.handler<Req, Res>`):** 90% case (`do w := Worker.spawn(resizer)! { out := sync w.call(req)!; }`).
+   - **Stateful / streaming (`Worker.define<Req, Res>`):** Private mutable state inside the worker (zero locks!), exposing the exact same `SendChannel` / `RecvChannel` contracts as Phase 1.5 (`sync w.send(msg)!`, `sync w.recv()`).
+   - **Batch fan-out (`WorkerPool<Req, Res>`):** Same high-level `sync pool.map(items)!` / `sync pool.tryMap(items)!` ergonomics as `ParallelPool` (async over messages, with optional `restartOnCrash = true`).
+   - **Stable worker identity (`#worker("name")`):** Ordinary Topic 006 attribute registering a stable entrypoint ID (zero new keywords) so `Worker.spawn(...)` and `Worker.connect(transport, "name")` share one compile-time contract across thread, Web Worker, process, and remote transports.
+3. **Zero-Copy Transfer, Shared `Codec` & Fault Isolation:**
+   - **Native thread backend:** O(1) ownership move via Biased Sign-Bit RC (**0 serialization, 0 bytes copied**).
+   - **Browser Web Worker backend:** `Bytes` / typed buffers move via JS **Transferables** (`postMessage(msg, [buf])`, 0-copy transfer!), while structured records use a lightweight binary `Codec` (coordinated with [Topic 030](./030-cross-platform-host-bridges-and-unified-async-abstraction.md)).
+   - **`.Process` / `.Remote` backends:** Share the exact same `Codec` interface (`BinaryCodec` / `JsonCodec`) as Phase 3's `ProcessChannel<T>`.
+   - **Fault isolation:** Worker panic, crash, OOM, or disconnect surfaces cleanly as `Err(WorkerError.Crashed | .Disconnected | .CodecError)` — never crashing the caller.
+   - **GPU split:** Coarse remote/local GPU service & ML batch inference fit `Worker<Req, Res>`; bulk 1M-thread compute shaders fit Phase 1.75 `Parallel.dispatch` → Phase 4 `#kernel`.
+4. **Cross-Phase Module-as-Worker Vision → Queued [Topic 033](./033-worker-modules-and-location-transparent-services.md):**
+   - Putting `#worker` directly on a Lite `module` (`#worker("image.resize") module;`) to auto-generate typed `sync w.method(...)!` proxies, tree-shaken Web Worker `.wasm` bundles, separate-process services, and location-transparent remote modules spanning all phases is tracked as its own dedicated queued topic ([Topic 033](./033-worker-modules-and-location-transparent-services.md)) built cleanly over Phase 2.5 Layer 1 + [Topic 022](./022-comptime-module-blocks.md).
 
 ### Phase 3 — Multi-Processing & IPC
 - Live `ChildProcess` (`Process.spawn` via `posix_spawn`/`CreateProcess` — **no** POSIX `fork()`!): streaming Topic 018 `stdin`/`stdout`/`stderr` pipes (retiring temp-file `runStreams`), `waitSync`/`waitAsync`, `kill`/`signal`, `killOnDrop` via `Drop`.
@@ -171,6 +188,5 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
 
 ## Open Items Still Under Exploration (Before Final Lock)
 
-1. **Phase 2.5 — Isolated Shared-Nothing Workers (`Worker<Req, Res>`):** Finalize UX, pool/transferables, Browser Web Worker transport contract (coordinating with [Topic 030](./030-cross-platform-host-bridges-and-unified-async-abstraction.md)), and native thread/process isolate backends.
-2. **Phase 3 — Multiprocessing & IPC:** Finalize live `ChildProcess` (`Process.spawn`, streaming Topic 018 pipes, `killOnDrop`, thread-safe `Process.run`), typed `ProcessChannel<T>`, and opt-in `core/shm`.
-3. **Phase 4 Horizon — GPU Compute:** Decide whether to split into its own dedicated queued topic.
+1. **Phase 3 — Multiprocessing & IPC:** Finalize live `ChildProcess` (`Process.spawn`, streaming Topic 018 pipes, `killOnDrop`, thread-safe `Process.run`), typed `ProcessChannel<T>`, and opt-in `core/shm`.
+2. **Phase 4 Horizon — GPU Compute:** Decide whether to split into its own dedicated queued topic.
