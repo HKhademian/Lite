@@ -2,14 +2,14 @@
 
 Tracks ratified public-surface changes per completed wave alongside baseline amnesty items from Verifications' inaugural built-in/preloaded type surface audit (pairs with `docs/discussions/031-public-surface-anti-drift-and-type-amnesty.md`).
 
-## Baseline Audit Findings — Pending Owner Amnesty Disposition (Topic 031)
+## Baseline Audit Findings — Owner Amnesty Dispositions (Topic 031 @ `de23f050`, Scheduled in Wave 16.6)
 
-| # | Surface Item | Finding | Code References | Disposition |
+| # | Surface Item | Finding | Code References | Owner Disposition (2026-12-09) |
 |---|---|---|---|---|
-| 1 | `Any` | Unauthorized compiler-hardcoded escape hatch | `check.lt:11166,2514`, `lower-types.lt:839` | Pending Owner ruling (Topic 031) |
-| 2 | `Unknown` | Silent unresolved-type fallback leak | `check.lt:11246,2513`, `lsp.lt:1596` | Pending Owner ruling (Topic 031) |
-| 3 | `pub Never` | Premature export via `lib/$preload.lt` vs. `docs/never-and-unreachable-flow.md` | `lib/$preload.lt` | Pending Owner ruling (Topic 031) |
-| 4 | Ghost hardcoded names | Bypass `$preload.lt`: `CompilerInt`/`CompilerBool`, `RawString`, `UInt`/`UInt8..64`, `Type` → `TY_ANY` | `check.lt:11166` | Pending Owner ruling (Topic 031) |
+| 1 | `Any` | Unauthorized compiler-hardcoded escape hatch | `check.lt:11166,2514`, `lower-types.lt:839` | **HARD PURGE** (zero unsound escape hatch; neither `Any` nor `Unknown` in `$preload.lt`) |
+| 2 | `Unknown` | Silent unresolved-type fallback leak | `check.lt:11246,2513`, `lsp.lt:1596` | **HARD FIX** (`resolveAstNamedType` emits `unknown type '<name>'` + `TY_ERROR`) |
+| 3 | `pub Never` | Premature export via `lib/$preload.lt` vs. `docs/never-and-unreachable-flow.md` | `lib/$preload.lt` | **FORMALLY RATIFIED** (minimal 4-rule contract via `#intrinsic(.Type.Never)` + `$preload.lt`; remove hardcoded `"Never"` branch) |
+| 4 | Ghost hardcoded names | Bypass `$preload.lt`: `CompilerInt`/`CompilerBool`, `RawString`, `UInt`/`UInt8..64`, `Type` → `TY_ANY` | `check.lt:11166` | **HARD PURGE** (purge `CompilerInt`/`CompilerBool`/`UInt*`; gate Layer-0 `Raw*` strictly to `import "lite/intrinsic/..."`; bare `Type` fixed in Wave 15) |
 
 ---
 
@@ -37,7 +37,7 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
   - `isStdTypeOrInternalPath`, `isBareTypeAttrExpr`, `hasAttrSpanName`
   - 34 `Meta` switches
 
-### Wave 15.5 — Topic 023 Amendment #2 (`33247af5`, Manager APPROVED; Verifications Audit Requested)
+### Wave 15.5 — Topic 023 Amendment #2 (`33247af5`, Manager & Verifications APPROVED — Zero Drift / Zero Hold)
 - **Added:**
   - `FlowSugar<Y, R>` default
   - `AwaitOutput<T>`, `AwaitCarrier<T>`
@@ -47,3 +47,18 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
 - **Retired / Purged / Encapsulated:**
   - Retired `pub runSync` and `task { ... }`
   - `syncParkWait` strictly private
+
+### Wave 16 — Topic 018 Standard Abstract IO + Topic 040 Group B (`874c496b`, Manager & Verifications APPROVED — Zero Drift / Zero Hold)
+- **Added:**
+  - `lib/core/stream.lt`: `IoErrorKind`, `ioErrorCode`/`ioErrorKindFromCode`/`ioErrorKindMessage`/`ioError`/`ioErrorKindOf`, `SeekFrom`, `Seeker`, `SyncReader`/`SyncWriter`/`SyncFlusher`/`SyncBufferedReader`/`SyncReadWriter`, `AsyncReader`/`AsyncWriter`/`AsyncFlusher`/`AsyncBufferedReader`/`AsyncReadWriter`, `BlockingReader`/`BlockingWriter`, `writeAllSync`/`writeAllAsync`, `writeTextSync`/`writeTextAsync`, `readAllSync`/`readAllAsync`, `readAllTextSync`/`readAllTextAsync`, `copySync`/`copyAsync`, `writeValueSync`/`writeValuesSync`/`writeLineSync`, `readTokenSync`, `readParsedSync`
+  - `lib/core/buf.lt`: `SyncBufReader<R>`, `AsyncBufReader<R>`, `SyncBufWriter<W>`, `AsyncBufWriter<W>` (Topic 040 Group B symmetric naming)
+  - `lib/core/stdio.lt`: `Stdin`, `Stdout`, `Stderr`, `stdin()`/`stdout()`/`stderr()` implementing sync & async stream interfaces
+  - `lib/core/file.lt`: `FileSystem` interface, `HostFileSystem`/`hostFs()`, `MemoryFileSystem`, lexical `context(defaultFs: mut FileSystem)` top-level file ops (`kind`, `kindOf`, `stat`, `openRead`/`openWrite`/`openAppend`, `readBytes`/`readText`, `writeBytes`/`writeText`/`appendText`, `listDir`, `makeDir`, `remove`, `copy`, `symlink`, `realPath`, `makeTempDir`)
+  - `lib/core/net.lt`: `Net` interface, `HostNet`/`hostNet()`, `LoopbackNet`, `TcpStream`, `TcpListener` (`localPort`, `acceptSync`, `acceptAsync`), `UdpSocket`
+  - `lib/core/internal/host-io/*`: 5-target comptime `Module<HostIoBackend>` (`posix`, `win32`, `wasi`, `browser`, `freestanding`) over stateless reentrant `sys_*` host primitives; pure-Lite `core/io` (0 Host-backed)
+  - Compiler & runtime: blanket interface-to-interface impls, pointer-backed `mut` interface borrows, `[no-suspend]` inline await/sync, adaptive `DynCoro`, async `mut` borrows, variadic interface boxing, self-hosted lexical `context` wiring & `$context.lt` discovery, canonical `name = mut expr` context overrides
+- **Renamed / Retired / Purged (Topic 018 + Topic 040 Group B @ `e30bdd73`):**
+  - Retired legacy stateful `lite_host` `fs_*`/`io_*` shims & tightened `ExternFfi`
+  - `BufReader<R>` → `SyncBufReader<R>`, `BufWriter<W>` → `SyncBufWriter<W>` (retired bare `BufReader`/`BufWriter`)
+  - `core/stream`: `writeValue`/`writeValues`/`writeLine` → `writeValueSync`/`writeValuesSync`/`writeLineSync`
+  - Retired redundant bare wrappers `core/reader.readAllBytes`, `core/writer.writeAll`, `core/writer.writeText`
