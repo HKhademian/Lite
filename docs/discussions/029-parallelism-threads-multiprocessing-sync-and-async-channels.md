@@ -1,6 +1,6 @@
 # Topic 029 — Parallelism, Threads, Multiprocessing, Sync Primitives (`Mutex`/`RwLock`/`Semaphore`/`Atomic`) & Async/Channel Integration
 
-Status: **In Discussion — Pillar 1 (`245f445b`), Phase 1.25 (`b8e598c4`), Phase 1.5 (`9230921b`), Phase 1.75 (`389959de`), Phase 2 (`019ac1b8`) & Phase 2.5 Locked (2026-12-09); Phase 3 Working Draft & Notes (NOT locked — DO NOT PLAN OR DISPATCH YET)**.
+Status: **In Discussion — Pillar 1 (`245f445b`) & Phases 1.25–3 Locked (2026-12-09); Running Final Phase Z Cross-Language Gem Audit Before Final Sign-Off (DO NOT PLAN OR DISPATCH YET)**.
 
 ## Standing North Star & Repo Ground Truth (2026-12-08)
 
@@ -47,6 +47,7 @@ Every CoW header (`String`, `List<T>`, `Map<K, V>`, `Set<T>`) carries a signed 6
 - **General Phase 0 building blocks brought back from Phases 1.75–2 (0% ST overhead):**
   - **`#noescape` parameter attribute** (`lib/lite/intrinsic/attrs.lt`, zero new keywords) so everyday callbacks (`List.forEach`, `Map.forEach`, `File.withOpen`, `State.transact`) accept live `[mut acc]` captures cleanly without `#inline(.Always)`.
   - **`Slice.withSplit(mid, fn(mut left, mut right))`:** Disjoint mutable slice splitting usable in plain sync divide-and-conquer / buffer framing as well as Phase 1.75 `Parallel.join`.
+  - **`FixedList<T, N>` (`lib/ds/`, inline `{ len: Int, data: [T; N] }`):** Stack/inline fixed-capacity list (and `FixedString<N>` = `FixedList<Byte, N>`) with 0 heap allocations and 0 pointers — useful in Phase 0 embedded/games/scratch buffers AND automatically `ShmSafe` in Phase 3 `core/shm`!
   - **`OnceLock<T>` & `LazyLock<T>`:** Safe lazy-initialized module constants (compiles to a plain `inited: Bool` check under ST `--threads=auto`, upgrades automatically to thread-safe in Phase 2).
   - **`#local` / `#shared` scoped locality attributes** recognized early (0-cost no-op in ST builds, letting stdlib modules like `lib/type/string.lt` mark `#local var mut utf8Cache` cleanly from day one).
 - **`Module<Contract>` + `distinct module`:** Opt-in for library authors needing zero-byte layout policies (`Cache<NoLock>` = `0B` vs `Cache<OsLock>` = `4B`) or isolated per-subsystem module state — never forced on core containers.
@@ -176,17 +177,28 @@ All Phase 1.5 coordination primitives share one uniform architecture: **opaque r
 4. **Cross-Phase Module-as-Worker Vision → Queued [Topic 033](./033-worker-modules-and-location-transparent-services.md):**
    - Putting `#worker` directly on a Lite `module` (`#worker("image.resize") module;`) to auto-generate typed `sync w.method(...)!` proxies, tree-shaken Web Worker `.wasm` bundles, separate-process services, and location-transparent remote modules spanning all phases is tracked as its own dedicated queued topic ([Topic 033](./033-worker-modules-and-location-transparent-services.md)) built cleanly over Phase 2.5 Layer 1 + [Topic 022](./022-comptime-module-blocks.md).
 
-### Phase 3 — Multi-Processing & IPC
-- Live `ChildProcess` (`Process.spawn` via `posix_spawn`/`CreateProcess` — **no** POSIX `fork()`!): streaming Topic 018 `stdin`/`stdout`/`stderr` pipes (retiring temp-file `runStreams`), `waitSync`/`waitAsync`, `kill`/`signal`, `killOnDrop` via `Drop`.
-- Typed IPC `ProcessChannel<T>` (OS pipes / Unix sockets + `Codec`, sharing `Sender`/`Receiver` shape with Topic 027).
-- Opt-in `core/shm` (`SharedMem` + `Atomic` ring for zero-copy huge buffers).
+---
 
-### Future Phase 4 Horizon — GPU Compute *(Candidate Topic 030)*
-- Pure `#kernel` functions (flat POD / `Simd` / `SoA` / `Slice` / `Atomic<UInt4>`, no heap growth/recursion/host I/O) lowered from LiteMIR → WGSL (WebGPU) / SPIR-V (Vulkan) / MSL (Metal), dispatched via `context (compute = gpuDevice)` returning a standard Submit/Park `Task` (`join(cpuTask, gpuComputeTask).await`).
+## Phase 3 — Multiprocessing & IPC (**LOCKED — Owner Accepted 2026-12-09**)
+
+1. **Thread-Safe `Process.run` & Live Streaming `ChildProcess` (`core/process`):**
+   - **Retire legacy global staging & temp files** (`procReset`/`procPushArg`/`procLastStdout` and temp-file `runBytes` in `lib/core/process.lt`) in favor of thin handle-based Layer 0 host ops (`procSpawn` via `posix_spawn` / `CreateProcess` — **never** unsafe POSIX `fork()`!, `procWait`/`procTryWait`, `procSignal`/`procKill`, `pipeCreate`, `shmOpen`/`shmMap`/`shmUnmap`).
+   - **One-shot `sync Process.run(...)!`:** Thread-safe, zero temp files, works in both sync `fn` and `async fn` via `sync`, composes directly with `Task.timeout` and `CancelScope`.
+   - **Live `ChildProcess` (`Process.spawn`):**
+     - `Stdio` modes: `.Inherit | .Pipe | .Null | .File(f)` (streaming Topic 018 `stdin`/`stdout`/`stderr` pipes, zero temp files).
+     - **`killOnDrop = true` by default** (structured cleanup on early return, `!`, or `Task.timeout` — zero orphan/zombie children!), with explicit **`child.detach()`** for daemons that should outlive the parent, plus optional **`killTree = true`** (POSIX process group / Windows Job Object).
+     - `child.pid`, `child.kill()`, `child.signal(.Term | .Int | .Kill)`, `child.tryWait()`, `sync child.wait()!`, and shell-free `Process.pipe(cmd1, cmd2)`.
+2. **Typed Cross-Process IPC (`ProcessChannel<T>`):**
+   - Shares the exact same `SendChannel<T>` / `RecvChannel<T>` contracts from Phase 1.5 over inherited OS pipes, Unix domain sockets, or Windows named pipes + `Codec` (`BinaryCodec` / `JsonCodec`) — directly backing Phase 2.5's `Worker.spawn(..., backend = .Process)`.
+3. **Opt-In Zero-Copy Shared Memory (`core/shm` — 0 B Footprint Unless Imported):**
+   - **Tier 1 (Flat / pointer-free records — 0 copies):** `FixedList<T, N>` (Phase 0 `lib/ds/`) and runtime-sized `BoundedList<T>` / `SharedRing<T>` directly over `SharedMem` buffers (`{ len, cap, data[..] }`, zero pointers).
+   - **Tier 2 (Variable-length strings & nested lists in shared RAM):** Pure-Lite **`OffsetPtr<T>`** (base-relative byte offset, ASLR-safe across OS virtual address spaces), **`ShmArena`**, **`ShmString`**, and **`ShmList<T>`**, guarded by auto-derived compile-time **`ShmSafe`** (rejecting ordinary `RawPtr`/`String`/`List` at compile time so Process-A addresses can never leak into shared RAM!).
+   - **Tier 3 (Arbitrary ordinary Lite `List<Record>`):** `ProcessChannel<T>` over a shared-memory ring transport (`BinaryCodec`, ~10–30 GB/s).
+4. **Future Phase 4 — GPU Compute → Queued [Topic 034](./034-gpu-compute-kernels-and-dispatch.md):**
+   - Pure `#kernel` functions lowered from LiteMIR → WGSL (WebGPU) / SPIR-V (Vulkan) / MSL (Metal) and dispatched via `Parallel.dispatch` / `ComputeDevice` returning a standard Submit/Park `Task` are split cleanly into dedicated queued [Topic 034](./034-gpu-compute-kernels-and-dispatch.md).
 
 ---
 
-## Open Items Still Under Exploration (Before Final Lock)
+## Final Gate: Phase Z — Cross-Language Gem Audit (`Phase 0 → Phase 3`)
 
-1. **Phase 3 — Multiprocessing & IPC:** Finalize live `ChildProcess` (`Process.spawn`, streaming Topic 018 pipes, `killOnDrop`, thread-safe `Process.run`), typed `ProcessChannel<T>`, and opt-in `core/shm`.
-2. **Phase 4 Horizon — GPU Compute:** Decide whether to split into its own dedicated queued topic.
+- Running a final cross-phase gem sweep across Rust, Swift 6, Kotlin, Go, Zig, Odin, C3, V, C++20, Java Loom, C#, and Erlang/Dart before marking Topic 029 fully locked & ready for Planner.
