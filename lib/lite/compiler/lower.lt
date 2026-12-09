@@ -5389,6 +5389,18 @@ pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m
         if rt >= 0 { return rt; }
         return inferTopExprType(mut mod, ctx, m, mp, ie.extraId, depth + 1);
     }
+    if ie.kind == .ElseFallback {
+        rt := inferTopExprType(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
+        if rt >= 0 and rt =!= 0 and rt =!= 6 { return rt; }
+    }
+    if ie.kind == .Match {
+        var ai := 0;
+        loop ai < ie.armCount and ie.armStart + ai < m.arms.length {
+            at := inferTopExprType(mut mod, ctx, m, mp, m.arms[ie.armStart + ai].bodyExprId, depth + 1);
+            if at >= 0 and at =!= 0 and at =!= 6 { return at; }
+            ai += 1;
+        }
+    }
     if ie.kind == .Block {
         if ie.op == "context" and ie.rhsId >= 0 {
             return inferTopExprType(mut mod, ctx, m, mp, ie.rhsId, depth + 1);
