@@ -1,6 +1,158 @@
 /* Structured statement, assignment, destructuring, cleanup, and block-tail lowering. */
 
+/** Recursively lowers copy destructuring `DestrEntryNode` entries (`{ ... }`, `( ... )`, `[ ... ]`). */
+lowerDestrEntriesRec := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    start: Int,
+    count: Int,
+    spec: String,
+    isMutOrVar: Bool,
+    tmpRefId: Int,
+    initTy: Int,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int
+): Unit {
+    initTd := if initTy >= 0 and initTy < mod.types.length { mod.types[initTy] } else { mod.types[6] };
+    seqGetFn := if spec == "[" and (initTd.kind == .Record or initTd.kind == .Array) {
+        gf0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, initTy, "IndexGet", 2);
+        if gf0 =!= "" and (mod.fnIdxByName.has(gf0) or ctx.fnRetTypes.has(gf0)) { gf0 } else { resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, initTy, "at") }
+    } else { "" };
+    var ni := 0;
+    loop ni < count {
+        ent := m.destrEntries[start + ni];
+        if ent.kind == .Spread {
+            if spec == "[" and ent.localName =!= "" and ent.localName =!= "_" {
+                sliceFn := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, initTy, "slice");
+                lenFn := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, initTy, "length");
+                var restE := tmpRefId;
+                if sliceFn =!= "" {
+                    mut icStart := lmir.makeExpr(.IntConst, 2); icStart.intVal = ni;
+                    lenE := if lenFn =!= "" {
+                        lSp := lmir.pushChildren(mut mod, [tmpRefId]);
+                        mut dcL := lmir.makeExpr(.DirectCall, 2); dcL.strVal = lenFn; dcL.argStart = lSp.start; dcL.argCount = lSp.count;
+                        lmir.pushExpr(mut mod, dcL)
+                    } else {
+                        mut fgL := lmir.makeExpr(.FieldGet, 2); fgL.lhsId = tmpRefId; fgL.strVal = "length";
+                        lmir.pushExpr(mut mod, fgL)
+                    };
+                    sArgs := lmir.pushChildren(mut mod, [tmpRefId, lmir.pushExpr(mut mod, icStart), lenE]);
+                    sRet := ctx.fnRetTypes.getOr(sliceFn, initTy);
+                    mut dcS := lmir.makeExpr(.DirectCall, sRet); dcS.strVal = sliceFn; dcS.argStart = sArgs.start; dcS.argCount = sArgs.count;
+                    restE = lmir.pushExpr(mut mod, dcS);
+                }
+                restTy := mod.exprs[restE].typeId;
+                restDrop := lowerTypes.typeHasDrop(mod, ctx, restTy, 0);
+                actRestNm := lowerTypes.declareScopedLocal(mut ctx, ent.localName, restTy, isMutOrVar, false, restDrop, true, depth);
+                mut dsR := lmir.makeStmt(.LocalDecl); dsR.strVal = actRestNm; dsR.exprId = restE;
+                mut outStmts.pushBack(dsR);
+                if restDrop {
+                    aliveNmR := "$alive_" + actRestNm;
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = aliveNmR, typeId = 1, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                    mut bTrueR := lmir.makeExpr(.BoolConst, 1); bTrueR.boolVal = true;
+                    mut setAlR := lmir.makeStmt(.LocalDecl); setAlR.strVal = aliveNmR; setAlR.exprId = lmir.pushExpr(mut mod, bTrueR);
+                    mut outStmts.pushBack(setAlR);
+                    mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry { scopeDepth = depth, isLoopBoundary = false, isDrop = true, targetName = actRestNm, exprId = -1, astBlockId = -1 });
+                }
+            }
+            ni += 1;
+            continue;
+        }
+        origNm := ent.fieldName;
+        var fldName := origNm;
+        var fldTy := 6;
+        var fgId := -1;
+        if spec == "[" and seqGetFn =!= "" {
+            fldTy = ctx.fnRetTypes.getOr(seqGetFn, if initTd.elemTypeId >= 0 { initTd.elemTypeId } else { 6 });
+            mut icN := lmir.makeExpr(.IntConst, 2); icN.intVal = ni;
+            gArgs := lmir.pushChildren(mut mod, [tmpRefId, lmir.pushExpr(mut mod, icN)]);
+            mut dcG := lmir.makeExpr(.DirectCall, fldTy);
+            dcG.strVal = seqGetFn; dcG.argStart = gArgs.start; dcG.argCount = gArgs.count;
+            fgId = lmir.pushExpr(mut mod, dcG);
+        } else if initTd.kind == .Array {
+            fldTy = if initTd.elemTypeId >= 0 { initTd.elemTypeId } else { 6 };
+            mut icN := lmir.makeExpr(.IntConst, 2); icN.intVal = ni;
+            fgId = lowerTypes.emitArrayElemPtrLoad(mut mod, ctx, tmpRefId, fldTy, lmir.pushExpr(mut mod, icN));
+        } else {
+            if spec == "[" {
+                fldName = "_" + ni.toText();
+                fInfo := lowerTypes.findFieldTypeAndIdx(mod, initTy, fldName);
+                fldTy = if fInfo.found { fInfo.typeId } else if initTd.elemTypeId >= 0 { initTd.elemTypeId } else { 6 };
+                mut fg := lmir.makeExpr(.FieldGet, fldTy); fg.lhsId = tmpRefId; fg.strVal = fldName;
+                fgId = lmir.pushExpr(mut mod, fg);
+            } else {
+                fInfo := lowerTypes.findFieldTypeAndIdx(mod, initTy, origNm);
+                if fInfo.found {
+                    fldTy = fInfo.typeId;
+                    mut fg := lmir.makeExpr(.FieldGet, fldTy); fg.lhsId = tmpRefId; fg.strVal = fldName;
+                    fgId = lmir.pushExpr(mut mod, fg);
+                } else {
+                    promFg := lowerTypes.emitPromotedFieldGet(mut mod, ctx, tmpRefId, initTy, origNm);
+                    if promFg >= 0 {
+                        fgId = promFg;
+                        fldTy = mod.exprs[promFg].typeId;
+                    } else if ni < initTd.fieldCount {
+                        f := mod.fields[initTd.fieldStart + ni];
+                        fldName = f.name;
+                        fldTy = f.typeId;
+                        mut fg := lmir.makeExpr(.FieldGet, fldTy); fg.lhsId = tmpRefId; fg.strVal = fldName;
+                        fgId = lmir.pushExpr(mut mod, fg);
+                    } else {
+                        mut fg := lmir.makeExpr(.FieldGet, fldTy); fg.lhsId = tmpRefId; fg.strVal = fldName;
+                        fgId = lmir.pushExpr(mut mod, fg);
+                    }
+                }
+            }
+        }
+        if ent.kind == .Nested {
+            subTmpNm := "$destr_sub_" + ctx.tmpCounter.toText();
+            ctx.tmpCounter += 1;
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                name = subTmpNm, typeId = fldTy, isMut = false,
+                hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+            });
+            mut dsSub := lmir.makeStmt(.LocalDecl); dsSub.strVal = subTmpNm; dsSub.exprId = fgId;
+            mut outStmts.pushBack(dsSub);
+            mut subRef := lmir.makeExpr(.LocalGet, fldTy); subRef.strVal = subTmpNm;
+            subRefId := lmir.pushExpr(mut mod, subRef);
+            lowerDestrEntriesRec(mut mod, mut ctx, sess, m, modPath, ent.childStart, ent.childCount, "{", isMutOrVar, subRefId, fldTy, mut outStmts, depth);
+        } else {
+            localNm := if ent.kind == .Rename { ent.localName } else { ent.fieldName };
+            dNeedDrop := localNm =!= "_" and lowerTypes.typeHasDrop(mod, ctx, fldTy, 0);
+            if dNeedDrop and not lowerTypes.isLmirTypeMoveOnly(mod, ctx, fldTy, 0) and seqGetFn == "" {
+                fgId = lowerTypes.emitRecordCopy(mut mod, mut ctx, fldTy, fgId, mut outStmts, depth);
+            }
+            rawLocalNm := if localNm == "_" { "$_w_" + ctx.tmpCounter.toText() } else { localNm };
+            if localNm == "_" { ctx.tmpCounter += 1; }
+            actualLocalNm := lowerTypes.declareScopedLocal(mut ctx, rawLocalNm, fldTy, isMutOrVar, false, dNeedDrop, true, depth);
+            mut ds := lmir.makeStmt(.LocalDecl);
+            ds.strVal = actualLocalNm;
+            ds.exprId = fgId;
+            mut outStmts.pushBack(ds);
+            if dNeedDrop {
+                aliveNm := "$alive_" + actualLocalNm;
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                    name = aliveNm, typeId = 1, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+                });
+                mut bTrue := lmir.makeExpr(.BoolConst, 1); bTrue.boolVal = true;
+                mut setAl := lmir.makeStmt(.LocalDecl);
+                setAl.strVal = aliveNm;
+                setAl.exprId = lmir.pushExpr(mut mod, bTrue);
+                mut outStmts.pushBack(setAl);
+                mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
+                    scopeDepth = depth, isLoopBoundary = false, isDrop = true, targetName = actualLocalNm, exprId = -1, astBlockId = -1
+                });
+            }
+        }
+        ni += 1;
+    }
+};
+
 pub lowerDestructureDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, d: ast.DeclNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
+    if d.isAliasDestr { return; }
     if d.specifier == "{" and d.initExprId >= 0 and lowerTypes.resolveLowerModExpr(ctx, m, modPath, d.initExprId) =!= "" {
         return;
     }
@@ -20,79 +172,7 @@ pub lowerDestructureDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     mut tmpRef := lmir.makeExpr(.LocalGet, initTy);
     tmpRef.strVal = tmpName;
     tmpRefId := lmir.pushExpr(mut mod, tmpRef);
-
-    initTd := if initTy >= 0 and initTy < mod.types.length { mod.types[initTy] } else { mod.types[6] };
-    seqGetFn := if d.specifier == "[" and (initTd.kind == .Record or initTd.kind == .Array) {
-        gf0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, initTy, "IndexGet", 2);
-        if gf0 =!= "" and (mod.fnIdxByName.has(gf0) or ctx.fnRetTypes.has(gf0)) { gf0 } else { resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, initTy, "at") }
-    } else { "" };
-    var ni := 0;
-    loop ni < d.nameCount {
-        rawNm := m.namePool[d.nameStart + ni];
-        asPos := rawNm.indexOf(" as ", 0);
-        origNm := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
-        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
-        var fldName := origNm;
-        var fldTy := 6;
-        var fgId := -1;
-        if d.specifier == "[" and seqGetFn =!= "" {
-            fldTy = ctx.fnRetTypes.getOr(seqGetFn, if initTd.elemTypeId >= 0 { initTd.elemTypeId } else { 6 });
-            mut icN := lmir.makeExpr(.IntConst, 2); icN.intVal = ni;
-            gArgs := lmir.pushChildren(mut mod, [tmpRefId, lmir.pushExpr(mut mod, icN)]);
-            mut dcG := lmir.makeExpr(.DirectCall, fldTy);
-            dcG.strVal = seqGetFn; dcG.argStart = gArgs.start; dcG.argCount = gArgs.count;
-            fgId = lmir.pushExpr(mut mod, dcG);
-        } else if initTd.kind == .Array {
-            fldTy = if initTd.elemTypeId >= 0 { initTd.elemTypeId } else { 6 };
-            mut icN := lmir.makeExpr(.IntConst, 2); icN.intVal = ni;
-            fgId = lowerTypes.emitArrayElemPtrLoad(mut mod, ctx, tmpRefId, fldTy, lmir.pushExpr(mut mod, icN));
-        } else {
-            if d.specifier == "[" {
-                fldName = "_" + ni.toText();
-                fInfo := lowerTypes.findFieldTypeAndIdx(mod, initTy, fldName);
-                fldTy = if fInfo.found { fInfo.typeId } else if initTd.elemTypeId >= 0 { initTd.elemTypeId } else { 6 };
-            } else {
-                fInfo := lowerTypes.findFieldTypeAndIdx(mod, initTy, origNm);
-                if fInfo.found {
-                    fldTy = fInfo.typeId;
-                } else if ni < initTd.fieldCount {
-                    f := mod.fields[initTd.fieldStart + ni];
-                    fldName = f.name;
-                    fldTy = f.typeId;
-                }
-            }
-            mut fg := lmir.makeExpr(.FieldGet, fldTy);
-            fg.lhsId = tmpRefId;
-            fg.strVal = fldName;
-            fgId = lmir.pushExpr(mut mod, fg);
-        }
-        dNeedDrop := localNm =!= "_" and lowerTypes.typeHasDrop(mod, ctx, fldTy, 0);
-        if dNeedDrop and not lowerTypes.isLmirTypeMoveOnly(mod, ctx, fldTy, 0) and seqGetFn == "" {
-            fgId = lowerTypes.emitRecordCopy(mut mod, mut ctx, fldTy, fgId, mut outStmts, depth);
-        }
-        rawLocalNm := if localNm == "_" { "$_w_" + ctx.tmpCounter.toText() } else { localNm };
-        if localNm == "_" { ctx.tmpCounter += 1; }
-        actualLocalNm := lowerTypes.declareScopedLocal(mut ctx, rawLocalNm, fldTy, d.isMut or d.isVar, false, dNeedDrop, true, depth);
-        mut ds := lmir.makeStmt(.LocalDecl);
-        ds.strVal = actualLocalNm;
-        ds.exprId = fgId;
-        mut outStmts.pushBack(ds);
-        if dNeedDrop {
-            aliveNm := "$alive_" + actualLocalNm;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = aliveNm, typeId = 1, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-            });
-            mut bTrue := lmir.makeExpr(.BoolConst, 1); bTrue.boolVal = true;
-            mut setAl := lmir.makeStmt(.LocalDecl);
-            setAl.strVal = aliveNm;
-            setAl.exprId = lmir.pushExpr(mut mod, bTrue);
-            mut outStmts.pushBack(setAl);
-            mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
-                scopeDepth = depth, isLoopBoundary = false, isDrop = true, targetName = actualLocalNm, exprId = -1, astBlockId = -1
-            });
-        }
-        ni += 1;
-    }
+    lowerDestrEntriesRec(mut mod, mut ctx, sess, m, modPath, d.destrStart, d.destrCount, d.specifier, d.isMut or d.isVar, tmpRefId, initTy, mut outStmts, depth);
 };
 
 /** Resolves or specializes a static/instance method `methodName` on any concrete/generic `Record` LMIR type `recTy`. */
@@ -1239,7 +1319,41 @@ lowerStmtAssign := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
         mut dcS := lmir.makeExpr(.DirectCall, 0); dcS.strVal = setFnI; dcS.argStart = sSp.start; dcS.argCount = sSp.count;
         mut es := lmir.makeStmt(.ExprEval); es.exprId = lmir.pushExpr(mut mod, dcS); mut outStmts.pushBack(es);
     } else if lhsNode.kind == .Name {
-        lowerAssignToName(mut mod, mut ctx, sess, modPath, s, lhsNode, rhsE, mut outStmts, depth);
+        paAsgnKey := modPath + "#" + s.lhsId.toText();
+        if sess.resolvedPlaceAliasByExpr.has(paAsgnKey) {
+            paA := sess.placeAliasPool[sess.resolvedPlaceAliasByExpr[paAsgnKey]];
+            if paA.fieldChain.length == 0 {
+                if paA.baseExprId >= 0 {
+                    baseM := if paA.modPath =!= "" and paA.modPath =!= modPath and sess.moduleIdxByPath.has(paA.modPath) { check.getModule(sess, paA.modPath) } else { m };
+                    baseModP := if paA.modPath =!= "" { paA.modPath } else { modPath };
+                    baseNode := baseM.exprs[paA.baseExprId];
+                    if baseNode.kind == .Index {
+                        prevWPB := ctx.wantPropPlaceExpr;
+                        ctx.wantPropPlaceExpr = true;
+                        bIdxRecv := lowerExpr.lowerExpr(mut mod, mut ctx, sess, baseM, baseModP, baseNode.lhsId, mut outStmts, depth);
+                        ctx.wantPropPlaceExpr = prevWPB;
+                        bIdxKey := lowerExpr.lowerExpr(mut mod, mut ctx, sess, baseM, baseModP, baseNode.rhsId, mut outStmts, depth);
+                        lowerAssignToIndex(mut mod, mut ctx, sess, baseM, baseModP, s, baseNode, bIdxRecv, bIdxKey, rhsE, mut outStmts, depth);
+                    } else if baseNode.kind == .Field {
+                        lowerAssignToField(mut mod, mut ctx, sess, baseM, baseModP, s, baseNode, -1, rhsE, mut outStmts, depth);
+                    } else if baseNode.kind == .Name {
+                        lowerAssignToName(mut mod, mut ctx, sess, baseModP, s, baseNode, rhsE, mut outStmts, depth);
+                    }
+                } else if paA.baseVarName =!= "" {
+                    var synLhsN := lhsNode;
+                    synLhsN.text = paA.baseVarName;
+                    lowerAssignToName(mut mod, mut ctx, sess, modPath, s, synLhsN, rhsE, mut outStmts, depth);
+                }
+            } else {
+                paRecv := lowerExpr.lowerPlaceAliasBaseExpr(mut mod, mut ctx, sess, m, modPath, paA, paA.fieldChain.length - 1, true, mut outStmts, depth);
+                var synFldN := lhsNode;
+                synFldN.kind = .Field;
+                synFldN.text = paA.fieldChain[paA.fieldChain.length - 1];
+                lowerAssignToField(mut mod, mut ctx, sess, m, modPath, s, synFldN, paRecv, rhsE, mut outStmts, depth);
+            }
+        } else {
+            lowerAssignToName(mut mod, mut ctx, sess, modPath, s, lhsNode, rhsE, mut outStmts, depth);
+        }
     } else if lhsNode.kind == .Index {
         lowerAssignToIndex(mut mod, mut ctx, sess, m, modPath, s, lhsNode, preIdxRecv, preIdxKey, rhsE, mut outStmts, depth);
     } else if lhsNode.kind == .Field {

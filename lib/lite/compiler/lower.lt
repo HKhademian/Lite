@@ -2783,10 +2783,20 @@ lowerBlanketInterfaceBridges := fn(
         genBaseTarget = if hpG >= 0 { gbStr.slice(hpG + 1, gbStr.length) } else { gbStr };
     }
     phaseTag := if registerOnly { "r" } else { "b" };
+    mut candIdxs: List<Int> = [];
+    if sess.implDeclIndicesByTarget.has(ifaceName) {
+        loop sess.implDeclIndicesByTarget[ifaceName] as idx1 { mut candIdxs.pushBack(idx1); }
+    }
+    if baseIface =!= "" and baseIface =!= ifaceName and sess.implDeclIndicesByTarget.has(baseIface) {
+        loop sess.implDeclIndicesByTarget[baseIface] as idx2 { mut candIdxs.pushBack(idx2); }
+    }
+    mut directKeys: List<String> = [targetName];
+    if canonTarget =!= "" and canonTarget =!= targetName { mut directKeys.pushBack(canonTarget); }
+    if genBaseTarget =!= "" and genBaseTarget =!= targetName and genBaseTarget =!= canonTarget { mut directKeys.pushBack(genBaseTarget); }
     var bi := 0;
-    loop bi < sess.implDeclList.length {
-        be := sess.implDeclList[bi];
-        if (be.targetName == ifaceName or (baseIface =!= "" and be.targetName == baseIface)) and sess.moduleIdxByPath.has(be.modPath) {
+    loop bi < candIdxs.length {
+        be := sess.implDeclList[candIdxs[bi]];
+        if sess.moduleIdxByPath.has(be.modPath) {
             beCanon := sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "");
             isImplicitBridge := beCanon == intrinsics.KEY_LIFECYCLE_DROP or beCanon == intrinsics.KEY_SUGAR_RAW_COMPARABLE or ifaceReachesImplicitBridge(sess, be.ifaceName);
             if not isImplicitBridge {
@@ -2803,14 +2813,16 @@ lowerBlanketInterfaceBridges := fn(
                         (genBaseTarget =!= "" and sess.canonicalImplKinds.has(genBaseTarget + "#" + beCanon));
                 }
                 if not hasDirect and be.ifaceName =!= "" {
-                    var di := 0;
-                    loop di < sess.implDeclList.length {
-                        de := sess.implDeclList[di];
-                        if (de.targetName == targetName or (canonTarget =!= "" and de.targetName == canonTarget) or (genBaseTarget =!= "" and de.targetName == genBaseTarget)) and de.ifaceName == be.ifaceName {
-                            hasDirect = true;
-                            break;
+                    loop directKeys as dkT {
+                        if sess.implDeclIndicesByTarget.has(dkT) {
+                            loop sess.implDeclIndicesByTarget[dkT] as diIdx {
+                                if sess.implDeclList[diIdx].ifaceName == be.ifaceName {
+                                    hasDirect = true;
+                                    break;
+                                }
+                            }
+                            if hasDirect { break; }
                         }
-                        di += 1;
                     }
                 }
                 if not hasDirect {
@@ -5756,13 +5768,14 @@ scanModuleImportsAndMeta := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSe
             } else if d.kind == .DestructureImport {
                 impRes := check.resolveImportTarget(sess, mp, d.specifier);
                 if impRes.ok {
+                    mut dOrigs1: List<String> = [];
+                    mut dLocs1: List<String> = [];
+                    check.collectFlatDestrBindings(m, d.destrStart, d.destrCount, "", mut dOrigs1, mut dLocs1);
                     var ni := 0;
-                    loop ni < d.nameCount {
-                        rawNm := m.namePool[d.nameStart + ni];
-                        asPos := rawNm.indexOf(" as ", 0);
-                        orig := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
-                        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
-                        if localNm =!= "" {
+                    loop ni < dOrigs1.length {
+                        orig := dOrigs1[ni];
+                        localNm := dLocs1[ni];
+                        if localNm =!= "" and localNm =!= "_" {
                             mut ctx.modImportSymMod.set(mp + "#" + localNm, impRes.modPath);
                             mut ctx.modImportSymOrig.set(mp + "#" + localNm, orig);
                         }
@@ -5867,13 +5880,14 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
                 } else if d.kind == .DestructureImport {
                     impRes := check.resolveImportTarget(sess, mp, d.specifier);
                     if impRes.ok {
+                        mut dOrigs2: List<String> = [];
+                        mut dLocs2: List<String> = [];
+                        check.collectFlatDestrBindings(m, d.destrStart, d.destrCount, "", mut dOrigs2, mut dLocs2);
                         var ni := 0;
-                        loop ni < d.nameCount {
-                            rawNm := m.namePool[d.nameStart + ni];
-                            asPos := rawNm.indexOf(" as ", 0);
-                            orig := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
-                            localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
-                            if localNm =!= "" {
+                        loop ni < dOrigs2.length {
+                            orig := dOrigs2[ni];
+                            localNm := dLocs2[ni];
+                            if localNm =!= "" and localNm =!= "_" {
                                 lKey := mp + "#" + localNm;
                                 if not lowerTypes.aliasHasMod(ctx, lKey) {
                                     var tgtM := lowerTypes.aliasGetMod(ctx, impRes.modPath + "#" + orig);
@@ -5912,18 +5926,34 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
                             ni += 1;
                         }
                     }
-                } else if d.kind == .Destructure and d.specifier == "{" and d.initExprId >= 0 {
-                    baseMod := lowerTypes.resolveLowerModExpr(ctx, m, mp, d.initExprId);
+                } else if d.kind == .Destructure and d.specifier == "{" and (d.isAliasDestr or d.initExprId >= 0) {
+                    var baseMod := if d.initExprId >= 0 {
+                        lowerTypes.resolveLowerModExpr(ctx, m, mp, d.initExprId)
+                    } else if d.typeId >= 0 {
+                        lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId)
+                    } else { "" };
                     if baseMod =!= "" {
+                        mut dOrigs3: List<String> = [];
+                        mut dLocs3: List<String> = [];
+                        check.collectFlatDestrBindings(m, d.destrStart, d.destrCount, "", mut dOrigs3, mut dLocs3);
                         var ni := 0;
-                        loop ni < d.nameCount {
-                            rawNm := m.namePool[d.nameStart + ni];
-                            asPos := rawNm.indexOf(" as ", 0);
-                            orig := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
-                            localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
-                            if localNm =!= "" {
+                        loop ni < dOrigs3.length {
+                            orig := dOrigs3[ni];
+                            localNm := dLocs3[ni];
+                            if localNm =!= "" and localNm =!= "_" {
                                 lKey := mp + "#" + localNm;
-                                subMod := lowerTypes.aliasGetMod(ctx, baseMod + "#" + orig);
+                                var curBase := baseMod;
+                                var curLeaf := orig;
+                                var dotPos := curLeaf.indexOf(".", 0);
+                                loop dotPos >= 0 {
+                                    seg := curLeaf.slice(0, dotPos);
+                                    nextSub := lowerTypes.aliasGetMod(ctx, curBase + "#" + seg);
+                                    if nextSub == "" { break; }
+                                    curBase = nextSub;
+                                    curLeaf = curLeaf.slice(dotPos + 1, curLeaf.length);
+                                    dotPos = curLeaf.indexOf(".", 0);
+                                }
+                                subMod := lowerTypes.aliasGetMod(ctx, curBase + "#" + curLeaf);
                                 if subMod =!= "" {
                                     if d.isPub { mut ctx.pubBarrelSubMod.set(lKey, subMod); }
                                     if not lowerTypes.aliasHasMod(ctx, lKey) {
@@ -5932,13 +5962,13 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
                                     }
                                 } else {
                                     if d.isPub and not ctx.pubBarrelTargetMod.has(lKey) {
-                                        mut ctx.pubBarrelTargetKey.set(lKey, baseMod + "#" + orig);
-                                        mut ctx.pubBarrelTargetMod.set(lKey, baseMod);
-                                        mut ctx.pubBarrelTargetOrig.set(lKey, orig);
+                                        mut ctx.pubBarrelTargetKey.set(lKey, curBase + "#" + curLeaf);
+                                        mut ctx.pubBarrelTargetMod.set(lKey, curBase);
+                                        mut ctx.pubBarrelTargetOrig.set(lKey, curLeaf);
                                     }
                                     if not ctx.modImportSymMod.has(lKey) {
-                                        mut ctx.modImportSymMod.set(lKey, baseMod);
-                                        mut ctx.modImportSymOrig.set(lKey, orig);
+                                        mut ctx.modImportSymMod.set(lKey, curBase);
+                                        mut ctx.modImportSymOrig.set(lKey, curLeaf);
                                         modAliasChanged = true;
                                     }
                                 }

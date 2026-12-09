@@ -2526,6 +2526,72 @@ tryLowerMetaReflectCall := fn(
     (handled = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)))
 };
 
+/** Lowers a call whose callee `.Name` resolved to a `PlaceAliasTarget` (aliased method or enum/static type-scope member). */
+tryLowerPlaceAliasCallee := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    e: ast.ExprNode,
+    calleeNode: ast.ExprNode,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int
+): (handled: Bool, exprId: Int, calleeName: String, recvArg: Int) {
+    paCallKey := modPath + "#" + e.lhsId.toText();
+    if not sess.resolvedPlaceAliasByExpr.has(paCallKey) {
+        nmRes0 := lowerNameCallee(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
+        return (handled = nmRes0.handled, exprId = nmRes0.exprId, calleeName = nmRes0.calleeName, recvArg = -1);
+    }
+    paC := sess.placeAliasPool[sess.resolvedPlaceAliasByExpr[paCallKey]];
+    if paC.isMethod and paC.fieldChain.length >= 1 {
+        wantPlC := ctx.wantNextCallRecvPlace;
+        ctx.wantNextCallRecvPlace = false;
+        recvA := lowerExpr.lowerPlaceAliasBaseExpr(mut mod, mut ctx, sess, m, modPath, paC, paC.fieldChain.length - 1, wantPlC, mut outStmts, depth);
+        methNmC := paC.fieldChain[paC.fieldChain.length - 1];
+        rTyC := if recvA >= 0 and recvA < mod.exprs.length { mod.exprs[recvA].typeId } else { -1 };
+        resolvedMeth := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, rTyC, methNmC);
+        cNm := if resolvedMeth =!= "" { resolvedMeth } else if rTyC >= 0 and rTyC < mod.types.length { mod.types[rTyC].name + "." + methNmC } else { "" };
+        return (handled = false, exprId = -1, calleeName = cNm, recvArg = recvA);
+    }
+    if paC.isTypeScope and paC.fieldChain.length >= 1 and paC.targetTyId >= 0 and paC.targetTyId < sess.types.length {
+        tTdC := sess.types[paC.targetTyId];
+        memNmC := paC.fieldChain[0];
+        if tTdC.kind == .Enum {
+            eLmirTyC := lowerTypes.resolveTypeInMod(ctx, mod, if tTdC.modulePath =!= "" { tTdC.modulePath } else { modPath }, tTdC.name);
+            if eLmirTyC >= 0 and eLmirTyC < mod.types.length and ctx.payloadEnumCaseIdx.has(mod.types[eLmirTyC].name + "." + memNmC) {
+                eTdCL := mod.types[eLmirTyC];
+                cIdxC := ctx.payloadEnumCaseIdx[eTdCL.name + "." + memNmC];
+                payFldC := ctx.payloadEnumCasePayField.getOr(eTdCL.name + "." + memNmC, "__pay");
+                mut tagCC := lmir.makeExpr(.IntConst, 2); tagCC.intVal = cIdxC;
+                mut rArgsC: List<Int> = [lmir.pushExpr(mut mod, tagCC)];
+                var fiC := 1;
+                loop fiC < eTdCL.fieldCount {
+                    fldC := mod.fields[eTdCL.fieldStart + fiC];
+                    if fldC.name == payFldC and e.childCount >= 1 {
+                        argValC := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
+                        mut rArgsC.pushBack(argValC);
+                    } else {
+                        mut rArgsC.pushBack(lowerTypes.zeroExprForLmirType(mut mod, fldC.typeId));
+                    }
+                    fiC += 1;
+                }
+                rSpC := lmir.pushChildren(mut mod, rArgsC);
+                mut riC := lmir.makeExpr(.RecordInit, eLmirTyC); riC.strVal = eTdCL.name; riC.argStart = rSpC.start; riC.argCount = rSpC.count;
+                return (handled = true, exprId = lmir.pushExpr(mut mod, riC), calleeName = "", recvArg = -1);
+            }
+        }
+        tLmirC := lowerTypes.resolveTypeInMod(ctx, mod, if tTdC.modulePath =!= "" { tTdC.modulePath } else { modPath }, tTdC.name);
+        if tLmirC >= 0 {
+            stMeth := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, tLmirC, memNmC);
+            cNmT := if stMeth =!= "" { stMeth } else { mod.types[tLmirC].name + "." + memNmC };
+            return (handled = false, exprId = -1, calleeName = cNmT, recvArg = -1);
+        }
+    }
+    nmRes := lowerNameCallee(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
+    (handled = nmRes.handled, exprId = nmRes.exprId, calleeName = nmRes.calleeName, recvArg = -1)
+};
+
 pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     mqCall := lowerExpr.tryLowerMetaAttrQuery(mut mod, mut ctx, sess, modPath, exprId, mut outStmts, depth);
     if mqCall >= 0 { return mqCall; }
@@ -2541,9 +2607,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     var recvArg := -1;
     if calleeName =!= "" {
     } else if calleeNode.kind == .Name {
-        nmRes := lowerNameCallee(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
-        if nmRes.handled { return nmRes.exprId; }
-        calleeName = nmRes.calleeName;
+        paRes := tryLowerPlaceAliasCallee(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
+        if paRes.handled { return paRes.exprId; }
+        calleeName = paRes.calleeName;
+        recvArg = paRes.recvArg;
     } else if calleeNode.kind == .DotName and calleeNode.text == "fn" and ctx.curFnName =!= "" {
         calleeName = ctx.curFnName;
         if ctx.curClosureEnvParam =!= "" {

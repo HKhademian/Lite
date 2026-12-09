@@ -1416,20 +1416,20 @@ pub collectLmirReachableInterfaces := fn(mod: lmir.LmirModule, ctx: LowerCtx, se
     }
     seedCnt := queue.length;
     var head := 0;
-    edgeCount := sess.implEdgeSources.length;
     loop head < queue.length and head < 128 {
         cur := queue[head];
         if head >= seedCnt { mut out.pushBack(cur); }
-        var ei := 0;
-        loop ei < edgeCount {
-            if sess.implEdgeSources[ei] == cur {
-                nxt := sess.implEdgeTargets[ei];
+        if sess.implEdgesBySrc.has(cur) {
+            edges := sess.implEdgesBySrc[cur];
+            var ei := 0;
+            loop ei < edges.length {
+                nxt := edges[ei];
                 if nxt =!= "" and not visited.has(nxt) {
                     mut visited.add(nxt);
                     mut queue.pushBack(nxt);
                 }
+                ei += 1;
             }
-            ei += 1;
         }
         head += 1;
     }
@@ -2299,6 +2299,30 @@ pub emitPromotedFieldParent := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, recvE
     }
     lNm := mod.fields[mod.types[pRes.typeId].fieldStart + lInf.idx].name;
     (found = true, parentExpr = pRes.exprId, parentTy = pRes.typeId, leafTy = lInf.typeId, leafIdx = lInf.idx, leafName = lNm)
+};
+
+/** Emits `FieldGet` through a promoted field chain, returning `-1` if `fieldName` is not a promoted field on `rTy`. */
+pub emitPromotedFieldGet := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, recvExpr: Int, rTy: Int, fieldName: String): Int {
+    pr := emitPromotedFieldParent(mut mod, ctx, recvExpr, rTy, fieldName);
+    if not pr.found { return -1; }
+    mut fg := lmir.makeExpr(.FieldGet, pr.leafTy);
+    fg.lhsId = pr.parentExpr;
+    fg.strVal = pr.leafName;
+    lmir.pushExpr(mut mod, fg)
+};
+
+/** Looks up a lowered property base symbol name (`<Type>.<prop>`) for `rTy` and `propName`. */
+pub lookupPropBaseName := fn(mod: lmir.LmirModule, ctx: LowerCtx, modPath: String, rTy: Int, propName: String): String {
+    if rTy < 0 or rTy >= mod.types.length { return ""; }
+    rName := mod.types[rTy].name;
+    tOwnMod := ctx.typeModByTypeIdKey.getOr(rTy.toText(), "");
+    if tOwnMod =!= "" and ctx.localProps.has(tOwnMod + "#" + rName + "." + propName) {
+        return ctx.localProps[tOwnMod + "#" + rName + "." + propName];
+    }
+    if modPath =!= "" and ctx.localProps.has(modPath + "#" + rName + "." + propName) {
+        return ctx.localProps[modPath + "#" + rName + "." + propName];
+    }
+    ctx.localProps.getOr(rName + "." + propName, "")
 };
 
 /** Constructs a `RecordInit` for payload enum `peTy`, placing `payValExpr` into `payFldName` (if >= 0) and zero-initializing all other slots. */
@@ -3811,6 +3835,7 @@ pub registerCopyFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tar
 /** Finds the lowered blanket `Drop` method name (`<specName>$<DropIface>.<dropMethod>`) if `ifaceName` reaches canonical `Drop` via blanket interface impls. */
 findBlanketDropFnNameForIface := fn(sess: check.CheckSession, specName: String, ifaceName: String): String {
     if specName == "" or ifaceName == "" { return ""; }
+    if not sess.dropReachingIfaces.has(ifaceName) { return ""; }
     mut visited: Set<String> = [];
     mut queue: List<String> = [ifaceName];
     mut visited.add(ifaceName);
@@ -3818,10 +3843,11 @@ findBlanketDropFnNameForIface := fn(sess: check.CheckSession, specName: String, 
     loop head < queue.length and head < 32 {
         cur := queue[head];
         head += 1;
-        var bi := 0;
-        loop bi < sess.implDeclList.length {
-            be := sess.implDeclList[bi];
-            if be.targetName == cur {
+        if sess.implDeclIndicesByTarget.has(cur) {
+            idxs := sess.implDeclIndicesByTarget[cur];
+            var bi := 0;
+            loop bi < idxs.length {
+                be := sess.implDeclList[idxs[bi]];
                 beCanon := sess.canonicalImplDeclKeys.getOr(be.modPath + "#" + be.declId.toText(), "");
                 if beCanon == intrinsics.KEY_LIFECYCLE_DROP and be.ifaceName =!= "" {
                     var dropMethod := "drop";
@@ -3837,8 +3863,8 @@ findBlanketDropFnNameForIface := fn(sess: check.CheckSession, specName: String, 
                     mut visited.add(be.ifaceName);
                     mut queue.pushBack(be.ifaceName);
                 }
+                bi += 1;
             }
-            bi += 1;
         }
     }
     ""
@@ -4370,7 +4396,7 @@ resolveLowerSymbolDeclFrom := fn(sess: check.CheckSession, ctx: LowerCtx, startM
             cm := check.getModule(sess, curMod);
             loop cm.topDecls as dId {
                 d := cm.decls[dId];
-                if d.ownerType == "" and d.name == curNm and d.kind =!= .PubImport and d.kind =!= .ModuleSpread and d.kind =!= .DestructureImport {
+                if d.ownerType == "" and d.name == curNm and d.kind =!= .PubImport and d.kind =!= .DestructureImport {
                     return (found = true, declMod = curMod, declId = dId);
                 }
             }

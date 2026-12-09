@@ -456,7 +456,7 @@ stmtContainsSuspend := fn(m: ast.ModuleAst, stmtId: Int): Bool {
         .Decl {
             if s.declId >= 0 and s.declId < m.decls.length {
                 d := m.decls[s.declId];
-                if d.kind == .Value or d.kind == .Var or d.kind == .Destructure {
+                if d.kind == .Value or d.kind == .Var or (d.kind == .Destructure and not d.isAliasDestr) {
                     return exprContainsSuspend(m, d.initExprId);
                 }
             }
@@ -543,7 +543,7 @@ stmtNeedsCoroLower := fn(m: ast.ModuleAst, stmtId: Int): Bool {
         .Decl {
             if s.declId >= 0 and s.declId < m.decls.length {
                 d := m.decls[s.declId];
-                if d.kind == .Value or d.kind == .Var or d.kind == .Destructure {
+                if d.kind == .Value or d.kind == .Var or (d.kind == .Destructure and not d.isAliasDestr) {
                     return exprNeedsCoroLower(m, d.initExprId);
                 }
             }
@@ -658,6 +658,17 @@ collectFreeNamesStmt := fn(m: ast.ModuleAst, stmtId: Int, bound: mut Set<String>
         .Decl {
             if s.declId >= 0 and s.declId < m.decls.length {
                 d := m.decls[s.declId];
+                if d.kind == .Alias or (d.kind == .Destructure and d.isAliasDestr) {
+                    /* "No Use, No Consequence": do not capture alias target roots at decl site; only trace roots when an alias is actually used. */
+                    if d.name =!= "" { mut bound.add(d.name); }
+                    mut dOrigF: List<String> = [];
+                    mut dLocF: List<String> = [];
+                    check.collectFlatDestrBindings(m, d.destrStart, d.destrCount, "", mut dOrigF, mut dLocF);
+                    loop dLocF as lNmF {
+                        if lNmF =!= "" and lNmF =!= "_" { mut bound.add(lNmF); }
+                    }
+                    return;
+                }
                 collectFreeNamesExpr(m, d.initExprId, mut bound, mut outNames, mut seen);
                 if d.name =!= "" { mut bound.add(d.name); }
             }
@@ -3375,11 +3386,58 @@ pub lowerResumableBlockExpr := fn(
     frameName := "CoroBlock$" + blkIdx.toText();
     frameKey := "CoroBlock#" + blkIdx.toText();
 
-    /* Collect outer locals referenced inside the block to capture by value */
+    /* Collect outer locals referenced inside the block to capture by value (tracing place aliases to their real root vars). */
     mut boundSet: Set<String> = [];
     mut freeNames: List<String> = [];
     mut seenFree: Set<String> = [];
     collectFreeNamesExpr(m, e.rhsId, mut boundSet, mut freeNames, mut seenFree);
+    /* Also scan any resolved place-alias uses inside the coroutine body to capture their real root locals (`u`, `users`, `i`). */
+    mut paRootQueue: List<Int> = [e.rhsId];
+    mut paVisited: Set<Int> = [];
+    loop paRootQueue.length > 0 {
+        curEId := mut paRootQueue.popBack();
+        if curEId < 0 or curEId >= m.exprs.length or paVisited.has(curEId) { continue; }
+        mut paVisited.add(curEId);
+        ce := m.exprs[curEId];
+        if ce.kind == .Name {
+            pkCoro := modPath + "#" + curEId.toText();
+            if sess.resolvedPlaceAliasByExpr.has(pkCoro) {
+                paCoro := sess.placeAliasPool[sess.resolvedPlaceAliasByExpr[pkCoro]];
+                if not paCoro.isTypeScope {
+                    if paCoro.baseExprId >= 0 {
+                        collectFreeNamesExpr(m, paCoro.baseExprId, mut boundSet, mut freeNames, mut seenFree);
+                    } else if paCoro.baseVarName =!= "" and not seenFree.has(paCoro.baseVarName) {
+                        mut seenFree.add(paCoro.baseVarName);
+                        mut freeNames.pushBack(paCoro.baseVarName);
+                    }
+                }
+            }
+        } else if ce.kind == .Block {
+            var bsi := 0;
+            loop bsi < ce.childCount {
+                stB := m.stmts[m.childIds[ce.childStart + bsi]];
+                if stB.lhsId >= 0 { mut paRootQueue.pushBack(stB.lhsId); }
+                if stB.rhsId >= 0 { mut paRootQueue.pushBack(stB.rhsId); }
+                if stB.kind == .Decl and stB.declId >= 0 {
+                    dB := m.decls[stB.declId];
+                    if not dB.isAliasDestr and dB.kind =!= .Alias and dB.initExprId >= 0 {
+                        mut paRootQueue.pushBack(dB.initExprId);
+                    }
+                }
+                bsi += 1;
+            }
+            if ce.extraId >= 0 { mut paRootQueue.pushBack(ce.extraId); }
+        } else {
+            if ce.lhsId >= 0 { mut paRootQueue.pushBack(ce.lhsId); }
+            if ce.rhsId >= 0 { mut paRootQueue.pushBack(ce.rhsId); }
+            if ce.extraId >= 0 { mut paRootQueue.pushBack(ce.extraId); }
+            var cci := 0;
+            loop cci < ce.childCount {
+                mut paRootQueue.pushBack(m.childIds[ce.childStart + cci]);
+                cci += 1;
+            }
+        }
+    }
     mut capNames: List<String> = [];
     mut capTys: List<Int> = [];
     mut capVals: List<Int> = [];
