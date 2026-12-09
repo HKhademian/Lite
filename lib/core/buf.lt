@@ -4,11 +4,7 @@
 DEFAULT_BUF_CAP := 4096;
 
 decodeLineBytes := fn(bytes: List<Byte>): String ! Error {
-    mut raw: List<Int> = List<Int>.withCapacity(bytes.length);
-    loop bytes as b {
-        mut raw.pushBack(cast<Int>(b));
-    }
-    dec := String.fromUtf8Strict(raw);
+    dec := utf8.decodeStrictBytes(bytes);
     if not dec.ok {
         return .err(stream.ioError(.InvalidInput, dec.error));
     }
@@ -353,6 +349,7 @@ pub impl<W: Type<AsyncWriter>> AsyncBufWriter<W> as AsyncFlusher {
 };
 
 { Closer } := import "core/closer";
+utf8 := import "core/internal/utf8";
 stream := import "core/stream";
 {
     AsyncBufferedReader,

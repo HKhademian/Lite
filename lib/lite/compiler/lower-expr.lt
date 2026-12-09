@@ -5382,7 +5382,16 @@ lowerElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
             mut dsErr := lmir.makeStmt(.LocalDecl); dsErr.strVal = actualErrNm; dsErr.exprId = errUnwrap;
             mut elseStmts.pushBack(dsErr);
         }
+        savedEfLit := ctx.curExpectedLitTargetTy;
+        savedEfRec := ctx.curExpectedRecordTy;
+        savedEfEn := ctx.curExpectedEnumTy;
+        ctx.curExpectedLitTargetTy = okTy;
+        if okTy >= 0 and okTy < mod.types.length and mod.types[okTy].kind == .Record { ctx.curExpectedRecordTy = okTy; }
+        if okTy >= 0 and okTy < mod.types.length and mod.types[okTy].kind == .Enum { ctx.curExpectedEnumTy = okTy; }
         errRes := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut elseStmts, depth + 1);
+        ctx.curExpectedLitTargetTy = savedEfLit;
+        ctx.curExpectedRecordTy = savedEfRec;
+        ctx.curExpectedEnumTy = savedEfEn;
         lowerTypes.restoreScopedRenames(mut ctx, efScopeMark);
         coercedErr := lowerTypes.coerceTupleExpr(mut mod, mut ctx, okTy, errRes, mut elseStmts, depth + 1);
         errResTy := if coercedErr >= 0 and coercedErr < mod.exprs.length { mod.exprs[coercedErr].typeId } else { okTy };
@@ -5423,7 +5432,16 @@ lowerElseFallbackExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
         isSomeE := lowerDecl.emitOptionRawIsSome(mut mod, lhsOf, efRefO);
         someVal := lowerDecl.emitOptionRawUnwrap(mut mod, lhsOf, efRefO);
         mut elseStmtsO: List<lmir.LmirStmt> = [];
+        savedEfOLit := ctx.curExpectedLitTargetTy;
+        savedEfORec := ctx.curExpectedRecordTy;
+        savedEfOEn := ctx.curExpectedEnumTy;
+        ctx.curExpectedLitTargetTy = okTyO;
+        if okTyO >= 0 and okTyO < mod.types.length and mod.types[okTyO].kind == .Record { ctx.curExpectedRecordTy = okTyO; }
+        if okTyO >= 0 and okTyO < mod.types.length and mod.types[okTyO].kind == .Enum { ctx.curExpectedEnumTy = okTyO; }
         fbRes := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut elseStmtsO, depth + 1);
+        ctx.curExpectedLitTargetTy = savedEfOLit;
+        ctx.curExpectedRecordTy = savedEfORec;
+        ctx.curExpectedEnumTy = savedEfOEn;
         coercedFb := lowerTypes.coerceTupleExpr(mut mod, mut ctx, okTyO, fbRes, mut elseStmtsO, depth + 1);
         fbResTy := if coercedFb >= 0 and coercedFb < mod.exprs.length { mod.exprs[coercedFb].typeId } else { okTyO };
         var outTyO := okTyO;

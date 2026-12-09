@@ -42,11 +42,7 @@ pub ByteWriter.length := property: Int {
 
 /** Decodes accumulated bytes in `w` as strict UTF-8 text. */
 pub ByteWriter.toText := fn(w: Self): String ! Error {
-    mut raw: List<Int> = List<Int>.withCapacity(w.data.length);
-    loop w.data as b {
-        mut raw.pushBack(cast<Int>(b));
-    }
-    decoded := String.fromUtf8Strict(raw);
+    decoded := utf8.decodeStrictBytes(w.data);
     if not decoded.ok {
         return .err(stream.ioError(.InvalidInput, decoded.error));
     }
@@ -121,6 +117,7 @@ pub writeText := fn(w: mut SyncWriter, text: String): Unit ! Error {
 };
 
 { Closer } := import "core/closer";
+utf8 := import "core/internal/utf8";
 stream := import "core/stream";
 { Bool } := import "type/bool";
 { Error } := import "type/error";

@@ -3104,35 +3104,42 @@ parsePositiveDecimal := fn(raw: String): Int {
     acc
 };
 
-writeLspFrame := fn(w: io.Writer, payload: String): Unit {
-    bytes := payload.utf8Encode();
+writeLspFrame := fn(w: mut stdio.Stdout, payload: String): Unit {
+    bytes := payload.bytes();
     header := "Content-Length: " + bytes.length.toText() + "\r\n\r\n";
-    _wr := w.writeText(header + payload);
-    _fl := w.flush();
+    _wr := stream.writeTextSync(mut w, header + payload);
+    _fl := mut w.flushSync();
 };
 
 /** Runs the JSON-RPC 2.0 LSP server loop over stdin/stdout with explicit `CheckSession` and formatting options. */
 pub runStdioServerWithSessionOpts := fn(sess: mut checker.CheckSession, rootDir: String, fmtOpts: format.FormatOptions): Unit {
-    reader := io.Reader.stdin();
-    writer := io.Writer.stdout();
+    mut reader := stdio.stdin();
+    mut writer := stdio.stdout();
 
-    loop reader.ok() and not reader.atEof() {
+    loop true {
         /* 1. Read HTTP-style header lines until empty line */
         var contentLen := -1;
         var gotEof := false;
         loop true {
-            lineRes := reader.readLine();
-            if not lineRes.ok or lineRes.eof {
+            optLine := mut reader.readLineSync() else {
                 gotEof = true;
                 break;
-            }
-            hdr := lineRes.line.trim();
-            if hdr == "" { break; }
-            colon := hdr.indexOf(":", 0);
-            if colon > 0 {
-                key := hdr.slice(0, colon).toLowerAscii().trim();
-                if key == "content-length" {
-                    contentLen = parsePositiveDecimal(hdr.slice(colon + 1, hdr.length));
+            };
+            match optLine {
+                .None {
+                    gotEof = true;
+                    break;
+                }
+                .Some(rawLine) {
+                    hdr := rawLine.trim();
+                    if hdr == "" { break; }
+                    colon := hdr.indexOf(":", 0);
+                    if colon > 0 {
+                        key := hdr.slice(0, colon).toLowerAscii().trim();
+                        if key == "content-length" {
+                            contentLen = parsePositiveDecimal(hdr.slice(colon + 1, hdr.length));
+                        }
+                    }
                 }
             }
         }
@@ -3141,12 +3148,18 @@ pub runStdioServerWithSessionOpts := fn(sess: mut checker.CheckSession, rootDir:
 
         /* 2. Read exact UTF-8 byte count */
         mut bodyBytes: List<Int> = [];
+        mut chunkBuf: List<Byte> = List<Byte>.withCapacity(contentLen);
+        var bi := 0;
+        loop bi < contentLen { mut chunkBuf.pushBack(0); bi += 1; }
         var rem := contentLen;
-        loop rem > 0 and reader.ok() and not reader.atEof() {
-            chunk := reader.read(rem);
-            if chunk.length == 0 { break; }
-            loop chunk as b {
-                mut bodyBytes.pushBack(b);
+        loop rem > 0 {
+            mut s := Slice<Byte>.fromMutListRange(mut chunkBuf, 0, rem);
+            n := mut reader.readSync(mut s) else { break; };
+            if n <= 0 { break; }
+            var ci := 0;
+            loop ci < n {
+                mut bodyBytes.pushBack(cast<Int>(chunkBuf[ci]));
+                ci += 1;
             }
             rem = contentLen - bodyBytes.length;
         }
@@ -3156,7 +3169,7 @@ pub runStdioServerWithSessionOpts := fn(sess: mut checker.CheckSession, rootDir:
 
         handled := handleLspMessageWithOpts(mut sess, decoded.text, rootDir, fmtOpts);
         if handled.hasReply and handled.replyJson =!= "" {
-            writeLspFrame(writer, handled.replyJson);
+            writeLspFrame(mut writer, handled.replyJson);
         }
         if handled.shouldExit { break; }
     }
@@ -3174,8 +3187,9 @@ pub runStdioServer := fn(rootDir: String): Unit {
 };
 
 fs := import "core/file";
-io := import "core/io";
 path := import "core/path";
+stdio := import "core/stdio";
+stream := import "core/stream";
 tb := import "core/text-builder";
 json := import "data/json";
 { Bool } := import "type/bool";
@@ -3183,7 +3197,9 @@ json := import "data/json";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+{ Slice } := import "type/slice";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
 { Unit } := import "type/unit";
 access := import "./access";
 ast := import "./ast";

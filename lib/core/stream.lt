@@ -166,11 +166,7 @@ pub impl<W: Type<SyncWriter>> BlockingWriter<W> as AsyncWriter {
 
 /** Decodes `bytes` strictly as UTF-8 text, returning an `IoError(.InvalidInput)` on malformed bytes. */
 decodeUtf8Strict := fn(bytes: List<Byte>): String ! Error {
-    mut raw: List<Int> = List<Int>.withCapacity(bytes.length);
-    loop bytes as b {
-        mut raw.pushBack(cast<Int>(b));
-    }
-    dec := String.fromUtf8Strict(raw);
+    dec := utf8.decodeStrictBytes(bytes);
     if not dec.ok {
         return .err(ioError(.InvalidInput, dec.error));
     }
@@ -361,6 +357,7 @@ pub readParsedSync := fn<T: Type<Parsable>>(
     }
 };
 
+utf8 := import "core/internal/utf8";
 { Array } := import "type/array";
 { Bool } := import "type/bool";
 { Error } := import "type/error";

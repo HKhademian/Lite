@@ -44,11 +44,7 @@ pub TextBuilder.clear := fn(b: mut Self): Unit {
 writeTextBuilderBytes := fn(self: mut TextBuilder, data: Slice<Byte>): Int ! Error {
     n := data.length;
     if n == 0 { return 0; }
-    mut raw: List<Int> = List<Int>.withCapacity(n);
-    loop 0..n as i {
-        mut raw.pushBack(cast<Int>(data[i]));
-    }
-    decoded := String.fromUtf8Strict(raw);
+    decoded := utf8.decodeStrictSlice(data);
     if not decoded.ok {
         return .err(stream.ioError(.InvalidInput, decoded.error));
     }
@@ -83,6 +79,7 @@ pub impl TextBuilder as stream.AsyncFlusher {
     };
 };
 
+utf8 := import "core/internal/utf8";
 stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";

@@ -30,9 +30,10 @@ pub hostOpen := fn(path: String, opts: ft.OpenOptions): ft.File ! Error {
 /** Queries metadata for `path` on the host filesystem. */
 pub hostStat := fn(path: String): ft.FileStat ! Error {
     pb := path.bytes();
-    mut out: List<Int> = [0, 0];
-    base := mut out.rawMutDataPtr();
-    rc := hio.backend.fsStat(hio.slicePtr(pb), pb.length, base, mem.ptrOffset<Int>(base, 1));
+    mut out: [Int; 2] = [0, 0];
+    p0 := mem.addrOf<Int>(mut out[0]);
+    p1 := mem.addrOf<Int>(mut out[1]);
+    rc := hio.backend.fsStat(hio.slicePtr(pb), pb.length, p0, p1);
     if rc < 0 { return .err(hio.errFromCode(rc, path)); }
     ft.FileStat { kind = ft.statCodeToFileKind(rc), size = out[0], mtimeNs = out[1] }
 };
@@ -40,9 +41,10 @@ pub hostStat := fn(path: String): ft.FileStat ! Error {
 /** Returns the `FileKind` for `path` on the host filesystem (`FileKind.Missing` when absent). */
 pub hostKindOf := fn(path: String): ft.FileKind {
     pb := path.bytes();
-    mut out: List<Int> = [0, 0];
-    base := mut out.rawMutDataPtr();
-    rc := hio.backend.fsStat(hio.slicePtr(pb), pb.length, base, mem.ptrOffset<Int>(base, 1));
+    mut out: [Int; 2] = [0, 0];
+    p0 := mem.addrOf<Int>(mut out[0]);
+    p1 := mem.addrOf<Int>(mut out[1]);
+    rc := hio.backend.fsStat(hio.slicePtr(pb), pb.length, p0, p1);
     if rc < 0 { return .Missing; }
     ft.statCodeToFileKind(rc)
 };
@@ -55,8 +57,39 @@ pub hostReadBytes := fn(path: String): List<Byte> ! Error {
     data
 };
 
-/** Reads strict UTF-8 text from host file `path`. */
+readKnownSizeText := fn(path: String, size: Int): String ! Error {
+    pb := path.bytes();
+    openRc := hio.backend.fsOpen(hio.slicePtr(pb), pb.length, hio.OPEN_READ, hio.DEFAULT_FILE_MODE);
+    fd := hio.checkCode(openRc, path)!;
+    rawPtr := alloc.allocBytes(size);
+    {
+        var got := 0;
+        loop got < size {
+            dst := mem.ptrOffset<Byte>(rawPtr, got);
+            n := hio.backend.fdRead(fd, dst, size - got);
+            if n == -5 { continue; }
+            if n < 0 { return .err(hio.errFromCode(n, path)); }
+            if n == 0 { break; }
+            got += n;
+        }
+        dec := utf8.decodeStrictPtr(rawPtr, got);
+        if not dec.ok { return .err(stream.ioError(.InvalidInput, dec.error)); }
+        return dec.text;
+    } finally {
+        alloc.freeBytes(rawPtr);
+        _ := hio.backend.fdClose(fd);
+    }
+};
+
+/** Reads strict UTF-8 text from host file `path` using a single buffer when size is known. */
 pub hostReadText := fn(path: String): String ! Error {
+    match hostStat(path) {
+        .ok(st) {
+            if st.kind == .File and st.size == 0 { return ""; }
+            if st.kind == .File and st.size > 0 { return readKnownSizeText(path, st.size); }
+        }
+        .err(_) { }
+    }
     mut f := hostOpen(path, ft.OpenOptions.readOnly())!;
     text := stream.readAllTextSync(mut f)!;
     mut f.close()!;
@@ -182,10 +215,12 @@ pub hostMakeTempDir := fn(prefix: String): String ! Error {
     hio.bytesToStringLossy(big, n2)
 };
 
+alloc := import "core/internal/alloc";
 memFs := import "core/internal/file-mem";
 ft := import "core/internal/file-types";
 hio := import "core/internal/host-io/select";
 mem := import "core/internal/mem";
+utf8 := import "core/internal/utf8";
 stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";

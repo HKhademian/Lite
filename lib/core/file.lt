@@ -1,16 +1,17 @@
 /* Peer Provider 3: Abstract `FileSystem` capability (`HostFileSystem`, `MemoryFileSystem`, `File`)
  * plus strictly deprecated top-level compatibility shims over ambient `defaultFs`. Zero direct Host FFI. */
 
-pub {
-    FILE_KIND_DIR,
-    FILE_KIND_FILE,
-    FILE_KIND_MISSING,
-    FILE_KIND_OTHER,
-    File,
-    FileKind,
-    FileStat,
-    OpenOptions,
-} := import "core/internal/file-types";
+/** File kind string constant for missing paths. */
+pub FILE_KIND_MISSING := "missing";
+
+/** File kind string constant for regular files. */
+pub FILE_KIND_FILE := "file";
+
+/** File kind string constant for directories. */
+pub FILE_KIND_DIR := "dir";
+
+/** File kind string constant for other filesystem entries. */
+pub FILE_KIND_OTHER := "other";
 
 ByteSlice := alias Slice<Byte>;
 
@@ -311,6 +312,12 @@ pub makeTempDir := fn(prefix: String) context(defaultFs: mut FileSystem): String
 fh := import "core/internal/file-host";
 memFs := import "core/internal/file-mem";
 ft := import "core/internal/file-types";
+pub {
+    File,
+    FileKind,
+    FileStat,
+    OpenOptions,
+} := import "core/internal/file-types";
 stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";
