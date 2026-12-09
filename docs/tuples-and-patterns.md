@@ -137,7 +137,7 @@ whole := one;
 (also_whole) := one; /* complete tuple, like whole */
 (value,) := one;    /* one component: Int */
 meal := (cake = 42);
-(local = cake) := meal; /* named component: Int */
+(cake as local,) := meal; /* named component: Int */
 ```
 
 Parentheses group a pattern; they do not implicitly extract. A singleton positional tuple pattern requires its comma. A named clause already marks tuple extraction. The source is evaluated once before introducing bindings. Pattern grouping and tuple shape semantics apply consistently in supported pattern contexts, while the existing declaration/conditional/match mismatch contracts remain. The selected empty tuple pattern () matches only Unit and introduces no bindings. Ordinary declarations require an irrefutable match; conditional/match contexts retain their mismatch rules. Full parser integration and new header-pattern support remain separate. See [empty tuple patterns](lite://doc/tuple-entries-and-access#empty-tuple-pattern-selected). See [complete singleton cases](lite://doc/tuple-entries-and-access#singleton-binding-patterns-selected).

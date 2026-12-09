@@ -2,7 +2,7 @@
 
 io := import "core/io";
 stats := import "./helpers/math-stats.lts";
-{ summarize, =span } := import "./helpers/math-stats.lts";
+{ summarize, span } := import "./helpers/math-stats.lts";
 
 report: stats.RangeStats = summarize([4, 9, 2, 15, 7], 0);
 

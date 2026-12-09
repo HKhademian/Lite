@@ -349,22 +349,22 @@ The user also selected [singleton binding patterns](lite://doc/tuple-entries-and
 
 The user clarified the intended annotation as (l: Int, r: Int): a named tuple type. The colon after a binding pattern supplies the source/initializer tuple contract; it does not list source-field selectors.
 
-Named tuple patterns use the selected destination-first field clause:
+Named tuple patterns use unified `field as local` / bare `field` clauses (`=` is reserved for construction and assignment):
 
 ```text
 pair: (l: Int, r: Int) = (r = 20, l = 10);
-(left = l, right = r) := pair;
-(right = r, left = l) := pair;
+(l as left, r as right) := pair;
+(r as right, l as left) := pair;
 ```
 
-In either pattern, left receives 10 from l and right receives 20 from r. Pattern order does not rename or reorder the source tuple. Resolve/evaluate the whole source once before introducing pattern bindings. Source selectors on the right of = refer to fields in that source contract, not lexical variables of the same name.
+In either pattern, `left` receives `10` from `l` and `right` receives `20` from `r`. Pattern order does not rename or reorder the source tuple. Resolve/evaluate the whole source once before introducing pattern bindings.
 
 By comparison, positional destructuring follows the stored tuple order:
 
 ```text
 stored := (r = 20, l = 10);
 (first, second) := stored; /* first = 20, second = 10 */
-(left = l, right = r) := stored; /* left = 10, right = 20 */
+(l as left, r as right) := stored; /* left = 10, right = 20 */
 ```
 
 Without rest, tuple patterns require exact component coverage: reject unknown or duplicate source selection and omitted components. Named selectors with one final ...rest remove their chosen fields and capture every unselected component in source order, preserving labels and types. Mixed positional/named selector patterns are also selected: process entries left to right, with a positional entry taking the next unselected source position and a named entry selecting its source field. Each source component can be selected once; there is no lookahead reservation or replacement. Selector order affects binding order, not remainder order; evaluate the source once. Numeric positions restart at zero within rest. A rest capture does not supply missing fields. Mixed source tuples may retain unnamed components in rest. See [mixed tuple patterns](lite://doc/tuple-spread-and-rest#mixed-positional-and-named-tuple-patterns-selected) and [named selectors with rest](lite://doc/tuple-spread-and-rest#named-selectors-with-rest-selected). This tuple-pattern rule does not decide record omission/rest rules.
@@ -375,12 +375,11 @@ Selected by the user, 2026-10-23: in a named tuple pattern, = identifier expands
 
 ```text
 meal := (cake = 10, tea = 20, fruit = 30);
-(=fruit, =tea, =cake) := meal;
-/* equivalent: (fruit = fruit, tea = tea, cake = cake) := meal; */
+(fruit, tea, cake) := meal;
 /* fruit = 30; tea = 20; cake = 10 */
 
-(=fruit, drink = tea, dessert = cake) := meal;
-(=fruit, ...rest) := meal;
+(fruit, tea as drink, cake as dessert) := meal;
+(fruit, ...rest) := meal;
 /* rest = (cake = 10, tea = 20) */
 ```
 
@@ -393,8 +392,8 @@ This selects tuple pattern shorthand separately from tuple value shorthand; shor
 Repeated destination bindings retain the already selected written-order shadowing rule:
 
 ```text
-(value = l, value = r) := pair; /* final visible value binds r */
-(_ = r, _ = l) := pair;         /* final readable _ binds l */
+(l as value, r as value) := pair; /* final visible value binds r */
+(r as _, l as _) := pair;         /* discard both fields */
 ```
 
 These select different source components, despite repeating a binding name. By contrast, (left = l, right = l) selects l twice and is rejected by the initial duplicate-source rule. Binding order must not silently duplicate ownership, authorize overlapping writes, or specify user-defined getter/destructor effects; those remain governed by the shared pattern/memory rules.

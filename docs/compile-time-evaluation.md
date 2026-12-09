@@ -238,8 +238,8 @@ to compile-time `Module` values via `comptime if`, `comptime match`, and
   compile-time-known `String` expression while still enforcing manifest
   `restrictPaths` and package grants. Runtime `String` paths are rejected.
 - **All composition positions:** Supported in module bindings (`alias`/`distinct`),
-  destructuring (`{ a, b } := comptime ...;`), module spreads
-  (`pub ...comptime ...;`), export-only barrels (`pub import comptime ...;`),
+  destructuring (`{ a, b } := comptime ...;`), wildcard module spreads
+  (`pub { ... } := comptime ...;`), export-only barrels (`pub import comptime ...;`),
   and generic module arguments (`Engine<comptime ...>`). See
   [Modules and packages](lite://doc/modules-and-packages) for full syntax and examples.
 

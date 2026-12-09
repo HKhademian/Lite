@@ -3,7 +3,7 @@
   "kind": "sample",
   "source": {
     "file": "../../../../../samples/records/money/money-record.lts",
-    "hash": "sha256:0dd8ff2b5c9723c9f1366bbf38a2a141f644c772b1f11400d959acd6b9077323"
+    "hash": "sha256:2001f321763b497b86da368f1186750e337348639d9f81b900a98b1f521af79c"
   },
   "features": [
     "feature.types.records.nominal-records",

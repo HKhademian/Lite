@@ -17,11 +17,11 @@ localDefault: Config = { tls = true };
 zeroed: Config = 0;
 
 /* Record destructuring: alias = field, = sameName, bare shorthand, and _ = discard. */
-{ endpoint = host, = port: Int, tls, _ = env } := primary;
+{ host as endpoint, port: Int, tls, env as _ } := primary;
 
 /* Named, mixed, and =name shorthand tuple destructuring. */
 status := ("ready", code = 200, region = "eu");
-(state, statusCode = code, = region) := status;
+(state, code as statusCode, region) := status;
 
 /* Fixed-array [a, b] destructuring (runtime-sized List<T> is rejected). */
 limits: [Int; 3] = [10, 25, 100];

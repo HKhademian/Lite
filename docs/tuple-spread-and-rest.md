@@ -177,16 +177,16 @@ Selected by the user, 2026-10-23: named selectors remove their chosen fields, an
 
 ```text
 meal := (cake = 10, tea = 20, fruit = 30);
-(drink = tea, ...rest) := meal;
+(tea as drink, ...rest) := meal;
 /* drink = 20; rest = (cake = 10, fruit = 30) */
 
-(snack = fruit, dessert = cake, ...rest) := meal;
+(fruit as snack, cake as dessert, ...rest) := meal;
 /* snack = 30; dessert = 10; rest = (tea = 20) */
 
-(dessert = cake, drink = tea, snack = fruit, ...rest) := meal;
+(cake as dessert, tea as drink, fruit as snack, ...rest) := meal;
 /* rest = () */
 
-(drink = tea, ...rest) := (1, tea = "green", fruit = 30);
+(tea as drink, ...rest) := (1, tea = "green", fruit = 30);
 /* drink = "green"; rest has type (:Int, fruit: Int) */
 ```
 
@@ -210,25 +210,25 @@ Selected by the user, 2026-10-23: one tuple pattern may interleave positional co
 ```text
 meal := (cake = 10, tea = 20, fruit = 30);
 
-(first, drink = tea, ...rest) := meal;
+(first, tea as drink, ...rest) := meal;
 /* first = 10; drink = 20; rest = (fruit = 30) */
 
-(drink = tea, first, ...rest) := meal;
+(tea as drink, first, ...rest) := meal;
 /* drink = 20; first = 10; rest = (fruit = 30) */
 
-(=fruit, first, ...rest) := meal;
+(fruit, first, ...rest) := meal;
 /* fruit = 30; first = 10; rest = (tea = 20) */
 
-(drink = tea, first, last) := meal;
+(tea as drink, first, last) := meal;
 /* drink = 20; first = 10; last = 30; complete coverage without rest */
 
-(drink = tea, first, ...rest) := (7, tea = "green", true);
+(tea as drink, first, ...rest) := (7, tea = "green", true);
 /* drink: String = "green"; first: Int = 7; rest = (true,), type (:Bool,) */
 
-/* rejected: (first, dessert = cake, ...rest) := meal; cake selected twice */
-/* rejected: (first, drink = tea) := meal; fruit omitted without rest */
-/* rejected: (first, drink = coffee, ...rest) := meal; unknown field */
-/* rejected: (first, ...rest, drink = tea) := meal; rest is not final */
+/* rejected: (first, cake as dessert, ...rest) := meal; cake selected twice */
+/* rejected: (first, tea as drink) := meal; fruit omitted without rest */
+/* rejected: (first, coffee as drink, ...rest) := meal; unknown field */
+/* rejected: (first, ...rest, tea as drink) := meal; rest is not final */
 ```
 
 Selection identity is the source position, so choosing a named field also consumes it for positional routing and vice versa. A bare binding name does not select a same-named source field; it remains positional. Repeated destination names retain ordered shadowing when they receive distinct source components; duplicate source selection remains invalid. This is extraction, not construction's permitted replacement.

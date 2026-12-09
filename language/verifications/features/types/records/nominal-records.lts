@@ -19,8 +19,8 @@ second: User = { name = "Lin", address = { postal = 10115 } };
 implicit: User;
 zeroed: User = 0;
 
-{ displayName = name, = role, = score: Int, _ = note } := first;
-var { mutRole = role, mutScore = score } := second;
+{ name as displayName, role, score: Int, note as _ } := first;
+var { role as mutRole, score as mutScore } := second;
 mutRole = "admin";
 mutScore += 5;
 

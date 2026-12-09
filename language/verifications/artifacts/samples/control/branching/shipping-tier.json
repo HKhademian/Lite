@@ -3,7 +3,7 @@
   "kind": "sample",
   "source": {
     "file": "../../../../../samples/control/branching/shipping-tier.lts",
-    "hash": "sha256:10e77543d6b4e2ef4aaa12be034f08747eb1f1a67a165e4fdda74e01be7eb8f9"
+    "hash": "sha256:bba8d47afb5a7d6f2323b77e522825fefb946d373e0c91b49e6d7197f591ad77"
   },
   "features": [
     "feature.control.branching.subject-match",

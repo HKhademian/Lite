@@ -41,11 +41,11 @@ The complete record construction ends the declaration item without a semicolon. 
 
 The same contextual rule applies to nested record fields. If Registration declares a Student-valued student field, `Registration { student = { ... }, ... }` need not repeat Student. Initialization does not require var merely because it uses =. No search through unrelated record types by field names is implied.
 
-Deconstruction follows the same destination-from-source direction and needs no redundant type head:
+Deconstruction uses unified `field as local` / bare `field` clauses (`=` is reserved exclusively for construction and assignment):
 
 ```text
-{ studentName = name, studentGrade = grade, } := student;
-{ grade: Int, studentName = name, } := student;
+{ name as studentName, grade as studentGrade, } := student;
+{ grade: Int, name as studentName, } := student;
 ```
 
 The second pattern binds grade with an Int constraint. General clauses are destinationPattern = sourceField. Type-only testing uses { : Int = grade, }, equality can use { == expectedGrade = grade, } or the retained compact { grade == expectedGrade, }. A record-pattern clause is not an executable assignment statement, so `_ = grade` there introduces an unused-allowed binding rather than requiring an existing var _.
@@ -58,18 +58,20 @@ Keep `TypeName { ... }` for construction expressions, not as an alternative name
 
 ```text
 /* Known source contract: extract its fields. */
-{ studentName = name, studentGrade = grade, } := student;
+{ name as studentName, grade as studentGrade, } := student;
 
 /* Broader input: test the type before extracting. */
 if person: Student and {
-    studentName = name,
-    studentGrade = grade,
+    name as studentName,
+    grade as studentGrade,
 } := person {
     show_student(studentName, studentGrade)
 }
 
-/* Rejected as a named-record declaration pattern. */
-Student { studentName = name, studentGrade = grade, } := student;
+/* Nominal record pattern in match (supports union narrowing). */
+match person {
+    Student { name as studentName, grade as studentGrade, } { show_student(studentName, studentGrade) }
+}
 ```
 
 This restriction concerns record-pattern productions. It cannot ban every identifier followed by braces: in `match person { Student {} }`, bare Student is an ordinary binding name and the following braces are its empty arm body. That is not a Student type test or record deconstruction. Do not use capitalization or lookup of an outer type to change that binding meaning. Enum-case selectors such as `.Some(...)` still test a case and are unaffected; positional constructor-family patterns remain separate schema/type-test proposals.
@@ -88,7 +90,7 @@ player.pos.x += 5;
 
 ### Same-name field shorthand
 
-Both `= name` and bare `{ name }` same-name shorthands are implemented in record patterns (`{ a = label, = other } := rec;`, `{ label, other: Int } := rec;`, and inside `match` record arms such as `{ name, >= 65 = age }`), expanding `name` to `name = name`. Record construction keeps explicit `User { = name, = age }` / `field = expr`. Bare `{ _ } := rec` remains rejected; write `_ = age` to explicitly discard or skip a field.
+Bare `{ name }` same-name binding and `field as local` / `field as <pattern>` / `field as _` are the unified forms in record patterns (`{ label as a, other } := rec;`, `{ label, other: Int } := rec;`, and inside `match` record arms such as `{ name, age as >= 65 }`). Record construction keeps explicit `User { = name, = age }` / `field = expr`. Bare `{ _ } := rec` remains rejected; write `age as _` to explicitly discard or skip a field.
 
 Removing record from the declaration is a separate proposal. `User := { name: String; age: Int; }` would make braces introduce a type as well as executable blocks and contextual data. Nonempty type-only field entries could potentially distinguish that form syntactically, but empty `{}` already means a Unit-valued block, and future field defaults can resemble ordinary typed declarations. Retain `User := record { ... }` until an explicit grammar settles those cases; do not choose by capitalization or whichever interpretation type-checks.
 
@@ -124,7 +126,7 @@ rule and does not determine physical field layout.
 User := record { name: String; age: Int; }
 user := User { name = "Ali", age = 10, }
 user.name;                         /* valid field access */
-{ person_name = name, years = age, } := user; /* named field pattern */
+{ name as person_name, age as years, } := user; /* named field pattern */
 User { "Ali", 10, };               /* rejected: positional field construction */
 user.0;                            /* rejected: record positional access */
 (name, age) := user;               /* rejected: tuple positional pattern */

@@ -283,7 +283,7 @@ _wVecMid := file.writeText(pathMod.join((modDir else { "" }), "vec_mid.lt"),
 modOkMain := pathMod.join((modDir else { "" }), "ok_main.lts");
 _wOkMain := file.writeText(modOkMain,
     "io := import \"core/io\";\n" +
-        "{ Vec, V2 = FVec2 } := import \"./vec_ext\";\n" +
+        "{ Vec, FVec2 as V2 } := import \"./vec_ext\";\n" +
         "ext := import \"./vec_ext\";\n" +
         "raw2 := Vec<Float, 2> { data = [7.0, 8.0] };\n" +
         "ct := comptime { Vec<Float, 2>.dim(raw2).toText() + \":\" + ext.FVec2.ZERO.x().toText() };\n" +

@@ -50,7 +50,7 @@ src :=
     "\n" +
     "/* 4. Destructuring (tuple, record, array) */\n" +
     "(dx, dy) := plain;\n" +
-    "{ ename = name, epos = pos } := snap;\n" +
+    "{ name as ename, pos as epos } := snap;\n" +
     "[fa, fb] := fixed;\n" +
     "io.outputLine(dx, dy, ename, epos.x, fa.x, fb.y);\n";
 

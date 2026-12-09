@@ -11,5 +11,5 @@ entry := do {
     bonus := rawBonus;
     Score { base = 10 + delta, = bonus }
 };
-{ = base, = bonus } := entry;
+{ base, bonus } := entry;
 io.outputLine(base + bonus);

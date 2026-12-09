@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "nominal-records.lts",
-    "hash": "sha256:b530b451217a611a79362780dac84004fc1bb012a6fcc8303240eaf4cdc7e142"
+    "hash": "sha256:d2108c3596edf07c20dbee59788b2869603ac0eb0d4a051512ecb127a9af0b4c"
   },
   "features": [
     "feature.types.records.nominal-records"
@@ -13,8 +13,8 @@
     {
       "name": "nominal-records-and-shorthand",
       "stdout": {
-        "text": "Ada member 42 Berlin 0\nLin admin 15 Berlin 10115\n|| 0 || 0\n",
-        "hash": "sha256:b953eaf6f68f6290dfabdd5c61077a4226e9a44f6c538e9f121fd7c7778322a7"
+        "text": "Ada member 42 Berlin 0\nLin admin 15 Berlin 10115\n|member| 10 |member| 10\n",
+        "hash": "sha256:7c745135e9c50c8466373af6fc0697ee8f2e5e12b21d64c65defc88b35a60074"
       },
       "exitCode": 0
     }

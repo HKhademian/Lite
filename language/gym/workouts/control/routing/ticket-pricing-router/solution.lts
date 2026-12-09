@@ -8,11 +8,11 @@ Ticket := record {
 
 ticketPrice := fn(t: Ticket): Int {
     match t {
-        { < 12 = age } { 5 }
-        { vip == true, 1 or 2 = zone } { 30 }
+        { age as < 12 } { 5 }
+        { vip == true, zone as 1 or 2 } { 30 }
         { vip == true } { 40 }
-        { >= 65 = age } { 8 }
-        { = zone } if 1 <= zone <= 3 { 10 + (zone * 5) }
+        { age as >= 65 } { 8 }
+        { zone } if 1 <= zone <= 3 { 10 + (zone * 5) }
         _ { 25 }
     }
 };

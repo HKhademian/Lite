@@ -12,8 +12,8 @@ Four flat fields on `ModuleAst` (defined in [`ast.lt`](lite://repo/lib/lite/comp
 |---|---|---|
 | `topDecls` | `List<AstDeclId>` | All top-level declarations in exact source order |
 | `pubIndex` | `Map<String, AstDeclId>` | $O(1)$ lookup from exported symbol name to its `DeclNode` |
-| `pubExports` | `List<PubExport>` | Ordered list of `pub` declarations, export-only `pub import` barrels, and `pub ...` module spread re-exports |
-| `imports` | `List<ImportEdge>` | Every `import "..."`, `{ ... } := import "..."`, `pub import "..."`, and `[pub] ...import "..."` edge |
+| `pubExports` | `List<PubExport>` | Ordered list of `pub` declarations, export-only `pub import` barrels, and `pub { ... } := [alias] ...` spread re-exports |
+| `imports` | `List<ImportEdge>` | Every `import "..."`, `{ ... } := [alias] import "..."`, and `pub import "..."` edge |
 
 ## Explicit Import Edges & `pub import` Barrel Forwarding
 
@@ -21,7 +21,7 @@ Every module import is recorded as a first-class `ImportEdge` (`modulePath`, bin
 
 - **Private imports (`m := import "core/io";` / `{ Int } := import "type/int";`):** Bind names in the importing module's local scope only; never leak into `pubIndex`.
 - **Export-only barrel re-exports (`pub import "./sub";` / `pub import "./sub"<...>;`):** Forward `"./sub"`'s `pub` symbols, `pub` scoped extensions, and `pub impl`s to downstream importers with **zero local scope injection** inside the barrel file itself (preventing accidental local-helper collisions and keeping local dependencies explicit).
-- **Selective & spread re-exports (`pub { Foo } := import "./sub";` / `pub ...sub;`):** Forward selected or spread public symbols while enforcing Zero Silent Ambiguity collision and cycle checks (wildcard file-import spreads `[pub] ...[named :=] import "..."` are gated by the default-`.Deny` `noSpreadImport` lint rule unless explicitly opted into in `lite.lt`).
+- **Selective & spread re-exports (`pub { Foo } := import "./sub";` / `pub { ... } := alias sub;`):** Forward selected or spread public symbols while enforcing Zero Silent Ambiguity collision and cycle checks (wildcard file-import spreads `[pub] { [...,] ... } := [alias] import "..."` are gated by the default-`.Deny` `noSpreadImport` lint rule unless explicitly opted into in `lite.lt`).
 - **No heuristic source scanning:** Dependency discovery walks `m.imports` directly, eliminating fragile regex/text-scan import visitors.
 
 ## Cyclic Imports Without Multi-Pass Parsing

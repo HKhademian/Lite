@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "aggregate-destructuring.lts",
-    "hash": "sha256:2efc754e461258d8cbdbb40962033cef7720b4817ec652342c66fbfef5167de5"
+    "hash": "sha256:f436706855eea92576f59869e0db091b1c0b68687d4d41b843d613e51275072b"
   },
   "features": [
     "feature.types.patterns.aggregate-destructuring"

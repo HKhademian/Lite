@@ -51,7 +51,7 @@ The identity belongs to the declared type, not the spelling of a local name. An 
 
 ```text
 user: User = { name = "Ali", age = 10, }
-{ userName = name, years = age, } := user;
+{ name as userName, age as years, } := user;
 ```
 
 The first brace group constructs an already known User type. It does not create an anonymous value and then implicitly convert it to User. The second extracts fields from its source; it does not convert User into another nominal type. Neither operation needs a repeated record-type head.

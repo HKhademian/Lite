@@ -10,9 +10,9 @@ Parcel := record {
 parcel := Parcel { grams = 750, express = true };
 
 tier := match parcel {
-    { express == true, <= 1000 = grams } { "express-light" }
-    { <= 250 = grams } { "letter" }
-    { = grams } if 250 < grams <= 1000 { "standard" }
+    { express == true, grams as <= 1000 } { "express-light" }
+    { grams as <= 250 } { "letter" }
+    { grams } if 250 < grams <= 1000 { "standard" }
     _ { "heavy" }
 };
 

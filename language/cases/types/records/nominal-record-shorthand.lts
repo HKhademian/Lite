@@ -11,7 +11,7 @@ p := do {
     y := 34;
     Point { = x, = y }
 };
-{ = x: Int, py = y, = label } := p;
-var { mutX = x } := Point {};
+{ x: Int, y as py, label } := p;
+var { x as mutX } := Point {};
 mutX += 5;
 io.outputLine(x, py, label, mutX);

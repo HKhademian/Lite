@@ -11,7 +11,7 @@ summarize := fn(items: List<Item>): (totalUnits: Int, totalCents: Int, activeSku
     var cents := 0;
     var active := 0;
     loop items as entry {
-        { qty: Int, = unitCents, _ = sku } := entry;
+        { qty: Int, unitCents, sku as _ } := entry;
         if qty > 0 {
             units += qty;
             cents += qty * unitCents;
@@ -31,7 +31,7 @@ entries: List<Item> = [
 thresholds: [Int; 2] = [5, 1000];
 [minUnits, minBudgetCents] := thresholds;
 
-(= totalUnits, = totalCents, stocked = activeSkus) := summarize(entries);
+(totalUnits, totalCents, activeSkus as stocked) := summarize(entries);
 meetsTarget := totalUnits >= minUnits and totalCents >= minBudgetCents;
 
 io.outputLine("active:", stocked, "units:", totalUnits, "cents:", totalCents, "target:", meetsTarget);

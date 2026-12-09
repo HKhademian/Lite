@@ -70,16 +70,16 @@ A named record pattern has no record type head in the selected grammar; TypeName
 When distinguishing a particular nominal type is needed, use the existing explicit type test before destructuring:
 
 ```text
-if person: Student and { years = age, } := person and years >= 18 {
+if person: Student and { age as years, } := person and years >= 18 {
     show_age(years)
 }
 ```
 
-In match, a record-pattern brace group is followed by a separate arm-body brace group:
+In match, a record-pattern brace group (headless `{ ... }` or nominal `Student { ... }`) is followed by a separate arm-body brace group:
 
 ```text
 match student {
-    { studentName = name, years = age, studentId = id, } {
+    { name as studentName, age as years, id as studentId, } {
         show_student(studentId, studentName, years)
     }
 }
@@ -87,7 +87,7 @@ match student {
 
 All fields are shown here to avoid selecting partial-field omission through an example. Positional constructor-family examples below remain schema proposals, not a requirement to write a type head on the selected named form. Omission, field/position mixing, duplicate source-field selection, and complete grammar remain open.
 
-Both explicit `= name` (`{ = name } := rec`, `(= name) := tup`) and bare `{ name, age } := rec` shorthands are implemented for same-name field binding in record destructuring and `match` record patterns; bare `{ _ }` remains rejected in favor of explicit `_ = field`. See [record shorthand](lite://doc/records#same-name-field-shorthand).
+Bare `{ name, age } := rec` and `field as local` / `field as <pattern>` / `field as _` are the unified destructuring forms across record destructuring, named-tuple destructuring, and `match` record patterns (`=` is reserved exclusively for construction and assignment). See [record patterns](lite://doc/records#same-name-field-shorthand).
 
 ## Optional leading separators in nested patterns
 

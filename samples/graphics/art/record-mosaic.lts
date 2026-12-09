@@ -19,7 +19,7 @@ palette: [color.Color; 3] = [
 [bg, gridTint, frameTint] := palette;
 
 frame := (padX = 24, padY = 24);
-(= padX, = padY) := frame;
+(padX, padY) := frame;
 
 canvas.clear(bg);
 
@@ -51,7 +51,7 @@ tiles: [Tile; 4] = [
 ];
 
 loop tiles as tile {
-    { = x, = y, = w, = h, = fill, = accent } := tile;
+    { x, y, w, h, fill, accent } := tile;
     canvas.fillRect(x, y, w, h, fill);
     canvas.fillRect(x + 12, y + 14, 42, 4, accent);
     canvas.fillRect(x + 12, y + 22, 26, 3, cardHighlight);

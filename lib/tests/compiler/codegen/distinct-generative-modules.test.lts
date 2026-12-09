@@ -105,9 +105,10 @@ writeFixture("d_cache_other.lt", [
     ""
 ]);
 
-/* Named and unnamed spread of `distinct import` */
+/* Named generative `distinct import` + explicit `alias` spread (Policy Q2) */
 writeFixture("d_spread_distinct.lt", [
-    "pub ...left := distinct import \"./d_counter\";",
+    "pub left := distinct import \"./d_counter\";",
+    "pub { ... } := alias left;",
     "pub right := distinct import \"./d_counter\";",
     "pub bumpBoth := fn(): Int { inc() + right.add(10) };",
     "{ Int } := import \"type/int\";",
@@ -339,10 +340,10 @@ runNegativeChecks := fn(): Unit {
 
 /* 5. Default `noSpreadImport` (`.Deny`) lint check + `restrictPaths` non-leakage check */
 runPolicyChecks := fn(): Unit {
-    /* Linter rejects `pub ...sub := distinct import` and `...distinct import` under default config */
+    /* Linter rejects wildcard file-import spreads under default config; parser rejects anonymous `distinct` destructuring (Q2) */
     lintSrc := [
-        "pub ...sub := distinct import \"./d_counter\";",
-        "...distinct import \"./d_counter\";",
+        "pub { ... } := import \"./d_counter\";",
+        "{ ... } := alias import \"./d_counter\";",
         ""
     ].join("\n");
     astMod := parser.parseSource("d2_lint_spread.lt", lintSrc);
@@ -353,7 +354,9 @@ runPolicyChecks := fn(): Unit {
             denyCount += 1;
         }
     }
-    test.checkInt("default noSpreadImport denies both distinct import spreads", 2, denyCount);
+    test.checkInt("default noSpreadImport denies both wildcard file-import spreads", 2, denyCount);
+    anonDistAst := parser.parseSource("d2_bad_anon_dist.lt", "pub { ... } := distinct import \"./d_counter\";\n");
+    test.check("anonymous distinct destructuring rejected by parser (Q2)", not anonDistAst.ok and anonDistAst.error.contains("distinct"));
 
     /* `restrictPaths`: cloning allowed API succeeds, cloning restricted internal fails */
     var mut s := check.newMultiRootCheckSession("proj_d2", "lib", [], "lib/$preload.lt");

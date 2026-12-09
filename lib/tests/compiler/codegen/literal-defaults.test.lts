@@ -112,7 +112,7 @@ assertFailDual("invalid --default-float rejected", ["--default-float", "BogusFlo
 idApp := path.join(tmpRoot, "num_id.lts");
 test.check("write num_id.lts", (match fs.writeText(idApp, [
     "io := import \"core/io\";",
-    "{ Int, Int64, S64 = SignedInt64 } := import \"type/int\";",
+    "{ Int, Int64, SignedInt64 as S64 } := import \"type/int\";",
     "{ String } := import \"type/string\";",
     "pick := fn(x: Int): String { \"i64:\" + x.toText() };",
     "pick := fn(x: String): String { \"str:\" + x };",

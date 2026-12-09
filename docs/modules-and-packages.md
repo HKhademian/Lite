@@ -209,24 +209,25 @@ does not complete module/import grammar.
 
 ### Import expansion and re-exports
 
-Export-only `pub import "...";` barrels forward a module's public surface to downstream importers with **zero local scope injection**, while module spreading (`...`) unifies inline submodules, parameterized module instances, and `M: Module<Contract>` forwarding under one pure-aliasing law (`[pub] ...sub;` ≡ `[pub] X := alias sub.X;` for every `pub` member `X` of `sub`, plus forwarding `pub` scoped extensions and `pub impl` blocks). Bare non-`pub` `import "...";` remains rejected at parse time.
+Export-only `pub import "...";` barrels forward a module's public surface to downstream importers with **zero local scope injection**, while unified alias destructuring (`[pub] { ... } := [alias] <Target>;`) unifies inline submodules, parameterized module instances, `M: Module<Contract>`, enums, static types, `Type<T>`, and runtime places under one pure-aliasing law (`[pub] { ... } := alias sub;` ≡ `[pub] X := alias sub.X;` for every `pub` member `X` of `sub`, plus forwarding `pub` scoped extensions and `pub impl` blocks). Bare non-`pub` `import "...";` remains rejected at parse time.
 
 ```text
-shapes := import "./shapes";                            /* bind namespace alias privately */
-{ Point, =Rect, Line = Segment } := import "./shapes";  /* selectively import named exports */
-pub shapes := import "./shapes";                        /* re-export namespace alias */
-pub { Point, =Rect, Line = Segment } := import "./shapes"; /* selectively re-export named exports */
-pub import "./shapes";                                  /* export-only barrel (zero local scope injection) */
-pub import "./solver"<Float, 4>;                        /* export-only parameterized file-module barrel */
-pub ...sub := alias OtherMod;                           /* named in-file spread of an aliased/specialized module */
-pub ...module { secret := 1; pub api := fn() { secret }; }; /* private helper island */
-/* Wildcard file-import spreads (`[pub] ...[named :=] import "..."`) are valid syntax, gated by default-`.Deny` `ws.lint.noSpreadImport` */
+shapes := import "./shapes";                                   /* bind namespace alias privately */
+{ Point, Rect, Segment as Line } := import "./shapes";         /* selectively import named exports */
+pub shapes := import "./shapes";                               /* re-export namespace alias */
+pub { Point, Rect, Segment as Line } := import "./shapes";     /* selectively re-export named exports */
+pub import "./shapes";                                         /* export-only barrel (zero local scope injection) */
+pub import "./solver"<Float, 4>;                               /* export-only parameterized file-module barrel */
+pub sub := alias OtherMod;                                     /* bind aliased/specialized module */
+pub { ... } := alias sub;                                      /* spread all public members into scope and exports */
+pub { ... } := module { secret := 1; pub api := fn() { secret }; }; /* private helper island */
+/* Wildcard file-import spreads (`[pub] { [...,] ... } := [alias] import "..."`) are valid syntax, gated by default-`.Deny` `ws.lint.noSpreadImport` */
 ```
 
-A destructured `[pub] { Name, =Name, Local = Exported } := import "...";` clause is valid at top level in any module and imports (or re-exports under `pub`) only the listed public declarations (functions including overloads, constants, types/aliases with their scoped alias operations/properties, interfaces, and module aliases), rejecting missing exports or collisions between distinct declarations with the same local name. An export-only `pub import "...";` (or `pub import "..."<...>;`) barrel re-exports the target's `pub` symbols, `pub` scoped extensions, and `pub impl`s strictly to downstream consumers without injecting anything into the barrel file's own local scope (so local dependencies stay explicit and private local helpers cannot collide with upstream exports). A module spread `[pub] ...target;` brings every `pub` member of `target` directly into the receiving module's local scope, and with `pub` also re-exports them to downstream consumers. Named spreads (`[pub] ...sub := <import | alias | distinct | module { ... }>;`) desugar 1-to-1 to declaring `[pub] sub := ...;` followed by `[pub] ...sub;`. Because wildcard file-import spreads (`...import "..."`, `pub ...import "..."`, `...named := import "..."`, `pub ...named := import "..."`, and their `distinct import "..."` forms) pollute local scope, `LintConfig.noSpreadImport` (`no-spread-import`) defaults to `.Deny` unless a project explicitly opts in via `lite.lt` (`.Warn` or `.Off`); export-only `pub import "...";` barrels and in-file module spreads remain allowed by default.
+A destructured `[pub] { Name, Exported as Local } := import "...";` clause is valid at top level in any module and imports (or re-exports under `pub`) only the listed public declarations (functions including overloads, constants, types/aliases with their scoped alias operations/properties, interfaces, and module aliases), rejecting missing exports or collisions between distinct declarations with the same local name. An export-only `pub import "...";` (or `pub import "..."<...>;`) barrel re-exports the target's `pub` symbols, `pub` scoped extensions, and `pub impl`s strictly to downstream consumers without injecting anything into the barrel file's own local scope (so local dependencies stay explicit and private local helpers cannot collide with upstream exports). A wildcard alias spread `[pub] { ... } := alias target;` (or `[pub] { secret as _, ... } := alias target;`) brings every `pub` member of `target` directly into the receiving module's local scope, and with `pub` also re-exports them to downstream consumers. Because wildcard file-import spreads (`{ ... } := import "..."`, `pub { ... } := import "..."`, `{ ... } := alias import "..."`, `pub { ... } := comptime if ... { import "..." }`) pollute local scope, `LintConfig.noSpreadImport` (`no-spread-import`) defaults to `.Deny` unless a project explicitly opts in via `lite.lt` (`.Warn` or `.Off`); export-only `pub import "...";` barrels and in-file/runtime alias spreads remain allowed by default.
 
 - **Diamond deduplication:** Spreading or re-exporting the same canonical declaration via multiple paths under the same name deduplicates cleanly.
-- **Zero Silent Ambiguity:** Local-vs-spread collisions, spread-vs-spread collisions, `pub`-vs-`pub import` export collisions between distinct canonical declarations, and direct or transitive module spread/barrel cycles are compile-time errors citing the conflicting `file:line` locations. Uninstantiated generic modules (`module<T> { ... }` or unapplied `ModTemplate`) cannot be spread or re-exported without first specializing (`...ModTemplate<Int>;` / `pub import "./solver"<Int>;`).
+- **Zero Silent Ambiguity:** Local-vs-spread collisions, spread-vs-spread collisions, `pub`-vs-`pub import` export collisions between distinct canonical declarations, and direct or transitive module spread/barrel cycles are compile-time errors citing the conflicting `file:line` locations. Uninstantiated generic modules (`module<T> { ... }` or unapplied `ModTemplate`) cannot be spread or re-exported without first specializing (`{ ... } := alias ModTemplate<Int>;` / `pub import "./solver"<Int>;`).
 
 An aliased import collects the public
 names under the explicit alias. For example, if `./shapes` exports `Point`,

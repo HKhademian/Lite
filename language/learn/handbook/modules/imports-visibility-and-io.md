@@ -24,12 +24,12 @@ pub summarize := fn(values: List<Int>): Stats {
 };
 ```
 
-Consumers can import a module (such as `"./helpers/math-stats.lts"` or `"math/scalar"`) as a namespace alias or destructure specific exports (`[pub] { Name, =Name, Local = Exported } := import "...";`) without pulling private helpers into scope:
+Consumers can import a module (such as `"./helpers/math-stats.lts"` or `"math/scalar"`) as a namespace alias or destructure specific exports (`[pub] { Name, Exported as Local } := import "...";`) without pulling private helpers into scope:
 
 ```lite
 io := import "core/io";
 scalar := import "math/scalar";
-{ clamp, pi = PI } := import "math/scalar";
+{ clamp, PI as pi } := import "math/scalar";
 
 io.outputLine(scalar.abs(-7), clamp(15, 0, 10), pi > 3.14);
 ```

@@ -39,7 +39,7 @@ onExitDoor := fn(_st: DoorState, ctx: DoorCtx): (ctx: DoorCtx, effects: List<Doo
 onDropDoor := fn(): Unit {};
 
 run := fn(): Unit {
-    var mut (= runner, _ = initEffects) := fsm.MachineRunner<DoorState, DoorCtx, DoorEvent, DoorEff, String>.create(
+    var mut (runner, initEffects as _) := fsm.MachineRunner<DoorState, DoorCtx, DoorEvent, DoorEff, String>.create(
         .Closed,
         DoorCtx { count = 0 },
         4,

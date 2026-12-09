@@ -9,7 +9,7 @@ u := User { name = "Ada", score = 92 };
 { name, score } := u;
 
 summary := match u {
-    { >= 90 = score, name } { name + ":high:" + score.toText() }
+    { score as >= 90, name } { name + ":high:" + score.toText() }
     { name, score } { name + ":" + score.toText() }
 };
 

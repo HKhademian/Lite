@@ -73,10 +73,10 @@ writeFix("t17_pal_modern.lt", [
     ""
 ]);
 
-/* Module with `pub ...comptime if` conditional spread and `pub { open, close } := comptime` */
+/* Module with `pub { ... } := comptime if` conditional spread and `pub { open, close } := comptime` */
 writeFix("t17_barrel.lt", [
     "target := import \"core/target\";",
-    "pub ...comptime if target.OS == \"wasm\" {",
+    "pub { ... } := comptime if target.OS == \"wasm\" {",
     "    module { pub tag := fn(): String { \"wasm-spread\" }; }",
     "} else {",
     "    module { pub tag := fn(): String { \"native-spread\" }; }",
@@ -261,7 +261,7 @@ runNegativeTests := fn(): Unit {
 /* 4. Formatter idempotence, branch-aware `no-spread-import` linter, & `restrictPaths` on semi-static import */
 runPolicyAndLintTests := fn(): Unit {
     fmtSrc := [
-        "pub ...comptime if true {",
+        "pub { ... } := comptime if true {",
         "    module { pub ok := fn(): Int { 1 }; }",
         "} else {",
         "    module { pub ok := fn(): Int { 2 }; }",
@@ -276,15 +276,15 @@ runPolicyAndLintTests := fn(): Unit {
     loop lint.lintModule(astInline, lint.defaultLintLimits()) as d {
         if d.code == "no-spread-import" { inlineDenies += 1; }
     }
-    test.checkInt("...comptime if { module {} } passes no-spread-import", 0, inlineDenies);
+    test.checkInt("{ ... } := comptime if { module {} } passes no-spread-import", 0, inlineDenies);
 
-    impSpreadSrc := "pub ...comptime if true { import \"./t17_pal_retro\" } else { module { pub x := 1; } };\n";
+    impSpreadSrc := "pub { ... } := comptime if true { import \"./t17_pal_retro\" } else { module { pub x := 1; } };\n";
     astImp := parser.parseSource("t17_sp_imp.lt", impSpreadSrc);
     var impDenies := 0;
     loop lint.lintModule(astImp, lint.defaultLintLimits()) as d {
         if d.code == "no-spread-import" and d.severity == .Error { impDenies += 1; }
     }
-    test.checkInt("...comptime if { import ... } denied by no-spread-import", 1, impDenies);
+    test.checkInt("{ ... } := comptime if { import ... } denied by no-spread-import", 1, impDenies);
 
     var mut s := check.newMultiRootCheckSession("proj_t17_sec", "lib", [], "lib/$preload.lt");
     check.setVirtualFile(mut s, "proj_t17_sec/lite.lt", [

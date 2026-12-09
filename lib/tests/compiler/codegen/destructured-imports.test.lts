@@ -36,13 +36,13 @@ _wBase := fs.writeText(path.join((tmpDir else { "" }), "base.lt"),
 );
 
 _wReexp := fs.writeText(path.join((tmpDir else { "" }), "reexport.lt"),
-    "pub { Point, =Mode, LocalScale = SCALE, bump = helper } := import \"./base\";\n"
+    "pub { Point, Mode, SCALE as LocalScale, helper as bump } := import \"./base\";\n"
 );
 
 mainPath := path.join((tmpDir else { "" }), "main.lts");
 _wMain := fs.writeText(mainPath,
     "{ outputLine } := import \"core/io\";\n" +
-        "{ combine, =SCALE, plusOne = helper, Point, RunMode = Mode, Coord = Pair, Labelled, } := import \"./base\";\n" +
+        "{ combine, SCALE, helper as plusOne, Point, Mode as RunMode, Pair as Coord, Labelled, } := import \"./base\";\n" +
         "{ LocalScale, bump, Mode } := import \"./reexport\";\n" +
         "reMod := import \"./reexport\";\n" +
         "showLabel := fn<T: Type<Labelled>>(v: T): String { v.label() };\n" +
@@ -103,9 +103,9 @@ assertMultiFileErr("local shadows destructured import", "{ SCALE } := import \".
 /* Selective imports can introduce scoped type extensions. */
 test.check("write selective fixture " + "owner.lt", (match fs.writeText(path.join((tmpDir else { "" }), "owner.lt"), "{ Int } := import \"type/int\";\npub Counter := record { count: Int; };\npub Box := record<T: Type> { item: T; };\n") { .ok(_) { true } .err(_) { false } }));
 test.check("write selective fixture " + "private.lt", (match fs.writeText(path.join((tmpDir else { "" }), "private.lt"), "{ Int } := import \"type/int\";\n{ Counter, Box } := import \"./owner\";\npub Counter.BONUS: Int := 7;\npub Counter.addBonus := fn(value: Self): Int { value.count + 7 };\npub Box<T>.readItem := fn(value: Self): T { value.item };\npub Box<Int>.increment := fn(value: Self): Int { value.item + 1 };\n") { .ok(_) { true } .err(_) { false } }));
-test.check("write selective fixture " + "renamed.lt", (match fs.writeText(path.join((tmpDir else { "" }), "renamed.lt"), "{ Int } := import \"type/int\";\npub { Renamed = Counter } := import \"./owner\";\npub Renamed.EXTRA: Int := 5;\npub Renamed.addExtra := fn(value: Self): Int { value.count + 5 };\n") { .ok(_) { true } .err(_) { false } }));
-test.check("write selective fixture " + "builtin.lt", (match fs.writeText(path.join((tmpDir else { "" }), "builtin.lt"), "{ Word = Int } := import \"type/int\";\npub Word.double := fn(value: Self): Self { value + value };\n") { .ok(_) { true } .err(_) { false } }));
-test.check("write selective fixture " + "list-ext.lt", (match fs.writeText(path.join((tmpDir else { "" }), "list-ext.lt"), "{ Items = List } := import \"type/list\";\n{ Int } := import \"type/int\";\npub Items<T>.extensionCount := fn(value: Self): Int { value.length };\n") { .ok(_) { true } .err(_) { false } }));
+test.check("write selective fixture " + "renamed.lt", (match fs.writeText(path.join((tmpDir else { "" }), "renamed.lt"), "{ Int } := import \"type/int\";\npub { Counter as Renamed } := import \"./owner\";\npub Renamed.EXTRA: Int := 5;\npub Renamed.addExtra := fn(value: Self): Int { value.count + 5 };\n") { .ok(_) { true } .err(_) { false } }));
+test.check("write selective fixture " + "builtin.lt", (match fs.writeText(path.join((tmpDir else { "" }), "builtin.lt"), "{ Int as Word } := import \"type/int\";\npub Word.double := fn(value: Self): Self { value + value };\n") { .ok(_) { true } .err(_) { false } }));
+test.check("write selective fixture " + "list-ext.lt", (match fs.writeText(path.join((tmpDir else { "" }), "list-ext.lt"), "{ List as Items } := import \"type/list\";\n{ Int } := import \"type/int\";\npub Items<T>.extensionCount := fn(value: Self): Int { value.length };\n") { .ok(_) { true } .err(_) { false } }));
 test.check("write selective fixture " + "direct.lts", (match fs.writeText(path.join((tmpDir else { "" }), "direct.lts"), "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nio := import \"core/io\";\n{ Counter, Box } := import \"./owner\";\nextra := import \"./private\";\n{ Renamed } := import \"./renamed\";\nnumber := import \"./builtin\";\nlists := import \"./list-ext\";\nvalue := Counter { count = 35 };\nbox := Box<Int> { item = 7 };\nio.outputLine(Counter.BONUS, value.addBonus(), box.readItem(), box.increment());\nio.outputLine(Renamed.EXTRA, value.addExtra(), 21.double());\nitems: List<Int> = [1, 2, 3];\nio.outputLine(items.extensionCount());\n") { .ok(_) { true } .err(_) { false } }));
 selectedPath := path.join((tmpDir else { "" }), "direct.lts");
 selectedTs := host.compileFile(tsComp, (tmpDir else { "" }), [selectedPath]);
@@ -146,13 +146,13 @@ checkCanonicalReexport := fn(label: String, src: String, expected: String): Unit
 
 checkCanonicalReexport("renamed canonical owner", "{ Int } := import \"type/int\";\n" +
         "{ outputLine } := import \"core/io\";\n" +
-        "{ Renamed = Counter, Crate = Box } := import \"./canonical\";\n" +
+        "{ Counter as Renamed, Box as Crate } := import \"./canonical\";\n" +
         "v := Renamed { count = 35 };\n" +
         "box := Crate<Int> { item = 7 };\n" +
         "outputLine(Renamed.BONUS, v.addBonus(), box.readItem(), box.increment());\n", "7 42 7 8\n");
 
 checkCanonicalReexport("narrowed canonical owner", "{ outputLine } := import \"core/io\";\n" +
-        "{ Crate = IntBox } := import \"./canonical\";\n" +
+        "{ IntBox as Crate } := import \"./canonical\";\n" +
         "box := Crate { item = 7 };\n" +
         "outputLine(box.readItem(), box.increment());\n", "7 8\n");
 
@@ -174,9 +174,9 @@ test.check("write barrel-base.lt", (match fs.writeText(path.join((tmpDir else { 
 test.check("write barrel-extension.lt", (match fs.writeText(path.join((tmpDir else { "" }), "barrel-extension.lt"),
     "{ Int } := import \"type/int\";\n{ Token } := import \"./barrel-base\";\npub Token.THREE: Int := 3;\npub Token.triple := fn(token: Self): Int { token.id * 3 };\n") { .ok(_) { true } .err(_) { false } }));
 test.check("write barrel-left.lt", (match fs.writeText(path.join((tmpDir else { "" }), "barrel-left.lt"),
-    "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub { LeftToken = Token } := import \"./barrel-base\";\n") { .ok(_) { true } .err(_) { false } }));
+    "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub { Token as LeftToken } := import \"./barrel-base\";\n") { .ok(_) { true } .err(_) { false } }));
 test.check("write barrel-right.lt", (match fs.writeText(path.join((tmpDir else { "" }), "barrel-right.lt"),
-    "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub import \"./barrel-rank-text\";\npub { RightToken = Token } := import \"./barrel-base\";\n") { .ok(_) { true } .err(_) { false } }));
+    "pub import \"./barrel-base\";\npub import \"./barrel-extension\";\npub import \"./barrel-rank-text\";\npub { Token as RightToken } := import \"./barrel-base\";\n") { .ok(_) { true } .err(_) { false } }));
 test.check("write barrel-rank-text.lt", (match fs.writeText(path.join((tmpDir else { "" }), "barrel-rank-text.lt"),
     "{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\npub rank := fn(value: String): Int { value.length };\n") { .ok(_) { true } .err(_) { false } }));
 test.check("write barrel-diamond.lt", (match fs.writeText(path.join((tmpDir else { "" }), "barrel-diamond.lt"),
@@ -186,13 +186,13 @@ test.check("write barrel-other.lt", (match fs.writeText(path.join((tmpDir else {
 test.check("write barrel-collision.lt", (match fs.writeText(path.join((tmpDir else { "" }), "barrel-collision.lt"),
     "pub import \"./barrel-base\";\npub import \"./barrel-other\";\n") { .ok(_) { true } .err(_) { false } }));
 checkCanonicalReexport("renamed numeric barrel",
-    "{ Word = Int } := import \"./barrel-api\";\n{ outputLine } := import \"core/io\";\nvalue: Word = 21;\noutputLine(value.twice(), Word.FORTY);\n", "42 40\n");
+    "{ Int as Word } := import \"./barrel-api\";\n{ outputLine } := import \"core/io\";\nvalue: Word = 21;\noutputLine(value.twice(), Word.FORTY);\n", "42 40\n");
 checkCanonicalReexport("namespace numeric barrel",
     "api := import \"./barrel-api\";\n{ outputLine } := import \"core/io\";\nvalue: api.Int = 21;\noutputLine(value.twice(), api.Int.FORTY);\n", "42 40\n");
 checkCanonicalReexport("diamond owner and overloads",
-    "{ Int } := import \"type/int\";\n{ outputLine } := import \"core/io\";\n{ Ticket = Token, LeftToken, RightToken, Ranked, rank, SCALE } := import \"./barrel-diamond\";\ndirect := import \"./barrel-extension\";\nrating := fn<T: Type<Ranked>>(value: T): Int { value.rating() };\ntoken := Ticket { id = 7 };\nleft: LeftToken = token;\nright: RightToken = left;\noutputLine(rank(right), rank(\"text\"), SCALE, Ticket.THREE, token.triple(), rating(token));\n", "14 4 2 3 21 7\n");
+    "{ Int } := import \"type/int\";\n{ outputLine } := import \"core/io\";\n{ Token as Ticket, LeftToken, RightToken, Ranked, rank, SCALE } := import \"./barrel-diamond\";\ndirect := import \"./barrel-extension\";\nrating := fn<T: Type<Ranked>>(value: T): Int { value.rating() };\ntoken := Ticket { id = 7 };\nleft: LeftToken = token;\nright: RightToken = left;\noutputLine(rank(right), rank(\"text\"), SCALE, Ticket.THREE, token.triple(), rating(token));\n", "14 4 2 3 21 7\n");
 assertMultiFileErr("numeric barrel leaves Float extension out",
-    "{ Word = Int } := import \"./barrel-api\";\n{ Float } := import \"type/float\";\nvalue: Float = 2.0;\nbad := value.doubleFloat();\n", "type Float has no operation doubleFloat");
+    "{ Int as Word } := import \"./barrel-api\";\n{ Float } := import \"type/float\";\nvalue: Float = 2.0;\nbad := value.doubleFloat();\n", "type Float has no operation doubleFloat");
 assertMultiFileErr("independent type declarations collide",
     "{ Token } := import \"./barrel-collision\";\n", "barrel-base.lt:2", "barrel-other.lt:2");
 
@@ -299,7 +299,7 @@ _rm := fs.remove((tmpDir else { "" }));
 badSingleSrc: List<String> = [
     "{} := import \"core/io\";",
     "{ _ } := import \"core/io\";",
-    "{ a = output, a = outputLine } := import \"core/io\";",
+    "{ output as a, outputLine as a } := import \"core/io\";",
     "var { outputLine } := import \"core/io\";",
     "f := fn(): Unit { { outputLine } := import \"core/io\"; };",
     "import \"core/io\";"

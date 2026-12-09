@@ -30,10 +30,10 @@ flagText := fn(ok: Bool): String {
 /* Record, tuple, and fixed-array patterns compose recursively with guards. */
 describeEvent := fn(ev: Event): String {
     match ev {
-        { urgent == true, = kind } { "URGENT:" + kind }
-        { 500 or 503 = code, = kind } { "RETRY:" + kind }
-        { = kind, = code } if 200 <= code < 300 { "OK:" + kind }
-        { = kind } { "OTHER:" + kind }
+        { urgent == true, kind } { "URGENT:" + kind }
+        { code as 500 or 503, kind } { "RETRY:" + kind }
+        { kind, code } if 200 <= code < 300 { "OK:" + kind }
+        { kind } { "OTHER:" + kind }
     }
 };
 

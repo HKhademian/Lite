@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../../../examples/control/branching/subject-match.lts",
-    "hash": "sha256:d0ce257a4a0257f310cc807590ffa8ddb3151ed8830d4ebb51a88bab8154e122"
+    "hash": "sha256:36b3a7922d8a0a10cf8d45e1b0db3b18420bdbb0c6113a2a0f4514e12597b5d7"
   },
   "features": [
     "feature.control.branching.subject-match",

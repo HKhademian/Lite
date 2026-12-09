@@ -77,7 +77,7 @@ fsmSrc := [
     "};",
     "",
     "runScenario := fn(): String {",
-    "    var mut (r = runner, _ = initEffects) := fsm.MachineRunner<ConnState, ConnCtx, ConnEvent, ConnEff, String>.create(",
+    "    var mut (runner as r, initEffects as _) := fsm.MachineRunner<ConnState, ConnCtx, ConnEvent, ConnEff, String>.create(",
     "        .Idle,",
     "        ConnCtx { pings = 0, enters = 0, exits = 0 },",
     "        8,",

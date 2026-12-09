@@ -97,7 +97,7 @@ test.check("write m2_other.lt", (match fs.writeText(path.join(wsDir, "m2_other.l
 
 /* Barrel spreading instantiated parameterized file module */
 spreadInstSrc := [
-    "pub ...import \"./m2_solver_bot\"<Int, 5>;",
+    "pub { ... } := import \"./m2_solver_bot\"<Int, 5>;",
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
@@ -279,14 +279,14 @@ expectRejectAll(
 expectRejectAll(
     "reject spreading uninstantiated file module via import",
     "m2_bad_uninst_spread_imp.lts",
-    "pub ...import \"./m2_solver_top\";\n",
+    "pub { ... } := import \"./m2_solver_top\";\n",
     ["cannot spread uninstantiated parameterized file module"],
 );
 
 expectRejectAll(
     "reject spreading uninstantiated file module via binding",
     "m2_bad_uninst_spread_ref.lts",
-    "mod1 := import \"./m2_solver_top\";\npub ...mod1;\n",
+    "mod1 := import \"./m2_solver_top\";\npub { ... } := alias mod1;\n",
     ["cannot spread uninstantiated parameterized module"],
 );
 

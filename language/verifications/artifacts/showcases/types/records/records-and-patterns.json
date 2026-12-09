@@ -3,7 +3,7 @@
   "kind": "showcase",
   "source": {
     "file": "../../../../../showcases/types/records/records-and-patterns.lts",
-    "hash": "sha256:d1cd4a445e93d91d9ca73a1f51aea7c2da34942a01e987d4c425b9547df6654e"
+    "hash": "sha256:e682f9b4e9841b269757673b496d09cece759de6eeb3dd73f1c1e7141363cb20"
   },
   "features": [
     "feature.types.records.nominal-records",
@@ -17,8 +17,8 @@
     {
       "name": "records-and-patterns",
       "stdout": {
-        "text": "record: api.lite 9090 true default: localhost 8080 zero: 0 false\ntuple: ready 200 eu array: 15 100\n",
-        "hash": "sha256:f938bf5bddbc4079bca00614f05d26fbe2c0b7b981aec671cc12580eb6e979bd"
+        "text": "record: api.lite 9090 true default: localhost 8080 zero: 8080 false\ntuple: ready 200 eu array: 15 100\n",
+        "hash": "sha256:ca1c40c6034aed67cfa213295cb9063c2bfd550eb18097e61f338ef784d1e888"
       },
       "exitCode": 0
     }

@@ -7,19 +7,19 @@ Box := record {
 };
 
 rec := Box { label = "crate", other = 9, age = 25 };
-{ a = label, = other, = age: Int } := rec;
+{ label as a, other, age: Int } := rec;
 io.outputLine(a, other, age);
 
 {
     tup := (fruit = 30, label = "pear", other = 40);
-    (picked = label, = other, _ = fruit) := tup;
-    (= fruit) := (fruit = 30);
+    (label as picked, other, fruit as _) := tup;
+    (fruit,) := (fruit = 30);
     io.outputLine(picked, other, fruit);
 }
 
 mixed := ("head", kind = "ok", right = 99);
-(head, = right, tag: String = kind) := mixed;
-var (= count) := (count = 1);
+(head, right, kind as tag: String) := mixed;
+var (count,) := (count = 1);
 count += 2;
 io.outputLine(head, tag, right, count);
 

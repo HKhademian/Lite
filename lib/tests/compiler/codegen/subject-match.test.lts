@@ -55,18 +55,18 @@ aggregatesSrc := "io := import \"core/io\";\n" +
     "User := record { name: String; age: Int = 18; active: Bool = true; };\n" +
     "describeUser := fn(u: User): String {\n" +
     "    match u {\n" +
-    "        { active == false, = name } { name + \":inactive\" }\n" +
-    "        { >= 65 = age, n = name } { n + \":senior\" }\n" +
-    "        { = name, = age: Int } if age >= 18 { name + \":adult\" }\n" +
-    "        { = name } { name + \":minor\" }\n" +
+    "        { active == false, name } { name + \":inactive\" }\n" +
+    "        { age as >= 65, name as n } { n + \":senior\" }\n" +
+    "        { name, age: Int } if age >= 18 { name + \":adult\" }\n" +
+    "        { name } { name + \":minor\" }\n" +
     "    }\n" +
     "};\n" +
     "io.outputLine(describeUser(User { name = \"Ada\", age = 30, active = false }), describeUser(User { name = \"Bob\", age = 70 }), describeUser(User { name = \"Lin\", age = 22 }), describeUser(User { name = \"Sam\", age = 12 }));\n" +
     "pickPair := fn(p: (kind: String, val: Int)): Int {\n" +
     "    match p {\n" +
-    "        (\"add\" = kind, = val) or (\"inc\" = kind, = val) if val > 0 { val + 1 }\n" +
-    "        (\"add\" or \"inc\" = kind, = val) { val }\n" +
-    "        (_ = kind, >= 10 = val) { 99 }\n" +
+    "        (\"add\", val) or (\"inc\", val) if val > 0 { val + 1 }\n" +
+    "        (\"add\" or \"inc\", val) { val }\n" +
+    "        (_, val) if val >= 10 { 99 }\n" +
     "        _ { -1 }\n" +
     "    }\n" +
     "};\n" +
@@ -196,8 +196,8 @@ bareMatchSrc :=
     "Entry := record { name: String; score: Int; active: Bool; };\n" +
     "evalEntry := fn(e: Entry): String {\n" +
     "    match e {\n" +
-    "        { name, score, false = active } { name + \":off\" }\n" +
-    "        { >= 90 = score, name } { name + \":top\" }\n" +
+    "        { name, score, active as false } { name + \":off\" }\n" +
+    "        { score as >= 90, name } { name + \":top\" }\n" +
     "        { name, score } { name + \":\" + score.toText() }\n" +
     "    }\n" +
     "};\n" +

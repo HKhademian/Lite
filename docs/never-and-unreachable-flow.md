@@ -1,6 +1,6 @@
 # Never and unreachable flow
 
-Status: **internal Never reads for exhausted conditional type-test branches and reachability warning selected 2026-10-24; minimal public preloaded `Never` contract formally ratified 2026-12-09 in [Topic 031](./discussions/031-public-surface-anti-drift-and-type-amnesty.md) (1-way `Never -> T` bottom coercion, `Never | T == T` union identity, uninhabited / 0-byte / non-`Init`, diverging returns `fn(): Never`, infallible `T ! Never`, `Gen<Y, Never>`, zero compiler string hardcoding via `#intrinsic(.Type.Never)` + `$preload.lt`); broader algebra (`Never & T`, member lookup, broader unreachable-code policies) remains open**.
+Status: **internal Never reads for exhausted conditional type-test branches and reachability warning selected 2026-10-24; minimal public preloaded `Never` contract formally ratified 2026-12-09 in Topic 031 (`docs/discussions/031-public-surface-anti-drift-and-type-amnesty.md`) (1-way `Never -> T` bottom coercion, `Never | T == T` union identity, uninhabited / 0-byte / non-`Init`, diverging returns `fn(): Never`, infallible `T ! Never`, `Gen<Y, Never>`, zero compiler string hardcoding via `#intrinsic(.Type.Never)` + `$preload.lt`); broader algebra (`Never & T`, member lookup, broader unreachable-code policies) remains open**.
 
 ## Purpose
 

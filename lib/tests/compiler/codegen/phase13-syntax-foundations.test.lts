@@ -120,7 +120,7 @@ mainP13Src := [
     "if .Some((a, b)) := Option<(Int, Int)>.Some((12, 13)) and b > a {",
     "    io.outputLine(\"tup-pat:\", a + b);",
     "}",
-    "if { x = start, y = end } := (m.Span { start = 3 }) and y == 13 {",
+    "if { start as x, end as y } := (m.Span { start = 3 }) and y == 13 {",
     "    io.outputLine(\"rec-pat:\", x, y);",
     "}",
     "if .Some(.Some(deep)) := Option<Option<Int>>.Some(.Some(44)) {",

@@ -3,7 +3,7 @@
   "kind": "showcase",
   "source": {
     "file": "../../../../../showcases/control/branching/subject-match-and-patterns.lts",
-    "hash": "sha256:a7299cb464947d7a8f25fadff174f596408583241605b64a9d7cbb870c5a123b"
+    "hash": "sha256:5f3766e97692b2606e8c3b93577aa8eaef78990fb00879aa3efeb7e3a850527f"
   },
   "features": [
     "feature.control.branching.subject-match",

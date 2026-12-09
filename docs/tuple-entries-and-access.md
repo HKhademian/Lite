@@ -142,7 +142,7 @@ whole := one;          /* whole is the singleton tuple */
 (value,) := one;       /* extraction: value is Int */
 
 meal := (cake = 42);
-(local = cake) := meal; /* named extraction: local is Int */
+(cake as local,) := meal; /* named extraction: local is Int */
 ```
 
 The selected forms are (pattern) for grouping, (pattern,) for one positional component, and (local = label) for the named component. Named forms can retain the ordinary optional trailing comma. Positional extraction works on either named or unnamed singleton tuples; named extraction requires the stated source label and the existing coverage-without-rest and duplicate-selector rules. Tuple patterns now separately select = identifier as shorthand for identifier = identifier; it is an explicitly named selector, not a positional binding or equality test.
@@ -467,7 +467,7 @@ The user requests evaluating these three forms for a singleton source:
 ```text
 (local) := singleTuple;
 (local,) := singleTuple;
-(local = label) := singleTuple;
+(label as local,) := singleTuple;
 ```
 
 A coherent alternative is to make parentheses in binding-pattern position a tuple destructuring list even with one entry. Then the first two extract the sole positional component, and the third selects the sole named label. The plain local := singleTuple instead binds the whole tuple. A scalar source would not fit the tuple pattern merely because there is one local name.

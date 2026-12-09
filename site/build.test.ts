@@ -2622,7 +2622,7 @@ test('play audio contract drains the same tones across import styles and leaves 
     ['audio := import "media/audio";', 'audio.Note'],
     ['chime := import "media/audio";', 'chime.Note'],
     ['{ Note } := import "media/audio";', 'Note'],
-    ['{ ChimeNote = Note } := import "media/audio";', 'ChimeNote'],
+    ['{ Note as ChimeNote } := import "media/audio";', 'ChimeNote'],
     ['{\n  Note,\n} := import /* chime */ "media/audio";', 'Note'],
   ] as const;
   for (const [importLine, noteType] of variants) {

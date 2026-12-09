@@ -28,8 +28,8 @@ src :=
     "\n" +
     "summarize := fn(r: Reading): String {\n" +
     "    match r {\n" +
-    "        { online == false, = sensor } { sensor + \":off\" }\n" +
-    "        { = sensor, = level } { sensor + \":\" + classify(level) }\n" +
+    "        { online == false, sensor } { sensor + \":off\" }\n" +
+    "        { sensor, level } { sensor + \":\" + classify(level) }\n" +
     "    }\n" +
     "};\n" +
     "\n" +

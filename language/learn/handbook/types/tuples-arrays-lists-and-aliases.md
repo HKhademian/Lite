@@ -12,19 +12,19 @@ Tuples group zero or more named or positional components:
 - Shorthand labels `(=x, =y)` expanding cleanly to `(x = x, y = y)`
 - Mixed tuples `(10, tag = "ok")` with type `(:Int, tag: String)`
 
-Destructure any tuple positionally or by named field (using `alias = field` and `=name` shorthand), and convert between compatible tuple shapes:
+Destructure any tuple positionally or by named field (using `field as local` and bare `name` shorthand), and convert between compatible tuple shapes:
 
 ```lite
 io := import "core/io";
 
 rect := do { width := 640; height := 480; (=width, =height) };
-(w = width, = height) := rect;
+(width as w, height) := rect;
 io.outputLine(rect, w * height);
 ```
 
 ## Nominal `record` Types & Field Shorthand
 
-Declare distinct nominal records with `record { ... }`, optional field defaults, zero initialization (`= 0`), `Type { = name }` construction, contextual `{ ... }`, and `{ alias = field, = same, bare } := value;` destructuring (`{ name } := rec` expands `name` to `name = name`, while bare `{ _ }` is rejected in favor of `_ = field`):
+Declare distinct nominal records with `record { ... }`, optional field defaults, zero initialization (`= 0`), `Type { = name }` construction, contextual `{ ... }`, and `{ field as alias, same } := value;` destructuring (`{ name } := rec` binds field `name` directly, while `field as _` explicitly discards a field):
 
 ```lite
 io := import "core/io";
@@ -36,7 +36,7 @@ Config := record {
 
 cfg := do { port := 9090; Config { = port } };
 defaulted: Config = {};
-{ endpoint = host, port: Int } := cfg;
+{ host as endpoint, port: Int } := cfg;
 io.outputLine(endpoint, port, defaulted.host, defaulted.port);
 ```
 

@@ -9,13 +9,13 @@ Box := record {
 };
 
 origin := (x = 12, y = 20);
-(= x, = y) := origin;
+(x, y) := origin;
 
 padding: [Int; 2] = [4, 6];
 [padX, padY] := padding;
 
 card: Box = { width = 100, height = 45 };
-{ w = width, h = height, = label } := card;
+{ width as w, height as h, label } := card;
 
 right_edge := x + w + (padX * 2);
 bottom_edge := y + h + (padY * 2);

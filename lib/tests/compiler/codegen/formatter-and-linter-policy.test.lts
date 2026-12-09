@@ -178,12 +178,12 @@ testLintRulesAndWorkspace := fn(root: String): Unit {
 testNoSpreadImportUnit := fn(): Unit {
     /* 6b. Default-`.Deny` `noSpreadImport` rule (`no-spread-import`) in `lint.lintModule` */
     spreadAllSrc := [
-        "...import \"./a\";",
-        "pub ...import \"./b\";",
-        "...c := import \"./c\";",
-        "pub ...d := import \"./d\";",
+        "{ ... } := import \"./a\";",
+        "pub { ... } := import \"./b\";",
+        "{ ... } := alias import \"./c\";",
+        "pub { x as y, ... } := import \"./d\";",
         "M := module {",
-        "    ...import \"./e\";",
+        "    { ... } := import \"./e\";",
         "};",
         ""
     ].join("\n");
@@ -219,14 +219,16 @@ testNoSpreadImportUnit := fn(): Unit {
     allowedSrc := [
         "pub import \"./a\";",
         "pub import \"./b\"<Int>;",
-        "pub ...module { pub x := 1; };",
+        "pub { ... } := module { pub x := 1; };",
         "Base := module { pub y := 2; };",
         "Wrap := module {",
-        "    pub ...Base;",
-        "    pub ...sub := alias Base;",
-        "    pub ...loc := module { pub z := 3; };",
+        "    pub { ... } := alias Base;",
+        "    pub sub := alias Base;",
+        "    pub { ... } := alias sub;",
+        "    pub loc := module { pub z := 3; };",
+        "    pub { ... } := alias loc;",
         "};",
-        "Engine := module<S: Module<C>> { pub ...S; };",
+        "Engine := module<S: Module<C>> { pub { ... } := alias S; };",
         "{ Int } := import \"type/int\";",
         ""
     ].join("\n");
@@ -242,7 +244,7 @@ testNoSpreadImportCli := fn(liteBin: String): Unit {
     emptyEnv: List<String> = [];
 
     test.check("write dep.lt", (match fs.writeText(path.join(wsDir, "dep.lt"), "pub VAL := 42;\n") { .ok(_) { true } .err(_) { false } }));
-    test.check("write spread_bad.lts", (match fs.writeText(path.join(wsDir, "spread_bad.lts"), "pub ...import \"./dep\";\n_ := VAL;\n") { .ok(_) { true } .err(_) { false } }));
+    test.check("write spread_bad.lts", (match fs.writeText(path.join(wsDir, "spread_bad.lts"), "pub { ... } := import \"./dep\";\n_ := VAL;\n") { .ok(_) { true } .err(_) { false } }));
     test.check("write barrel_ok.lt", (match fs.writeText(path.join(wsDir, "barrel_ok.lt"), "pub import \"./dep\";\n") { .ok(_) { true } .err(_) { false } }));
 
     /* Default lite.lt without mentioning noSpreadImport -> .Deny */

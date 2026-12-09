@@ -3,7 +3,7 @@
   "kind": "sample",
   "source": {
     "file": "../../../../../samples/records/coordinates/box-destructuring.lts",
-    "hash": "sha256:729b4d0f0f4ea4460dbd4ad6bf39ae89ac5ec5678a0007dbe38970fca3441c7f"
+    "hash": "sha256:73198f767458284b9234f89e8f036301c93bf87a8e3df88e1a38e67e17ee3ba1"
   },
   "features": [
     "feature.types.records.nominal-records",

@@ -3,7 +3,7 @@
   "kind": "showcase",
   "source": {
     "file": "../../../../../showcases/modules/visibility/modules-and-visibility.lts",
-    "hash": "sha256:9655d93d08116a3d0bff3f78b4a20cd067517bbb9c9b137fa21a74d74c2560b3"
+    "hash": "sha256:6dbb47d23775e6c4e9a612f430834041ebefada1dbf6e9e8896851d82089261e"
   },
   "features": [
     "feature.modules.visibility.namespace-imports",

@@ -7,7 +7,7 @@ LineItem := record {
 };
 
 lineNet := fn(item: LineItem): Int {
-    { = qty, price = unitPrice, disc = discountPct } := item;
+    { qty, unitPrice as price, discountPct as disc } := item;
     gross := qty * price;
     gross - ((gross * disc) / 100)
 };
@@ -53,5 +53,5 @@ summarize := fn(n: Int): (total: Int, minLine: Int, maxLine: Int) {
 };
 
 count := io.inputInt();
-(= total, lo = minLine, hi = maxLine) := summarize(count);
+(total, minLine as lo, maxLine as hi) := summarize(count);
 io.outputLine(total, lo, hi);

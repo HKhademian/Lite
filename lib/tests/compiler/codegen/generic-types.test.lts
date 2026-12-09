@@ -149,7 +149,7 @@ cleanCoreSrc :=
     "snap := cowBox;\n" +
     "cowBox.value += 5;\n" +
     "mut cowBox.set(19);\n" +
-    "{ = value } := cowBox;\n" +
+    "{ value } := cowBox;\n" +
     "\n" +
     "uid := cast<Id<User>>(7);\n" +
     "uid2: Id<User> = cast(7);\n" +

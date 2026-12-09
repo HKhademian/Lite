@@ -7,10 +7,10 @@ Point := record {
 };
 
 coord := Point { x = 12, y = 34, tag = "pin" };
-{ px = x, = y, = tag: String } := coord;
+{ x as px, y, tag: String } := coord;
 
 metric := ("cpu", total = 80, used = 32);
-(kind, = used, capacity = total) := metric;
+(kind, used, total as capacity) := metric;
 
 bounds: [Int; 3] = [10, 20, 30];
 var [lo: Int, _, hi] := bounds;

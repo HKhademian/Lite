@@ -78,7 +78,7 @@ advancedRecordsSrc := "io := import \"core/io\";\n" +
     "    age: Int = 18;\n" +
     "}\n" +
     "showMember := fn(m: Member): String {\n" +
-    "    { memberName = name, age: Int, } := m;\n" +
+    "    { name as memberName, age: Int, } := m;\n" +
     "    memberName + \":\" + age.toText()\n" +
     "}\n" +
     "u := makeDefaultUser();\n" +
@@ -86,8 +86,8 @@ advancedRecordsSrc := "io := import \"core/io\";\n" +
     "m2 := Member { name = \"Zara\" };\n" +
     "io.outputLine(showMember(m), showMember(m2));\n" +
     "explicitConv: Student = { name = u.name, age = u.age, };\n" +
-    "{ studentName: String = name, _ = age, } := explicitConv;\n" +
-    "var { mutAge = age, _ = name } := Student { name = \"Lee\", age = 21 };\n" +
+    "{ name as studentName: String, age as _, } := explicitConv;\n" +
+    "var { age as mutAge, name as _ } := Student { name = \"Lee\", age = 21 };\n" +
     "mutAge = mutAge + 1;\n" +
     "io.outputLine(studentName, mutAge);\n" +
     "users: List<User> = [User { name = \"A\" }, { name = \"B\", age = 22 }];\n" +
@@ -97,7 +97,7 @@ advancedRecordsSrc := "io := import \"core/io\";\n" +
     "innerResult := do {\n" +
     "    LocalRec := record { x: Int = 7; y: Int; }\n" +
     "    lr := LocalRec { y = 3 };\n" +
-    "    { a = x, b = y } := lr;\n" +
+    "    { x as a, y as b } := lr;\n" +
     "    a + b\n" +
     "};\n" +
     "io.outputLine(innerResult);\n";
@@ -118,11 +118,11 @@ recShorthandSrc := "io := import \"core/io\";\n" +
     "}\n" +
     "u1 := makeUser(\"Sara\", 25);\n" +
     "u2 := makeCtx(\"Ali\", 9);\n" +
-    "{ a = label, = other: Int, = active } := u1;\n" +
-    "var { = label: String, isAct = active } := u2;\n" +
+    "{ label as a, other: Int, active } := u1;\n" +
+    "var { label: String, active as isAct } := u2;\n" +
     "label = label + \"!\";\n" +
     "inner := do {\n" +
-    "    var { = other } := u2;\n" +
+    "    var { other } := u2;\n" +
     "    other + 1\n" +
     "};\n" +
     "io.outputLine(a, other, active, isAct, label, u2.other, inner);\n";
@@ -156,7 +156,7 @@ modMain := "io := import \"core/io\";\n" +
     "c0 := cfgMod.Config {}\n" +
     "c1: cfgMod.Config = { addr = { code = 123 } }\n" +
     "c2 := cfgMod.makeWithHost(\"prod\");\n" +
-    "{ h = host, a = addr } := c2;\n" +
+    "{ host as h, addr as a } := c2;\n" +
     "io.outputLine(c0.host, c0.addr.city, c0.addr.code, c1.addr.city, c1.addr.code, h, a.code);\n";
 _w1 := fs.writeText(path.join(modDir, "cfg.lts"), modA);
 _w2 := fs.writeText(path.join(modDir, "main.lts"), modMain);
@@ -217,7 +217,7 @@ bareRecSrc :=
     "Person := record { name: String; age: Int; addr: Addr; };\n" +
     "p := Person { name = \"Ada\", age = 31, addr = { city = \"Bern\", zip = 3000 } };\n" +
     "{ name, age, addr } := p;\n" +
-    "{ pName = name, pAddr: Addr = addr } := p;\n" +
+    "{ name as pName, addr as pAddr: Addr } := p;\n" +
     "var { city } := addr;\n" +
     "city = city + \"!\";\n" +
     "io.outputLine(name, age, pName, addr.zip, city);\n";

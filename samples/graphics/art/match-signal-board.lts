@@ -28,9 +28,9 @@ loop gy < ctx.height {
 sensorColor := fn(s: Sensor): color.Color {
     match s {
         { online == false } { canvas.rgba(120, 130, 150, 120) }
-        { >= 85 = level } { canvas.rgba(238, 102, 118, 195) }
-        { = level } if 50 <= level < 85 { canvas.rgba(240, 184, 88, 185) }
-        { 0 = level } { canvas.rgba(96, 118, 148, 140) }
+        { level as >= 85 } { canvas.rgba(238, 102, 118, 195) }
+        { level } if 50 <= level < 85 { canvas.rgba(240, 184, 88, 185) }
+        { level as 0 } { canvas.rgba(96, 118, 148, 140) }
         _ { canvas.rgba(96, 208, 168, 185) }
     }
 };
@@ -45,7 +45,7 @@ sensors: [Sensor; 6] = [
 ];
 
 loop sensors as s {
-    { = col, = row, = level } := s;
+    { col, row, level } := s;
     x := 28 + (col * 106);
     y := 32 + (row * 96);
     fill := sensorColor(s);

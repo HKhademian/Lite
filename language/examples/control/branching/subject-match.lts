@@ -18,8 +18,8 @@ classifyLevel := fn(level: Int): String {
 
 summarize := fn(r: Reading): String {
     match r {
-        { online == false, = sensor } { sensor + ":offline" }
-        { = sensor, = level } { sensor + ":" + classifyLevel(level) }
+        { online == false, sensor } { sensor + ":offline" }
+        { sensor, level } { sensor + ":" + classifyLevel(level) }
     }
 };
 

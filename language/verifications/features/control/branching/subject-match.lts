@@ -32,17 +32,17 @@ yn := fn(b: Bool): String {
 
 rate := fn(item: Item): String {
     match item {
-        { active == false, = tag } { tag + ":off" }
-        { >= 80 = score, = tag } { tag + ":high" }
-        { = tag, = score } if score >= 50 { tag + ":mid" }
-        { = tag } { tag + ":low" }
+        { active == false, tag } { tag + ":off" }
+        { score as >= 80, tag } { tag + ":high" }
+        { tag, score } if score >= 50 { tag + ":mid" }
+        { tag } { tag + ":low" }
     }
 };
 
 pairVal := fn(p: (op: String, v: Int)): Int {
     match p {
-        ("inc" = op, = v) or ("add" = op, = v) if v > 0 { v + 1 }
-        ("inc" or "add" = op, = v) { v }
+        ("inc", v) or ("add", v) if v > 0 { v + 1 }
+        ("inc" or "add", v) { v }
         _ { -1 }
     }
 };

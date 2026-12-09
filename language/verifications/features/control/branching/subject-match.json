@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "subject-match.lts",
-    "hash": "sha256:ff07d28cd61ad16093ffc9aadd10b900f6dfd63c99252d9c96a89c56bfdb7188"
+    "hash": "sha256:9b15b7b21b0db5a1ff6d367ffa97efd4b3091ca844e3679b303791e2a8eb8a74"
   },
   "features": [
     "feature.control.branching.subject-match"

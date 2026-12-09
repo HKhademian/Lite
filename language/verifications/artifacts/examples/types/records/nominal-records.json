@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../../../examples/types/records/nominal-records.lts",
-    "hash": "sha256:1d7788ab383c154dbc7be4bd2b4c766ac4958ce4b10f7f9475b9312a0afa1af8"
+    "hash": "sha256:363431d18a14bde91c9b8019e01a3d705e8bc81e9e566437d192df9bc0286b12"
   },
   "features": [
     "feature.types.records.nominal-records",
@@ -15,8 +15,8 @@
     {
       "name": "nominal-records",
       "stdout": {
-        "text": "Ada maintainer 95\nLin member 40\nSam member 10\n|| || 0\n",
-        "hash": "sha256:3839eb67cd4a49a40abde689f41985ab7d29122bc7faa457008005bc5445953b"
+        "text": "Ada maintainer 95\nLin member 40\nSam member 10\n|| |member| 10\n",
+        "hash": "sha256:5ea4504e3dd28242457e9dec3beefb039cb7220655236bdc78babd656cf6df79"
       },
       "exitCode": 0
     }

@@ -74,7 +74,7 @@ Record declarations use record. Construction targets predefined fields on the le
 
 ```text
 student: Student = { id = 7, name = "Ali", age = 18, }
-{ studentId = id, studentName = name, years = age, } := student;
+{ id as studentId, name as studentName, age as years, } := student;
 ```
 
 Construction may also explicitly name Student: student := Student { ... }. The type head may be omitted when a unique expected record type is known, including in an annotated binding or nested predefined record field. Unknown/ambiguous expected types need explicit information; do not search unrelated types by field names.
