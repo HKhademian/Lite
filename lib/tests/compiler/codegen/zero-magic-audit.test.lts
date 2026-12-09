@@ -425,6 +425,23 @@ loop hostRtFiles as rtRel {
         test.check(rtRel + " purged legacy lite_host " + leg, (match rtRd { .ok(_) { true } .err(_) { false } }) and not (rtRd else { "" }).contains(leg));
     }
 }
+bufModTxt := fs.readText(path.join(libRoot, "core/buf.lt")) else { "" };
+test.check("core/buf.lt exports SyncBufReader", bufModTxt.contains("pub SyncBufReader :="));
+test.check("core/buf.lt exports SyncBufWriter", bufModTxt.contains("pub SyncBufWriter :="));
+test.check("core/buf.lt retired bare BufReader", not bufModTxt.contains("pub BufReader :="));
+test.check("core/buf.lt retired bare BufWriter", not bufModTxt.contains("pub BufWriter :="));
+streamModTxt := fs.readText(path.join(libRoot, "core/stream.lt")) else { "" };
+test.check("core/stream.lt exports writeValueSync", streamModTxt.contains("pub writeValueSync :="));
+test.check("core/stream.lt exports writeValuesSync", streamModTxt.contains("pub writeValuesSync :="));
+test.check("core/stream.lt exports writeLineSync", streamModTxt.contains("pub writeLineSync :="));
+test.check("core/stream.lt retired bare writeValue", not streamModTxt.contains("pub writeValue :="));
+test.check("core/stream.lt retired bare writeValues", not streamModTxt.contains("pub writeValues :="));
+test.check("core/stream.lt retired bare writeLine", not streamModTxt.contains("pub writeLine :="));
+readerModTxt := fs.readText(path.join(libRoot, "core/reader.lt")) else { "" };
+test.check("core/reader.lt retired bare readAllBytes", not readerModTxt.contains("pub readAllBytes :="));
+writerModTxt := fs.readText(path.join(libRoot, "core/writer.lt")) else { "" };
+test.check("core/writer.lt retired bare writeAll", not writerModTxt.contains("pub writeAll :="));
+test.check("core/writer.lt retired bare writeText", not writerModTxt.contains("pub writeText :="));
 
 fs := import "core/file";
 path := import "core/path";

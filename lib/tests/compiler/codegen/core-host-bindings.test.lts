@@ -36,8 +36,8 @@ coreHostSrc := [
     "io := import \"core/io\";",
     "{ Byte } := import \"type/uint\";",
     "writeTwoLines := fn(w: mut stream.SyncWriter, a: String, b: String): Bool {",
-    "    r1 := stream.writeLine(mut w, a);",
-    "    r2 := stream.writeLine(mut w, b);",
+    "    r1 := stream.writeLineSync(mut w, a);",
+    "    r2 := stream.writeLineSync(mut w, b);",
     "    (match r1 { .ok(_) { true } .err(_) { false } }) and (match r2 { .ok(_) { true } .err(_) { false } })",
     "};",
     "collectAllLines := fn(r: mut stream.SyncBufferedReader): String {",
@@ -69,7 +69,7 @@ coreHostSrc := [
     "_fwFlush := mut fw.flushSync();",
     "_fwClose := mut fw.close();",
     "appRes := fs.appendText(appFile, \"third\\n\");",
-    "mut fr := buf.BufReader<fs.File>.create(fs.openRead(appFile) else { io.exit(1); fs.openRead(appFile) else { return; } });",
+    "mut fr := buf.SyncBufReader<fs.File>.create(fs.openRead(appFile) else { io.exit(1); fs.openRead(appFile) else { return; } });",
     "frLines := collectAllLines(mut fr);",
     "_frClose := mut fr.inner.close();",
     "badOpen := fs.openRead(dir + \"/absent.txt\");",
@@ -300,7 +300,7 @@ streamChildSrc := [
     "_w1 := stream.writeAllSync(mut so, bytes.slice(0, bytes.length));",
     "_w2 := stream.writeTextSync(mut so, \"|done\");",
     "_f1 := mut so.flushSync();",
-    "_w3 := stream.writeLine(mut se, \"warn\");",
+    "_w3 := stream.writeLineSync(mut se, \"warn\");",
     "_f2 := mut se.flushSync();"
 ].join("\n");
 streamChildComp := host.compileStdin(root, tsComp, streamChildSrc, fixtureName);

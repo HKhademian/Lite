@@ -292,12 +292,12 @@ pub copyAsync := async fn(dst: mut AsyncWriter, src: mut AsyncReader): Int ! Err
 };
 
 /** Writes a single `Formattable` value synchronously to `w`. */
-pub writeValue := fn(w: mut SyncWriter, value: Formattable): Unit ! Error {
+pub writeValueSync := fn(w: mut SyncWriter, value: Formattable): Unit ! Error {
     writeTextSync(mut w, value.toText())
 };
 
 /** Writes space-separated `Formattable` values synchronously to `w`. */
-pub writeValues := fn(w: mut SyncWriter, ...values: Formattable): Unit ! Error {
+pub writeValuesSync := fn(w: mut SyncWriter, ...values: Formattable): Unit ! Error {
     var i := 0;
     loop i < values.length {
         if i > 0 {
@@ -309,8 +309,8 @@ pub writeValues := fn(w: mut SyncWriter, ...values: Formattable): Unit ! Error {
     .ok
 };
 
-/** Writes space-separated `Formattable` values followed by `\\n` synchronously to `w`. */
-pub writeLine := fn(w: mut SyncWriter, ...values: Formattable): Unit ! Error {
+/** Writes space-separated `Formattable` values followed by `\n` synchronously to `w`. */
+pub writeLineSync := fn(w: mut SyncWriter, ...values: Formattable): Unit ! Error {
     var i := 0;
     loop i < values.length {
         if i > 0 {

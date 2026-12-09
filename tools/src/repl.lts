@@ -105,7 +105,7 @@ runRepl := fn(): Int {
     mut history: List<String> = [];
     var prevStdoutLen := 0;
     var turnNum := 0;
-    mut stdin := bufMod.BufReader<stdio.Stdin>.create(stdio.stdin());
+    mut stdin := bufMod.SyncBufReader<stdio.Stdin>.create(stdio.stdin());
 
     if not quiet {
         io.outputLine("Lite REPL (type :help for commands, :quit to exit)");

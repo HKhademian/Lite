@@ -106,16 +106,6 @@ pub impl ByteWriter as Closer {
     };
 };
 
-/** Writes all bytes from `data` synchronously to `w`, returning an error on short/zero progress. */
-pub writeAll := fn(w: mut SyncWriter, data: Slice<Byte>): Unit ! Error {
-    stream.writeAllSync(mut w, data)
-};
-
-/** Encodes `text` as UTF-8 bytes and writes it completely to `w` synchronously. */
-pub writeText := fn(w: mut SyncWriter, text: String): Unit ! Error {
-    stream.writeTextSync(mut w, text)
-};
-
 { Closer } := import "core/closer";
 utf8 := import "core/internal/utf8";
 stream := import "core/stream";

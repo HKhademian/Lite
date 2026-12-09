@@ -13,23 +13,23 @@ test.check("ByteReader EOF returns .None", l4.isNone());
 
 seekPos := mut br.seek(SeekFrom.Start(0)) else(_e) { -1 };
 test.checkInt("ByteReader seek start", 0, seekPos);
-allBr := readAllBytes(mut br) else(_e) { [] };
-test.checkInt("ByteReader readAllBytes len", 17, allBr.length);
+allBr := readAllSync(mut br) else(_e) { [] };
+test.checkInt("ByteReader readAllSync len", 17, allBr.length);
 closeResource(mut br) else(_e) { };
 test.checkInt("ByteReader remaining after close", 0, br.remaining());
 
 /* 2. SyncWriter, SyncFlusher, Closer on ByteWriter and TextBuilder */
 mut bw := ByteWriter.create();
-writeText(mut bw, "lite") else(_e) { };
-writeText(mut bw, "-io") else(_e) { };
+writeTextSync(mut bw, "lite") else(_e) { };
+writeTextSync(mut bw, "-io") else(_e) { };
 mut bw.flushSync() else(_e) { };
 bwText := bw.toText() else(_e) { "" };
 test.checkText("ByteWriter text", "lite-io", bwText);
 closeResource(mut bw) else(_e) { };
 
 mut builder: tb.TextBuilder;
-writeText(mut builder, "built-") else(_e) { };
-writeText(mut builder, "text") else(_e) { };
+writeTextSync(mut builder, "built-") else(_e) { };
+writeTextSync(mut builder, "text") else(_e) { };
 test.checkText("TextBuilder SyncWriter contract", "built-text", builder.build());
 
 /* 3. Clock contract on ManualClock, SystemClock, and Stopwatch */
@@ -108,11 +108,12 @@ test.done("core-io-data-contracts");
 
 { Clock, ManualClock, readNowNs } := import "core/clock";
 { Closer, closeResource } := import "core/closer";
-{ SeekFrom, SyncReader, SyncBufferedReader, Seeker, ByteReader, readAllBytes } := import "core/reader";
+{ SeekFrom, SyncReader, SyncBufferedReader, Seeker, ByteReader } := import "core/reader";
+{ readAllSync, writeTextSync } := import "core/stream";
 test := import "core/test";
 tb := import "core/text-builder";
 timer := import "core/timer";
-{ SyncWriter, SyncFlusher, ByteWriter, writeAll, writeText } := import "core/writer";
+{ SyncWriter, SyncFlusher, ByteWriter } := import "core/writer";
 { Encoder, Decoder, Serializable, Deserializable, JsonEncoder, JsonDecoder, CsvRowEncoder, CsvRowDecoder, toJson, fromJson, toCsvRow, fromCsvRow } := import "data/serializable";
 rand := import "math/random";
 { Bool } := import "type/bool";
