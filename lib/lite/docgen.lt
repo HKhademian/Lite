@@ -198,8 +198,8 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
     loop declIds as dId {
         d := m.decls[dId];
         if not d.isPub { continue; }
-        if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.ModuleSpread or d.kind == ast.DeclKind.DestructureImport or
-            d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or d.kind == ast.DeclKind.TopStmt or
+        if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.DestructureImport or
+            d.kind == ast.DeclKind.Destructure or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or d.kind == ast.DeclKind.TopStmt or
             d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;
         }
@@ -396,18 +396,23 @@ collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, 
         d := m.decls[imp.declId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.DestructureImport {
-            mut origNames: List<String> = [];
-            var ni := 0;
-            loop ni < d.nameCount {
-                rawNm := m.namePool[d.nameStart + ni];
-                asPos := rawNm.indexOf(" as ", 0);
-                orig := if asPos >= 0 { rawNm.slice(0, asPos).trim() } else { rawNm.trim() };
-                if orig =!= "" { mut origNames.pushBack(orig); }
-                ni += 1;
-            }
-            if origNames.length > 0 {
+            if d.hasDestrSpread {
                 mut specsOut.pushBack(imp.specifier);
-                mut origCsvOut.pushBack("," + origNames.join(",") + ",");
+                mut origCsvOut.pushBack("*");
+            } else {
+                mut origNames: List<String> = [];
+                var ni := 0;
+                loop ni < d.destrCount {
+                    ent := m.destrEntries[d.destrStart + ni];
+                    if (ent.kind == .Bind or ent.kind == .Rename or ent.kind == .Nested) and ent.fieldName =!= "" and ent.localName =!= "_" {
+                        mut origNames.pushBack(ent.fieldName);
+                    }
+                    ni += 1;
+                }
+                if origNames.length > 0 {
+                    mut specsOut.pushBack(imp.specifier);
+                    mut origCsvOut.pushBack("," + origNames.join(",") + ",");
+                }
             }
         } else if imp.isPubBarrel {
             mut specsOut.pushBack(imp.specifier);

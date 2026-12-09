@@ -7190,7 +7190,7 @@ collectCanonicalPublicExports := fn(
             mut rVis: Set<String> = [];
             spTgt := resolveModuleSpreadTarget(mut sess, modPath, dId, mut rVis);
             if spTgt.ok and spTgt.targetMod =!= "" {
-                exclC := if d.destrCount > 0 { collectDestrExcludedOrigNames(m, d.destrStart, d.destrCount) } else { [] };
+                exclC := collectDestrExcludedOrigNames(m, d.destrStart, d.destrCount);
                 sub := collectCanonicalPublicExports(mut sess, spTgt.targetMod, activeMods, activeLocs);
                 if not sub.ok {
                     return (ok = false, names = outNames, canonMods = outMods, canonDecls = outDecls, srcLocs = outLocs, isModFlags = outIsMod, modTgts = outModTgt);
@@ -7429,7 +7429,7 @@ validateModuleSpreads := fn(sess: mut CheckSession, modPath: String, activeMods:
         mut childLocs.pushBack(spLocStr);
         sub := collectCanonicalPublicExports(mut sess, tgt.targetMod, nextMods, childLocs);
         if not sub.ok { return false; }
-        exclV := if d.destrCount > 0 { collectDestrExcludedOrigNames(m, d.destrStart, d.destrCount) } else { [] };
+        exclV := collectDestrExcludedOrigNames(m, d.destrStart, d.destrCount);
         var si := 0;
         loop si < sub.names.length {
             sNm := sub.names[si];
@@ -15059,9 +15059,11 @@ extractPlaceChainFromType := fn(m: ast.ModuleAst, typeId: Int): (ok: Bool, rootN
             hops += 1;
             continue;
         }
-        return (ok = false, rootName = "", fields = []);
+        emptyF1: List<String> = [];
+        return (ok = false, rootName = "", fields = emptyF1);
     }
-    (ok = false, rootName = "", fields = [])
+    emptyF2: List<String> = [];
+    (ok = false, rootName = "", fields = emptyF2)
 };
 
 /** Validates that `exprId` is a valid runtime place (`Name`, `.Field`, `.Index` with non-suspending index). */
@@ -15386,8 +15388,7 @@ registerPlaceAliasEntries := fn(
         setError(mut sess, modPath, declLoc.line, declLoc.column, "public place aliases are only supported for compile-time namespaces and named module globals; use a 'pub property' to expose fields or indexed places");
         return false;
     }
-    mut excluded: Set<String> = [];
-    collectDestrExcludedOrigNames(m, start, count, mut excluded);
+    excluded := collectDestrExcludedOrigNames(m, start, count);
     var i := 0;
     loop i < count {
         ent := m.destrEntries[start + i];
@@ -21800,10 +21801,8 @@ registerBlockModDestrEntries := fn(
         di += 1;
     }
     if hasSpread {
-        mut excluded: Set<String> = [];
-        collectDestrExcludedOrigNames(m, start, count, mut excluded);
-        mut spVis: List<String> = [];
-        pubExps := collectCanonicalPublicExports(mut sess, targetMod, mut spVis);
+        excluded := collectDestrExcludedOrigNames(m, start, count);
+        pubExps := collectCanonicalPublicExports(mut sess, targetMod, [], []);
         var si := 0;
         loop si < pubExps.names.length {
             nm := pubExps.names[si];

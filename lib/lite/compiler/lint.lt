@@ -420,7 +420,7 @@ lintLinesAndFileMetrics := fn(m: ast.ModuleAst, limits: LintLimits, out: mut Lis
             if dId < 0 or dId >= m.decls.length { continue; }
             k := m.decls[dId].kind;
             if k =!= ast.DeclKind.Import and k =!= ast.DeclKind.DestructureImport and
-                k =!= ast.DeclKind.PubImport and k =!= ast.DeclKind.ModuleSpread and k =!= ast.DeclKind.TopStmt and k =!= ast.DeclKind.Error {
+                k =!= ast.DeclKind.PubImport and k =!= ast.DeclKind.TopStmt and k =!= ast.DeclKind.Error {
                 declCount += 1;
             }
         }
@@ -464,8 +464,7 @@ lintSortedImports := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
             continue;
         }
         isPubBarrelImp := d.kind == ast.DeclKind.PubImport and d.specifier =!= "";
-        isSpreadImport := d.kind == ast.DeclKind.ModuleSpread and d.specifier =!= "";
-        if d.kind =!= ast.DeclKind.Import and d.kind =!= ast.DeclKind.DestructureImport and not isPubBarrelImp and not isSpreadImport {
+        if d.kind =!= ast.DeclKind.Import and d.kind =!= ast.DeclKind.DestructureImport and not isPubBarrelImp {
             hasPrev = false;
             continue;
         }
@@ -504,7 +503,7 @@ lintUndocumentedPubs := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
         d := m.decls[dId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.DestructureImport or
-            d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.ModuleSpread or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or
+            d.kind == ast.DeclKind.PubImport or (d.kind == ast.DeclKind.Destructure and d.isAliasDestr) or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or
             d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;
         }
@@ -622,17 +621,37 @@ comptimeExprHasFileImportBranch := fn(m: ast.ModuleAst, exprId: Int, depth: Int)
     false
 };
 
-/** True when `d` is a file-import module spread (`[pub] ...[distinct] import "..."`, `[pub] ...named := [alias|distinct] import "..."`, or `...comptime ...` with a file-import branch).
-    Export-only `pub import "...";` barrels and in-file spreads (`...module { ... }`, `...Storage`, `...subMod`, `...comptime if C { module { ... } }`) return false. */
+/** True when `typeId` roots at a synthetic file-import node (`$imp_*`). */
+typeNodeIsSyntheticFileImport := fn(m: ast.ModuleAst, typeId: Int): Bool {
+    var cur := typeId;
+    var hops := 0;
+    loop hops < 16 and cur >= 0 and cur < m.types.length {
+        tn := m.types[cur];
+        if tn.kind == ast.TypeKind.Name { return tn.name.startsWith("$imp_"); }
+        if tn.kind == ast.TypeKind.Generic or tn.kind == ast.TypeKind.Qualified {
+            cur = tn.targetId;
+            hops += 1;
+            continue;
+        }
+        return false;
+    }
+    false
+};
+
+/** True when `d` is a wildcard file-import spread (`[pub] { [...,] ... } := [alias] import "..."`, `{ ... } := [alias] import "..."<Args>`, or `{ ... } := comptime ...` with a file-import branch).
+    Export-only `pub import "...";` barrels and in-file/runtime spreads (`{ ... } := alias u`, `{ ... } := alias Color`, `{ ... } := module { ... }`, `{ ... } := alias subMod`) return false. */
 isSpreadImportDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
-    if d.kind =!= ast.DeclKind.ModuleSpread { return false; }
-    if d.specifier =!= "" { return true; }
+    if not d.hasDestrSpread { return false; }
+    if d.kind == ast.DeclKind.DestructureImport { return true; }
+    if d.kind =!= ast.DeclKind.Destructure or not d.isAliasDestr { return false; }
     if d.initExprId >= 0 {
         return comptimeExprHasFileImportBranch(m, d.initExprId, 0);
     }
     if d.typeId >= 0 and d.typeId < m.types.length {
+        if typeNodeIsSyntheticFileImport(m, d.typeId) { return true; }
         tn := m.types[d.typeId];
         if tn.kind == ast.TypeKind.Name and tn.name =!= "" {
+            if tn.name == "$file_module" or tn.name.startsWith("$spread_mod_") { return false; }
             var di := m.decls.length - 1;
             loop di >= 0 {
                 cand := m.decls[di];
@@ -642,29 +661,6 @@ isSpreadImportDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
                 di -= 1;
             }
         }
-    }
-    tLen := m.tokens.length;
-    var cur := d.tokenId;
-    if cur < 0 or cur >= tLen { return false; }
-    if m.tokens[cur].isKw("pub") { cur += 1; }
-    if cur >= tLen or not m.tokens[cur].isSym("...") { return false; }
-    cur += 1;
-    if cur < tLen and (m.tokens[cur].isKw("import") or (m.tokens[cur].isSym("(") and cur + 1 < tLen and m.tokens[cur + 1].isKw("import"))) {
-        return true;
-    }
-    if cur < tLen and (m.tokens[cur].isName("distinct") or m.tokens[cur].isKw("distinct")) {
-        cur += 1;
-        if cur < tLen and m.tokens[cur].isSym("(") { cur += 1; }
-        if cur < tLen and m.tokens[cur].isKw("import") { return true; }
-        return false;
-    }
-    if cur + 2 < tLen and m.tokens[cur].isNameOrKw() and m.tokens[cur + 1].isSym(":=") {
-        cur += 2;
-        if cur < tLen and (m.tokens[cur].isName("alias") or m.tokens[cur].isKw("alias") or m.tokens[cur].isName("distinct") or m.tokens[cur].isKw("distinct")) {
-            cur += 1;
-        }
-        if cur < tLen and m.tokens[cur].isSym("(") { cur += 1; }
-        if cur < tLen and m.tokens[cur].isKw("import") { return true; }
     }
     false
 };

@@ -51,7 +51,7 @@
     },
     {
       "name": "entity.name.type.lite",
-      "match": "[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?=\\s*:=\\s*(?:(?:alias|distinct|record|enum|interface)(?![\\p{L}\\p{M}\\p{N}_])|module\\s*(?:<|\\{)))"
+      "match": "[A-Z][\\p{L}\\p{M}\\p{N}_]*(?=\\s*:=\\s*alias(?![\\p{L}\\p{M}\\p{N}_]))|[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?=\\s*:=\\s*(?:(?:distinct|record|enum|interface)(?![\\p{L}\\p{M}\\p{N}_])|module\\s*(?:<|\\{)))"
     },
     {
       "name": "entity.name.function.call.lite",

@@ -174,7 +174,6 @@ pub DeclKind := enum {
     Import;
     DestructureImport;
     PubImport;
-    ModuleSpread;
     TypeMember;
     Property;
     Destructure;

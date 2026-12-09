@@ -255,3 +255,16 @@ test('resumable keywords, contextual async/sync/gen/flow prefixes, postfix .awai
   lacks(rows, 4, 'task', 'keyword.control.lite');
   has(rows, 4, 'result', 'support.variable.property.lite');
 });
+
+test('camelCase place aliases stay variable.other.lite while PascalCase type aliases stay entity.name.type.lite', async () => {
+  const rows = await tokenize(
+    'UserId := alias Int;\n' +
+    'userAge := alias u.age;\n' +
+    'slot := alias users[10];\n',
+  );
+  has(rows, 0, 'UserId', 'entity.name.type.lite');
+  has(rows, 1, 'userAge', 'variable.other.lite');
+  lacks(rows, 1, 'userAge', 'entity.name.type.lite');
+  has(rows, 2, 'slot', 'variable.other.lite');
+  lacks(rows, 2, 'slot', 'entity.name.type.lite');
+});

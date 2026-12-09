@@ -761,13 +761,14 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                             } else if pd.kind == ast.DeclKind.DestructureImport {
                                 impRes := checker.resolveImportTarget(sess, modPath, pd.specifier);
                                 if impRes.ok {
+                                    mut dOrigL: List<String> = [];
+                                    mut dLocL: List<String> = [];
+                                    checker.collectFlatDestrBindings(m, pd.destrStart, pd.destrCount, "", mut dOrigL, mut dLocL);
                                     var dni := 0;
-                                    loop dni < pd.nameCount {
-                                        rawNm := m.namePool[pd.nameStart + dni];
-                                        asPos := rawNm.indexOf(" as ", 0);
-                                        origNm := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
-                                        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
-                                        if localNm =!= "" {
+                                    loop dni < dOrigL.length {
+                                        origNm := dOrigL[dni];
+                                        localNm := dLocL[dni];
+                                        if localNm =!= "" and localNm =!= "_" {
                                             mut vis: Set<String> = [];
                                             exp := checker.lookupExportedDecl(mut sess, impRes.modPath, origNm, mut vis);
                                             if exp.found {
@@ -803,6 +804,40 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                                 continue;
                             }
                             ldTok := m.tokens[ld.tokenId];
+                            if ld.kind == ast.DeclKind.Destructure {
+                                mut dOrigB: List<String> = [];
+                                mut dLocB: List<String> = [];
+                                checker.collectFlatDestrBindings(m, ld.destrStart, ld.destrCount, "", mut dOrigB, mut dLocB);
+                                baseTyD := if ld.initExprId >= 0 { checker.inferExprTyForTooling(mut sess, modPath, ld.initExprId, sTy, tParams, mut localsOut) } else { 0 };
+                                var dbi := 0;
+                                loop dbi < dLocB.length {
+                                    lNmD := dLocB[dbi];
+                                    if lNmD =!= "" and lNmD =!= "_" {
+                                        var memTyD := 0;
+                                        if baseTyD > 0 and baseTyD < sess.types.length {
+                                            bTdD := sess.types[baseTyD];
+                                            var fiD := 0;
+                                            loop fiD < bTdD.fieldCount {
+                                                if sess.tyFieldNames[bTdD.fieldNamesStart + fiD] == dOrigB[dbi] {
+                                                    memTyD = sess.tyFieldTypes[bTdD.fieldTypesStart + fiD];
+                                                    break;
+                                                }
+                                                fiD += 1;
+                                            }
+                                        }
+                                        mut localsOut.pushBack(checker.LocalBinding {
+                                            name = lNmD, typeId = memTyD, isMut = ld.isMut, isVar = ld.isVar,
+                                            isModule = false, modulePath = "", isType = false, representedTyId = 0,
+                                            localDeclId = st.declId,
+                                            depth = 2, line = ldTok.line, column = ldTok.column
+                                        });
+                                        mut locTokOut.pushBack(ld.tokenId);
+                                    }
+                                    dbi += 1;
+                                }
+                                si = si + 1;
+                                continue;
+                            }
                             var lTy := if ld.typeId >= 0 { checker.resolveAstType(mut sess, modPath, ld.typeId, sTy, tParams) } else { 0 };
                             if lTy == 0 and ld.initExprId >= 0 {
                                 lTy = checker.inferExprTyForTooling(mut sess, modPath, ld.initExprId, sTy, tParams, mut localsOut);
@@ -810,9 +845,11 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
                             var isMod := false;
                             var mPath := "";
                             if (ld.kind == ast.DeclKind.Alias or ld.kind == ast.DeclKind.Distinct) and (ld.initExprId >= 0 or ld.contractTypeId >= 0) {
-                                isMod = true;
                                 if ld.initExprId >= 0 {
                                     mPath = sess.resolvedComptimeModByExpr.getOr(modPath + "#" + ld.initExprId.toText(), "");
+                                }
+                                if mPath =!= "" or ld.contractTypeId >= 0 {
+                                    isMod = true;
                                 }
                             } else if ld.initExprId >= 0 and ld.initExprId < m.exprs.length and m.exprs[ld.initExprId].kind == ast.ExprKind.Import {
                                 impRes := checker.resolveImportTarget(sess, modPath, m.exprs[ld.initExprId].text);
@@ -1974,7 +2011,7 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, callerModPa
             if impRes.ok {
                 collectModuleExportCompletions(mut sess, callerModPath, impRes.modPath, prefix, mut out, mut seen, mut visitedMods);
             }
-        } else if exp.kind == ast.DeclKind.PubImport or exp.kind == ast.DeclKind.ModuleSpread {
+        } else if exp.kind == ast.DeclKind.PubImport or (exp.declId >= 0 and exp.declId < m.decls.length and checker.isAliasSpreadDecl(m.decls[exp.declId])) {
             mut rSpVisL: Set<String> = [];
             spTgtL := checker.resolveModuleSpreadTarget(mut sess, modPath, exp.declId, mut rSpVisL);
             if spTgtL.ok and spTgtL.targetMod =!= "" {
@@ -2309,12 +2346,13 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
                 }
             }
             if d.kind == ast.DeclKind.DestructureImport {
+                mut dOrigC: List<String> = [];
+                mut dLocC: List<String> = [];
+                checker.collectFlatDestrBindings(m, d.destrStart, d.destrCount, "", mut dOrigC, mut dLocC);
                 var ni := 0;
-                loop ni < d.nameCount {
-                    rawNm := m.namePool[d.nameStart + ni];
-                    asPos := rawNm.indexOf(" as ", 0);
-                    localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length) } else { rawNm };
-                    if (prefix == "" or localNm.startsWith(prefix)) and not seen.has(localNm) {
+                loop ni < dLocC.length {
+                    localNm := dLocC[ni];
+                    if localNm =!= "" and localNm =!= "_" and (prefix == "" or localNm.startsWith(prefix)) and not seen.has(localNm) {
                         mut seen.add(localNm);
                         tok := m.tokens[d.tokenId];
                         mut out.pushBack(LspCompletion {
@@ -2391,13 +2429,32 @@ pub renameAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText:
         /* Do not rename `other.oldName` field access when renaming a local variable */
         isFieldAccess := isLocal and ti >= 1 and lr.tokens[ti - 1].kind == lexer.TokenKind.Symbol and lr.tokens[ti - 1].text == ".";
         if tk.kind == lexer.TokenKind.Name and tk.text == oldName and not isFieldAccess {
+            var isDestrBind := false;
+            if isLocal and ti + 1 < lr.tokens.length and not lr.tokens[ti + 1].isName("as") and (lr.tokens[ti + 1].isSym(",") or lr.tokens[ti + 1].isSym("}") or lr.tokens[ti + 1].isSym(";")) {
+                var scanR := ti;
+                var bDep := 0;
+                loop scanR < lr.tokens.length {
+                    rt := lr.tokens[scanR];
+                    if rt.isSym("{") { bDep += 1; }
+                    else if rt.isSym("}") {
+                        if bDep == 0 {
+                            if scanR + 1 < lr.tokens.length and lr.tokens[scanR + 1].isSym(":=") {
+                                isDestrBind = true;
+                            }
+                            break;
+                        }
+                        bDep -= 1;
+                    }
+                    scanR += 1;
+                }
+            }
             mut edits.pushBack(LspTextEdit {
                 file = dispFile,
                 span = lexer.makeSourceSpan(
                     lexer.makeSourcePos(tk.offset, tk.line, tk.column),
                     lexer.makeSourcePos(tk.endOffset, tk.line, tk.column + tk.rawText.length)
                 ),
-                newText = newName
+                newText = if isDestrBind { oldName + " as " + newName } else { newName }
             });
         }
         ti = ti + 1;
@@ -2454,7 +2511,7 @@ pub documentSymbolsForFile := fn(sess: mut checker.CheckSession, filePath: Strin
     loop m.topDecls as dId {
         if dId < 0 or dId >= m.decls.length { continue; }
         d := m.decls[dId];
-        if d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.ModuleSpread {
+        if d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.PubImport {
             continue;
         }
         if d.name == "" { continue; }
