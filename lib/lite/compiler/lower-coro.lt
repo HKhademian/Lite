@@ -3366,33 +3366,17 @@ lowerCheckTyToLmir := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
     }
 };
 
-/** Lowers an inline `async`, `gen`, or `flow` prefix expression by synthesizing an anonymous
-    monomorphic `CoroFrame` capturing referenced outer locals by value and returning the initialized frame. */
-pub lowerResumableBlockExpr := fn(
-    mod: mut lmir.LmirModule,
-    ctx: mut lowerTypes.LowerCtx,
+/** Scans resolved place-alias uses inside `rootExprId` so their real root variables (`u`, `users`, `i`) are captured into a coroutine frame. */
+collectPlaceAliasCoroRoots := fn(
     sess: check.CheckSession,
     m: ast.ModuleAst,
     modPath: String,
-    exprId: Int,
-    e: ast.ExprNode,
-    outStmts: mut List<lmir.LmirStmt>,
-    depth: Int
-): Int {
-    isAsync := e.op == "async" or e.op == "task";
-    isFlow := e.op == "flow";
-    blkIdx := ctx.coroBlockCounter;
-    ctx.coroBlockCounter += 1;
-    frameName := "CoroBlock$" + blkIdx.toText();
-    frameKey := "CoroBlock#" + blkIdx.toText();
-
-    /* Collect outer locals referenced inside the block to capture by value (tracing place aliases to their real root vars). */
-    mut boundSet: Set<String> = [];
-    mut freeNames: List<String> = [];
-    mut seenFree: Set<String> = [];
-    collectFreeNamesExpr(m, e.rhsId, mut boundSet, mut freeNames, mut seenFree);
-    /* Also scan any resolved place-alias uses inside the coroutine body to capture their real root locals (`u`, `users`, `i`). */
-    mut paRootQueue: List<Int> = [e.rhsId];
+    rootExprId: Int,
+    boundSet: mut Set<String>,
+    freeNames: mut List<String>,
+    seenFree: mut Set<String>
+): Unit {
+    mut paRootQueue: List<Int> = [rootExprId];
     mut paVisited: Set<Int> = [];
     loop paRootQueue.length > 0 {
         curEId := mut paRootQueue.popBack();
@@ -3427,17 +3411,57 @@ pub lowerResumableBlockExpr := fn(
                 bsi += 1;
             }
             if ce.extraId >= 0 { mut paRootQueue.pushBack(ce.extraId); }
+        } else if ce.kind == .Match {
+            if ce.lhsId >= 0 { mut paRootQueue.pushBack(ce.lhsId); }
+            if ce.extraId >= 0 { mut paRootQueue.pushBack(ce.extraId); }
+            var mai := 0;
+            loop mai < ce.armCount and ce.armStart + mai < m.arms.length {
+                mArm := m.arms[ce.armStart + mai];
+                if mArm.guardExprId >= 0 { mut paRootQueue.pushBack(mArm.guardExprId); }
+                if mArm.bodyExprId >= 0 { mut paRootQueue.pushBack(mArm.bodyExprId); }
+                mai += 1;
+            }
         } else {
             if ce.lhsId >= 0 { mut paRootQueue.pushBack(ce.lhsId); }
             if ce.rhsId >= 0 { mut paRootQueue.pushBack(ce.rhsId); }
             if ce.extraId >= 0 { mut paRootQueue.pushBack(ce.extraId); }
-            var cci := 0;
-            loop cci < ce.childCount {
-                mut paRootQueue.pushBack(m.childIds[ce.childStart + cci]);
-                cci += 1;
+            if ce.kind == .Call or ce.kind == .TupleLit or ce.kind == .ListLit or ce.kind == .RecordLit or ce.kind == .ArrayRepeatLit {
+                var cci := 0;
+                loop cci < ce.childCount and ce.childStart + cci < m.childIds.length {
+                    mut paRootQueue.pushBack(m.childIds[ce.childStart + cci]);
+                    cci += 1;
+                }
             }
         }
     }
+};
+
+/** Lowers an inline `async`, `gen`, or `flow` prefix expression by synthesizing an anonymous
+    monomorphic `CoroFrame` capturing referenced outer locals by value and returning the initialized frame. */
+pub lowerResumableBlockExpr := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    exprId: Int,
+    e: ast.ExprNode,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int
+): Int {
+    isAsync := e.op == "async" or e.op == "task";
+    isFlow := e.op == "flow";
+    blkIdx := ctx.coroBlockCounter;
+    ctx.coroBlockCounter += 1;
+    frameName := "CoroBlock$" + blkIdx.toText();
+    frameKey := "CoroBlock#" + blkIdx.toText();
+
+    /* Collect outer locals referenced inside the block to capture by value (tracing place aliases to their real root vars). */
+    mut boundSet: Set<String> = [];
+    mut freeNames: List<String> = [];
+    mut seenFree: Set<String> = [];
+    collectFreeNamesExpr(m, e.rhsId, mut boundSet, mut freeNames, mut seenFree);
+    collectPlaceAliasCoroRoots(sess, m, modPath, e.rhsId, mut boundSet, mut freeNames, mut seenFree);
     mut capNames: List<String> = [];
     mut capTys: List<Int> = [];
     mut capVals: List<Int> = [];

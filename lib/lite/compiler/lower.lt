@@ -6751,6 +6751,24 @@ drainReachExprAndStmtStacks := fn(
                         mut typeStack.pushBack(m.childIds[e.childStart + ci]);
                         ci += 1;
                     }
+                } else if e.kind == .RecordPat {
+                    mut dStarts: List<Int> = [e.childStart];
+                    mut dCounts: List<Int> = [e.childCount];
+                    loop dStarts.length > 0 {
+                        ds := mut dStarts.popBack();
+                        dc := mut dCounts.popBack();
+                        var di := 0;
+                        loop di < dc and ds + di < m.destrEntries.length {
+                            de := m.destrEntries[ds + di];
+                            if de.patExprId >= 0 and de.patExprId < m.exprs.length { mut exprStack.pushBack(de.patExprId); }
+                            if de.typeId >= 0 and de.typeId < m.types.length { mut typeStack.pushBack(de.typeId); }
+                            if de.kind == .Nested and de.childCount > 0 {
+                                mut dStarts.pushBack(de.childStart);
+                                mut dCounts.pushBack(de.childCount);
+                            }
+                            di += 1;
+                        }
+                    }
                 } else if e.kind =!= .ModuleLit {
                     var ci := 0;
                     loop ci < e.childCount and e.childStart + ci < m.childIds.length {

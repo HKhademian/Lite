@@ -15028,11 +15028,13 @@ exprContainsSuspension := fn(m: ast.ModuleAst, exprId: Int, depth: Int): Bool {
     if exprContainsSuspension(m, e.lhsId, depth + 1) or exprContainsSuspension(m, e.rhsId, depth + 1) or exprContainsSuspension(m, e.extraId, depth + 1) {
         return true;
     }
-    var ci := 0;
-    loop ci < e.childCount {
-        cid := m.childIds[e.childStart + ci];
-        if e.kind =!= .Block and exprContainsSuspension(m, cid, depth + 1) { return true; }
-        ci += 1;
+    if e.kind == .Call or e.kind == .TupleLit or e.kind == .ListLit or e.kind == .RecordLit or e.kind == .ArrayRepeatLit {
+        var ci := 0;
+        loop ci < e.childCount and e.childStart + ci < m.childIds.length {
+            cid := m.childIds[e.childStart + ci];
+            if exprContainsSuspension(m, cid, depth + 1) { return true; }
+            ci += 1;
+        }
     }
     false
 };

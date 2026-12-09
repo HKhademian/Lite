@@ -3411,9 +3411,12 @@ Parser.looksLikeValueOrPlaceAliasTarget := fn(p: Self, startIdx: Int): Bool {
                 var scan := cur + 1;
                 loop scan < p.tokenCount and ang > 0 {
                     st := p.m.tokens[scan];
-                    if st.isSym("<") { ang += 1; }
+                    if st.isSym("{") and st.matchTokenId > scan {
+                        scan = st.matchTokenId;
+                    } else if st.isSym("<") { ang += 1; }
                     else if st.isSym(">") { ang -= 1; }
-                    else if st.isSym(";") or st.isSym("{") or st.isSym("}") or st.kind == lexer.TokenKind.EOF { break; }
+                    else if st.isSym(">>") { ang -= 2; }
+                    else if st.isSym(";") or st.isSym("}") or st.kind == lexer.TokenKind.EOF { break; }
                     scan += 1;
                 }
                 if ang == 0 {
