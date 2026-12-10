@@ -1,0 +1,23 @@
+{
+  "id": "example.module-spreads-and-delegation",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/module-spreads-and-delegation.lts",
+    "hash": "sha256:8d240d00de955968a375a0d7736850da1dd94dc1f01e646910387e6af550139e"
+  },
+  "features": [
+    "feature.types.records.spreads-and-embeds",
+    "feature.types.interfaces.nominal-and-dyn"
+  ],
+  "description": "Embedded record spreads, 1-line impl ... via delegation, and { ... } := alias module spreads.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "btn#7 7 true\n",
+        "hash": "sha256:7bfd19c75f6f6c39e714ef897f27582cbf368f346e5e17140df24ec3f424ef67"
+      },
+      "exitCode": 0
+    }
+  ]
+}

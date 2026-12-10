@@ -1,0 +1,23 @@
+{
+  "id": "example.optional-scope-dot",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/optional-scope-dot.lts",
+    "hash": "sha256:519ae519ef6290cc103faab154b77d9bb0b141e86977d6ddc9f25637bb11c105"
+  },
+  "features": [
+    "feature.types.enums.value-enums",
+    "feature.control.loops.loop-metadata"
+  ],
+  "description": "Optional-scope [Scope].symbol syntax: leading-dot enum variants, options, static factories, and loop metadata.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "ready 3 13 35\n",
+        "hash": "sha256:7f59c29509e4260ba817005b4a521665886378ae73e13c74d3e5befe5ab53272"
+      },
+      "exitCode": 0
+    }
+  ]
+}

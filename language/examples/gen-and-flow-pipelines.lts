@@ -1,0 +1,22 @@
+/** `gen fn` and `flow fn` prefix sugar, sub-generator composition, and streaming `loop` iteration. */
+
+stepAsync := async fn(x: Int): Int { yield TaskWait.YieldNow; x * 10 };
+pairGen := gen fn(n: Int): Int { yield n; yield n + 1; };
+allGen := gen fn(): Int { sync pairGen(10); yield 30; };
+scaledFlow := flow fn(): Int { v := sync stepAsync(4); yield v; yield v + 5; };
+
+var gSum := 0;
+loop allGen() as v { gSum += v; }
+
+var fSum := 0;
+var mut fl := scaledFlow();
+loop true {
+    st := mut fl.resume(0);
+    if st.isDone { break; }
+    match st.yielded { x: Int { fSum += x; } _w: TaskWait {} }
+}
+io.outputLine(gSum, fSum);
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ TaskWait } := import "type/resumable";

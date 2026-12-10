@@ -1,0 +1,23 @@
+{
+  "id": "example.comptime-if-modules",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/comptime-if-modules.lts",
+    "hash": "sha256:ca2e04f8de9302969b2acca22020f0360ae5d1ae4f173e8eae9200b11c6891a4"
+  },
+  "features": [
+    "feature.modules.core.module-meta-contracts",
+    "feature.execution.comptime.eval-records-defaults"
+  ],
+  "description": "Compile-time module selection (alias comptime if) with : Module<Contract> API narrowing.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "31 true\n",
+        "hash": "sha256:266b05b13533c7ed0c7d7148579d2ce3e21c593b48a0bb740d7ec1b647c3b0dd"
+      },
+      "exitCode": 0
+    }
+  ]
+}

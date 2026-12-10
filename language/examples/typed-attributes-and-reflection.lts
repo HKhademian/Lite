@@ -1,0 +1,29 @@
+/** Typed `#Attr(...)` values, bare-type markers, and external `Type<T>` attribute & layout reflection. */
+
+Route := record { pub path: String; };
+impl Route as Attribute<Record>;
+route := fn(path: String): Route { Route { =path } };
+
+Internal := record {};
+impl Type<Internal> as Attribute<Record>;
+
+Health := record #route("/health") #Internal {
+    pub code: Int;
+    pub ok: Bool;
+};
+
+found := Type<Health>.tryGetAttr<Route>();
+pathText := match found { .Some(r) { r.path } .None { "none" } };
+io.outputLine(
+    Type<Health>.#Route.path,
+    pathText,
+    Type<Health>.hasAttr<Type<Internal>>(),
+    Type<Health>.fieldCount,
+);
+
+io := import "core/io";
+{ Attribute } := import "type/attrs";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Record, Type } := import "type/meta";
+{ String } := import "type/string";

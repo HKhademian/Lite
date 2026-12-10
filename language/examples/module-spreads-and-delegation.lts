@@ -1,0 +1,24 @@
+/** Embedded record spreads, 1-line `impl ... via` delegation, and `{ ... } := alias` module spreads. */
+
+Named := interface { pub label: fn(self: Self): String; };
+
+Core := record { pub id: Int; pub tag: String; };
+impl Core as Named {
+    label := fn(self: Self): String { self.tag + "#" + self.id.toText() };
+};
+
+Widget := record { ...core: Core; pub active: Bool = true; };
+impl Widget as Named via core;
+
+helpers := module {
+    pub make := fn(id: Int, tag: String): Widget { Widget { core = Core { =id, =tag } } };
+};
+
+{ ... } := alias helpers;
+w := make(7, "btn");
+io.outputLine(w.label(), w.id, w.active);
+
+io := import "core/io";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";

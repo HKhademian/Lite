@@ -1,0 +1,19 @@
+/** Generative module cloning (`distinct`) with isolated static state vs. shared `alias` identity. */
+
+Counter := module {
+    var mut count := 0;
+    pub next := fn(): Int {
+        count += 1;
+        count
+    };
+};
+
+sharedA := alias Counter;
+sharedB := alias Counter;
+fresh1 := distinct Counter;
+fresh2 := distinct Counter;
+
+io.outputLine(sharedA.next(), sharedB.next(), fresh1.next(), fresh1.next(), fresh2.next());
+
+io := import "core/io";
+{ Int } := import "type/int";

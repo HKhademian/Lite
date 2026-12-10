@@ -1,0 +1,23 @@
+{
+  "id": "example.self-and-module-contracts",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/self-and-module-contracts.lts",
+    "hash": "sha256:1a82fb590152a304635da8e3912152a9d36470523ceb9977b8e293930ae1618e"
+  },
+  "features": [
+    "feature.modules.core.module-meta-contracts",
+    "feature.types.interfaces.nominal-and-dyn"
+  ],
+  "description": "Universal contextual Self, plain-interface Module<Contract> bounds, and static contract defaults.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "22 4\n",
+        "hash": "sha256:c2d7fe066758f6cccb8cdeb894f98a143440303ab3e7ca97686dcacb2cd9fdee"
+      },
+      "exitCode": 0
+    }
+  ]
+}

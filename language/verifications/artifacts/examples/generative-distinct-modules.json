@@ -1,0 +1,23 @@
+{
+  "id": "example.generative-distinct-modules",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/generative-distinct-modules.lts",
+    "hash": "sha256:47a1b8ae454a60f37a9cdcbe698b2292110c1f05ee5c15fce99687efe6a66555"
+  },
+  "features": [
+    "feature.modules.inline.nested-namespaces",
+    "feature.types.aliases.transparent-aliases"
+  ],
+  "description": "Generative module cloning (distinct) with isolated static state vs. shared alias identity.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "1 2 1 2 1\n",
+        "hash": "sha256:d54134555c6e5829051df5c50fea9d407f87119f8185ef549729b84468892d02"
+      },
+      "exitCode": 0
+    }
+  ]
+}

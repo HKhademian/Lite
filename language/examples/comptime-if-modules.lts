@@ -1,0 +1,25 @@
+/** Compile-time module selection (`alias comptime if`) with `: Module<Contract>` API narrowing. */
+
+Hasher := interface {
+    pub mix: fn(x: Int): Int;
+};
+
+USE_FAST := true;
+
+selected: Module<Hasher> = alias comptime if USE_FAST {
+    module {
+        pub mix := fn(x: Int): Int { x * 3 + 1 };
+        pub fastOnly := fn(): Int { 99 };
+    }
+} else {
+    module {
+        pub mix := fn(x: Int): Int { x + 1 };
+    }
+};
+
+io.outputLine(selected.mix(10), target.PTR_BITS >= 32);
+
+io := import "core/io";
+target := import "core/target";
+{ Int } := import "type/int";
+{ Module } := import "type/meta";

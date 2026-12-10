@@ -1,0 +1,26 @@
+/** Universal contextual `Self`, plain-interface `Module<Contract>` bounds, and static contract defaults. */
+
+Codec := interface {
+    pub Token: Type;
+    pub STEP: Int;
+    pub encode: fn(v: Int): Self.Token;
+    pub read: fn(t: Self.Token): Int;
+    pub doubleStep := fn(): Int { Self.STEP * 2 };
+};
+
+OffsetCodec := module {
+    pub Token := record { pub raw: Int; };
+    pub STEP := 4;
+    pub encode := fn(v: Int): Self.Token { Self.Token { raw = v + Self.STEP } };
+    pub read := fn(tok: Self.Token): Int { tok.raw };
+};
+
+roundTrip := fn<M: Module<Codec>>(v: Int): Int {
+    M.read(M.encode(v)) + M.doubleStep()
+};
+
+io.outputLine(roundTrip<OffsetCodec>(10), OffsetCodec.STEP);
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ Module, Type } := import "type/meta";

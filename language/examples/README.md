@@ -1,18 +1,18 @@
-# Runnable FVP examples
+# Runnable examples
 
 Short programs for exploring LiteLang. These project examples are shared by
-reference tests, generated compiler migration checks and editor tooling. Their local index
+verification suites and editor tooling. Their local index
 is independent of the [520 learning exercises](lite://repo/language/samples/list.md).
 
-Run from the repository root with Node 26.13.0:
+Run from the repository root with a C11 compiler on your path (or via Portable LiteVM):
 
 ```sh
 ./bin/lite run language/examples/foundations/io/double-sum.lts
-./bin/lite compile language/examples/foundations/io/double-sum.lts > /tmp/lite-example.ts
-node compiler/entry.ts /tmp/lite-example.ts
+./bin/lite run --target lvm language/examples/foundations/io/double-sum.lts
+./bin/lite compile --target wasm language/examples/foundations/io/double-sum.lts -o /tmp/double-sum.wasm
 ```
 
-`run` compiles to a temporary artifact and executes it on either TypeScript (`--target ts`, default) or standalone native C11 (`--target c`). All curated examples support both TS and C11 cleanly; see [compiler gaps](lite://doc/compiler/gaps) for remaining open items.
+`run` compiles and executes via native C11 by default (or Portable LiteVM via `--target lvm`). All curated examples compile cleanly across C11, Direct `.wasm`, and LiteVM; see [Implementation Status](lite://doc/implementation-status) for current coverage.
 
 The interactive examples display explicit prompts. Integer prompts leave the
 cursor on the same line; the scanner prints a heading before reading its line.
@@ -76,8 +76,8 @@ integer prompts may appear together in captured stdout.
   reports result: 11. Supports parentheses, unary signs and checked integer
   arithmetic; malformed input exits 2 and arithmetic faults remain terminal.
 
-The report-to-TypeScript and report-to-C compiler prototypes are no longer
-examples. They live under [compiler/](lite://doc/compiler/overview) and are run with
+The early compiler prototypes are no longer examples. The self-hosted compiler
+lives under [compiler/](lite://doc/compiler/overview) and is invoked via
 `./bin/lite-compile` or `./bin/lite compile`; the numbered example gap is intentional.
 
 - [019 — Whole input](lite://play/example/whole-input): optionally prompted whole-input read
@@ -85,9 +85,8 @@ examples. They live under [compiler/](lite://doc/compiler/overview) and are run 
   its own newline. Empty input is a valid empty String.
 
 - [020 — Script arguments](lite://play/example/script-arguments): reports ordered values from
-  inputArgs(). Compile it to `/tmp/args.ts`, then execute
-  `node compiler/entry.ts /tmp/args.ts "a b" "" --check`
-  to report a b, an empty line, and the literal --check. Omit the suffix for no
+  `inputArgs()`. Run `./bin/lite run language/examples/io/process/script-arguments.lts -- "a b" "" --check`
+  to report `a b`, an empty line, and the literal `--check`. Omit the suffix for no
   arguments/output. The helper consumes no stdin and adds no prompt.
 
 - [021 — Type aliases](lite://play/example/type-aliases): demonstrates Alias := alias TypeExpression
@@ -151,6 +150,15 @@ examples. They live under [compiler/](lite://doc/compiler/overview) and are run 
 - [Abstract IO, MemoryFileSystem & scoped `defaultOut`](lite://repo/language/examples/abstract-io-and-vfs.lts): demonstrates pure-Lite `FileSystem` (`MemoryFileSystem`), `SyncWriter` (`ByteWriter`), and scoped `context (defaultOut = mut captured)` redirection over `TextBuilder`.
 - [Place & spread aliasing, `as` destructuring & `RecordPat`](lite://repo/language/examples/place-and-spread-aliasing.lts): demonstrates unified `{ ... } := alias` over modules and live indexed places (`users[0]` surviving `List.pushBack`), `secret as _` exclusion, `field as local` renaming, and nominal `User { ... }` pattern matching.
 - [Optimization presets & polymorphic generic erasure](lite://repo/language/examples/opt-presets-and-generics.lts): demonstrates generic functions, bounded interface dispatch, `Type<T>` metadata, and `List<T>` executing bit-identically across `-Odev`/`-O0`..`-O2` (`.Mono`), `-Os` (`.AbiShare`), `-Oz` (`.StackErased`), and `--generics=boxed-erased` (`.BoxedErased`).
+- [Optional-scope dot syntax (`[Scope].symbol`)](lite://repo/language/examples/optional-scope-dot.lts): demonstrates leading-dot `.Variant` enum literals, `.Some`/`.None` options, contextual `.of`/`.DEFAULT` static members, and loop metadata (`.index`, `.item`, `.collected`).
+- [Embedded record spreads, `via` delegation & module spreads](lite://repo/language/examples/module-spreads-and-delegation.lts): demonstrates named embedded `...core: Core;` composition, explicit 1-line `impl Widget as Named via core;` delegation, and `{ ... } := alias helpers;` module spreads.
+- [Universal `Self` & `Module<Contract>` bounds](lite://repo/language/examples/self-and-module-contracts.lts): demonstrates plain-interface `Module<Codec>` module contracts, contextual `Self.Token`/`Self.STEP`, and static contract default methods.
+- [File-level parameterized modules (`module<T, N>;`)](lite://repo/language/examples/file-level-parameterized-module.lts): demonstrates importing, specializing (`alias import "./helpers/scaled-box"<Int, 3>`), and applicatively memoizing a brace-free file-level parameterized module ([scaled-box.lt](lite://repo/language/examples/helpers/scaled-box.lt)).
+- [Generative `distinct` modules vs. shared `alias`](lite://repo/language/examples/generative-distinct-modules.lts): demonstrates independent static state in `distinct Counter` clones compared with shared identity in `alias Counter`.
+- [Compile-time module selection (`alias comptime if`)](lite://repo/language/examples/comptime-if-modules.lts): demonstrates `alias comptime if` returning modules with `: Module<Contract>` API narrowing and `core/target` compile-time predicates.
+- [Typed `#Attr(...)` values & `Type<T>` reflection](lite://repo/language/examples/typed-attributes-and-reflection.lts): demonstrates parameterized record attributes, bare-type marker attributes, `Type<T>.#Route`, `tryGetAttr`, `hasAttr`, and `Type<T>.fieldCount`.
+- [`gen fn` & `flow fn` streaming pipelines](lite://repo/language/examples/gen-and-flow-pipelines.lts): demonstrates `gen fn` and `flow fn` prefix sugar, `sync` sub-generator composition, `loop ... as v` iteration, and `flow` resumption.
+- [Bottom type `Never` & diverging arms](lite://repo/language/examples/never-and-unreachable.lts): demonstrates diverging `return` expressions and `: Never` helpers coercing cleanly to any expected branch or expression type.
 
 For project showcases, graphics, audio, and mini-game demos, see [samples](lite://repo/samples/README.md).
 For the progressive chapter-by-chapter learning curriculum, see the [ability and feature showcase](lite://repo/language/showcases/README.md).
@@ -165,5 +173,5 @@ and an indexed entry in this guide (progression order lives here rather than in 
 filename prefixes). Module examples, when supported, should use .lt; runnable scripts
 use .lts. No .lite compatibility extension is introduced.
 
-See the [interpreter guide](lite://repo/igniter/README.md) for supported features and
-limits. Numbering/navigation and successful tests do not select language designs.
+See [Implementation Status](lite://doc/implementation-status) for supported features and
+targets. Numbering/navigation and successful tests do not select language designs.

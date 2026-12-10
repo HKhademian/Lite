@@ -1,0 +1,13 @@
+/** Brace-free file-level parameterized module (`module<T: Type, Scale: Int>;`). */
+module<T: Type, Scale: Int>;
+
+pub Box := record {
+    pub item: T;
+    pub slots: [T; Scale];
+};
+
+pub make := fn(v: T): Box { Box { item = v, slots = [v; Scale] } };
+pub factor := fn(): Int { Scale * 10 };
+
+{ Int } := import "type/int";
+{ Type } := import "type/meta";

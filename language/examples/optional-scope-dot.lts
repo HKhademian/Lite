@@ -1,0 +1,29 @@
+/** Optional-scope `[Scope].symbol`: leading-dot enum variants, options, static factories, and loop metadata. */
+
+Tone := enum {
+    Low;
+    Mid;
+    High;
+};
+
+Badge := record {
+    pub name: String;
+    pub tone: Tone;
+};
+
+Badge.DEFAULT := Badge { name = "ok", tone = .Mid };
+Badge.of := fn(name: String, tone: Tone): Self { Badge { =name, =tone } };
+
+level := fn(t: Tone): Int {
+    match t { .Low { 1 } .Mid { 2 } .High { 3 } }
+};
+
+chosen: Option<Badge> = .Some(.of("ready", .High));
+b: Badge = chosen else { .DEFAULT };
+scores := loop [10, 20, 30] { .item + .index + level(b.tone) }.collected;
+io.outputLine(b.name, level(b.tone), scores[0], scores[2]);
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ Option } := import "type/option";
+{ String } := import "type/string";

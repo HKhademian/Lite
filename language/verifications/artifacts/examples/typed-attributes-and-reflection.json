@@ -1,0 +1,23 @@
+{
+  "id": "example.typed-attributes-and-reflection",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/typed-attributes-and-reflection.lts",
+    "hash": "sha256:791226c4448ddae5359cf698352b730ed5e5935dfb609a56c7355c76cfd55501"
+  },
+  "features": [
+    "feature.types.records.nominal-records",
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Typed #Attr(...) values, bare-type markers, and external Type<T> attribute & layout reflection.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "/health /health true 2\n",
+        "hash": "sha256:d295c64a914f7b371be30201de6769bcfb887207b79a9e2745cb1f43ec13a453"
+      },
+      "exitCode": 0
+    }
+  ]
+}

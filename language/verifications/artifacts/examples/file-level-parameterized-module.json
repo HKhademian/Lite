@@ -1,0 +1,23 @@
+{
+  "id": "example.file-level-parameterized-module",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/file-level-parameterized-module.lts",
+    "hash": "sha256:75d3206530ff7910a1468cab231cf9781a8de31cf3b1b55746d5e91d9af18969"
+  },
+  "features": [
+    "feature.modules.inline.parameterized-modules",
+    "feature.modules.visibility.namespace-imports"
+  ],
+  "description": "Importing, specializing (alias), and memoizing a brace-free file-level module<T, N>;.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "7 3 30 hi 2\n",
+        "hash": "sha256:73d36702b1f843238620aa67241d9fb1b57680e27ebc4f344350991b23a48701"
+      },
+      "exitCode": 0
+    }
+  ]
+}

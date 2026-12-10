@@ -1,0 +1,13 @@
+/** Importing, specializing (`alias`), and memoizing a brace-free file-level `module<T, N>;`. */
+
+box3 := alias import "./helpers/scaled-box"<Int, 3>;
+box3Same := alias import "./helpers/scaled-box"<Int, 3>;
+box2Str := alias import "./helpers/scaled-box"<String, 2>;
+
+a: box3.Box = box3Same.make(7);
+b := box2Str.make("hi");
+io.outputLine(a.item, a.slots.length, box3.factor(), b.item, b.slots.length);
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ String } := import "type/string";

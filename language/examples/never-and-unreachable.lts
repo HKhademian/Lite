@@ -1,0 +1,27 @@
+/** Bottom type `Never`: diverging `return`/`break` arms coercing to any value type and explicit `: Never` helpers. */
+
+spinForever := fn(): Never {
+    loop true {}
+};
+
+unwrapOrZero := fn(opt: Option<Int>): Int {
+    val: Int = opt else { return 0; };
+    val * 2
+};
+
+classify := fn(flag: Bool, opt: Option<Int>): Int {
+    if not flag { return -1; }
+    match opt {
+        .Some(n) { n + 1 }
+        .None { return 0; }
+    }
+};
+
+_ := if false { spinForever() } else { 42 };
+io.outputLine(unwrapOrZero(.Some(7)), unwrapOrZero(.None), classify(true, .Some(9)), classify(false, .None));
+
+io := import "core/io";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Option } := import "type/option";
+{ Never } := import "type/unit";

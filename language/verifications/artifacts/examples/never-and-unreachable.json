@@ -1,0 +1,23 @@
+{
+  "id": "example.never-and-unreachable",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/never-and-unreachable.lts",
+    "hash": "sha256:d0b8239c2b167baaec6cdd6c57a54690a29e1cf5aafaa44a7f521930fc337ac4"
+  },
+  "features": [
+    "feature.control.branching.subject-match",
+    "feature.control.unwinding.tagged-transfers"
+  ],
+  "description": "Bottom type Never: diverging return/break arms coercing to any value type and explicit : Never helpers.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "14 0 10 -1\n",
+        "hash": "sha256:c9b44c20db2b6f8361c063f1ca4dfed6284698bda5bf09b30c5e83c3f3135657"
+      },
+      "exitCode": 0
+    }
+  ]
+}
