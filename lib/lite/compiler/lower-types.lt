@@ -1617,7 +1617,7 @@ pub resolveIndexImplFn := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, i
 
 /** Recursively unifies an AST parameter type `astTyId` against a concrete lowered LMIR type `actualTy`
     to bind generic type parameters (`inferredTys`) and const-`Int` parameters (`inferredConsts`). */
-unifyParamAstWithLmirType := fn(
+pub unifyParamAstWithLmirType := fn(
     mod: lmir.LmirModule,
     ctx: LowerCtx,
     m: ast.ModuleAst,
@@ -1642,6 +1642,20 @@ unifyParamAstWithLmirType := fn(
         return;
     }
     td := mod.types[actualTy];
+    if tn.kind == .Fn and td.kind == .Fn {
+        if tn.targetId >= 0 and td.retTypeId >= 0 {
+            unifyParamAstWithLmirType(mod, ctx, m, tn.targetId, td.retTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+        }
+        var fpi := 0;
+        loop fpi < tn.paramCount and fpi < td.paramCount {
+            fp := m.params[tn.paramStart + fpi];
+            if fp.typeId >= 0 {
+                unifyParamAstWithLmirType(mod, ctx, m, fp.typeId, mod.childIds[td.paramStart + fpi], typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+            }
+            fpi += 1;
+        }
+        return;
+    }
     if tn.kind == .Array and td.kind == .Array {
         unifyParamAstWithLmirType(mod, ctx, m, tn.targetId, td.elemTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
         if tn.secondaryId >= 0 and tn.secondaryId < m.exprs.length {
@@ -1661,6 +1675,10 @@ unifyParamAstWithLmirType := fn(
         return;
     }
     if tn.kind == .Generic and tn.childCount > 0 {
+        if isTypeSingletonLmirTy(mod, actualTy) and td.elemTypeId >= 0 {
+            unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart], td.elemTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
+            return;
+        }
         if (td.kind == .Slice or (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL)) and td.elemTypeId >= 0 {
             unifyParamAstWithLmirType(mod, ctx, m, m.childIds[tn.childStart], td.elemTypeId, typeParamSet, constParamSet, mut inferredTys, mut inferredConsts, depth + 1);
             return;
@@ -4753,8 +4771,11 @@ lowerGenericTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
         return makeFixedArrayLmirType(mut mod, elem, n);
     }
     var gKey := "";
+    isSelfBase := baseId >= 0 and baseId < m.types.length and (m.types[baseId].kind == .SelfType or (m.types[baseId].kind == .Name and m.types[baseId].name == "Self"));
     isQualBase := baseId >= 0 and baseId < m.types.length and m.types[baseId].kind == .Qualified and m.types[baseId].targetId >= 0;
-    if isQualBase {
+    if isSelfBase and ctx.curSelfLmirTy >= 0 and ctx.genInstBaseByTyKey.has(ctx.curSelfLmirTy.toText()) {
+        gKey = ctx.genInstBaseByTyKey[ctx.curSelfLmirTy.toText()];
+    } else if isQualBase {
         qMod := resolveLowerModType(ctx, m, modPath, m.types[baseId].targetId);
         if qMod =!= "" and ctx.genRecDeclByKey.has(qMod + "#" + baseNm) { gKey = qMod + "#" + baseNm; }
     } else {

@@ -875,6 +875,7 @@ lowerFieldCalleeTarget := fn(
                     mut owners: List<String> = [gRecNm];
                     gBaseNm0 := if cBase.kind == .Name or cBase.kind == .Field { cBase.text } else { "" };
                     if gBaseNm0 =!= gRecNm and gBaseNm0 =!= "" { mut owners.pushBack(gBaseNm0); }
+                    if lowerDecl.typeMemberHasMethodTypeParams(sess, gMod, owners, calleeNode.text) { return (handled = false, exprId = -1, calleeName = "", recvArg = -1); }
                     specM := lowerDecl.instantiateGenericTypeMember(
                         mut mod,
                         mut ctx,
@@ -1073,6 +1074,10 @@ tryInstantiateMethodCallee := fn(
                 stAliasNm = stBase.text;
                 stTyB = ctx.modTypeIdMap.getOr(tgtMB + "#" + stBase.text, lowerTypes.aliasGetType(ctx, tgtMB + "#" + stBase.text, -1));
             }
+        } else if stBase.kind == .Cast and stBase.op == "generic" and stBase.lhsId >= 0 {
+            stTyB = lowerTypes.resolveTypeExprToLmir(mut mod, mut ctx, sess, m, modPath, calleeNode.lhsId);
+            cBaseB := m.exprs[stBase.lhsId];
+            if cBaseB.kind == .Name or cBaseB.kind == .Field { stAliasNm = cBaseB.text; }
         }
         if stTyB < 0 and stAliasNm =!= "" and ctx.curExpectedRecordTy >= 0 and ctx.genInstBaseByTyKey.has(ctx.curExpectedRecordTy.toText()) {
             expBaseSt := ctx.genInstBaseByTyKey[ctx.curExpectedRecordTy.toText()];
@@ -1088,8 +1093,27 @@ tryInstantiateMethodCallee := fn(
                 gRecB := gBaseStrB.slice(hpB + 1, gBaseStrB.length);
                 mut ownersB: List<String> = [gRecB];
                 if stAliasNm =!= gRecB and stAliasNm =!= "" { mut ownersB.pushBack(stAliasNm); }
-                specMB := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gModB, gRecB, ownersB, calleeNode.text, stTyB);
-                if specMB =!= "" { calleeName = specMB; }
+                if lowerDecl.typeMemberHasMethodTypeParams(sess, gModB, ownersB, calleeNode.text) {
+                    mut allArgTysB: List<Int> = [];
+                    var paiB := 0;
+                    loop paiB < e.childCount {
+                        rawPAB := m.childIds[e.childStart + paiB];
+                        valPAB := if m.exprs[rawPAB].kind == .Assign { m.exprs[rawPAB].rhsId } else { rawPAB };
+                        paIsMutB := (m.exprs[rawPAB].kind == .Unary and m.exprs[rawPAB].op == "mut") or (valPAB >= 0 and m.exprs[valPAB].kind == .Unary and m.exprs[valPAB].op == "mut");
+                        paExprB := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valPAB, mut outStmts, depth);
+                        mut preArgIds.pushBack(paExprB);
+                        mut preArgMutFlags.pushBack(paIsMutB);
+                        mut allArgTysB.pushBack(if paExprB >= 0 and paExprB < mod.exprs.length { mod.exprs[paExprB].typeId } else { 2 });
+                        paiB += 1;
+                    }
+                    hasPreLoweredArgs = true;
+                    emptyExpTysB: List<Int> = [];
+                    specMB := lowerDecl.instantiateGenericTypeMemberWithArgs(mut mod, mut ctx, sess, gModB, gRecB, ownersB, calleeNode.text, stTyB, allArgTysB, emptyExpTysB);
+                    if specMB =!= "" { calleeName = specMB; }
+                } else {
+                    specMB := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gModB, gRecB, ownersB, calleeNode.text, stTyB);
+                    if specMB =!= "" { calleeName = specMB; }
+                }
             }
         } else if stTyB >= 0 and stTyB < mod.types.length {
             candSt := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, mod.types[stTyB].name, calleeNode.text);
@@ -1730,8 +1754,18 @@ resolveCalleeOverloadAndCoerceArgs := fn(
                     gRecC := gBaseStrC.slice(hpC + 1, gBaseStrC.length);
                     mut ownersC: List<String> = [gRecC];
                     if gBaseNmC =!= gRecC and gBaseNmC =!= "" { mut ownersC.pushBack(gBaseNmC); }
-                    specMC := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gModC, gRecC, ownersC, calleeNode.text, staticTyC);
-                    if specMC =!= "" { calleeName = specMC; }
+                    if lowerDecl.typeMemberHasMethodTypeParams(sess, gModC, ownersC, calleeNode.text) {
+                        mut allArgTysC: List<Int> = [];
+                        loop argIds as aIdC {
+                            mut allArgTysC.pushBack(if aIdC >= 0 and aIdC < mod.exprs.length { mod.exprs[aIdC].typeId } else { 2 });
+                        }
+                        emptyExpTysC: List<Int> = [];
+                        specMC := lowerDecl.instantiateGenericTypeMemberWithArgs(mut mod, mut ctx, sess, gModC, gRecC, ownersC, calleeNode.text, staticTyC, allArgTysC, emptyExpTysC);
+                        if specMC =!= "" { calleeName = specMC; }
+                    } else {
+                        specMC := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gModC, gRecC, ownersC, calleeNode.text, staticTyC);
+                        if specMC =!= "" { calleeName = specMC; }
+                    }
                 }
             }
         }

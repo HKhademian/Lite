@@ -4,6 +4,12 @@
 materializeComptimeLvmVal := fn(mod: mut lmir.LmirModule, ctVm: litevm.LvmState, val: litevm.LvmVal, expectedTy: Int, depth: Int): Int {
     if depth > 12 { return -1; }
     if val.kind == .Int {
+        if expectedTy > 0 and expectedTy < mod.types.length {
+            eKind := mod.types[expectedTy].kind;
+            if eKind =!= .SignedBits and eKind =!= .UnsignedBits and eKind =!= .Enum and eKind =!= .RawPtr and eKind =!= .Any {
+                return -1;
+            }
+        }
         mut ic := lmir.makeExpr(.IntConst, if expectedTy > 0 { expectedTy } else { 2 });
         ic.intVal = val.intVal;
         return lmir.pushExpr(mut mod, ic);

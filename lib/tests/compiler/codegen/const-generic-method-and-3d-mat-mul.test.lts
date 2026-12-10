@@ -1,0 +1,231 @@
+/* Regression test for INC-20261210-05: const-generic method/function parameter inference,
+   `Self<...>` lowering in generic type members, static generic type-member calls with method type/const params,
+   and real 3D `gfx/scene` rendering (`drawnTriangles > 0`) across C11, Direct `.wasm`, and LiteVM at `-O0` and `-Oz`. */
+
+mathProgSrc := [
+    "io := import \"core/io\";",
+    "mat := import \"math/matrix\";",
+    "vec := import \"math/vector\";",
+    "{ Int } := import \"type/int\";",
+    "{ Float } := import \"type/float\";",
+    "{ String } := import \"type/string\";",
+    "{ Bool } := import \"type/bool\";",
+    "",
+    "/* Standalone generic functions with const-Int parameters */",
+    "vecLen := fn<T: Type, N: Int>(v: vec.Vec<T, N>): Int {",
+    "    _ := v.data[0];",
+    "    N",
+    "};",
+    "sumArr := fn<N: Int>(a: [Int; N]): Int {",
+    "    var total := 0;",
+    "    loop 0..N as i { total += a[i]; }",
+    "    total",
+    "};",
+    "",
+    "/* Mixed type + const-Int method generic parameters */",
+    "Wrap := record<T: Type> { pub tag: T; };",
+    "Wrap<T>.mix := fn<U: Type, N: Int>(self: Self, v: vec.Vec<U, N>): Int {",
+    "    _ := self.tag;",
+    "    _ := v.data[0];",
+    "    N * 10",
+    "};",
+    "",
+    "/* 1. FMat4.identity().mul(FMat4.identity()) + static FMat4.mul(id, id) */",
+    "id := mat.FMat4.identity();",
+    "id2 := id.mul(id);",
+    "idStatic := mat.FMat4.mul(id, id);",
+    "idOk := id2.at(0, 0) == 1.0 and id2.at(1, 1) == 1.0 and id2.at(2, 2) == 1.0 and id2.at(3, 3) == 1.0 and id2.at(0, 1) == 0.0;",
+    "idStOk := idStatic.at(0, 0) == 1.0 and idStatic.at(3, 3) == 1.0 and idStatic.at(1, 2) == 0.0;",
+    "",
+    "/* 2. FMat4.perspective(...).mul(FMat4.lookAt(...)) */",
+    "proj := mat.FMat4.perspective(1.04719755, 1.6, 0.1, 100.0);",
+    "view := mat.FMat4.lookAt(vec.Vec3.of(0.0, 2.0, 6.0), vec.Vec3.of(0.0, 0.0, 0.0), vec.Vec3.of(0.0, 1.0, 0.0));",
+    "vp := proj.mul(view);",
+    "vpOk := vp.at(0, 0) =!= 0.0 and vp.at(1, 1) =!= 0.0 and vp.at(2, 2) =!= 0.0 and vp.at(3, 2) =!= 0.0;",
+    "",
+    "/* 3. Rectangular Mat<Float, 2, 3>.mul(Mat<Float, 3, 5>) (instance + static), 2x3 * 3x4 distinct mangling, and transpose */",
+    "a := mat.Mat<Float, 2, 3>.from([",
+    "    vec.Vec<Float, 3> { data = [1.0, 2.0, 3.0] },",
+    "    vec.Vec<Float, 3> { data = [4.0, 5.0, 6.0] }",
+    "]);",
+    "b5 := mat.Mat<Float, 3, 5>.from([",
+    "    vec.Vec<Float, 5> { data = [1.0, 0.0, 2.0, 0.0, 1.0] },",
+    "    vec.Vec<Float, 5> { data = [0.0, 1.0, 0.0, 2.0, 1.0] },",
+    "    vec.Vec<Float, 5> { data = [1.0, 1.0, 1.0, 1.0, 1.0] }",
+    "]);",
+    "b4 := mat.Mat<Float, 3, 4>.from([",
+    "    vec.Vec<Float, 4> { data = [2.0, 0.0, 0.0, 1.0] },",
+    "    vec.Vec<Float, 4> { data = [0.0, 2.0, 0.0, 1.0] },",
+    "    vec.Vec<Float, 4> { data = [0.0, 0.0, 2.0, 1.0] }",
+    "]);",
+    "ab5 := a.mul(b5);",
+    "ab5Static := mat.Mat<Float, 2, 3>.mul(a, b5);",
+    "ab4 := a.mul(b4);",
+    "at := a.transpose();",
+    "rectOk := ab5.rowsCount == 2 and ab5.colsCount == 5 and ab5.at(0, 0) == 4.0 and ab5.at(0, 4) == 6.0 and ab5.at(1, 2) == 14.0 and ab5.at(1, 4) == 15.0;",
+    "rectStOk := ab5Static.at(0, 0) == 4.0 and ab5Static.at(1, 4) == 15.0;",
+    "rect4Ok := ab4.rowsCount == 2 and ab4.colsCount == 4 and ab4.at(0, 0) == 2.0 and ab4.at(0, 3) == 6.0 and ab4.at(1, 2) == 12.0 and ab4.at(1, 3) == 15.0;",
+    "transOk := at.rowsCount == 3 and at.colsCount == 2 and at.at(0, 1) == 4.0 and at.at(2, 0) == 3.0 and at.at(2, 1) == 6.0;",
+    "",
+    "/* 4. Standalone const-generic functions & mixed Wrap<T>.mix<U, N> */",
+    "v3 := vec.Vec<Float, 3> { data = [1.0, 2.0, 3.0] };",
+    "v5 := vec.Vec<Int, 5> { data = [1, 2, 3, 4, 5] };",
+    "standaloneOk := vecLen(v3) == 3 and vecLen(v5) == 5 and sumArr([10, 20, 30]) == 60 and sumArr([1, 2, 3, 4, 5]) == 15;",
+    "w := Wrap<String> { tag = \"ok\" };",
+    "mixOk := w.mix(v3) == 30 and w.mix(v5) == 50;",
+    "",
+    "io.outputLine(",
+    "    \"id=\" + idOk.toText() + \" idSt=\" + idStOk.toText() + \" vp=\" + vpOk.toText() +",
+    "    \" rect=\" + rectOk.toText() + \" rectSt=\" + rectStOk.toText() + \" rect4=\" + rect4Ok.toText() +",
+    "    \" trans=\" + transOk.toText() + \" fn=\" + standaloneOk.toText() + \" mix=\" + mixOk.toText()",
+    ");",
+    ""
+].join("\n");
+
+sceneProgSrc := [
+    "io := import \"core/io\";",
+    "vec := import \"math/vector\";",
+    "surf := import \"gfx/surface\";",
+    "color := import \"gfx/color\";",
+    "camera := import \"gfx/camera\";",
+    "xform := import \"math/transform\";",
+    "scene := import \"gfx/scene\";",
+    "{ Int } := import \"type/int\";",
+    "{ Float } := import \"type/float\";",
+    "{ Bool } := import \"type/bool\";",
+    "",
+    "win := surf.Surface.open(\"MatMul3D\", 96, 64);",
+    "win.clear(color.Color.fromRgb(0.05, 0.07, 0.12));",
+    "mut sc := scene.Scene.new();",
+    "cubeM := scene.Mesh.cube(1.8);",
+    "mut sc.add(cubeM, xform.Transform3D.fromPosition(vec.Vec3.of(0.0, 0.0, 0.0)), scene.Material.matte(color.Color.fromRgb(0.3, 0.7, 0.9)));",
+    "orb := camera.OrbitCamera.new(vec.Vec3.of(0.0, 0.0, 0.0), 0.7, 0.45, 5.5);",
+    "cam := orb.toCamera(96.0 / 64.0);",
+    "stats := sc.render(win, cam, 96.0, 64.0);",
+    "win.close();",
+    "sceneOk := stats.totalTriangles > 0 and stats.drawnTriangles > 0;",
+    "io.outputLine(\"scene=\" + sceneOk.toText());",
+    ""
+].join("\n");
+
+expectedMathOut := "id=true idSt=true vp=true rect=true rectSt=true rect4=true trans=true fn=true mix=true\n";
+expectedSceneOut := "scene=true\n";
+
+repoRoot := host.findRepoRoot();
+stdlibDir := path.join(repoRoot, "lib");
+preloadPath := path.join(stdlibDir, "$preload.lt");
+tmpDir := fs.makeTempDir("lite-inc05-constgen-") else { "" };
+test.check("makeTempDir ok", tmpDir =!= "");
+mathPath := path.join(tmpDir, "math_prog.lts");
+scenePath := path.join(tmpDir, "scene_prog.lts");
+_wMath := fs.writeText(mathPath, mathProgSrc);
+_wScene := fs.writeText(scenePath, sceneProgSrc);
+
+rtPath := path.join(tmpDir, "wasm-runtime.mjs");
+runnerPath := path.join(tmpDir, "run.mjs");
+_wR := fs.writeText(runnerPath, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n"));
+
+ccInfo := host.probeCc();
+test.check("C compiler available", ccInfo.available);
+
+compileAndRunTarget := fn(label: String, srcPath: String, cfg: optCfg.OptConfig, expectedOut: String, runLvm: Bool): Unit {
+    emptyPkgs: Map<String, String> = [];
+
+    /* 1. C11 (-std=c11 -O2 -Wall -Wextra -Werror) */
+    var mut sessC := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    lmC := lower.lowerProjectWithConfig(mut sessC, srcPath, lower.native64Profile(), true, cfg);
+    test.check(label + " lower C ok: " + lmC.error, lmC.ok);
+    vrC := validate.validateLmir(lmC);
+    test.check(label + " validate C ok: " + vrC.errors.join("; "), vrC.ok);
+    cRes := emitC.emitCWithConfig(lmC, false, cfg);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(tmpDir, label + ".c");
+    binPath := path.join(tmpDir, label + ".bin");
+    _wC := fs.writeText(cPath, cRes.code);
+    ccArgs: List<String> = if proc.platform() == "darwin" and cRes.code.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
+        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", cPath, "-o", binPath, "-framework", "Cocoa", "-framework", "CoreGraphics"]
+    } else {
+        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", cPath, "-o", binPath]
+    };
+    ccRes := proc.run(ccInfo.cc, ccArgs, tmpDir, [], true, "");
+    test.checkInt(label + " C -O2 -Werror build ok: " + ccRes.stderr, 0, ccRes.status);
+    cRun := proc.run(binPath, [], tmpDir, ["LITE_CANVAS_HEADLESS=1"], true, "");
+    test.checkInt(label + " C run exit 0: " + cRun.stderr, 0, cRun.status);
+    test.checkText(label + " C stdout", expectedOut, cRun.stdout);
+
+    /* 2. Direct .wasm */
+    var mut sessW := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    lmW := lower.lowerProjectWithConfig(mut sessW, srcPath, lower.wasm32Profile(), true, cfg);
+    test.check(label + " lower WASM ok: " + lmW.error, lmW.ok);
+    wOpts := emitWasm.WasmEmitOptions {
+        stackSizeBytes = emitWasm.DEFAULT_WASM_STACK_SIZE,
+        icf = cfg.icf,
+        wasmLocalCoalesce = cfg.wasmLocalCoalesce
+    };
+    wRes := emitWasm.emitWasmWithOptions(lmW, wOpts);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok and wRes.bytes.length > 16);
+    wasmFile := path.join(tmpDir, label + ".wasm");
+    mut bList: List<Byte> = [];
+    loop wRes.bytes as wb { mut bList.pushBack(cast<Byte>(wb)); }
+    _wW := fs.writeBytes(wasmFile, bList);
+    outPath := path.join(tmpDir, label + ".out");
+    errPath := path.join(tmpDir, label + ".err");
+    emptyEnv: List<String> = [];
+    wRun := proc.runBytes(host.nodeExecPath(), [runnerPath, repoRoot, wasmFile, rtPath], tmpDir, emptyEnv, 30000, "".bytes(), outPath, errPath);
+    wOut := fs.readText(outPath) else { "" };
+    wErr := fs.readText(errPath) else { "" };
+    test.checkInt(label + " WASM run exit 0: " + wErr, 0, wRun.status);
+    test.checkText(label + " WASM stdout", expectedOut, wOut);
+
+    /* 3. LiteVM */
+    if runLvm {
+        vmProg := litevm.compileLmirToLvm(lmC);
+        test.check(label + " LVM compile ok: " + vmProg.error, vmProg.ok);
+        vmRes := litevm.runLvm(vmProg, lmir.ENTRY_MAIN, [], 20000000, []);
+        test.check(label + " LVM run ok: " + vmRes.error, vmRes.ok);
+        test.checkText(label + " LVM stdout", expectedOut, vmRes.stdout);
+    }
+};
+
+compileAndRunTarget("math-O0", mathPath, optCfg.OptConfig.O0, expectedMathOut, true);
+compileAndRunTarget("math-Oz", mathPath, optCfg.OptConfig.Oz, expectedMathOut, true);
+compileAndRunTarget("scene-O0", scenePath, optCfg.OptConfig.O0, expectedSceneOut, false);
+compileAndRunTarget("scene-Oz", scenePath, optCfg.OptConfig.Oz, expectedSceneOut, false);
+
+_rm := fs.remove(tmpDir);
+test.done("const-generic-method-and-3d-mat-mul");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

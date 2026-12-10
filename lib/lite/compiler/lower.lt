@@ -3125,7 +3125,7 @@ wrapTailReturnExpr := fn(
     fin
 };
 
-/** Infers generic function type parameters from call argument LMIR types (unwrapping `.Mut`/`.Var` qualifiers). */
+/** Infers generic function type and const-`Int` parameters from call argument LMIR types. */
 inferGenericFnArgTypeParams := fn(
     mod: lmir.LmirModule,
     ctx: lowerTypes.LowerCtx,
@@ -3136,7 +3136,42 @@ inferGenericFnArgTypeParams := fn(
     tpNames: List<String>,
     argIds: List<Int>,
     nextTP: mut Map<String, Int>,
+    nextCP: mut Map<String, Int>,
 ): Unit {
+    mut typeParamSet: Set<String> = [];
+    mut constParamSet: Set<String> = [];
+    var tpi := 0;
+    loop tpi < gd.paramCount {
+        p := gm.params[gd.paramStart + tpi];
+        if p.isTypeParam and p.name =!= "" {
+            isC := p.typeId >= 0 and p.typeId < gm.types.length and (gm.types[p.typeId].name == "Int" or gm.types[p.typeId].name == "RawInt");
+            if isC { mut constParamSet.add(p.name); } else { mut typeParamSet.add(p.name); }
+        }
+        tpi += 1;
+    }
+    var fti := 0;
+    loop fti < fnE.childCount {
+        p := gm.params[fnE.childStart + fti];
+        if p.name =!= "" and not typeParamSet.has(p.name) and not constParamSet.has(p.name) {
+            isC := p.typeId >= 0 and p.typeId < gm.types.length and (gm.types[p.typeId].name == "Int" or gm.types[p.typeId].name == "RawInt");
+            if isC { mut constParamSet.add(p.name); } else { mut typeParamSet.add(p.name); }
+        }
+        fti += 1;
+    }
+    var fpi := 0;
+    loop fpi < fnE.paramCount {
+        p := gm.params[fnE.paramStart + fpi];
+        if p.isTypeParam and p.name =!= "" and not typeParamSet.has(p.name) and not constParamSet.has(p.name) {
+            isC := p.typeId >= 0 and p.typeId < gm.types.length and (gm.types[p.typeId].name == "Int" or gm.types[p.typeId].name == "RawInt");
+            if isC { mut constParamSet.add(p.name); } else { mut typeParamSet.add(p.name); }
+        }
+        fpi += 1;
+    }
+    loop tpNames as nm {
+        if nm =!= "" and not typeParamSet.has(nm) and not constParamSet.has(nm) {
+            mut typeParamSet.add(nm);
+        }
+    }
     pSrcStart := if fnE.paramCount > 0 { fnE.paramStart } else { gd.paramStart };
     pSrcCount := if fnE.paramCount > 0 { fnE.paramCount } else { gd.paramCount };
     var argPos := 0;
@@ -3145,30 +3180,14 @@ inferGenericFnArgTypeParams := fn(
         prm := gm.params[pSrcStart + pi];
         if not prm.isTypeParam {
             if argPos < argIds.length and prm.typeId >= 0 {
+                argT := mod.exprs[argIds[argPos]].typeId;
+                lowerTypes.unifyParamAstWithLmirType(mod, ctx, gm, prm.typeId, argT, typeParamSet, constParamSet, mut nextTP, mut nextCP, 0);
                 var ptn := gm.types[prm.typeId];
                 loop (ptn.kind == .Mut or ptn.kind == .Var) and ptn.targetId >= 0 {
                     ptn = gm.types[ptn.targetId];
                 }
-                argT := mod.exprs[argIds[argPos]].typeId;
-                if ptn.kind == .Name and lowerTypes.resolveTypeInMod(ctx, mod, rawGfMod, ptn.name) < 0 {
-                    if not nextTP.has(ptn.name) { mut nextTP.set(ptn.name, argT); }
-                } else if ptn.kind == .Generic and ptn.childCount >= 1 and argT >= 0 and argT < mod.types.length {
-                    if lowerTypes.isTypeSingletonLmirTy(mod, argT) {
-                        c0 := gm.types[gm.childIds[ptn.childStart]];
-                        if c0.kind == .Name and tpNames.contains(c0.name) and not nextTP.has(c0.name) and mod.types[argT].elemTypeId >= 0 {
-                            mut nextTP.set(c0.name, mod.types[argT].elemTypeId);
-                        }
-                    } else if ctx.genInstSigByTyKey.has(argT.toText()) {
-                        sigTys := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey[argT.toText()]);
-                        var gi := 0;
-                        loop gi < ptn.childCount and gi < sigTys.length {
-                            cg := gm.types[gm.childIds[ptn.childStart + gi]];
-                            if cg.kind == .Name and tpNames.contains(cg.name) and not nextTP.has(cg.name) {
-                                mut nextTP.set(cg.name, sigTys[gi]);
-                            }
-                            gi += 1;
-                        }
-                    }
+                if ptn.kind == .Name and not constParamSet.has(ptn.name) and not nextTP.has(ptn.name) and lowerTypes.resolveTypeInMod(ctx, mod, rawGfMod, ptn.name) < 0 {
+                    mut nextTP.set(ptn.name, argT);
                 }
             }
             argPos += 1;
@@ -3363,7 +3382,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         exIdx += 1;
     }
 
-    inferGenericFnArgTypeParams(mod, ctx, gm, rawGfMod, gd, fnE, tpNames, argIds, mut nextTP);
+    inferGenericFnArgTypeParams(mod, ctx, gm, rawGfMod, gd, fnE, tpNames, argIds, mut nextTP, mut nextCP);
 
     isResumableG := gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, gm, rawGfMod, gd.initExprId, gd.typeId);
     canShareG := not ctx.suppressAbiShare and not isResumableG and not lowerTypes.isAlwaysSpecializedGeneric(sess, rawGfMod, gm, gdDeclId, gd, fnE, ctx.optConfig, "", nextCP.size > 0, nextMP.size > 0, false);
@@ -3567,41 +3586,6 @@ pub typeMemberHasMethodTypeParams := fn(sess: check.CheckSession, ownerModPath: 
 };
 
 /** On-demand monomorphization of a `TypeMember` declared on a generic record/alias (with optional method-level generic args). */
-/** Recursively infers a generic type parameter `targetName` by structurally matching AST type `astTyId` against concrete LMIR type `lmirTyId`. */
-inferTypeParamFromAst := fn(mod: lmir.LmirModule, ctx: lowerTypes.LowerCtx, m: ast.ModuleAst, astTyId: Int, lmirTyId: Int, targetName: String, depth: Int): Int {
-    if depth > 8 or astTyId < 0 or astTyId >= m.types.length or lmirTyId < 0 or lmirTyId >= mod.types.length { return -1; }
-    tn := m.types[astTyId];
-    if tn.kind == .Name and tn.name == targetName { return lmirTyId; }
-    lt := mod.types[lmirTyId];
-    if tn.kind == .Fn and lt.kind == .Fn {
-        if tn.targetId >= 0 and lt.retTypeId >= 0 {
-            r := inferTypeParamFromAst(mod, ctx, m, tn.targetId, lt.retTypeId, targetName, depth + 1);
-            if r >= 0 { return r; }
-        }
-        var fi := 0;
-        loop fi < tn.paramCount and fi < lt.paramCount {
-            fp := m.params[tn.paramStart + fi];
-            if fp.typeId >= 0 {
-                r := inferTypeParamFromAst(mod, ctx, m, fp.typeId, mod.childIds[lt.paramStart + fi], targetName, depth + 1);
-                if r >= 0 { return r; }
-            }
-            fi += 1;
-        }
-    }
-    if tn.kind == .Generic and tn.childCount >= 1 {
-        if ctx.genInstSigByTyKey.has(lmirTyId.toText()) {
-            sigTys := lowerTypes.parseCommaInts(ctx.genInstSigByTyKey[lmirTyId.toText()]);
-            var gi := 0;
-            loop gi < tn.childCount and gi < sigTys.length {
-                rg := inferTypeParamFromAst(mod, ctx, m, m.childIds[tn.childStart + gi], sigTys[gi], targetName, depth + 1);
-                if rg >= 0 { return rg; }
-                gi += 1;
-            }
-        }
-    }
-    -1
-};
-
 GenMemberMatch := record {
     matchedDeclId: Int,
     matchedNpCnt: Int,
@@ -3777,7 +3761,7 @@ pub findComptimeFieldMethodParam := fn(
     (found = false, paramName = "", callArgIdx = -1, targetTy = -1)
 };
 
-/** Binds method-level generic type parameters from explicit/inferred call args, returning the mangled suffix. */
+/** Binds method-level generic type and const-`Int` parameters from explicit/inferred call args, returning the mangled suffix. */
 bindGenericMethodTypeParams := fn(
     mod: lmir.LmirModule,
     ctx: lowerTypes.LowerCtx,
@@ -3787,49 +3771,66 @@ bindGenericMethodTypeParams := fn(
     allArgTys: List<Int>,
     explicitTys: List<Int>,
     candTP: mut Map<String, Int>,
-    candCP: Map<String, Int>,
+    candCP: mut Map<String, Int>,
     initSig: String,
 ): String {
     var methSig := initSig;
     if fnE.childCount == 0 or (explicitTys.length == 0 and allArgTys.length == 0) { return methSig; }
     mut methTpNames: List<String> = [];
+    mut methIsConst: List<Bool> = [];
+    mut methTypeParams: Set<String> = [];
+    mut methConstParams: Set<String> = [];
     var mni := 0;
     loop mni < fnE.childCount {
-        mut methTpNames.pushBack(curOm.params[fnE.childStart + mni].name);
+        mp0 := curOm.params[fnE.childStart + mni];
+        isC := mp0.typeId >= 0 and mp0.typeId < curOm.types.length and (curOm.types[mp0.typeId].name == "Int" or curOm.types[mp0.typeId].name == "RawInt");
+        mut methTpNames.pushBack(mp0.name);
+        mut methIsConst.pushBack(isC);
+        if mp0.name =!= "" and not candTP.has(mp0.name) and not candCP.has(mp0.name) {
+            if isC { mut methConstParams.add(mp0.name); } else { mut methTypeParams.add(mp0.name); }
+        }
         mni += 1;
+    }
+    mut infTP: Map<String, Int> = [];
+    mut infCP: Map<String, Int> = [];
+    if allArgTys.length > 0 {
+        var valIdx := 0;
+        var pScan := 0;
+        loop pScan < gd.paramCount {
+            sp := curOm.params[gd.paramStart + pScan];
+            if not sp.isTypeParam {
+                if sp.typeId >= 0 and valIdx < allArgTys.length {
+                    lowerTypes.unifyParamAstWithLmirType(mod, ctx, curOm, sp.typeId, allArgTys[valIdx], methTypeParams, methConstParams, mut infTP, mut infCP, 0);
+                }
+                valIdx += 1;
+            }
+            pScan += 1;
+        }
     }
     methUsedMask := computeUsedGenericParamMask(curOm, gd, fnE, methTpNames);
     var mtpi := 0;
     loop mtpi < fnE.childCount {
         mprm := curOm.params[fnE.childStart + mtpi];
         if mprm.name =!= "" and not candTP.has(mprm.name) and not candCP.has(mprm.name) {
-            var boundMTy := -1;
-            if mtpi < explicitTys.length and explicitTys[mtpi] >= 0 {
-                boundMTy = explicitTys[mtpi];
-            } else {
-                var valIdx := 0;
-                var pScan := 0;
-                loop pScan < gd.paramCount {
-                    sp := curOm.params[gd.paramStart + pScan];
-                    if not sp.isTypeParam {
-                        if sp.typeId >= 0 and valIdx < allArgTys.length {
-                            infM := inferTypeParamFromAst(mod, ctx, curOm, sp.typeId, allArgTys[valIdx], mprm.name, 0);
-                            if infM >= 0 {
-                                boundMTy = infM;
-                                break;
-                            }
-                        }
-                        valIdx += 1;
-                    }
-                    pScan += 1;
+            if methIsConst[mtpi] {
+                if infCP.has(mprm.name) {
+                    boundC := infCP[mprm.name];
+                    mut candCP.set(mprm.name, boundC);
+                    methSig = methSig + "$c" + boundC.toText();
                 }
-            }
-            if boundMTy >= 0 {
-                mut candTP.set(mprm.name, boundMTy);
-                if mtpi < methUsedMask.length and not methUsedMask[mtpi] {
-                    methSig = methSig + "$_";
-                } else {
-                    methSig = methSig + "$" + boundMTy.toText();
+            } else {
+                boundMTy := if mtpi < explicitTys.length and explicitTys[mtpi] >= 0 {
+                    explicitTys[mtpi]
+                } else if infTP.has(mprm.name) {
+                    infTP[mprm.name]
+                } else { -1 };
+                if boundMTy >= 0 {
+                    mut candTP.set(mprm.name, boundMTy);
+                    if mtpi < methUsedMask.length and not methUsedMask[mtpi] {
+                        methSig = methSig + "$_";
+                    } else {
+                        methSig = methSig + "$" + boundMTy.toText();
+                    }
                 }
             }
         }
@@ -3932,7 +3933,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         initSig = initSig + "$cf_" + cfSlot.toText();
         mut candCP.set(cfParamNm, cfSlot);
     }
-    methSig := bindGenericMethodTypeParams(mod, ctx, curOm, gd, fnE, allArgTys, explicitTys, mut candTP, candCP, initSig);
+    methSig := bindGenericMethodTypeParams(mod, ctx, curOm, gd, fnE, allArgTys, explicitTys, mut candTP, mut candCP, initSig);
 
     specFnName := lowerTypes.mangleSymbolForMod(ctx, curOwnerModPath, mod.types[selfTyId].name + "." + methodName + methSig, false);
     if mod.fnIdxByName.has(specFnName) or ctx.fnRetTypes.has(specFnName) { return specFnName; }
