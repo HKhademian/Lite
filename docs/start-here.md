@@ -51,7 +51,7 @@ Lite keeps one coherent language across three progressive tiers:
   bottom-of-file imports, `interface` / `impl` composition, `T!` fallible
   handling, cooperative `async` / `gen` / `flow` pipelines, lexical
   `context(...)` injection, [`lite fmt`](lite://tool/fmt), and LSP editor
-  support (`lite check --lsp`). Continue through the
+  support (`lite lsp`). Continue through the
   [Handbook](lite://handbook/overview-and-setup),
   [Module Reference](lite://module), and
   [Runnable Examples](lite://repo/language/examples/README.md).

@@ -535,8 +535,8 @@ The same-local duplicate var grant in one call is rejected under the selected si
 Each motivating write-only use case maps cleanly to an existing zero-overhead mechanism:
 
 - **Large, multi-output, and fallible construction:** Use ordinary value returns (`fn(): T`, `(A, B)`, or `T ! Err`) with guaranteed in-place return (`sret` / NRVO), avoiding preliminary zero/default passes without adding a fourth parameter mode.
-- **Uninitialized buffers, partial fills, and arena placement (e.g. `users: [User; 100000] = ?;`):** Use pure-Lite `#NoEscape` stdlib `Uninit<T>` / `SliceUninit<T>` handles rather than a compiler-special `out` parameter mode.
-- **C FFI out-pointers:** Use `PtrMut<T>`.
+- **Uninitialized buffers, partial fills, and arena placement (e.g. `users: [User; 100000] = ?;`):** Handled via the planned pure-Lite `#NoEscape` stdlib `Uninit<T>` / `SliceUninit<T>` pattern (scheduled for a future stdlib/memory wave; not yet shipped in `lib/`) rather than a compiler-special `out` parameter mode.
+- **C FFI out-pointers:** Use the planned `PtrMut<T>` pattern (current C FFI and intrinsic code uses `RawPtr<T>` today).
 - **Local deferred initialization & replacement:** Local `= ?` definite initialization and `var T` caller-location replacement remain unchanged.
 
 The earlier 2026-10-24 exploration of dedicated single-write-only / multi-write-only parameter modes is superseded by this decision. A contract accepting an incoming `Int` while producing a final `String` is expressed via return values rather than inferred from `var String`.

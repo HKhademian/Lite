@@ -248,7 +248,7 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 
 ## Project and implementation direction
 
-- [Compiler development guidelines](lite://repo/.agents/rules/compiler-development.md): develop language support in Lite, require multiple focused and combined-feature cases, investigate behind opt-in flags, and accept generated-igniter support before using new features in compiler source.
+- [Compiler development guidelines](lite://repo/.agents/rules/compiler-development.md): develop language support in Lite, require multiple focused and combined-feature cases, investigate behind opt-in flags, and accept self-hosted bootstrap seed support before using new features in compiler source.
 - [Release and tag history](lite://doc/releases): published igniter tags, current component versions, and test/verification counts.
 - [Serious usage, generics, and libraries roadmap](lite://doc/serious-usage-roadmap): owner-selected architecture for alias/distinct migration, uniform comptime generics (`T: Type`, `Type<Constraint>`, `Int`/`Bool`/`enum`/`String`), general-purpose `lib/` domains, portable `surface`/`canvas` layering, C11 memory hygiene, and multi-file `apps/`.
 - [Naming and versioning](lite://doc/versioning-and-naming): Lite project, LiteLang language, LiteScript programs, layered `lite-compile` commands, `literun` runtime, independent version streams, `LP-NNNN` proposals and component tags.

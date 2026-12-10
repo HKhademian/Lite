@@ -1,6 +1,6 @@
 # Tooling and learning
 
-Status: **official formatter (`lite fmt`, `--check`), native C11 / Direct `.wasm` / Portable LiteVM compiler (`lib/lite/compiler/`), LSP (`lite check --lsp`), and verification suites implemented; historical early-FVP checkpoints retained below for provenance**.
+Status: **official formatter (`lite fmt`, `--check`), native C11 / Direct `.wasm` / Portable LiteVM compiler (`lib/lite/compiler/`), persistent language server (`lite lsp`), and verification suites implemented; historical early-FVP checkpoints retained below for provenance**.
 
 ## Temporary input and output helpers, selected 2026-11-02
 
@@ -83,16 +83,17 @@ Historical 2026-10-30/31 milestone: the first runnable slice verified arithmetic
 
 ## Current CLI entry points (Lite v2)
 
-Current CLI entry points are `./bin/lite check`, `./bin/lite compile`, `./bin/lite run`,
-`./bin/lite build`, `./bin/lite fmt`, `./bin/lite verify`, `./bin/lite test`,
-`./bin/lite docs`, `./bin/lite doctor`, and `./bin/lite help`; compiler aliases
-are `./bin/lite-compile`, `./bin/lite-compile-c`, `./bin/lite-compile-wasm`, and
-`./bin/lite-compile-lvm`. `./bin/lite run source.lts [-- argument ...]` compiles
-and executes the script via native C11 by default (or `--target lvm` on Portable
-LiteVM), forwards arguments, streams, and exit status, and cleans up temporary
-artifacts. Check-only (`./bin/lite check`) parses, typechecks, and lints directly
-in the self-hosted Lite v2 compiler without executing program effects (and supports
-`--lsp`). Formatting (`./bin/lite fmt` and `./bin/lite fmt --check`) is implemented.
+Current CLI entry points are `./bin/lite check`, `./bin/lite lsp`, `./bin/lite compile`,
+`./bin/lite run`, `./bin/lite build`, `./bin/lite fmt`, `./bin/lite verify`,
+`./bin/lite test`, `./bin/lite docs`, `./bin/lite doctor`, and `./bin/lite help`;
+compiler aliases are `./bin/lite-compile`, `./bin/lite-compile-c`,
+`./bin/lite-compile-wasm`, and `./bin/lite-compile-lvm`. `./bin/lite run source.lts [-- argument ...]`
+compiles and executes the script via native C11 by default (or `--target lvm` on
+Portable LiteVM), forwards arguments, streams, and exit status, and cleans up
+temporary artifacts. Check-only (`./bin/lite check`) parses, typechecks, and
+lints directly in the self-hosted Lite v2 compiler without executing program
+effects; `./bin/lite lsp` serves the persistent JSON-RPC language server.
+Formatting (`./bin/lite fmt` and `./bin/lite fmt --check`) is implemented.
 See [tool naming](lite://doc/versioning-and-naming#1-canonical-names).
 
 Feature and artifact verification lives in `language/verifications/`. `./bin/lite verify`

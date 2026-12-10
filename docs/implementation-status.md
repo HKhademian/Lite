@@ -27,7 +27,7 @@ coverage for other examples follows their own verification evidence.
 | **Direct `.wasm` & Browser Playground** | **Shipped** | Direct binary `.wasm` + `--emit wat`, linear-memory Shadow Stack, WIT/`wasm-bindgen`, `--platform web`, 3-generation self-hosting |
 | **Standalone WASI (`--platform wasi`)** | **Shipped** | `wasm32-wasi` (`wasi_snapshot_preview1`) with zero custom `lite_host` imports |
 | **Portable LiteVM (`.ltbc` & `liblitevm.h`)** | **Shipped** | Zero-compiler-dependency bytecode VM (~187 KB native), gas metering, breakpoints, C11 embedding |
-| **Apps & CLI · Libraries & Packages** | **Shipped** | `.lts` scripts, `.lt` modules, `module<...>`, `distinct` modules, `FileSystem` via `context`, `.lmir` & native library builds, `lite fmt`, `lite check --lsp` |
+| **Apps & CLI · Libraries & Packages** | **Shipped** | `.lts` scripts, `.lt` modules, `module<...>`, `distinct` modules, `FileSystem` via `context`, `.lmir` & native library builds, `lite fmt`, `lite lsp` |
 | **Games & Interactive WASM / 3D** | **Shipped** | `gfx` / `lite play` / `--platform web`, 2D/3D arcade & polyhedra samples, C11 game-companion `LiteVM` embedding |
 | **Systems & Low-Level Memory** | **Shipped** | Pure-Lite containers, `#Packed` / `#align(N)` / `#Overlap`, `Simd<T, N>`, single-slab `SoA<R>`, `VmArena`, `SlotPool`, `= ?` definite init |
 | **Networking & Cooperative Async I/O** | **Shipped** | Stackless `async fn` / `gen fn` / `flow fn`, unified `sync` / `.await`, `join`/`race`/`timeout`, C11 `poll(2)` & Submit/Park host I/O |

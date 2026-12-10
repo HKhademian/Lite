@@ -1,7 +1,6 @@
 # Lite for VS Code
 
-A small syntax highlighter for `.lt`, `.lts` and legacy `.lite` files. The language picker shows
-**Lite**. Colors follow your existing editor theme.
+Syntax highlighting, persistent LSP support, formatting, snippets, and check/run commands for `.lt` and `.lts` files (plus deprecated `.lite` highlighting-only legacy association). The language picker shows **Lite**. Colors follow your existing editor theme.
 
 Highlights nested block/raw comments, multiline double-quoted strings, basic
 escapes, decimal numbers, documented keywords/operators (including `:/`, `:%`,
@@ -9,13 +8,15 @@ escapes, decimal numbers, documented keywords/operators (including `:/`, `:%`,
 `mut`/`var mut` declarations, function declarations/calls, tags, and punctuation. Block-comment toggling and
 bracket/quote pairing use existing Lite delimiters. There are no `//` comments.
 
-This is a declarative TextMate extension with no runtime code or dependencies.
-It adds no language syntax, snippets, builtins, formatter, runner, or language
-server. Coloring is approximate lexical feedback, not parsing, typechecking,
-name resolution, or evidence that a feature is selected or implemented by the
-Lite compiler. Calls use the same coloring for any identifier; temporary runner helpers receive
-no special builtin status. Compact and spaced colon operators are highlighted as
-one operator token.
+The extension pairs a TextMate grammar and code snippets (`snippets/lite.code-snippets`)
+with the persistent `lite lsp` JSON-RPC language server (`lite.useLsp`, enabled by
+default) for live diagnostics, hover, document outline, formatting, completion,
+go-to-definition, and rename, plus `lite.checkOnSave`, configurable
+`lite.executablePath`, and the `Lite: Check Current File` (`lite.checkFile`) and
+`Lite: Run Current File` (`lite.runFile`) commands. Lexical coloring alone is
+approximate feedback—semantic validation and completions come from `lite lsp` and
+the Lite compiler. Compact and spaced colon operators are highlighted as one
+operator token.
 
 ## Install locally
 
@@ -39,12 +40,14 @@ Scopes** to inspect highlighting.
 
 ## Checks and scope
 
-`npm test` uses VS Code's TextMate tokenizer and Oniguruma engine, including exact
-raw-fence counts, nested comments, multiline strings, keyword boundaries and
-project samples and the indexed examples. The package ships only the manifest, grammar, language configuration, the
-light/dark language icons and this guide; testing/packaging dependencies are
-development-only. The language contribution supplies 16×16 light/dark SVG icons
-for file icon themes that do not define their own Lite icon. `.lite` is a
+`npm test` builds the extension and runs grammar (`test/grammar.test.ts`),
+extension (`test/extension.test.ts`), and persistent `lite lsp` session
+(`test/lsp-session.test.ts`) tests using VS Code's TextMate tokenizer and
+Oniguruma engine—including exact raw-fence counts, nested comments, multiline
+strings, keyword boundaries, project samples, and indexed examples. The package
+ships the manifest, compiled extension entry, grammar, snippets, language
+configuration, light/dark 16×16 SVG language icons, and this guide;
+testing/packaging dependencies are development-only. `.lite` is a **deprecated**
 highlighting-only legacy association; compiler sources remain `.lts` scripts
 and `.lt` modules.
 

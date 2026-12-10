@@ -25,7 +25,8 @@ Lightness, here, means three things at once.
 | Bootstrap seeds | **Lite bootstrap seeds** | `bootstrap/compiler.c`, `bootstrap/compiler.wasm` | Tracked self-hosted C11 and Direct `.wasm` compiler seeds |
 | Linker | **Lite linker** | `lite-linker`; executable `ltl` | Links compiled outputs; CLI `lite link` (planned) |
 | Runner | **Lite runner** | `lite-runner` | Compile-and-execute adapter; CLI `lite run`, no separate binary or release stream |
-| Checker | **Lite checker** | `lite-checker` | Check-only source validation & LSP; CLI `lite check` |
+| Checker | **Lite checker** | `lite-checker` | Check-only source validation; CLI `lite check` |
+| Language server | **Lite LSP** | `lite-lsp` | Persistent JSON-RPC language server; CLI `lite lsp` |
 | Compiled runtime | **Lite runtime** | `lite-runtime`; binary `literun` | Executes compiled LiteScript programs (separate, planned) |
 | Command-line tool | **Lite CLI** | `lite` / `lite-cli` | Router for standalone operation commands; `lite compile`, `lite verify`, `lite doctor`, and sibling subcommands are aliases |
 | Script source | **LiteScript file** | `.lts` | Convenient standalone script body |
@@ -53,7 +54,7 @@ Lightness, here, means three things at once.
 - Compiler routing is layered: `./bin/lite compile` selects `./bin/lite-compile`, which selects a target command (`./bin/lite-compile-c` for native C11, `./bin/lite-compile-wasm` for Direct `.wasm`/WAT, or `./bin/lite-compile-lvm` for Portable LiteVM bytecode).
 - Linker entry points are reserved as component `lite-linker`, executable `./ltl`, and CLI `./bin/lite link`; no linker is implemented.
 - The runner is `./bin/lite run` (bin entry `lite-run`): it compiles a script to native C11 by default (or runs via `--target lvm` on Portable LiteVM), executes it, forwards arguments after an optional `--`, preserves standard streams and exit status, and removes temporary build outputs. `./bin/lite check` remains the check-only command. The runner shares the Lite CLI component and adds no separate release stream.
-- The checker is `lite-checker` / `./bin/lite check`; it parses, typechecks, and lints source directly in the self-hosted Lite v2 compiler without executing it (and also serves LSP queries via `--lsp`).
+- The checker is `lite-checker` / `./bin/lite check`; it parses, typechecks, and lints source directly in the self-hosted Lite v2 compiler without executing it. The persistent JSON-RPC language server is `./bin/lite lsp` (bin entry `lite-lsp`).
 - Documentation is `lite-docs` / `./bin/lite docs`; help is `lite-help` / `./bin/lite help` (also `--help`/`-h`).
 - The verifier is `lite-verifier` / `./bin/lite verify`; it runs declarative feature and artifact verification suites across the shipped backends.
 - The tester is `lite-tester` / `./bin/lite test`, with `--fast` and `--full` lanes. The formatter is `lite-formatter` / `./bin/lite fmt` (with `--check` for CI).
