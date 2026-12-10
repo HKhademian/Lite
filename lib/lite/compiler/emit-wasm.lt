@@ -6029,6 +6029,126 @@ emitFpCallRewrite := fn(out: mut List<Int>, relocs: mut List<WasmFnReloc>, callI
     }
 };
 
+/** Hoists repeated function-invariant `local.get B; i32.const K; i32.add` pointer offsets into cached `i32` locals right after frame prologue. */
+hoistInvariantPtrAdds := fn(
+    code: List<Int>,
+    st: mut WasmEmitFnState,
+    paramWasmCount: Int,
+    usedOutlinedPrologue: Bool,
+): List<Int> {
+    if code.length < 16 or st.nextLocalId >= 127 { return code; }
+    mut insns: List<WasmDecodedInsn> = [];
+    if not decodeWasmInsns(code, st.relocs, mut insns) { return code; }
+    n := insns.length;
+    var insertIdx := 0;
+    if st.framePlan.hasStackFrame {
+        var pi := 0;
+        var foundP := false;
+        loop pi < n {
+            insP := insns[pi];
+            if usedOutlinedPrologue {
+                if insP.op == 33 and insP.arg1 == st.savedSpLocalId {
+                    insertIdx = pi + 1;
+                    foundP = true;
+                    break;
+                }
+            } else if insP.op == 36 and insP.arg1 == 0 {
+                insertIdx = pi + 1;
+                foundP = true;
+                break;
+            }
+            pi += 1;
+        }
+        if not foundP { return code; }
+    }
+    /* Collect any local written in [insertIdx .. n) so only strictly immutable bases are hoisted. */
+    mut writtenLocs: Map<Int, Bool> = [];
+    var wi := insertIdx;
+    loop wi < n {
+        opW := insns[wi].op;
+        if opW == 33 or opW == 34 { mut writtenLocs.set(insns[wi].arg1, true); }
+        wi += 1;
+    }
+    fpId := if st.framePlan.hasStackFrame { st.fpLocalId } else { -1 };
+    mut keyOrder: List<String> = [];
+    mut keyCnt: Map<String, Int> = [];
+    mut keyBase: Map<String, Int> = [];
+    mut keyOff: Map<String, Int> = [];
+    mut keySeqLen: Map<String, Int> = [];
+    var ci := insertIdx;
+    loop ci + 2 < n {
+        i0 := insns[ci];
+        i1 := insns[ci + 1];
+        i2 := insns[ci + 2];
+        if i0.op == 32 and i1.op == 65 and i2.op == 106 and i1.arg1 > 0 and i0.relocIdx < 0 and i1.relocIdx < 0 and i2.relocIdx < 0 {
+            bLoc := i0.arg1;
+            isInv := (bLoc == fpId) or (bLoc < paramWasmCount and not writtenLocs.has(bLoc));
+            if isInv {
+                kStr := bLoc.toText() + ":" + i1.arg1.toText();
+                if not keyCnt.has(kStr) {
+                    mut keyOrder.pushBack(kStr);
+                    mut keyBase.set(kStr, bLoc);
+                    mut keyOff.set(kStr, i1.arg1);
+                    mut keySeqLen.set(kStr, (i0.endOff - i0.startOff) + (i1.endOff - i1.startOff) + 1);
+                }
+                mut keyCnt.set(kStr, keyCnt.getOr(kStr, 0) + 1);
+                ci += 3;
+                continue;
+            }
+        }
+        ci += 1;
+    }
+    /* Pick strictly profitable candidates (greedy by highest net savings while keeping local IDs < 128). */
+    mut hoistedLocByKey: Map<String, Int> = [];
+    mut hoistedKeys: List<String> = [];
+    loop st.nextLocalId < 128 {
+        var bestKey := "";
+        var bestSave := 1;
+        loop keyOrder as candK {
+            if hoistedLocByKey.has(candK) { continue; }
+            sl := keySeqLen[candK];
+            sv := keyCnt[candK] * (sl - 2) - (sl + 2);
+            if sv > bestSave {
+                bestSave = sv;
+                bestKey = candK;
+            }
+        }
+        if bestKey == "" { break; }
+        newLoc := st.nextLocalId;
+        st.nextLocalId += 1;
+        mut st.extraDeclLocs.pushBack(WasmValType.I32);
+        mut hoistedLocByKey.set(bestKey, newLoc);
+        mut hoistedKeys.pushBack(bestKey);
+    }
+    if hoistedKeys.length == 0 { return code; }
+
+    /* Single linear rewrite pass: emit hoisted init at insertIdx and replace matching 3-insn runs with `local.get L`. */
+    mut out: List<Int> = [];
+    var k := 0;
+    loop k < n {
+        if k == insertIdx {
+            loop hoistedKeys as hk {
+                emitOp(mut out, .LocalGet); pushU32Leb(mut out, keyBase[hk]);
+                emitI32Const(mut out, keyOff[hk]);
+                emitOp(mut out, .I32Add);
+                emitOp(mut out, .LocalSet); pushU32Leb(mut out, hoistedLocByKey[hk]);
+            }
+        }
+        if k >= insertIdx and k + 2 < n and insns[k].op == 32 and insns[k + 1].op == 65 and insns[k + 2].op == 106 and insns[k + 1].arg1 > 0 and insns[k].relocIdx < 0 and insns[k + 1].relocIdx < 0 and insns[k + 2].relocIdx < 0 {
+            kStr2 := insns[k].arg1.toText() + ":" + insns[k + 1].arg1.toText();
+            if hoistedLocByKey.has(kStr2) {
+                emitOp(mut out, .LocalGet);
+                pushU32Leb(mut out, hoistedLocByKey[kStr2]);
+                k += 3;
+                continue;
+            }
+        }
+        emitRawDecodedInsn(code, insns[k], mut out, mut st.relocs);
+        k += 1;
+    }
+    out
+};
+
 /** Single-pass relocation-safe WASM bytecode peephole (`local.tee`, `<cmp>;i32.eqz`, fp-relative helpers, zero-add elision, add+load/store offset folding). */
 peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalId: Int, rt: wasmRt.WasmRtIds): List<Int> {
     if code.length < 4 { return code; }
@@ -6328,9 +6448,14 @@ WasmEmitter.encodeFnBodyWithRelocs := fn(ctx: Self, m: lmir.LmirModule, def: Was
     }
     emitOp(mut insns, .End); /* 0x0B end */
     canFpRel := st.framePlan.hasStackFrame and ctx.wasmLocalCoalesce and not f.name.contains("$er");
-    finalInsns := if ctx.icf or ctx.wasmLocalCoalesce {
+    peepInsns := if ctx.icf or ctx.wasmLocalCoalesce {
         peepholeWasmInsns(insns, mut st.relocs, if canFpRel { st.fpLocalId } else { -1 }, ctx.rtIds)
     } else { insns };
+    paramWasmCount := built.nextLocalId - built.declLocalTypes.length;
+    usedOutlinedP := st.framePlan.hasStackFrame and ctx.wasmLocalCoalesce and ctx.rtIds.frameEnterFn >= 0;
+    finalInsns := if ctx.wasmLocalCoalesce {
+        hoistInvariantPtrAdds(peepInsns, mut st, paramWasmCount, usedOutlinedP)
+    } else { peepInsns };
 
     /* Append lazily allocated scratch locals and RLE-encode consecutive identical local types. */
     loop st.extraDeclLocs as exLt {

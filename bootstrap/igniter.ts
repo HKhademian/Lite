@@ -343,7 +343,7 @@ function igniteTool(
 
     const cSource = readFileSync(cPath, 'utf8');
     const tmpBin = join(distDir, `.${name}.${process.pid}.tmp`);
-    const ccArgs = ['-std=c11', '-O2', cPath, '-o', tmpBin];
+    const ccArgs = ['-std=c11', '-O1', cPath, '-o', tmpBin];
     if (process.platform === 'darwin' && cSource.includes('LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics')) {
       ccArgs.push('-framework', 'Cocoa', '-framework', 'CoreGraphics');
     }
@@ -388,7 +388,7 @@ function igniteTool(
       tool: name,
       target: 'c',
       optPreset: 'Os',
-      ccOpt: '-O2',
+      ccOpt: '-O1',
       compilerArtifactSha256: seed.cArtifactSha256,
       compilerSourceSha256: seed.sourceSha256,
       artifactSha256: artSha,

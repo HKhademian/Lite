@@ -32,6 +32,7 @@ pub C11Emitter := record {
     pub preserveNames: Bool = false;
     pub terseLocalByFn: List<Map<String, String>> = [];
     pub hasRecoverOrUnwind: Bool = true;
+    pub noInlineLarge: Bool = false;
 };
 
 isC11Keyword := fn(s: String): Bool {
@@ -536,7 +537,10 @@ emitFnSignature := fn(em: C11Emitter, fnIdx: Int, f: lmir.LmirFn, sym: String, b
             .Always or .Required { mut b.append("LT_ALWAYS_INLINE "); }
             .Hint { mut b.append("LT_INLINE "); }
             .Never { mut b.append("static LT_NOINLINE "); }
-            .Default { mut b.append("static LT_UNUSED "); }
+            .Default {
+                isLargeNoInl := em.noInlineLarge and f.localCount > 3;
+                mut b.append(if isLargeNoInl { "static LT_NOINLINE " } else { "static LT_UNUSED " });
+            }
         }
     } else if f.isExtern {
         mut b.append("extern ");
@@ -785,7 +789,8 @@ pub newC11EmitterWithConfig := fn(m: lmir.LmirModule, libraryMode: Bool, cfg: op
         liveHasFloatFma = liveHasFloatFma, liveHasStrFromBytes = liveHasStrFromBytes,
         liveHasFloatToText = liveHasFloatToText, liveHasSyncParkWait = liveHasSyncParkWait,
         libraryMode = libraryMode, compactC = cfg.compactC, preserveNames = cfg.preserveNames,
-        terseLocalByFn = terseLocalByFn, hasRecoverOrUnwind = hasRecoverOrUnwind
+        terseLocalByFn = terseLocalByFn, hasRecoverOrUnwind = hasRecoverOrUnwind,
+        noInlineLarge = cfg.inline == .RequiredOnly
     }
 };
 
