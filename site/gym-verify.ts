@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /** Verifies every Gym exercise's canonical solution and expected starter failure across all visible & hidden cases via Direct `.wasm`. */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { rootDir } from './chrome.ts';
-import { compileLiteWithWasm, getCompilerWasmSha256, getStdlibVfsSha256, runLiteWasm } from './compile.ts';
+import { getCompilerWasmSha256, getStdlibVfsSha256 } from './compile.ts';
+import { atomicWriteJsonFile, closeCompilePool, runCompilePoolTasks, type GymTaskInput } from './compile-pool.ts';
 
 export type GymBelt = 'white' | 'amber' | 'emerald' | 'obsidian';
 export type GymMode = 'drill' | 'kata';
@@ -106,10 +107,17 @@ export async function verifyGymCorpus(): Promise<Readonly<{
   const seenIds = new Set<string>();
   const seenSlugs = new Set<string>();
 
-  for (const ex of catalog.exercises) {
-    if (seenIds.has(ex.id)) failures.push(`duplicate gym id: ${ex.id}`);
+  const gymTasks: GymTaskInput[] = [];
+  const taskExercises: GymExerciseSpec[] = [];
+  const exerciseSources = new Map<string, Readonly<{ starterSource: string; solutionSource: string }>>();
+  const preFailuresByIdx = new Map<number, string[]>();
+
+  for (let i = 0; i < catalog.exercises.length; i += 1) {
+    const ex = catalog.exercises[i]!;
+    const exPreFailures: string[] = [];
+    if (seenIds.has(ex.id)) exPreFailures.push(`duplicate gym id: ${ex.id}`);
     seenIds.add(ex.id);
-    if (seenSlugs.has(ex.slug)) failures.push(`duplicate gym slug: ${ex.slug}`);
+    if (seenSlugs.has(ex.slug)) exPreFailures.push(`duplicate gym slug: ${ex.slug}`);
     seenSlugs.add(ex.slug);
 
     if (ex.mode === 'drill') drillCount += 1;
@@ -117,52 +125,41 @@ export async function verifyGymCorpus(): Promise<Readonly<{
 
     for (const rel of [ex.promptFile, ex.starterFile, ex.solutionFile, ...ex.relatedDocs]) {
       if (!existsSync(resolve(rootDir, rel))) {
-        failures.push(`${ex.id}: missing referenced file ${rel}`);
+        exPreFailures.push(`${ex.id}: missing referenced file ${rel}`);
       }
     }
+    if (exPreFailures.length > 0) preFailuresByIdx.set(i, exPreFailures);
 
     const starterSource = readFileSync(resolve(rootDir, ex.starterFile), 'utf8');
     const solutionSource = readFileSync(resolve(rootDir, ex.solutionFile), 'utf8');
     const allCases = [...ex.visibleCases, ...ex.hiddenCases];
     caseCount += allCases.length;
+    exerciseSources.set(ex.id, { starterSource, solutionSource });
 
-    const solCompile = await compileLiteWithWasm({ source: solutionSource, file: ex.solutionFile, emit: 'wasm' });
-    if (!solCompile.ok || !solCompile.bytes) {
-      failures.push(`${ex.id} solution compile failed:\n${solCompile.stderr}`);
-      continue;
+    taskExercises.push(ex);
+    gymTasks.push({
+      kind: 'gym',
+      id: ex.id,
+      starterFile: ex.starterFile,
+      solutionFile: ex.solutionFile,
+      starterSource,
+      solutionSource,
+      expectedStarterFailure: ex.expectedStarterFailure,
+      cases: allCases,
+    });
+  }
+
+  const taskResults = await runCompilePoolTasks(gymTasks);
+  for (let i = 0; i < taskExercises.length; i += 1) {
+    const pre = preFailuresByIdx.get(i);
+    if (pre !== undefined) failures.push(...pre);
+    const ex = taskExercises[i]!;
+    const res = taskResults[i]!;
+    if (res.compiledSolution) {
+      compiledSolutions.set(ex.id, exerciseSources.get(ex.id)!);
     }
-    compiledSolutions.set(ex.id, { starterSource, solutionSource });
-
-    for (const tc of allCases) {
-      const res = await runLiteWasm(solCompile.bytes, { entry: '_start', stdin: tc.stdin, args: tc.args });
-      if (!res.ok || res.exitCode !== 0 || res.stdout !== tc.expectedStdout) {
-        failures.push(
-          `${ex.id} solution failed case "${tc.name}": exit=${String(res.exitCode)} expected=${JSON.stringify(tc.expectedStdout)} actual=${JSON.stringify(res.stdout)} stderr=${JSON.stringify(res.error || res.stderr)}`,
-        );
-      }
-    }
-
-    const starterCompile = await compileLiteWithWasm({ source: starterSource, file: ex.starterFile, emit: 'wasm' });
-    if (ex.expectedStarterFailure === 'compile-error') {
-      if (starterCompile.ok) {
-        failures.push(`${ex.id} starter was expected to fail compilation, but succeeded`);
-      }
-    } else {
-      if (!starterCompile.ok || !starterCompile.bytes) {
-        failures.push(`${ex.id} starter was expected to compile with wrong-output, but failed compilation:\n${starterCompile.stderr}`);
-      } else {
-        let anyFail = false;
-        for (const tc of allCases) {
-          const res = await runLiteWasm(starterCompile.bytes, { entry: '_start', stdin: tc.stdin, args: tc.args });
-          if (!res.ok || res.exitCode !== 0 || res.stdout !== tc.expectedStdout) {
-            anyFail = true;
-            break;
-          }
-        }
-        if (!anyFail) {
-          failures.push(`${ex.id} starter passed all cases unexpectedly (expected wrong-output)`);
-        }
-      }
+    if (res.failures.length > 0) {
+      failures.push(...res.failures);
     }
   }
 
@@ -171,14 +168,13 @@ export async function verifyGymCorpus(): Promise<Readonly<{
   }
 
   if (gymCacheFile !== undefined) {
-    mkdirSync(dirname(gymCacheFile), { recursive: true });
-    writeFileSync(gymCacheFile, JSON.stringify({
+    atomicWriteJsonFile(gymCacheFile, {
       exerciseCount: catalog.exercises.length,
       drillCount,
       kataCount,
       caseCount,
       entries: Array.from(compiledSolutions.entries()),
-    }));
+    });
   }
 
   return {
@@ -191,8 +187,12 @@ export async function verifyGymCorpus(): Promise<Readonly<{
 }
 
 if (import.meta.main) {
-  const result = await verifyGymCorpus();
-  console.log(
-    `Verified Gym corpus: ${String(result.exerciseCount)} exercises (${String(result.drillCount)} drills, ${String(result.kataCount)} katas, ${String(result.caseCount)} test cases)`,
-  );
+  try {
+    const result = await verifyGymCorpus();
+    console.log(
+      `Verified Gym corpus: ${String(result.exerciseCount)} exercises (${String(result.drillCount)} drills, ${String(result.kataCount)} katas, ${String(result.caseCount)} test cases)`,
+    );
+  } finally {
+    await closeCompilePool();
+  }
 }

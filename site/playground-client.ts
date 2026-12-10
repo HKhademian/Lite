@@ -140,9 +140,12 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   let codeMode = "program";
   let activeGenLang = "wat";
   let rawWat = "";
+  let watMessage = ";; Press Compile or Play to emit WebAssembly Text.";
   let rawC = "";
   let cMessage = "/* Press Compile or select C to emit C. */";
   let currentSample = null;
+  let lastWatSource = null;
+  let lastWatOptLevel = null;
   let lastCSource = null;
   let lastCOptLevel = null;
   let lmirPreOpt = false;
@@ -287,9 +290,11 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       shortLabel: "WAT",
       hasViewMode: true,
       render(mode) {
-        return rawWat ? highlightWat(formatCodeView(rawWat, "wat", mode)) : highlightWat(";; Press Compile or Play to emit WebAssembly Text.");
+        return rawWat ? highlightWat(formatCodeView(rawWat, "wat", mode)) : highlightWat(watMessage);
       },
-      ensure() {},
+      ensure() {
+        void compileWatForEditor();
+      },
     },
     {
       id: "c",
@@ -486,6 +491,8 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   syncCompilerOptsUi();
 
   function invalidateCompiledCache() {
+    lastWatSource = null;
+    lastWatOptLevel = null;
     lastCSource = null;
     lastCOptLevel = null;
   }
@@ -1386,6 +1393,9 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     currentSample = sample;
     editorCtrl.setValue(sample.source);
     rawWat = sample.wat ?? "";
+    watMessage = ";; Press Compile or Play to emit WebAssembly Text.";
+    lastWatSource = rawWat ? sample.source : null;
+    lastWatOptLevel = rawWat ? compilerFlagsKey() : null;
     rawC = "";
     cMessage = "/* Press Compile or select C to emit C. */";
     lastCSource = null;
@@ -1456,6 +1466,42 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     return "/* " + msg.replaceAll("*/", "* /") + " */";
   }
 
+  async function compileWatForEditor() {
+    const source = editorEl.value;
+    const optLevel = readOptLevel();
+    const cFlags = buildCompilerFlags();
+    const cacheKey = formatOptFlag(optLevel) + " " + cFlags.join(" ");
+    if (rawWat && lastWatSource === source && lastWatOptLevel === cacheKey) return;
+    rawWat = "";
+    watMessage = ";; Compiling WAT in browser (" + cacheKey.trim() + ")...";
+    renderCodeViews();
+    try {
+      const res = await workerClient.call("inspect", {
+        source,
+        view: "wat",
+        optLevel,
+        compilerFlags: cFlags,
+        ...(currentExtraModules ? { extraModules: currentExtraModules } : {}),
+      });
+      if (editorEl.value !== source || compilerFlagsKey() !== cacheKey) return;
+      lastWatSource = source;
+      lastWatOptLevel = cacheKey;
+      if (res.ok && res.text) {
+        rawWat = String(res.text);
+        watMessage = "";
+      } else {
+        rawWat = "";
+        watMessage = ";; " + String(res.stderr || "WAT compilation failed.").replaceAll("\\n", "\\n;; ");
+      }
+      renderCodeViews();
+      renderOutputCards();
+    } catch (err) {
+      rawWat = "";
+      watMessage = ";; " + (err instanceof Error ? err.message : String(err));
+      renderCodeViews();
+    }
+  }
+
   async function compileCForEditor() {
     const source = editorEl.value;
     const optLevel = readOptLevel();
@@ -1521,7 +1567,12 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
           compilerFlags: cFlags,
           ...(currentExtraModules ? { extraModules: currentExtraModules } : {}),
         });
-        if (res.wat) rawWat = String(res.wat);
+        if (res.wat) {
+          rawWat = String(res.wat);
+          watMessage = "";
+          lastWatSource = source;
+          lastWatOptLevel = cacheKey;
+        }
         if (res.c !== undefined || res.cError !== undefined) {
           lastCSource = source;
           lastCOptLevel = cacheKey;

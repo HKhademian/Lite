@@ -1,7 +1,7 @@
 /** Renders initial Play Canvas or Surface frames from compiled Direct `.wasm` into inline preview SVGs. */
 import { deflateSync } from 'node:zlib';
 import { escapeHtml } from './highlight.ts';
-import { runLiteWasm } from './compile.ts';
+import { runLiteWasm, type DirectWasmRunResult } from './compile.ts';
 
 function decodeArgb(packed: bigint): Readonly<{ fill: string; alphaAttr: string }> {
   const value = Number(packed & 0xffffffffn);
@@ -92,9 +92,8 @@ function encodeRgbaPngBase64(width: number, height: number, pixels: Uint8Array):
   return Buffer.from(png).toString('base64');
 }
 
-/** Executes the initial Play Canvas or Surface setup of a compiled Direct `.wasm` module and returns an inline preview SVG. */
-export async function captureCanvasPreviewFromWasm(wasmBytes: Uint8Array, title: string): Promise<string | undefined> {
-  const session = await runLiteWasm(wasmBytes, { entry: '_start', interactiveSurface: true });
+/** Renders an inline preview SVG from an already-created interactive Direct `.wasm` session. */
+export function renderCanvasPreviewFromSession(session: DirectWasmRunResult, title: string): string | undefined {
   if (!session.ok) return undefined;
 
   if (session.play) {
@@ -144,4 +143,10 @@ export async function captureCanvasPreviewFromWasm(wasmBytes: Uint8Array, title:
     return `<div class="play-preview"><svg class="play-preview-svg" viewBox="0 0 ${String(sf.width)} ${String(sf.height)}" role="img" aria-label="Initial frame preview for ${escapeHtml(title)}"><image href="data:image/png;base64,${b64}" width="${String(sf.width)}" height="${String(sf.height)}"/></svg></div>`;
   }
   return undefined;
+}
+
+/** Executes the initial Play Canvas or Surface setup of a compiled Direct `.wasm` module and returns an inline preview SVG. */
+export async function captureCanvasPreviewFromWasm(wasmBytes: Uint8Array, title: string): Promise<string | undefined> {
+  const session = await runLiteWasm(wasmBytes, { entry: '_start', interactiveSurface: true });
+  return renderCanvasPreviewFromSession(session, title);
 }

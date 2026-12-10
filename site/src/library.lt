@@ -127,7 +127,16 @@ collectRelativeModulesJson := fn(
                     qEnd := curText.indexOf("\"", p + 1);
                     if qEnd > p + 1 {
                         spec := curText.slice(p + 1, qEnd);
-                        resolvedRel := posixJoinAndNormalize(curDir, spec);
+                        rawResolved := posixJoinAndNormalize(curDir, spec);
+                        resolvedRel := if fs.kind(path.join(rootDir, rawResolved)) == fs.FILE_KIND_FILE {
+                            rawResolved
+                        } else if not rawResolved.endsWith(".lt") and not rawResolved.endsWith(".lts") and fs.kind(path.join(rootDir, rawResolved + ".lt")) == fs.FILE_KIND_FILE {
+                            rawResolved + ".lt"
+                        } else if not rawResolved.endsWith(".lt") and not rawResolved.endsWith(".lts") and fs.kind(path.join(rootDir, rawResolved + ".lts")) == fs.FILE_KIND_FILE {
+                            rawResolved + ".lts"
+                        } else {
+                            rawResolved
+                        };
                         fullPath := path.join(rootDir, resolvedRel);
                         if fs.kind(fullPath) == fs.FILE_KIND_FILE {
                             modText := fs.readText(fullPath) else { "" };

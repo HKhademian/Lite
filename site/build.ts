@@ -14,10 +14,9 @@ import {
   readSourceRevision,
   renderPage,
 } from './chrome.ts';
-import { captureCanvasPreviewFromWasm } from './canvas-preview.ts';
 import { buildDocsSection, discoverDocsPayload } from './docs-pages.ts';
 import { heroSample, playgroundDefaultSample, sampleGroups, showcaseSamples, type ShowcaseSample } from './groups.ts';
-import { highlightLite, highlightWat } from './highlight.ts';
+import { highlightLite } from './highlight.ts';
 import { buildGymSection } from './gym-pages.ts';
 import type { GymCatalog } from './gym-verify.ts';
 import { buildLearnSection, type LearnCatalog } from './learn-pages.ts';
@@ -34,13 +33,18 @@ import { snipsClientJs } from './snips.ts';
 import { siteCss } from './styles.ts';
 import { buildToolsSection } from './tools-page.ts';
 import {
-  compileLiteWithWasm,
   computeStdlibVfsSha256,
   getCompilerWasmSha256,
   getStdlibVfsSha256,
   resolveCompilerWasmPath,
-  runLiteWasm,
 } from './compile.ts';
+import {
+  atomicWriteJsonFile,
+  closeCompilePool,
+  resolveSiteWorkerCount,
+  runCompilePoolTasks,
+  type SampleTaskInput,
+} from './compile-pool.ts';
 
 type AnySample = ShowcaseSample | PlaySample;
 
@@ -96,7 +100,7 @@ function coreModuleIdentity(relPath: string): string {
 
 export function computeSampleCacheSalt(vfsOverride?: ReadonlyMap<string, Uint8Array>): string {
   const h = createHash('sha256');
-  h.update('site-samples-v3-wasm\0');
+  h.update('site-samples-v4-wasm\0');
   h.update(getCompilerWasmSha256());
   h.update('\0');
   h.update(vfsOverride !== undefined ? computeStdlibVfsSha256(vfsOverride) : getStdlibVfsSha256());
@@ -107,7 +111,16 @@ export function computeSampleCacheSalt(vfsOverride?: ReadonlyMap<string, Uint8Ar
   return h.digest('hex').slice(0, 24);
 }
 
-async function compileAndRunSample(sample: AnySample, badge?: string, cacheSalt?: string): Promise<Readonly<{ sample: RenderedSample; cached: boolean }>> {
+type PreparedSampleJob = Readonly<{
+  sample: AnySample;
+  isPlay: boolean;
+  badge?: string;
+  source: string;
+  cacheFile?: string;
+  cached?: RenderedSample;
+}>;
+
+function prepareSampleJob(sample: AnySample, isPlay: boolean, badge?: string, cacheSalt?: string): PreparedSampleJob {
   const fullPath = resolve(root, sample.file);
   const source = readFileSync(fullPath, 'utf8');
   let cacheFile: string | undefined;
@@ -125,44 +138,14 @@ async function compileAndRunSample(sample: AnySample, badge?: string, cacheSalt?
     cacheFile = join(cacheDir, `${key}.json`);
     if (existsSync(cacheFile)) {
       try {
-        return { sample: JSON.parse(readFileSync(cacheFile, 'utf8')) as RenderedSample, cached: true };
+        const cached = JSON.parse(readFileSync(cacheFile, 'utf8')) as RenderedSample;
+        return { sample, isPlay, ...(badge !== undefined ? { badge } : {}), source, cacheFile, cached };
       } catch {
         /* ignore corrupt cache entry and rebuild */
       }
     }
   }
-  const compiledWasm = await compileLiteWithWasm({ source, file: sample.file, emit: 'wasm' });
-  if (!compiledWasm.ok || !compiledWasm.bytes) {
-    throw new Error(`failed to compile ${sample.file}:\n${compiledWasm.stderr}`);
-  }
-  const compiledWat = await compileLiteWithWasm({ source, file: sample.file, emit: 'wat' });
-  const generatedWat = compiledWat.ok ? compiledWat.text : '';
-
-  const run = await runLiteWasm(compiledWasm.bytes, {
-    entry: '_start',
-    stdin: sample.stdin,
-    args: sample.args,
-    env: { LITE_CANVAS_HEADLESS: '1' },
-  });
-  if (!run.ok || run.exitCode !== 0) {
-    throw new Error(`failed to run ${sample.file} (exit ${String(run.exitCode)}):\n${run.error || run.stderr}`);
-  }
-  const previewSvg = await captureCanvasPreviewFromWasm(compiledWasm.bytes, sample.title);
-  const renderedSample: RenderedSample = {
-    ...sample,
-    source,
-    sourceHtml: highlightLite(source.trimEnd()),
-    generatedWat,
-    watHtml: highlightWat(generatedWat.trimEnd()),
-    output: run.stdout,
-    ...(previewSvg !== undefined ? { previewSvg } : {}),
-    ...(badge !== undefined ? { badge } : {}),
-  };
-  if (cacheFile !== undefined) {
-    mkdirSync(dirname(cacheFile), { recursive: true });
-    writeFileSync(cacheFile, JSON.stringify(renderedSample));
-  }
-  return { sample: renderedSample, cached: false };
+  return { sample, isPlay, ...(badge !== undefined ? { badge } : {}), source, ...(cacheFile !== undefined ? { cacheFile } : {}) };
 }
 
 type EcosystemCounts = Readonly<{
@@ -334,8 +317,9 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
   const repoUrl = readRepositoryUrl();
   const rev = readSourceRevision();
   logProgress(
-    `Starting Lite site build (${String(showcaseSamples.length)} showcase + ${String(playSamples.length)} play samples, rev=${rev.commit.slice(0, 12)})`,
+    `Starting Lite site build (${String(showcaseSamples.length)} showcase + ${String(playSamples.length)} play samples, workers=${String(resolveSiteWorkerCount())}, rev=${rev.commit.slice(0, 12)})`,
   );
+  try {
   const compWasmPath = timePhase('compiler-wasm', () => resolveCompilerWasmPath());
   const compWasmPathResolved = await compWasmPath;
   const rendered = new Map<string, RenderedSample>();
@@ -346,7 +330,11 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
     'samples',
     async () => {
       const sampleSalt = computeSampleCacheSalt();
-      const totalSamples = showcaseSamples.length + playSamples.length;
+      const jobs: PreparedSampleJob[] = [
+        ...showcaseSamples.map((sample) => prepareSampleJob(sample, false, undefined, sampleSalt)),
+        ...playSamples.map((sample) => prepareSampleJob(sample, true, playBadgeByGroup.get(sample.group), sampleSalt)),
+      ];
+      const totalSamples = jobs.length;
       let done = 0;
       let cacheHits = 0;
       const reportSample = (sampleFile: string, cached: boolean): void => {
@@ -358,15 +346,57 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
           );
         }
       };
-      for (const sample of showcaseSamples) {
-        const res = await compileAndRunSample(sample, undefined, sampleSalt);
-        rendered.set(sample.id, res.sample);
-        reportSample(sample.file, res.cached);
+
+      const uncachedJobs: PreparedSampleJob[] = [];
+      const uncachedTasks: SampleTaskInput[] = [];
+      for (const job of jobs) {
+        if (job.cached !== undefined) {
+          reportSample(job.sample.file, true);
+        } else {
+          uncachedJobs.push(job);
+          uncachedTasks.push({
+            kind: 'sample',
+            source: job.source,
+            file: job.sample.file,
+            title: job.sample.title,
+            stdin: job.sample.stdin,
+            args: job.sample.args,
+          });
+        }
       }
-      for (const sample of playSamples) {
-        const res = await compileAndRunSample(sample, playBadgeByGroup.get(sample.group), sampleSalt);
-        renderedPlay.set(sample.id, res.sample);
-        reportSample(sample.file, res.cached);
+
+      const poolResults = await runCompilePoolTasks(uncachedTasks, {
+        onTaskDone: (idx) => {
+          reportSample(uncachedJobs[idx]!.sample.file, false);
+        },
+      });
+      const builtByJob = new Map<PreparedSampleJob, RenderedSample>();
+      for (let i = 0; i < uncachedJobs.length; i += 1) {
+        const job = uncachedJobs[i]!;
+        const res = poolResults[i]!;
+        if (!res.ok) {
+          throw new Error(res.error ?? `failed to compile or run ${job.sample.file}`);
+        }
+        const renderedSample: RenderedSample = {
+          ...job.sample,
+          source: job.source,
+          sourceHtml: highlightLite(job.source.trimEnd()),
+          generatedWat: '',
+          watHtml: '',
+          output: res.stdout,
+          ...(res.previewSvg !== undefined ? { previewSvg: res.previewSvg } : {}),
+          ...(job.badge !== undefined ? { badge: job.badge } : {}),
+        };
+        if (job.cacheFile !== undefined) {
+          atomicWriteJsonFile(job.cacheFile, renderedSample);
+        }
+        builtByJob.set(job, renderedSample);
+      }
+
+      for (const job of jobs) {
+        const finalSample = job.cached ?? builtByJob.get(job)!;
+        if (job.isPlay) renderedPlay.set(job.sample.id, finalSample);
+        else rendered.set(job.sample.id, finalSample);
       }
       return { total: totalSamples, cached: cacheHits, built: totalSamples - cacheHits };
     },
@@ -712,6 +742,9 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
   console.log(
     `Built Lite site (${String(rendered.size)} verified samples, ${String(refReport.localLinksChecked)} local links, ${String(refReport.fragmentsChecked)} fragments verified) -> dist/site/ [${totalSec}s, rss=${rssMb}MB | ${phaseMs.join(' ')}]`,
   );
+  } finally {
+    await closeCompilePool();
+  }
 }
 
 if (import.meta.main) {

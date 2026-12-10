@@ -70,7 +70,7 @@ export type DirectWasmRunResult = Readonly<{
   tones: number[];
 }>;
 
-type RuntimeExports = {
+export type CompilerRuntimeExports = {
   runCompilerWasm: (
     wasmBytes: WebAssembly.Module | Uint8Array,
     vfsMap: Map<string, Uint8Array>,
@@ -81,7 +81,7 @@ type RuntimeExports = {
   validateWasm: (bytes: Uint8Array) => boolean;
 };
 
-let cachedRuntimePromise: Promise<RuntimeExports> | undefined;
+let cachedRuntimePromise: Promise<CompilerRuntimeExports> | undefined;
 let cachedResolvedCompilerWasmPath: string | undefined;
 let cachedCompilerBytes: Uint8Array | undefined;
 let cachedCompilerSha: string | undefined;
@@ -152,7 +152,7 @@ export function tryReadCachedHeadCompilerWasm(
   }
 }
 
-function materializeWasmRuntimeFile(): string {
+export function materializeWasmRuntimeFile(): string {
   const hash = createHash('sha256').update(wasmRuntimeJs).digest('hex').slice(0, 16);
   const fileName = `wasm-runtime-${hash}.mjs`;
   const candidates = [
@@ -177,10 +177,10 @@ function materializeWasmRuntimeFile(): string {
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
 
-async function getRuntime(): Promise<RuntimeExports> {
+export async function getCompilerRuntime(): Promise<CompilerRuntimeExports> {
   if (!cachedRuntimePromise) {
     const modulePath = materializeWasmRuntimeFile();
-    cachedRuntimePromise = import(pathToFileURL(modulePath).href) as Promise<RuntimeExports>;
+    cachedRuntimePromise = import(pathToFileURL(modulePath).href) as Promise<CompilerRuntimeExports>;
   }
   return cachedRuntimePromise;
 }
@@ -273,7 +273,7 @@ export function getCompilerWasmSha256(): string {
   return cachedCompilerSha;
 }
 
-async function getCompilerWasmModule(): Promise<WebAssembly.Module> {
+export async function getCompilerWasmModule(): Promise<WebAssembly.Module> {
   if (!cachedCompilerModPromise) {
     cachedCompilerModPromise = WebAssembly.compile(getCompilerWasmBytes() as BufferSource);
   }
@@ -334,16 +334,22 @@ export function getStdlibVfsSha256(): string {
   return cachedStdlibVfsSha;
 }
 
-export async function compileLiteWithWasm(options: Readonly<{
+export type CompileLiteWasmOptions = Readonly<{
   source: string;
   file?: string;
   emit: CompileWasmEmit;
   opt?: string;
   optFlags?: readonly string[];
   extraModules?: Readonly<Record<string, VfsExtraModule>>;
-}>): Promise<CompileWasmResult> {
-  const [rt, mod] = await Promise.all([getRuntime(), getCompilerWasmModule()]);
-  const vfs = new Map(getStdlibVfsFiles());
+}>;
+
+export async function compileLiteWithWasmLoaded(
+  rt: CompilerRuntimeExports,
+  mod: WebAssembly.Module,
+  stdlibVfs: ReadonlyMap<string, Uint8Array>,
+  options: CompileLiteWasmOptions,
+): Promise<CompileWasmResult> {
+  const vfs = new Map(stdlibVfs);
   const relEntry = (options.file ?? 'playground.lts').replace(/^\/+/, '');
   const entryVirt = posix.normalize(`/project/${relEntry}`);
   const entryDir = posix.dirname(entryVirt);
@@ -398,6 +404,11 @@ export async function compileLiteWithWasm(options: Readonly<{
   };
 }
 
+export async function compileLiteWithWasm(options: CompileLiteWasmOptions): Promise<CompileWasmResult> {
+  const [rt, mod] = await Promise.all([getCompilerRuntime(), getCompilerWasmModule()]);
+  return compileLiteWithWasmLoaded(rt, mod, getStdlibVfsFiles(), options);
+}
+
 export async function inspectLiteWithWasm(options: Readonly<{
   source: string;
   file?: string;
@@ -415,7 +426,7 @@ export async function inspectLiteWithWasm(options: Readonly<{
       ...(options.extraModules !== undefined ? { extraModules: options.extraModules } : {}),
     });
   }
-  const [rt, mod] = await Promise.all([getRuntime(), getCompilerWasmModule()]);
+  const [rt, mod] = await Promise.all([getCompilerRuntime(), getCompilerWasmModule()]);
   const vfs = new Map(getStdlibVfsFiles());
   const relEntry = (options.file ?? 'playground.lts').replace(/^\/+/, '');
   const entryVirt = posix.normalize(`/project/${relEntry}`);
@@ -486,7 +497,7 @@ export async function runLiteWasm(
     interactiveSurface?: boolean;
   }>,
 ): Promise<DirectWasmRunResult> {
-  const rt = await getRuntime();
+  const rt = await getCompilerRuntime();
   return rt.createDirectWasmSession(wasmBytes, opts ?? {});
 }
 
@@ -514,7 +525,7 @@ export async function checkTrackedSeedStdlibCompat(root = rootDir): Promise<Seed
     };
   }
   const wasmBytes = new Uint8Array(readFileSync(seedPath));
-  const [rt, wasmMod] = await Promise.all([getRuntime(), WebAssembly.compile(wasmBytes as BufferSource)]);
+  const [rt, wasmMod] = await Promise.all([getCompilerRuntime(), WebAssembly.compile(wasmBytes as BufferSource)]);
   const vfs = collectStdlibVfsFiles(root);
   const publicSpecs: string[] = [];
   for (const key of vfs.keys()) {

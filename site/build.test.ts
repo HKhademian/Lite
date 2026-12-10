@@ -47,6 +47,12 @@ import {
   runLiteWasm,
   tryReadCachedHeadCompilerWasm,
 } from './compile.ts';
+import {
+  closeCompilePool,
+  resolveSiteWorkerCount,
+  runCompilePoolTasks,
+  type CompileTaskInput,
+} from './compile-pool.ts';
 
 const root = dirname(import.meta.dirname);
 
@@ -759,15 +765,40 @@ test('compileLiteWithWasm and runLiteWasm match showcase sample outputs end-to-e
     showcaseSamples[Math.floor(showcaseSamples.length / 2)]!.id,
     showcaseSamples[showcaseSamples.length - 1]!.id,
   ]);
-  let liveChecked = 0;
+  const liveTargets: Array<{
+    sample: (typeof showcaseSamples)[number];
+    payload: { stdin?: string; args?: string[]; output: string; source?: string; wat?: string };
+    source: string;
+  }> = [];
   for (const sample of showcaseSamples) {
     const payload = JSON.parse(
       readFileSync(join(out, 'playground', 'samples', `${sample.id}.json`), 'utf8')
-    ) as { stdin?: string; args?: string[]; output: string; wat?: string };
-    assert((payload.wat ?? '').includes('(module'), `expected WAT in sample payload for ${sample.id}`);
+    ) as { stdin?: string; args?: string[]; output: string; source?: string; wat?: string };
+    assert(typeof payload.source === 'string' && payload.source.length > 0, `expected source in sample payload for ${sample.id}`);
+    assert.equal(typeof payload.output, 'string', `expected output string in sample payload for ${sample.id}`);
+    assert.equal(typeof payload.wat, 'string', `expected wat string field in sample payload for ${sample.id}`);
     if (!liveParityIds.has(sample.id)) continue;
-    const source = readFileSync(resolve(root, sample.file), 'utf8');
-    const compiled = await compileLiteWithWasm({ source, file: sample.file, emit: 'wasm', opt: 'Odev' });
+    liveTargets.push({ sample, payload, source: readFileSync(resolve(root, sample.file), 'utf8') });
+  }
+  const tasks: CompileTaskInput[] = [
+    ...liveTargets.map((t) => ({
+      kind: 'compile' as const,
+      source: t.source,
+      file: t.sample.file,
+      emit: 'wasm' as const,
+      opt: 'Odev',
+    })),
+    {
+      kind: 'compile' as const,
+      source: liveTargets[0]!.source,
+      file: liveTargets[0]!.sample.file,
+      emit: 'wat' as const,
+    },
+  ];
+  const compiledResults = await runCompilePoolTasks(tasks);
+  for (let i = 0; i < liveTargets.length; i += 1) {
+    const { sample, payload } = liveTargets[i]!;
+    const compiled = compiledResults[i]!;
     assert.equal(compiled.ok, true, compiled.stderr);
     assert(compiled.bytes && compiled.bytes.length > 0);
     const run = await runLiteWasm(compiled.bytes, {
@@ -778,9 +809,11 @@ test('compileLiteWithWasm and runLiteWasm match showcase sample outputs end-to-e
     assert.equal(run.ok, true, `${sample.id}: ${run.error || run.stderr}`);
     assert.equal(run.exitCode, 0);
     assert.equal(run.stdout, payload.output, `Direct WASM parity mismatch for ${sample.id}`);
-    liveChecked += 1;
   }
-  assert(liveChecked >= 2, `expected live end-to-end WASM verification on representative showcase slice, got ${liveChecked}`);
+  const heroWat = compiledResults[liveTargets.length]!;
+  assert.equal(heroWat.ok, true, heroWat.stderr);
+  assert(heroWat.text.includes('(module'), 'expected WAT output for representative showcase sample');
+  assert(liveTargets.length >= 2, `expected live end-to-end WASM verification on representative showcase slice, got ${liveTargets.length}`);
 });
 
 test('emitted playground compiler.wasm, wasm-runtime.js, and stdlib.json compile and run Lite code', async () => {
@@ -1309,13 +1342,15 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
   }
 });
 
-test('formatCodeView filters WAT and C output for Program, Portable, and Full modes', () => {
+test('formatCodeView filters WAT and C output for Program, Portable, and Full modes', async () => {
   const out = join(root, 'dist', 'site');
-  const sample = JSON.parse(readFileSync(join(out, 'playground', 'samples', 'scan-arithmetic.json'), 'utf8')) as { wat: string };
+  const sample = JSON.parse(readFileSync(join(out, 'playground', 'samples', 'scan-arithmetic.json'), 'utf8')) as { source: string };
+  const watRes = await compileLiteWithWasm({ source: sample.source, file: 'scan-arithmetic.lts', emit: 'wat' });
+  assert.equal(watRes.ok, true, watRes.stderr);
 
-  const programWat = formatCodeView(sample.wat, 'wat', 'program');
+  const programWat = formatCodeView(watRes.text, 'wat', 'program');
   assert(programWat.includes('(func'));
-  assert.equal(formatCodeView(sample.wat, 'wat', 'full'), sample.wat);
+  assert.equal(formatCodeView(watRes.text, 'wat', 'full'), watRes.text);
 
   const sampleTs = [
     'declare const process: { exit(code: number): never };',
@@ -2871,39 +2906,93 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
   const starterTemplates = runInNewContext(`(${tplMatch[1]})`) as Record<string, { title: string; code: string }>;
   assert(Object.keys(starterTemplates).length >= 6, 'expected all playground starter templates');
 
-  for (const [key, tpl] of Object.entries(starterTemplates)) {
-    const res = await compileLiteWithWasm({
+  const tasks: CompileTaskInput[] = [];
+  const taskLabels: string[] = [];
+  const starterEntries = Object.entries(starterTemplates);
+  for (const [key, tpl] of starterEntries) {
+    tasks.push({
+      kind: 'compile',
       source: tpl.code,
       file: `starter-${key}.lts`,
       emit: 'wasm',
       opt: 'Odev',
     });
-    assert.equal(res.ok, true, `starter-${key} compile failed: ${res.stderr}`);
+    taskLabels.push(`starter-${key}`);
   }
 
   let checkedLibraryCount = 0;
+  const dedupIndex = new Map<string, number>();
+  const itemTaskIndex: Array<{ label: string; taskIdx: number }> = [];
   for (const item of library) {
     if (item.badge === 'Reject Case' || item.badge === 'Drill') continue;
-    const res = await compileLiteWithWasm(
-      item.extraModules !== undefined
-        ? {
-            source: item.source,
-            file: item.file || 'playground.lts',
-            emit: 'wasm',
-            opt: 'Odev',
-            extraModules: item.extraModules,
-          }
-        : {
-            source: item.source,
-            file: item.file || 'playground.lts',
-            emit: 'wasm',
-            opt: 'Odev',
-          },
-    );
-    assert.equal(res.ok, true, `library item ${item.id} (${item.file}) failed: ${res.stderr}`);
     checkedLibraryCount += 1;
+    const hasExtra = item.extraModules !== undefined && Object.keys(item.extraModules).length > 0;
+    const dedupKey = createHash('sha256')
+      .update(item.source)
+      .update('\0')
+      .update(hasExtra ? `${item.file || 'playground.lts'}\0${JSON.stringify(item.extraModules)}` : '')
+      .digest('hex');
+    let idx = dedupIndex.get(dedupKey);
+    if (idx === undefined) {
+      idx = tasks.length;
+      dedupIndex.set(dedupKey, idx);
+      tasks.push(
+        item.extraModules !== undefined
+          ? {
+              kind: 'compile',
+              source: item.source,
+              file: item.file || 'playground.lts',
+              emit: 'wasm',
+              opt: 'Odev',
+              extraModules: item.extraModules,
+            }
+          : {
+              kind: 'compile',
+              source: item.source,
+              file: item.file || 'playground.lts',
+              emit: 'wasm',
+              opt: 'Odev',
+            },
+      );
+      taskLabels.push(`library item ${item.id} (${item.file})`);
+    }
+    itemTaskIndex.push({ label: `library item ${item.id} (${item.file})`, taskIdx: idx });
+  }
+
+  try {
+    const results = await runCompilePoolTasks(tasks);
+    for (let i = 0; i < starterEntries.length; i += 1) {
+      const res = results[i]!;
+      assert.equal(res.ok, true, `${taskLabels[i]} compile failed: ${res.stderr}`);
+    }
+    for (const entry of itemTaskIndex) {
+      const res = results[entry.taskIdx]!;
+      assert.equal(res.ok, true, `${entry.label} failed: ${res.stderr}`);
+    }
+  } finally {
+    await closeCompilePool();
   }
   assert(checkedLibraryCount >= 280, `expected >= 280 compiled library items, got ${checkedLibraryCount}`);
+});
+
+test('resolveSiteWorkerCount honors LITE_SITE_WORKERS clamping (1..4) and default cap', () => {
+  const prev = process.env['LITE_SITE_WORKERS'];
+  try {
+    delete process.env['LITE_SITE_WORKERS'];
+    const def = resolveSiteWorkerCount();
+    assert(def >= 1 && def <= 2, `expected default worker count in 1..2, got ${String(def)}`);
+    process.env['LITE_SITE_WORKERS'] = '0';
+    assert.equal(resolveSiteWorkerCount(), 1);
+    process.env['LITE_SITE_WORKERS'] = '1';
+    assert.equal(resolveSiteWorkerCount(), 1);
+    process.env['LITE_SITE_WORKERS'] = '3';
+    assert.equal(resolveSiteWorkerCount(), 3);
+    process.env['LITE_SITE_WORKERS'] = '99';
+    assert.equal(resolveSiteWorkerCount(), 4);
+  } finally {
+    if (prev === undefined) delete process.env['LITE_SITE_WORKERS'];
+    else process.env['LITE_SITE_WORKERS'] = prev;
+  }
 });
 
 test('resolveCompilerWasmPath prefers checked-in bootstrap/compiler.wasm and runtime errors avoid data-URL truncation', async () => {

@@ -862,7 +862,7 @@ rewriteSinglePageChapterHtml := fn(html: String, anchorPrefix: String, hbOutInde
         }
         mut withLinks.append(step1.slice(pos, valStart));
         rawVal := step1.slice(valStart, qEnd);
-        if rawVal.startsWith("#") and rawVal.length > 1 {
+        if rawVal.startsWith("#") and rawVal.length > 1 and rawVal =!= "#top" {
             mut withLinks.append("#");
             mut withLinks.append(anchorPrefix);
             mut withLinks.append(rawVal.slice(1, rawVal.length));
