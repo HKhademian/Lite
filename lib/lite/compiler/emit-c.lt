@@ -320,13 +320,15 @@ emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuild
     mut b.append("#define LT_ALWAYS_INLINE static inline __attribute__((always_inline, unused))\n");
     mut b.append("#define LT_NOINLINE __attribute__((noinline, unused))\n");
     mut b.append("#define LT_PACKED __attribute__((packed))\n");
+    mut b.append("#define LT_MAY_ALIAS __attribute__((__may_alias__))\n");
     mut b.append("#elif defined(_MSC_VER)\n");
     mut b.append("#define LT_UNUSED\n");
     mut b.append("#define LT_INLINE static __inline\n");
     mut b.append("#define LT_ALWAYS_INLINE static __forceinline\n");
     mut b.append("#define LT_NOINLINE __declspec(noinline)\n");
     mut b.append("#define LT_PACKED\n");
-    mut b.append("#else\n#define LT_UNUSED\n#define LT_INLINE static inline\n#define LT_ALWAYS_INLINE static inline\n#define LT_NOINLINE\n#define LT_PACKED\n#endif\n");
+    mut b.append("#define LT_MAY_ALIAS\n");
+    mut b.append("#else\n#define LT_UNUSED\n#define LT_INLINE static inline\n#define LT_ALWAYS_INLINE static inline\n#define LT_NOINLINE\n#define LT_PACKED\n#define LT_MAY_ALIAS\n#endif\n");
     mut b.append("#if defined(__STDC_NO_THREADS__) || defined(__wasm__)\n");
     mut b.append("#define LT_THREAD_LOCAL static\n");
     mut b.append("#else\n#define LT_THREAD_LOCAL static _Thread_local\n#endif\n");
@@ -425,7 +427,7 @@ emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuild
         } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union {
             mut b.append("typedef struct lt_t_");
             mut b.append(ti0.toText());
-            mut b.append("_s lt_t_");
+            mut b.append("_s LT_MAY_ALIAS lt_t_");
             mut b.append(ti0.toText());
             mut b.append(";\n");
         }
@@ -1427,35 +1429,62 @@ C11Emitter.emitCallExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: 
                 ae := m.exprs[aId];
                 isMutPtr := calleeIdx >= 0 and calleeIdx < m.fns.length and m.locals[m.fns[calleeIdx].localStart + ai].isMut;
                 pTy := m.locals[m.fns[calleeIdx].localStart + ai].typeId;
+                pCTy := cTypeName(m, pTy);
+                aCTy := cTypeName(m, ae.typeId);
+                ptrCastPrefix := if aCTy =!= pCTy { "(" + (if isMutPtr { "" } else { "const " }) + pCTy + " *)" } else { "" };
                 if ae.kind == .LocalGet {
                     if cLocalIsPtrParam(m, fnIdx, ae.strVal) {
                         if isMutPtr and cExprRootIsConstPtrParam(m, fnIdx, aId) {
                             argS := em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx);
-                            mut args.pushBack("(&((" + cTypeName(m, pTy) + "[1]){ " + argS + " }[0]))");
+                            valS := if aCTy =!= pCTy and cTypeIsComposite(m, ae.typeId) and cTypeIsComposite(m, pTy) { "((union { " + aCTy + " s; " + pCTy + " d; }){ .s = (" + argS + ") }).d" } else { argS };
+                            mut args.pushBack("(&((" + pCTy + "[1]){ " + valS + " }[0]))");
+                        } else if ptrCastPrefix =!= "" {
+                            mut args.pushBack("(" + ptrCastPrefix + em.localIdent(fnIdx, ae.strVal) + ")");
                         } else {
                             mut args.pushBack(em.localIdent(fnIdx, ae.strVal));
                         }
+                    } else if ptrCastPrefix =!= "" {
+                        mut args.pushBack("(" + ptrCastPrefix + "(&" + em.localIdent(fnIdx, ae.strVal) + "))");
                     } else {
                         mut args.pushBack("(&" + em.localIdent(fnIdx, ae.strVal) + ")");
                     }
                 } else if ae.kind == .GlobalGet {
-                    mut args.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
+                    if ptrCastPrefix =!= "" {
+                        mut args.pushBack("(" + ptrCastPrefix + "(&lt_g_" + sanitizeIdent(ae.strVal) + "))");
+                    } else {
+                        mut args.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
+                    }
                 } else if ae.kind == .PtrDerefMut {
-                    mut args.pushBack("((" + cTypeName(m, pTy) + " *)(" + em.emitExprWithCtx(fnIdx, ae.lhsId, true, false, canHoist, mut stCtx) + "))");
+                    mut args.pushBack("((" + pCTy + " *)(" + em.emitExprWithCtx(fnIdx, ae.lhsId, true, false, canHoist, mut stCtx) + "))");
                 } else if ae.kind == .FieldGet and cExprIsAddressableLvalue(m, ae.lhsId) {
-                    if cTypeName(m, ae.typeId) == cTypeName(m, pTy) and not (isMutPtr and cExprRootIsConstPtrParam(m, fnIdx, aId)) {
-                        mut args.pushBack("(&" + em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx) + ")");
+                    if not (isMutPtr and cExprRootIsConstPtrParam(m, fnIdx, aId)) {
+                        addrS := "(&" + em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx) + ")";
+                        mut args.pushBack(if ptrCastPrefix =!= "" { "(" + ptrCastPrefix + addrS + ")" } else { addrS });
                     } else {
                         argS := em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx);
-                        mut args.pushBack("(&((" + cTypeName(m, pTy) + "[1]){ " + argS + " }[0]))");
+                        valS := if aCTy =!= pCTy and cTypeIsComposite(m, ae.typeId) and cTypeIsComposite(m, pTy) { "((union { " + aCTy + " s; " + pCTy + " d; }){ .s = (" + argS + ") }).d" } else { argS };
+                        mut args.pushBack("(&((" + pCTy + "[1]){ " + valS + " }[0]))");
                     }
                 } else {
                     argS := em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx);
-                    mut args.pushBack("(&((" + cTypeName(m, pTy) + "[1]){ " + argS + " }[0]))");
+                    valS := if aCTy =!= pCTy and cTypeIsComposite(m, ae.typeId) and cTypeIsComposite(m, pTy) { "((union { " + aCTy + " s; " + pCTy + " d; }){ .s = (" + argS + ") }).d" } else { argS };
+                    mut args.pushBack("(&((" + pCTy + "[1]){ " + valS + " }[0]))");
                 }
             } else {
                 argS := em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx);
-                mut args.pushBack(if cExprIsVoid(m, aId) { "(" + argS + ", INT64_C(0))" } else { argS });
+                var valArgS := if cExprIsVoid(m, aId) { "(" + argS + ", INT64_C(0))" } else { argS };
+                if calleeIdx >= 0 and calleeIdx < m.fns.length and ai < m.fns[calleeIdx].paramCount {
+                    pTyV := m.locals[m.fns[calleeIdx].localStart + ai].typeId;
+                    aTyV := m.exprs[aId].typeId;
+                    if aTyV =!= pTyV and cTypeIsComposite(m, aTyV) and cTypeIsComposite(m, pTyV) {
+                        aCTyV := cTypeName(m, aTyV);
+                        pCTyV := cTypeName(m, pTyV);
+                        if aCTyV =!= pCTyV {
+                            valArgS = "((union { " + aCTyV + " s; " + pCTyV + " d; }){ .s = (" + valArgS + ") }).d";
+                        }
+                    }
+                }
+                mut args.pushBack(valArgS);
             }
             ai += 1;
         }

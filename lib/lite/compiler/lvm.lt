@@ -1395,6 +1395,43 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
     }
 };
 
+/** Propagates `inlineBytesTypes` across POD `.BitCast` and ABI-shared `DirectCall` argument/param pairs. */
+propagateInlineBytesPair := fn(m: lmir.LmirModule, inlineBytesTypes: mut List<Bool>, tA: Int, tB: Int): Bool {
+    if tA < 0 or tA >= m.types.length or tB < 0 or tB >= m.types.length or tA == tB { return false; }
+    if inlineBytesTypes[tA] and not inlineBytesTypes[tB] and lvmTypeIsPod(m, tB, 0) and (m.types[tB].kind == .Record or m.types[tB].kind == .Array or m.types[tB].kind == .Tuple) {
+        mut inlineBytesTypes.setAt(tB, true);
+        return true;
+    }
+    if inlineBytesTypes[tB] and not inlineBytesTypes[tA] and lvmTypeIsPod(m, tA, 0) and (m.types[tA].kind == .Record or m.types[tA].kind == .Array or m.types[tA].kind == .Tuple) {
+        mut inlineBytesTypes.setAt(tA, true);
+        return true;
+    }
+    false
+};
+
+propagateInlineBytesAbiPairs := fn(m: lmir.LmirModule, inlineBytesTypes: mut List<Bool>): Bool {
+    var changed := false;
+    var ei := 0;
+    loop ei < m.exprs.length {
+        eb := m.exprs[ei];
+        if eb.kind == .BitCast and eb.lhsId >= 0 and eb.lhsId < m.exprs.length {
+            if propagateInlineBytesPair(m, mut inlineBytesTypes, eb.typeId, m.exprs[eb.lhsId].typeId) { changed = true; }
+        } else if eb.kind == .DirectCall and m.fnIdxByName.has(eb.strVal) {
+            cf := m.fns[m.fnIdxByName[eb.strVal]];
+            var ai := 0;
+            loop ai < eb.argCount and ai < cf.paramCount {
+                aId := m.childIds[eb.argStart + ai];
+                if aId >= 0 and aId < m.exprs.length {
+                    if propagateInlineBytesPair(m, mut inlineBytesTypes, m.exprs[aId].typeId, m.locals[cf.localStart + ai].typeId) { changed = true; }
+                }
+                ai += 1;
+            }
+        }
+        ei += 1;
+    }
+    changed
+};
+
 /** Compiles an `LmirModule` into a flattened `LvmProgram` ready for execution, debugging, or `.ltbc` serialization. */
 pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     emptyOps: List<LvmOp> = [];
@@ -1468,6 +1505,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             }
             tiI += 1;
         }
+        if propagateInlineBytesAbiPairs(m, mut inlineBytesTypes) { changedInl = true; }
     }
 
     mut gNames := emptyGNames;

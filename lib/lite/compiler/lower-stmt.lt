@@ -186,7 +186,10 @@ pub resolveOrInstantiateRecordMethod := fn(mod: mut lmir.LmirModule, ctx: mut lo
         if hp > 0 {
             gMod := gBaseStr.slice(0, hp);
             gRecNm := gBaseStr.slice(hp + 1, gBaseStr.length);
+            prevSupS := ctx.suppressAbiShare;
+            ctx.suppressAbiShare = true;
             specM := lowerDecl.instantiateGenericTypeMember(mut mod, mut ctx, sess, gMod, gRecNm, [gRecNm], methodName, recTy);
+            ctx.suppressAbiShare = prevSupS;
             if specM =!= "" and mod.fnIdxByName.has(specM) { return specM; }
             propBase := lowerDecl.instantiateGenericProperty(mut mod, mut ctx, sess, gMod, gRecNm, [gRecNm], methodName, recTy);
             if propBase =!= "" and mod.fnIdxByName.has(propBase + ".get") { return propBase + ".get"; }

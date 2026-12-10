@@ -99,6 +99,10 @@ pub OptionRawFns := record {
 pub LowerCtx := record {
     pub target: TargetProfile;
     pub optConfig: optCfg.OptConfig = optCfg.OptConfig.O1;
+    pub abiShareCanonFnByKey: Map<String, String> = [];
+    pub pendingAbiShareRetTy: Int = -1;
+    pub pendingAbiShareParamTys: List<Int> = [];
+    pub suppressAbiShare: Bool = false;
     pub currentModulePath: String;
     pub curSelfTypeName: String;
     pub curSelfLmirTy: Int;
@@ -8081,6 +8085,303 @@ pub emitArrayElemPtrLoad := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, arrExprI
     baseP := lmir.makeIntrinsicCall(mut mod, .ArrayDataPtr, ptrTy, [arrExprId]);
     elP := lmir.makeIntrinsicCall(mut mod, .PtrAdd, ptrTy, [baseP, idxExprId]);
     lmir.makeIntrinsicCall(mut mod, .PtrLoad, elemTy, [elP])
+};
+
+/** Computes a deterministic target-driven ABI equivalence class key for `tyId` (strictly uses `ctx.target.ptrBits`, never host size). */
+pub abiClassKeyForType := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int): String {
+    if tyId < 0 or tyId >= mod.types.length or depth > 10 { return "N" + tyId.toText(); }
+    td := mod.types[tyId];
+    if td.hasCopy or td.hasDrop { return "N" + tyId.toText(); }
+    match td.kind {
+        .Unit { "U0" }
+        .Bool { "B1" }
+        .SignedBits or .UnsignedBits {
+            if td.bitSize <= 8 { "I8" }
+            else if td.bitSize <= 16 { "I16" }
+            else if td.bitSize <= 32 { "I32" }
+            else { "I64" }
+        }
+        .FloatBits {
+            if td.bitSize <= 32 { "F32" } else { "F64" }
+        }
+        .Enum {
+            if td.byteSize <= 1 { "I8" }
+            else if td.byteSize <= 2 { "I16" }
+            else if td.byteSize <= 4 { "I32" }
+            else { "I64" }
+        }
+        .RawPtr or .Any { "P" + ctx.target.ptrBits.toText() }
+        .Fn { if td.byteSize == 8 { "FN8" } else { "FN4" } }
+        .Record or .Tuple {
+            if td.byteSize <= 0 { return "Z0"; }
+            if td.isPacked or td.isOverlap { return "N" + tyId.toText(); }
+            mut parts: List<String> = [];
+            var fi := 0;
+            loop fi < td.fieldCount {
+                fld := mod.fields[td.fieldStart + fi];
+                fc := abiClassKeyForType(mod, ctx, fld.typeId, depth + 1);
+                if fc.startsWith("N") { return "N" + tyId.toText(); }
+                mut parts.pushBack(fc);
+                fi += 1;
+            }
+            "R" + td.byteSize.toText() + "_" + td.byteAlign.toText() + "(" + parts.join(",") + ")"
+        }
+        .Array {
+            if td.byteSize <= 0 { return "Z0"; }
+            ec := abiClassKeyForType(mod, ctx, td.elemTypeId, depth + 1);
+            if ec.startsWith("N") { return "N" + tyId.toText(); }
+            "A" + td.byteSize.toText() + "_" + td.byteAlign.toText() + "_" + td.arrayLen.toText() + "(" + ec + ")"
+        }
+        _ { "N" + tyId.toText() }
+    }
+};
+
+/** Computes a target-driven `(byteSize, byteAlign)` key for layout-only generic sharing (`withCapacity`, POD `release`/`ensureUnique`). */
+pub abiSizeAlignKeyForType := fn(mod: lmir.LmirModule, tyId: Int): String {
+    if tyId < 0 or tyId >= mod.types.length { return "N" + tyId.toText(); }
+    td := mod.types[tyId];
+    "S" + td.byteSize.toText() + "_" + td.byteAlign.toText()
+};
+
+/** True when `tyId` is trivially copyable and trivially droppable (no custom Copy/Drop hooks). */
+pub isLmirTypePod := fn(mod: lmir.LmirModule, tyId: Int): Bool {
+    if tyId < 0 or tyId >= mod.types.length { return false; }
+    td := mod.types[tyId];
+    not td.hasCopy and not td.hasDrop and td.kind =!= .String and td.kind =!= .Dyn
+};
+
+/** Computes a deterministic target-driven layout signature for a generic owner `Self` record/tuple (ignoring `Self`'s own Copy/Drop hooks). */
+pub abiSelfStructKey := fn(mod: lmir.LmirModule, ctx: LowerCtx, selfTyId: Int): String {
+    if selfTyId < 0 or selfTyId >= mod.types.length { return "SN" + selfTyId.toText(); }
+    td := mod.types[selfTyId];
+    if td.kind =!= .Record and td.kind =!= .Tuple {
+        return abiClassKeyForType(mod, ctx, selfTyId, 0);
+    }
+    if td.isPacked or td.isOverlap { return "SN" + selfTyId.toText(); }
+    mut parts: List<String> = [];
+    var fi := 0;
+    loop fi < td.fieldCount {
+        fld := mod.fields[td.fieldStart + fi];
+        fc := abiClassKeyForType(mod, ctx, fld.typeId, 0);
+        mut parts.pushBack(fld.byteOffset.toText() + ":" + fc);
+        fi += 1;
+    }
+    "SR" + td.byteSize.toText() + "_" + td.byteAlign.toText() + "(" + parts.join(",") + ")"
+};
+
+/** Checks whether AST type node `tyAstId` directly mentions any generic parameter name in `tpSet` as a value type (not behind `RawPtr` / `Self`). */
+astTypeDirectlyMentionsTp := fn(gm: ast.ModuleAst, tyAstId: Int, tpSet: Set<String>, depth: Int): Bool {
+    if tyAstId < 0 or tyAstId >= gm.types.length or depth > 12 { return false; }
+    tn := gm.types[tyAstId];
+    if tn.kind == .Name {
+        return tpSet.has(tn.name);
+    }
+    if tn.kind == .Generic {
+        if tn.targetId >= 0 and tn.targetId < gm.types.length and gm.types[tn.targetId].kind == .Name and gm.types[tn.targetId].name == "RawPtr" {
+            return false;
+        }
+        var i := 0;
+        loop i < tn.childCount {
+            if astTypeDirectlyMentionsTp(gm, gm.childIds[tn.childStart + i], tpSet, depth + 1) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    if tn.targetId >= 0 and astTypeDirectlyMentionsTp(gm, tn.targetId, tpSet, depth + 1) { return true; }
+    var i := 0;
+    loop i < tn.childCount {
+        if astTypeDirectlyMentionsTp(gm, gm.childIds[tn.childStart + i], tpSet, depth + 1) { return true; }
+        i += 1;
+    }
+    false
+};
+
+/** Checks whether an AST param type carries a non-trivial generic constraint (`T: Type<I>` or non-`Type` param). */
+pub astTypeParamIsConstrained := fn(gm: ast.ModuleAst, typeId: Int): Bool {
+    if typeId < 0 or typeId >= gm.types.length { return false; }
+    ptn := gm.types[typeId];
+    ptn.kind =!= .Name or ptn.name =!= "Type"
+};
+
+/** Scans a generic declaration's token span and signature to classify ABI-sharing eligibility and usage tier. */
+pub abiBodyUsageScan := fn(gm: ast.ModuleAst, gd: ast.DeclNode, fnE: ast.ExprNode, tpNames: List<String>): (disqualified: Bool, usesCopyDrop: Bool, usesDropOnly: Bool, usesSizeAlign: Bool, usesValParamOrRet: Bool, hasSubCalls: Bool) {
+    mut tpSet: Set<String> = [];
+    loop tpNames as tpn { mut tpSet.add(tpn); }
+    var pi := 0;
+    loop pi < gd.paramCount {
+        p := gm.params[gd.paramStart + pi];
+        if p.isComptime { return (disqualified = true, usesCopyDrop = true, usesDropOnly = false, usesSizeAlign = true, usesValParamOrRet = true, hasSubCalls = true); }
+        pi += 1;
+    }
+
+    var usesVal := false;
+    if gd.typeId >= 0 and astTypeDirectlyMentionsTp(gm, gd.typeId, tpSet, 0) { usesVal = true; }
+    var pvi := 0;
+    loop pvi < gd.paramCount {
+        p := gm.params[gd.paramStart + pvi];
+        if not p.isTypeParam and p.typeId >= 0 and astTypeDirectlyMentionsTp(gm, p.typeId, tpSet, 0) { usesVal = true; }
+        pvi += 1;
+    }
+
+    if gd.tokenId < 0 or gd.endTokenId < gd.tokenId or gd.endTokenId >= gm.tokens.length {
+        return (disqualified = true, usesCopyDrop = true, usesDropOnly = false, usesSizeAlign = true, usesValParamOrRet = true, hasSubCalls = true);
+    }
+    var usesCopy := false;
+    var usesDrop := false;
+    var usesSizeAlign := false;
+    var hasSubCalls := false;
+    var ti := gd.tokenId;
+    loop ti <= gd.endTokenId {
+        txt := gm.tokens[ti].text;
+        if txt == "comptime" or txt == "FieldOf" or txt == "Simd" or txt == "SoA" or txt == "zeroInit" {
+            return (disqualified = true, usesCopyDrop = true, usesDropOnly = false, usesSizeAlign = true, usesValParamOrRet = true, hasSubCalls = true);
+        }
+        if txt == "cast" and ti + 2 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" {
+            var ck := ti + 2;
+            var ca := 1;
+            loop ck <= gd.endTokenId and ca > 0 {
+                ckt := gm.tokens[ck].text;
+                if ckt == "<" { ca += 1; } else if ckt == ">" { ca -= 1; }
+                else if tpSet.has(ckt) {
+                    return (disqualified = true, usesCopyDrop = true, usesDropOnly = false, usesSizeAlign = true, usesValParamOrRet = true, hasSubCalls = true);
+                }
+                ck += 1;
+            }
+        }
+        if (txt == "as" or txt == "is") and ti + 1 <= gd.endTokenId and tpSet.has(gm.tokens[ti + 1].text) {
+            return (disqualified = true, usesCopyDrop = true, usesDropOnly = false, usesSizeAlign = true, usesValParamOrRet = true, hasSubCalls = true);
+        }
+        if txt == "Type" and ti + 4 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" {
+            var k := ti + 2;
+            var angle := 1;
+            loop k <= gd.endTokenId and angle > 0 {
+                kt := gm.tokens[k].text;
+                if kt == "<" { angle += 1; } else if kt == ">" { angle -= 1; }
+                k += 1;
+            }
+            if k + 1 <= gd.endTokenId and gm.tokens[k].text == "." {
+                mem := gm.tokens[k + 1].text;
+                if mem == "byteSize" or mem == "byteAlign" {
+                    usesSizeAlign = true;
+                } else {
+                    return (disqualified = true, usesCopyDrop = true, usesDropOnly = false, usesSizeAlign = true, usesValParamOrRet = true, hasSubCalls = true);
+                }
+            } else if k <= gd.endTokenId {
+                return (disqualified = true, usesCopyDrop = true, usesDropOnly = false, usesSizeAlign = true, usesValParamOrRet = true, hasSubCalls = true);
+            }
+        }
+        if txt == "copyValue" or txt == "copy" { usesCopy = true; }
+        if txt == "dropInPlace" or txt == "drop" { usesDrop = true; }
+        if txt == "ptrLoad" or txt == "ptrStore" or txt == "memMove" or txt == "memCopy" or txt == "memZero" {
+            usesSizeAlign = true;
+            hasSubCalls = true;
+        }
+        if txt == "ptrOffset" {
+            usesSizeAlign = true;
+        }
+        if txt == "Self" and ti + 2 <= gd.endTokenId and gm.tokens[ti + 1].text == "." {
+            sm := gm.tokens[ti + 2].text;
+            if sm =!= "create" { hasSubCalls = true; }
+        }
+        if ti + 1 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and txt =!= "Type" and txt =!= "RawPtr" and txt =!= "ptrNull" and txt =!= "ptrCast" and txt =!= "ptrOffset" and txt =!= "dropInPlace" and txt =!= "cast" and txt =!= "IntegerBits" and txt =!= "List" and txt =!= "Map" and txt =!= "Set" and txt =!= "Slice" {
+            var gk := ti + 2;
+            var ga := 1;
+            loop gk <= gd.endTokenId and ga > 0 {
+                gkt := gm.tokens[gk].text;
+                if gkt == "<" { ga += 1; } else if gkt == ">" { ga -= 1; }
+                else if tpSet.has(gkt) { hasSubCalls = true; }
+                gk += 1;
+            }
+        }
+        if txt == "." and ti + 2 <= gd.endTokenId and gm.tokens[ti + 2].text == "(" {
+            mNm := gm.tokens[ti + 1].text;
+            if mNm =!= "create" and mNm =!= "wrappingAdd" and mNm =!= "wrappingSub" and mNm =!= "wrappingMul" and mNm =!= "bitAnd" and mNm =!= "bitOr" and mNm =!= "toText" and mNm =!= "ptrNull" and mNm =!= "ptrCast" and mNm =!= "ptrOffset" and mNm =!= "ptrLoad" and mNm =!= "ptrStore" and mNm =!= "ptrEq" and mNm =!= "dropInPlace" and mNm =!= "copyValue" and mNm =!= "freeBytes" and mNm =!= "callocBytes" and mNm =!= "reallocBytes" and mNm =!= "trap" {
+                hasSubCalls = true;
+            }
+        }
+        ti += 1;
+    }
+    usesCopyDrop := usesCopy or usesDrop;
+    usesDropOnly := usesDrop and not usesCopy;
+    (disqualified = false, usesCopyDrop = usesCopyDrop, usesDropOnly = usesDropOnly, usesSizeAlign = usesSizeAlign, usesValParamOrRet = usesVal, hasSubCalls = hasSubCalls)
+};
+
+/** Builds a deterministic `.AbiShare` canonical cache key (or `""` if not eligible). */
+pub buildAbiShareCacheKey := fn(
+    mod: lmir.LmirModule,
+    ctx: LowerCtx,
+    sess: check.CheckSession,
+    prefix: String,
+    gm: ast.ModuleAst,
+    gd: ast.DeclNode,
+    fnE: ast.ExprNode,
+    tpNames: List<String>,
+    tpMap: Map<String, Int>,
+    constrainedTps: Set<String>,
+    selfTyId: Int,
+): String {
+    if tpNames.length == 0 { return ""; }
+    scan := abiBodyUsageScan(gm, gd, fnE, tpNames);
+    if scan.disqualified { return ""; }
+    if selfTyId < 0 and gd.typeId < 0 and scan.usesValParamOrRet { return ""; }
+    var allPod := true;
+    var anyConstrained := false;
+    loop tpNames as tpn {
+        if constrainedTps.has(tpn) { anyConstrained = true; }
+        if not tpMap.has(tpn) or not isLmirTypePod(mod, tpMap[tpn]) { allPod = false; }
+    }
+    selfKey := if selfTyId >= 0 { abiSelfStructKey(mod, ctx, selfTyId) + "|" } else { "" };
+    if not anyConstrained and not scan.hasSubCalls and not scan.usesValParamOrRet {
+        if not scan.usesCopyDrop and not scan.usesSizeAlign {
+            return prefix + "|" + selfKey + "ANY";
+        }
+        if not scan.usesCopyDrop and scan.usesSizeAlign {
+            mut szParts: List<String> = [];
+            loop tpNames as tpn {
+                tId := if tpMap.has(tpn) { tpMap[tpn] } else { -1 };
+                mut szParts.pushBack(abiSizeAlignKeyForType(mod, tId));
+            }
+            return prefix + "|" + selfKey + "SZ:" + szParts.join(",");
+        }
+        if scan.usesDropOnly and allPod {
+            return prefix + "|" + selfKey + "POD_ANY";
+        }
+    }
+    mut clsParts: List<String> = [];
+    loop tpNames as tpn {
+        tId := if tpMap.has(tpn) { tpMap[tpn] } else { -1 };
+        if constrainedTps.has(tpn) {
+            mut clsParts.pushBack("N" + tId.toText());
+        } else {
+            mut clsParts.pushBack(abiClassKeyForType(mod, ctx, tId, 0));
+        }
+    }
+    _ := sess;
+    prefix + "|" + selfKey + "CLS:" + clsParts.join(",")
+};
+
+/** Always-specialized exemption predicate (`26B.3`): true when a generic function/method must stay monomorphized. */
+pub isAlwaysSpecializedGeneric := fn(
+    sess: check.CheckSession,
+    modPath: String,
+    gm: ast.ModuleAst,
+    declId: Int,
+    gd: ast.DeclNode,
+    fnE: ast.ExprNode,
+    optConfig: optCfg.OptConfig,
+    ownerName: String,
+    hasConstParams: Bool,
+    hasModParams: Bool,
+    hasCfParam: Bool
+): Bool {
+    if hasConstParams or hasModParams or hasCfParam { return true; }
+    if check.declIntrinsicKeyReadOnly(sess, modPath, declId) =!= "" { return true; }
+    if astTypeIsMut(gm, gd.typeId) or astTypeIsMut(gm, fnE.typeId) { return true; }
+    pol := inlinePolicyOfDecl(sess, modPath, gm, gd);
+    if pol == .Required { return true; }
+    if (pol == .Always or pol == .Hint) and optConfig.inline =!= .RequiredOnly { return true; }
+    if ownerName == "Simd" or ownerName == "SoA" or ownerName == "Array" or ownerName == "Option" or ownerName == "Result" { return true; }
+    false
 };
 
 path := import "core/path";

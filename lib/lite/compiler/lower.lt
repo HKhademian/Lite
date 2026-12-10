@@ -2434,7 +2434,10 @@ lowerBodylessImplMethodField := fn(
         if hp > 0 {
             gMod := gBaseStr.slice(0, hp);
             gRec := gBaseStr.slice(hp + 1, gBaseStr.length);
+            prevSupB := ctx.suppressAbiShare;
+            ctx.suppressAbiShare = true;
             existingTmFn = instantiateGenericTypeMember(mut mod, mut ctx, sess, gMod, gRec, [gRec], fieldName, targetTy);
+            ctx.suppressAbiShare = prevSupB;
         }
     }
     if existingTmFn == "" and not registerOnly {
@@ -3168,6 +3171,127 @@ inferGenericFnArgTypeParams := fn(
     }
 };
 
+/** Collects generic type parameter names that carry non-trivial constraints on a top-level generic function decl. */
+collectConstrainedFnTps := fn(gm: ast.ModuleAst, gd: ast.DeclNode, fnE: ast.ExprNode): Set<String> {
+    mut out: Set<String> = [];
+    var pi := 0;
+    loop pi < gd.paramCount {
+        p := gm.params[gd.paramStart + pi];
+        if p.isTypeParam and lowerTypes.astTypeParamIsConstrained(gm, p.typeId) { mut out.add(p.name); }
+        pi += 1;
+    }
+    var fi := 0;
+    loop fi < fnE.childCount {
+        fp := gm.params[fnE.childStart + fi];
+        if lowerTypes.astTypeParamIsConstrained(gm, fp.typeId) { mut out.add(fp.name); }
+        fi += 1;
+    }
+    out
+};
+
+/** Collects ordered type param names and constrained subset for a generic type member (including constraints on the owning `record<...>` decl). */
+collectMemberAbiTps := fn(
+    ctx: lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    curOwnerModPath: String,
+    curOm: ast.ModuleAst,
+    gRecName: String,
+    gd: ast.DeclNode,
+    fnE: ast.ExprNode,
+    candTP: Map<String, Int>,
+): (tpNames: List<String>, constrained: Set<String>) {
+    mut tpNames: List<String> = [];
+    mut constrained: Set<String> = [];
+    var hasRecDecl := false;
+    var recMod := curOm;
+    var recDeclId := -1;
+    recKey1 := curOwnerModPath + "#" + gRecName;
+    if ctx.genRecDeclByKey.has(recKey1) {
+        recDeclId = ctx.genRecDeclByKey[recKey1];
+        recMod = check.getModule(sess, ctx.genRecModByKey[recKey1]);
+        hasRecDecl = true;
+    } else if ctx.genRecDeclByKey.has(gRecName) {
+        recDeclId = ctx.genRecDeclByKey[gRecName];
+        recMod = check.getModule(sess, ctx.genRecModByKey[gRecName]);
+        hasRecDecl = true;
+    }
+    var oi := 0;
+    loop oi < gd.ownerParamCount {
+        op := curOm.params[gd.ownerParamStart + oi];
+        opNm := if op.name =!= "" { op.name } else if op.typeId >= 0 and op.typeId < curOm.types.length { curOm.types[op.typeId].name } else { "" };
+        if opNm =!= "" and candTP.has(opNm) and not tpNames.contains(opNm) {
+            mut tpNames.pushBack(opNm);
+        }
+        if opNm =!= "" {
+            opHasExplicitConstraint := op.name =!= "" and op.typeId >= 0 and op.typeId < curOm.types.length and not (curOm.types[op.typeId].kind == .Name and curOm.types[op.typeId].name == op.name);
+            if opHasExplicitConstraint and lowerTypes.astTypeParamIsConstrained(curOm, op.typeId) {
+                mut constrained.add(opNm);
+            } else if hasRecDecl and recDeclId >= 0 and recDeclId < recMod.decls.length {
+                rd := recMod.decls[recDeclId];
+                if oi < rd.paramCount {
+                    rp := recMod.params[rd.paramStart + oi];
+                    if lowerTypes.astTypeParamIsConstrained(recMod, rp.typeId) {
+                        mut constrained.add(opNm);
+                    }
+                }
+            }
+        }
+        oi += 1;
+    }
+    var pi := 0;
+    loop pi < gd.paramCount {
+        p := curOm.params[gd.paramStart + pi];
+        if p.isTypeParam and p.name =!= "" {
+            if candTP.has(p.name) and not tpNames.contains(p.name) { mut tpNames.pushBack(p.name); }
+            if lowerTypes.astTypeParamIsConstrained(curOm, p.typeId) { mut constrained.add(p.name); }
+        }
+        pi += 1;
+    }
+    var fi := 0;
+    loop fi < fnE.childCount {
+        fp := curOm.params[fnE.childStart + fi];
+        if fp.name =!= "" {
+            if candTP.has(fp.name) and not tpNames.contains(fp.name) { mut tpNames.pushBack(fp.name); }
+            if lowerTypes.astTypeParamIsConstrained(curOm, fp.typeId) { mut constrained.add(fp.name); }
+        }
+        fi += 1;
+    }
+    (tpNames = tpNames, constrained = constrained)
+};
+
+/** Looks up or prepares an `.AbiShare` canonical key for a generic top-level function call. */
+tryLookupAbiShareFn := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    rawGfMod: String, gdDeclId: Int, gm: ast.ModuleAst, gd: ast.DeclNode, fnE: ast.ExprNode,
+    tpNames: List<String>, nextTP: Map<String, Int>, nextCP: Map<String, Int>, nextMP: Map<String, String>,
+    prevTP: Map<String, Int>, prevCP: Map<String, Int>, prevMP: Map<String, String>,
+): (hit: Bool, canonFn: String, regKey: String) {
+    cTpsF := collectConstrainedFnTps(gm, gd, fnE);
+    abiKeyF := lowerTypes.buildAbiShareCacheKey(mod, ctx, sess, "fn:" + rawGfMod + "#" + gdDeclId.toText(), gm, gd, fnE, tpNames, nextTP, cTpsF, -1);
+    if abiKeyF == "" { return (hit = false, canonFn = "", regKey = ""); }
+    if not ctx.abiShareCanonFnByKey.has(abiKeyF) { return (hit = false, canonFn = "", regKey = abiKeyF); }
+    canonF := ctx.abiShareCanonFnByKey[abiKeyF];
+    ctx.curTypeParamMap = nextTP;
+    ctx.curConstParamMap = nextCP;
+    ctx.curModParamMap = nextMP;
+    concRetF := if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, rawGfMod, gd.typeId) } else { ctx.fnRetTypes.getOr(canonF, 0) };
+    mut concParamsF: List<Int> = [];
+    var cpiF := 0;
+    loop cpiF < gd.paramCount {
+        cpF := gm.params[gd.paramStart + cpiF];
+        if not cpF.isTypeParam {
+            mut concParamsF.pushBack(if cpF.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, rawGfMod, cpF.typeId) } else { 6 });
+        }
+        cpiF += 1;
+    }
+    ctx.curTypeParamMap = prevTP;
+    ctx.curConstParamMap = prevCP;
+    ctx.curModParamMap = prevMP;
+    ctx.pendingAbiShareRetTy = concRetF;
+    ctx.pendingAbiShareParamTys = concParamsF;
+    (hit = true, canonFn = canonF, regKey = "")
+};
+
 /** On-demand monomorphization of a generic top-level `fn<...>` call. */
 pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, gfKey: String, argIds: List<Int>, explicitTys: List<Int>): String {
     if not ctx.genFnDeclByKey.has(gfKey) { return ""; }
@@ -3193,7 +3317,6 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     rawSpecNm := gd.name + "$g$" + sigParts;
     specFnName := lowerTypes.mangleSymbolForMod(ctx, rawGfMod, rawSpecNm, false);
     if mod.fnIdxByName.has(specFnName) or ctx.fnRetTypes.has(specFnName) { return specFnName; }
-    mut ctx.fnRetTypes.set(specFnName, 0);
 
     prevSelfNm := ctx.curSelfTypeName;
     prevSelfTy := ctx.curSelfLmirTy;
@@ -3202,8 +3325,6 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     prevLocals := ctx.curFnLocals;
     prevCleanups := ctx.cleanupStack;
     prevStmtTempDrops := ctx.stmtTempDrops;
-    emptyStmtTdP: List<String> = [];
-    ctx.stmtTempDrops = emptyStmtTdP;
     prevLR := ctx.localRename;
     prevBoxed := ctx.boxedLocalValTy;
     prevSK := ctx.scopeRenameKeys;
@@ -3215,12 +3336,6 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     prevMP := ctx.curModParamMap;
     prevSpecModSig := ctx.curFnSpecModSig;
 
-    emptyLocs: List<lowerTypes.LowerLocal> = [];
-    emptyClns: List<lowerTypes.CleanupEntry> = [];
-    emptyLR: Map<String, String> = [];
-    emptySK: List<String> = [];
-    emptySP: List<String> = [];
-    emptySH: List<Bool> = [];
     mut nextTP: Map<String, Int> = [];
     mut nextCP: Map<String, Int> = [];
     mut nextMP: Map<String, String> = [];
@@ -3241,6 +3356,27 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
 
     inferGenericFnArgTypeParams(mod, ctx, gm, rawGfMod, gd, fnE, tpNames, argIds, mut nextTP);
 
+    isResumableG := gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, gm, rawGfMod, gd.initExprId, gd.typeId);
+    var abiShareRegKey := "";
+    if ctx.optConfig.generics == .AbiShare and not ctx.suppressAbiShare and not isResumableG and not lowerTypes.isAlwaysSpecializedGeneric(sess, rawGfMod, gm, gdDeclId, gd, fnE, ctx.optConfig, "", nextCP.size > 0, nextMP.size > 0, false) {
+        abiResF := tryLookupAbiShareFn(mut mod, mut ctx, sess, rawGfMod, gdDeclId, gm, gd, fnE, tpNames, nextTP, nextCP, nextMP, prevTP, prevCP, prevMP);
+        if abiResF.hit { return abiResF.canonFn; }
+        abiShareRegKey = abiResF.regKey;
+    }
+    mut ctx.fnRetTypes.set(specFnName, 0);
+    if abiShareRegKey =!= "" {
+        mut ctx.abiShareCanonFnByKey.set(abiShareRegKey, specFnName);
+    }
+
+    emptyStmtTdP: List<String> = [];
+    ctx.stmtTempDrops = emptyStmtTdP;
+    emptyLocs: List<lowerTypes.LowerLocal> = [];
+    emptyClns: List<lowerTypes.CleanupEntry> = [];
+    emptyLR: Map<String, String> = [];
+    emptySK: List<String> = [];
+    emptySP: List<String> = [];
+    emptySH: List<Bool> = [];
+
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
     ctx.curModParamMap = nextMP;
@@ -3257,7 +3393,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     ctx.scopeRenameHad = emptySH;
     ctx.fnMayPanic = false;
 
-    if gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, gm, rawGfMod, gd.initExprId, gd.typeId) {
+    if isResumableG {
         lowerCoro.lowerResumableFnDecl(mut mod, mut ctx, sess, gm, rawGfMod, gd, specFnName);
         ctx.curSelfTypeName = prevSelfNm;
         ctx.curSelfLmirTy = prevSelfTy;
@@ -3690,6 +3826,46 @@ bindGenericMethodTypeParams := fn(
     methSig
 };
 
+/** Looks up or prepares an `.AbiShare` canonical key for a generic type member instantiation. */
+tryLookupAbiShareMember := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    curOwnerModPath: String, curOm: ast.ModuleAst, gRecName: String, matchedDeclId: Int,
+    gd: ast.DeclNode, fnE: ast.ExprNode, initSig: String, selfTyId: Int,
+    candTP: Map<String, Int>, candCP: Map<String, Int>,
+): (hit: Bool, canonFn: String, regKey: String) {
+    mTps := collectMemberAbiTps(ctx, sess, curOwnerModPath, curOm, gRecName, gd, fnE, candTP);
+    abiKeyM := lowerTypes.buildAbiShareCacheKey(mod, ctx, sess, "tm:" + curOwnerModPath + "#" + matchedDeclId.toText() + ":" + initSig, curOm, gd, fnE, mTps.tpNames, candTP, mTps.constrained, selfTyId);
+    if abiKeyM == "" { return (hit = false, canonFn = "", regKey = ""); }
+    if not ctx.abiShareCanonFnByKey.has(abiKeyM) { return (hit = false, canonFn = "", regKey = abiKeyM); }
+    canonM := ctx.abiShareCanonFnByKey[abiKeyM];
+    savedTPm := ctx.curTypeParamMap;
+    savedCPm := ctx.curConstParamMap;
+    savedSelfNm := ctx.curSelfTypeName;
+    savedSelfTy := ctx.curSelfLmirTy;
+    ctx.curTypeParamMap = candTP;
+    ctx.curConstParamMap = candCP;
+    ctx.curSelfTypeName = mod.types[selfTyId].name;
+    ctx.curSelfLmirTy = selfTyId;
+    concRetM := if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd.typeId) } else { 0 };
+    mut concParamsM: List<Int> = [];
+    var cpiM := 0;
+    loop cpiM < gd.paramCount {
+        cpM := curOm.params[gd.paramStart + cpiM];
+        if not cpM.isTypeParam {
+            rawCpTy := if cpM.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, cpM.typeId) } else if cpiM == 0 { selfTyId } else { 2 };
+            mut concParamsM.pushBack(if rawCpTy == 0 { 2 } else { rawCpTy });
+        }
+        cpiM += 1;
+    }
+    ctx.curTypeParamMap = savedTPm;
+    ctx.curConstParamMap = savedCPm;
+    ctx.curSelfTypeName = savedSelfNm;
+    ctx.curSelfLmirTy = savedSelfTy;
+    ctx.pendingAbiShareRetTy = concRetM;
+    ctx.pendingAbiShareParamTys = concParamsM;
+    (hit = true, canonFn = canonM, regKey = "")
+};
+
 pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, ownerModPath: String, gRecName: String, ownerNames: List<String>, methodName: String, selfTyId: Int, allArgTys: List<Int>, explicitTys: List<Int>): String {
     cfParamNm := ctx.pendingCfParamName;
     cfTgtTy := ctx.pendingCfTargetTy;
@@ -3723,7 +3899,18 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
 
     specFnName := lowerTypes.mangleSymbolForMod(ctx, curOwnerModPath, mod.types[selfTyId].name + "." + methodName + methSig, false);
     if mod.fnIdxByName.has(specFnName) or ctx.fnRetTypes.has(specFnName) { return specFnName; }
+
+    isResumableM := gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, curOm, curOwnerModPath, gd.initExprId, gd.typeId);
+    var abiShareRegKeyM := "";
+    if ctx.optConfig.generics == .AbiShare and not ctx.suppressAbiShare and not isResumableM and not lowerTypes.isAlwaysSpecializedGeneric(sess, curOwnerModPath, curOm, matchedDeclId, gd, fnE, ctx.optConfig, gRecName, candCP.size > 0, false, cfParamNm =!= "") {
+        abiResM := tryLookupAbiShareMember(mut mod, mut ctx, sess, curOwnerModPath, curOm, gRecName, matchedDeclId, gd, fnE, initSig, selfTyId, candTP, candCP);
+        if abiResM.hit { return abiResM.canonFn; }
+        abiShareRegKeyM = abiResM.regKey;
+    }
     mut ctx.fnRetTypes.set(specFnName, 0);
+    if abiShareRegKeyM =!= "" {
+        mut ctx.abiShareCanonFnByKey.set(abiShareRegKeyM, specFnName);
+    }
 
     prevSelfNm := ctx.curSelfTypeName;
     prevSelfTy := ctx.curSelfLmirTy;

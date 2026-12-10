@@ -494,13 +494,17 @@ tryLowerSymAliasCall := fn(
         return (handled = false, exprId = -1, plainFn = symAliasPlainFn);
     }
     if isResolvedAl and resolvedAlFn =!= "" {
+        abiRetAl := ctx.pendingAbiShareRetTy;
+        ctx.pendingAbiShareRetTy = -1;
+        adaptAbiShareCallArgs(mut mod, ctx, resolvedAlFn, mut alArgIds);
         retTyAl := ctx.fnRetTypes.getOr(resolvedAlFn, 0);
         aSpanAl := lmir.pushChildren(mut mod, alArgIds);
         mut ceAl := lmir.makeExpr(.DirectCall, retTyAl);
         ceAl.strVal = resolvedAlFn;
         ceAl.argStart = aSpanAl.start;
         ceAl.argCount = aSpanAl.count;
-        return (handled = true, exprId = lmir.pushExpr(mut mod, ceAl), plainFn = "");
+        callIdAl := lmir.pushExpr(mut mod, ceAl);
+        return (handled = true, exprId = wrapAbiShareCallRet(mut mod, callIdAl, retTyAl, abiRetAl), plainFn = "");
     }
     (handled = false, exprId = -1, plainFn = "")
 };
@@ -1315,6 +1319,7 @@ lowerCallArgsWithSlots := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
     m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeName: String, recvArg: Int,
     hasPreLoweredArgs: Bool, preArgIds: List<Int>, preArgMutFlags: List<Bool>,
+    abiParamTys: List<Int>,
     argIds: mut List<Int>, argMutFlags: mut List<Bool>,
     outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): Unit {
@@ -1433,7 +1438,11 @@ lowerCallArgsWithSlots := fn(
                 var argVal := -1;
                 savedEnC := ctx.curExpectedEnumTy;
                 savedRecC := ctx.curExpectedRecordTy;
-                if hasPTysC and oi < ptCntC {
+                if oi < abiParamTys.length {
+                    pArgTyC := abiParamTys[oi];
+                    ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, pArgTyC);
+                    ctx.curExpectedRecordTy = if pArgTyC >= 0 and pArgTyC < mod.types.length and (mod.types[pArgTyC].kind == .Record or mod.types[pArgTyC].kind == .Tuple) { pArgTyC } else { -1 };
+                } else if hasPTysC and oi < ptCntC {
                     pArgTyC := ctx.fnParamTypesPool[ptStC + oi];
                     ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, pArgTyC);
                     ctx.curExpectedRecordTy = if pArgTyC >= 0 and pArgTyC < mod.types.length and (mod.types[pArgTyC].kind == .Record or mod.types[pArgTyC].kind == .Tuple) { pArgTyC } else { -1 };
@@ -1496,7 +1505,7 @@ lowerCallArgsWithSlots := fn(
                 savedEnC2 := ctx.curExpectedEnumTy;
                 savedRecC2 := ctx.curExpectedRecordTy;
                 savedLitC2 := ctx.curExpectedLitTargetTy;
-                pArgTyC2 := if hasPTysC2 and oi < ptCntC2 { ctx.fnParamTypesPool[ptStC2 + oi] } else { -1 };
+                pArgTyC2 := if oi < abiParamTys.length { abiParamTys[oi] } else if hasPTysC2 and oi < ptCntC2 { ctx.fnParamTypesPool[ptStC2 + oi] } else { -1 };
                 ctx.curExpectedEnumTy = if pArgTyC2 >= 0 { lowerTypes.asEnumTypeId(mod, pArgTyC2) } else { -1 };
                 ctx.curExpectedRecordTy = if pArgTyC2 >= 0 and pArgTyC2 < mod.types.length and (mod.types[pArgTyC2].kind == .Record or mod.types[pArgTyC2].kind == .Tuple) { pArgTyC2 } else { -1 };
                 ctx.curExpectedLitTargetTy = if pArgTyC2 >= 0 and pArgTyC2 =!= 6 { pArgTyC2 } else { -1 };
@@ -1529,7 +1538,7 @@ lowerCallArgsWithSlots := fn(
         savedRecC3 := ctx.curExpectedRecordTy;
         savedLitC3 := ctx.curExpectedLitTargetTy;
         pIdx3 := cOff3 + ai;
-        pArgTyC3 := if hasPTysC3 and pIdx3 < ptCntC3 { ctx.fnParamTypesPool[ptStC3 + pIdx3] } else { -1 };
+        pArgTyC3 := if pIdx3 < abiParamTys.length { abiParamTys[pIdx3] } else if hasPTysC3 and pIdx3 < ptCntC3 { ctx.fnParamTypesPool[ptStC3 + pIdx3] } else { -1 };
         ctx.curExpectedEnumTy = if pArgTyC3 >= 0 { lowerTypes.asEnumTypeId(mod, pArgTyC3) } else { -1 };
         ctx.curExpectedRecordTy = if pArgTyC3 >= 0 and pArgTyC3 < mod.types.length and (mod.types[pArgTyC3].kind == .Record or mod.types[pArgTyC3].kind == .Tuple) { pArgTyC3 } else { -1 };
         ctx.curExpectedLitTargetTy = if pArgTyC3 >= 0 and pArgTyC3 < mod.types.length and mod.types[pArgTyC3].kind == .Array and valE >= 0 and m.exprs[valE].kind == .ListLit { pArgTyC3 } else { -1 };
@@ -2601,6 +2610,98 @@ tryLowerPlaceAliasCallee := fn(
     (handled = nmRes.handled, exprId = nmRes.exprId, calleeName = nmRes.calleeName, recvArg = -1)
 };
 
+/** Wraps mismatched non-`mut` arguments in `.BitCast` when calling an `.AbiShare` canonical function. */
+adaptAbiShareCallArgs := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, calleeName: String, argIds: mut List<Int>): Unit {
+    if ctx.optConfig.generics =!= .AbiShare { return; }
+    if not mod.fnIdxByName.has(calleeName) { return; }
+    cf := mod.fns[mod.fnIdxByName[calleeName]];
+    var ai := 0;
+    loop ai < argIds.length and ai < cf.paramCount {
+        pLoc := mod.locals[cf.localStart + ai];
+        if not pLoc.isMut {
+            aId := argIds[ai];
+            if aId >= 0 and aId < mod.exprs.length {
+                ae := mod.exprs[aId];
+                aTy := ae.typeId;
+                pTy := pLoc.typeId;
+                if aTy >= 0 and pTy >= 0 and aTy =!= pTy and aTy < mod.types.length and pTy < mod.types.length {
+                    aComp := mod.types[aTy].kind == .Record or mod.types[aTy].kind == .Tuple or mod.types[aTy].kind == .Array or mod.types[aTy].kind == .Union;
+                    pComp := mod.types[pTy].kind == .Record or mod.types[pTy].kind == .Tuple or mod.types[pTy].kind == .Array or mod.types[pTy].kind == .Union;
+                    isAddrComp := aComp and pComp and (ae.kind == .LocalGet or ae.kind == .GlobalGet or ae.kind == .FieldGet or ae.kind == .PtrDerefMut);
+                    if not isAddrComp {
+                        mut bc := lmir.makeExpr(.BitCast, pTy);
+                        bc.lhsId = aId;
+                        mut argIds.setAt(ai, lmir.pushExpr(mut mod, bc));
+                    }
+                }
+            }
+        }
+        ai += 1;
+    }
+};
+
+/** Wraps an `.AbiShare` call result in `.BitCast` when the canonical callee return type differs from the concrete type. */
+wrapAbiShareCallRet := fn(mod: mut lmir.LmirModule, callExprId: Int, retTy: Int, abiShareRetTy: Int): Int {
+    if abiShareRetTy >= 0 and abiShareRetTy =!= retTy and retTy =!= 0 {
+        mut bcRet := lmir.makeExpr(.BitCast, abiShareRetTy);
+        bcRet.lhsId = callExprId;
+        return lmir.pushExpr(mut mod, bcRet);
+    }
+    callExprId
+};
+
+/** Registers temp drops and marks move-only call arguments as moved before building the final `.DirectCall`. */
+finalizeCallOwnershipAndTempDrops := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
+    recvArg: Int, isIntr: Bool, intrOp: lmir.LmirIntrinsicOp,
+    argIds: mut List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
+): (retTy: Int, laneTag: Int) {
+    if not isIntr and not ctx.lifecycleFnNames.has(calleeName) and not calleeName.endsWith(".retain") and not calleeName.endsWith(".release") {
+        calleeFnIdxTd := if mod.fnIdxByName.has(calleeName) { mod.fnIdxByName[calleeName] } else { -1 };
+        var tdi := 0;
+        loop tdi < argIds.length {
+            var pIsMutTd := false;
+            if calleeFnIdxTd >= 0 and calleeFnIdxTd < mod.fns.length and tdi < mod.fns[calleeFnIdxTd].paramCount { pIsMutTd = mod.locals[mod.fns[calleeFnIdxTd].localStart + tdi].isMut; }
+            else if calleeFnIdxTd < 0 { pIsMutTd = true; }
+            if not pIsMutTd { mut argIds.setAt(tdi, lowerTypes.registerStmtTempDrop(mut mod, mut ctx, argIds[tdi], mut outStmts, depth)); }
+            tdi += 1;
+        }
+    }
+    if intrOp == .Trap or calleeName == "diag.fail" { ctx.fnMayPanic = true; }
+    var retTy := 6;
+    var intrSimdLaneTag := 0;
+    if mod.fnIdxByName.has(calleeName) {
+        fnInfo := mod.fns[mod.fnIdxByName[calleeName]];
+        retTy = fnInfo.retTypeId;
+        if not fnInfo.noPanic { ctx.fnMayPanic = true; }
+    } else if isIntr {
+        irRes := resolveIntrinsicRetAndLane(mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, intrOp, argIds);
+        retTy = irRes.retTy;
+        intrSimdLaneTag = irRes.laneTag;
+    } else if ctx.fnRetTypes.has(calleeName) {
+        retTy = ctx.fnRetTypes[calleeName];
+    }
+    if not isIntr and not ctx.lifecycleFnNames.has(calleeName) {
+        var mai := 0;
+        calleeFnIdxM := if mod.fnIdxByName.has(calleeName) { mod.fnIdxByName[calleeName] } else { -1 };
+        loop mai < argIds.length {
+            aIdM := argIds[mai];
+            aTyM := if aIdM >= 0 and aIdM < mod.exprs.length { mod.exprs[aIdM].typeId } else { -1 };
+            var paramIsMutOrRecv := mai == 0 and (recvArg >= 0 or ctx.fnFirstParamIsBorrowedRecv.has(calleeName)) and not ctx.coroFrameMetaByTypeId.has(retTy.toText());
+            if not paramIsMutOrRecv and calleeFnIdxM >= 0 and calleeFnIdxM < mod.fns.length and mai < mod.fns[calleeFnIdxM].paramCount {
+                pLocM := mod.locals[mod.fns[calleeFnIdxM].localStart + mai];
+                if pLocM.isMut { paramIsMutOrRecv = true; }
+            }
+            if not paramIsMutOrRecv and lowerTypes.isLmirTypeMoveOnly(mod, ctx, aTyM, 0) {
+                lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, aIdM, mut outStmts);
+            }
+            mai += 1;
+        }
+    }
+    (retTy = retTy, laneTag = intrSimdLaneTag)
+};
+
 pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     mqCall := lowerExpr.tryLowerMetaAttrQuery(mut mod, mut ctx, sess, modPath, exprId, mut outStmts, depth);
     if mqCall >= 0 { return mqCall; }
@@ -2612,6 +2713,11 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     saRes := tryLowerSymAliasCall(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
     if saRes.handled { return saRes.exprId; }
 
+    savedAbiRetOuter := ctx.pendingAbiShareRetTy;
+    savedAbiParamsOuter := ctx.pendingAbiShareParamTys;
+    emptyAbiP0: List<Int> = [];
+    ctx.pendingAbiShareRetTy = -1;
+    ctx.pendingAbiShareParamTys = emptyAbiP0;
     var calleeName := saRes.plainFn;
     var recvArg := -1;
     if calleeName =!= "" {
@@ -2710,9 +2816,21 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
     }
 
+    var abiShareRetTy := ctx.pendingAbiShareRetTy;
+    var abiShareParamTys := ctx.pendingAbiShareParamTys;
+    emptyAbiP1: List<Int> = [];
+    ctx.pendingAbiShareRetTy = -1;
+    ctx.pendingAbiShareParamTys = emptyAbiP1;
     mut preArgIds: List<Int> = [];
     mut preArgMutFlags: List<Bool> = [];
     instRes := tryInstantiateMethodCallee(mut mod, mut ctx, sess, m, modPath, e, calleeNode, recvArg, calleeName, mut preArgIds, mut preArgMutFlags, mut outStmts, depth);
+    if ctx.pendingAbiShareRetTy >= 0 {
+        abiShareRetTy = ctx.pendingAbiShareRetTy;
+        abiShareParamTys = ctx.pendingAbiShareParamTys;
+    }
+    emptyAbiP2: List<Int> = [];
+    ctx.pendingAbiShareRetTy = -1;
+    ctx.pendingAbiShareParamTys = emptyAbiP2;
     calleeName = instRes.calleeName;
     if calleeNode.kind == .Field and recvArg >= 0 and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
         recvTyAw := mod.exprs[recvArg].typeId;
@@ -2737,10 +2855,14 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         or ((mod.exprs[recvArg].kind == .LocalGet or mod.exprs[recvArg].kind == .GlobalGet or mod.exprs[recvArg].kind == .FieldGet or mod.exprs[recvArg].kind == .PtrDerefMut) and not lowerTypes.isScalarValueType(mod, mod.exprs[recvArg].typeId));
         mut argMutFlags.pushBack(recvIsMut);
     }
-    lowerCallArgsWithSlots(mut mod, mut ctx, sess, m, modPath, e, calleeName, recvArg, instRes.hasPreLoweredArgs, preArgIds, preArgMutFlags, mut argIds, mut argMutFlags, mut outStmts, depth);
+    lowerCallArgsWithSlots(mut mod, mut ctx, sess, m, modPath, e, calleeName, recvArg, instRes.hasPreLoweredArgs, preArgIds, preArgMutFlags, abiShareParamTys, mut argIds, mut argMutFlags, mut outStmts, depth);
 
     coreRes := tryLowerCoreMethodFastPaths(mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, recvArg, argIds, mut outStmts, depth);
-    if coreRes.handled { return coreRes.exprId; }
+    if coreRes.handled {
+        ctx.pendingAbiShareRetTy = savedAbiRetOuter;
+        ctx.pendingAbiShareParamTys = savedAbiParamsOuter;
+        return coreRes.exprId;
+    }
 
     if calleeNode.kind == .Field and recvArg >= 0 and argIds.length >= 1 {
         recvE := argIds[0];
@@ -2748,11 +2870,18 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         rtKind := if rtId >= 0 and rtId < mod.types.length { mod.types[rtId].kind } else { lmir.LmirTypeKind.Any };
         mNm := calleeNode.text;
         saodRes := tryLowerStringArrayOptionDynMethod(mut mod, mut ctx, sess, modPath, recvE, rtId, rtKind, mNm, calleeName, mut argIds, mut outStmts, depth);
-        if saodRes.handled { return saodRes.exprId; }
+        if saodRes.handled {
+            ctx.pendingAbiShareRetTy = savedAbiRetOuter;
+            ctx.pendingAbiShareParamTys = savedAbiParamsOuter;
+            return saodRes.exprId;
+        }
         calleeName = saodRes.calleeName;
     }
 
     calleeName = resolveCalleeOverloadAndCoerceArgs(mut mod, mut ctx, sess, m, modPath, calleeNode, recvArg, calleeName, mut argIds, argMutFlags, mut outStmts, depth);
+    if ctx.pendingAbiShareRetTy >= 0 { abiShareRetTy = ctx.pendingAbiShareRetTy; }
+    ctx.pendingAbiShareRetTy = savedAbiRetOuter;
+    ctx.pendingAbiShareParamTys = savedAbiParamsOuter;
 
     tailIntr := lowerTypes.lastDotTail(calleeName);
     if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
@@ -2778,49 +2907,9 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             mut argIds.setAt(1, lmir.pushExpr(mut mod, cSt));
         }
     }
-    if not isIntr and not ctx.lifecycleFnNames.has(calleeName) and not calleeName.endsWith(".retain") and not calleeName.endsWith(".release") {
-        calleeFnIdxTd := if mod.fnIdxByName.has(calleeName) { mod.fnIdxByName[calleeName] } else { -1 };
-        var tdi := 0;
-        loop tdi < argIds.length {
-            var pIsMutTd := false;
-            if calleeFnIdxTd >= 0 and calleeFnIdxTd < mod.fns.length and tdi < mod.fns[calleeFnIdxTd].paramCount { pIsMutTd = mod.locals[mod.fns[calleeFnIdxTd].localStart + tdi].isMut; }
-            else if calleeFnIdxTd < 0 { pIsMutTd = true; }
-            if not pIsMutTd { mut argIds.setAt(tdi, lowerTypes.registerStmtTempDrop(mut mod, mut ctx, argIds[tdi], mut outStmts, depth)); }
-            tdi += 1;
-        }
-    }
-    aSpan := lmir.pushChildren(mut mod, argIds);
-    if intrOp == .Trap or calleeName == "diag.fail" { ctx.fnMayPanic = true; }
-    var retTy := 6;
-    var intrSimdLaneTag := 0;
-    if mod.fnIdxByName.has(calleeName) {
-        fnInfo := mod.fns[mod.fnIdxByName[calleeName]];
-        retTy = fnInfo.retTypeId;
-        if not fnInfo.noPanic { ctx.fnMayPanic = true; }
-    } else if isIntr {
-        irRes := resolveIntrinsicRetAndLane(mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, intrOp, argIds);
-        retTy = irRes.retTy;
-        intrSimdLaneTag = irRes.laneTag;
-    } else if ctx.fnRetTypes.has(calleeName) {
-        retTy = ctx.fnRetTypes[calleeName];
-    }
-    if not isIntr and not ctx.lifecycleFnNames.has(calleeName) {
-        var mai := 0;
-        calleeFnIdxM := if mod.fnIdxByName.has(calleeName) { mod.fnIdxByName[calleeName] } else { -1 };
-        loop mai < argIds.length {
-            aIdM := argIds[mai];
-            aTyM := if aIdM >= 0 and aIdM < mod.exprs.length { mod.exprs[aIdM].typeId } else { -1 };
-            var paramIsMutOrRecv := mai == 0 and (recvArg >= 0 or ctx.fnFirstParamIsBorrowedRecv.has(calleeName)) and not ctx.coroFrameMetaByTypeId.has(retTy.toText());
-            if not paramIsMutOrRecv and calleeFnIdxM >= 0 and calleeFnIdxM < mod.fns.length and mai < mod.fns[calleeFnIdxM].paramCount {
-                pLocM := mod.locals[mod.fns[calleeFnIdxM].localStart + mai];
-                if pLocM.isMut { paramIsMutOrRecv = true; }
-            }
-            if not paramIsMutOrRecv and lowerTypes.isLmirTypeMoveOnly(mod, ctx, aTyM, 0) {
-                lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, aIdM, mut outStmts);
-            }
-            mai += 1;
-        }
-    }
+    finOwn := finalizeCallOwnershipAndTempDrops(mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, recvArg, isIntr, intrOp, mut argIds, mut outStmts, depth);
+    retTy := finOwn.retTy;
+    intrSimdLaneTag := finOwn.laneTag;
     if not isIntr and (calleeName == "compileError" or calleeName.endsWith("$compileError")) and argIds.length >= 1 {
         return lmir.makeIntrinsicCall(mut mod, .Trap, 5, [argIds[0]]);
     }
@@ -2832,6 +2921,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         if mod.error == "" { mod.error = "unresolved call target in lowering"; }
         return lowerTypes.zeroExprForLmirType(mut mod, retTy);
     }
+    if not isIntr { adaptAbiShareCallArgs(mut mod, ctx, calleeName, mut argIds); }
+    aSpan := lmir.pushChildren(mut mod, argIds);
     mut ce := lmir.makeExpr(if isIntr { .IntrinsicCall } else { .DirectCall }, retTy);
     ce.intrinsicOp = if isIntr { intrOp } else { lmir.LmirIntrinsicOp.None };
     ce.strVal = if isIntr { intrOp.canonicalName() } else { calleeName };
@@ -2847,6 +2938,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         mut pdmCall := lmir.makeExpr(.PtrDerefMut, valTyM); pdmCall.lhsId = finCallId;
         return lmir.pushExpr(mut mod, pdmCall);
     }
+    if not isIntr { return wrapAbiShareCallRet(mut mod, finCallId, retTy, abiShareRetTy); }
     finCallId
 };
 

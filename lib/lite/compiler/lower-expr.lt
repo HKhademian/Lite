@@ -7308,7 +7308,10 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         .Cast {
             if e.op == "generic" {
                 emptyArgsC: List<Int> = [];
+                prevSupE := ctx.suppressAbiShare;
+                ctx.suppressAbiShare = true;
                 specFnNm := lowerCall.tryResolveGenericFnCall(mut mod, mut ctx, sess, m, modPath, e, emptyArgsC);
+                ctx.suppressAbiShare = prevSupE;
                 if specFnNm =!= "" {
                     return emitFnValueRef(mut mod, mut ctx, sess, specFnNm);
                 }
