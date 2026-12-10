@@ -3529,9 +3529,10 @@ instantiateGenericEnumDecl := fn(
         arg1Ty := if fullVals.length >= 2 and fullIsConst.length >= 2 and not fullIsConst[1] { fullVals[1] } else { -1 };
         nichePacked := gd.fieldCount == 2 and payVariantCount == 1 and not isHeteroPay and not noNiche and
             firstPayTy >= 0 and firstPayTy < mod.types.length and mod.types[firstPayTy].hasNiche and not mod.types[firstPayTy].noNiche;
-        outBitSz := if nichePacked { mod.types[firstPayTy].bitSize } else { pSz * 8 };
-        outByteSz := if nichePacked { mod.types[firstPayTy].byteSize } else { pSz };
-        outAln := if nichePacked { if mod.types[firstPayTy].byteAlign > 0 { mod.types[firstPayTy].byteAlign } else { 1 } } else { maxAlnP };
+        /* P0-C01: Keep byteSize/byteAlign strictly equal to the physical 2-field struct layout across C11, Direct .wasm, and LiteVM until physical niche codegen lands. */
+        outBitSz := pSz * 8;
+        outByteSz := pSz;
+        outAln := maxAlnP;
         peId := lmir.pushType(mut mod, lmir.LmirType {
             kind = .Record, name = specName, bitSize = outBitSz, byteSize = outByteSz, byteAlign = outAln,
             isPacked = false, explicitAlign = 0, noNiche = noNiche or not nichePacked, hasNiche = nichePacked,
@@ -5431,6 +5432,8 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
     }
     if td.kind == .Record and ctx.payloadEnumNamesCount.has(tyId.toText()) {
         emitPayloadEnumDropStmts(mut mod, mut ctx, tyId, td, mut fnLocs, mut dStmts);
+    } else if isUnionType(mod, tyId) {
+        emitUnionDropStmts(mut mod, mut ctx, tyId, td, mut fnLocs, mut dStmts);
     } else if td.kind == .Record or td.kind == .Tuple {
         var fi := td.fieldCount - 1;
         loop fi >= 0 {
@@ -5487,6 +5490,109 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
 };
 
 /** Emits variant-guarded drop statements for a payload-carrying enum (`if $recv.__tag == ci { drop($recv.<payFld>); }`). */
+/** Emits a tag-dispatched (`StmtKind.Switch` on `__tag`) destructor for a `$Union<...>` so inactive variants are never dropped (P0-B01). */
+emitUnionDropStmts := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    tyId: Int,
+    td: lmir.LmirType,
+    fnLocs: mut List<lmir.LmirLocal>,
+    dStmts: mut List<lmir.LmirStmt>,
+): Unit {
+    mut swCases: List<lmir.LmirSwitchCase> = [];
+    var fi := 1;
+    loop fi < td.fieldCount {
+        fld := mod.fields[td.fieldStart + fi];
+        if typeHasDrop(mod, ctx, fld.typeId, 0) {
+            fDropFn := ensureDropFnForType(mut mod, mut ctx, fld.typeId);
+            if fDropFn =!= "" {
+                tagIdx := fi - 1;
+                locNm := "__un_v_" + tagIdx.toText();
+                mut fnLocs.pushBack(lmir.LmirLocal {
+                    name = locNm, typeId = fld.typeId, isMut = true,
+                    hasInitGuard = false, needsZeroInit = true, needsDrop = false, defInitProven = false
+                });
+                mut lgU := lmir.makeExpr(.LocalGet, tyId); lgU.strVal = "$recv";
+                mut fgV := lmir.makeExpr(.FieldGet, fld.typeId); fgV.lhsId = lmir.pushExpr(mut mod, lgU); fgV.strVal = fld.name;
+                mut setV := lmir.makeStmt(.LocalSet); setV.strVal = locNm; setV.exprId = lmir.pushExpr(mut mod, fgV);
+                mut lgLoc := lmir.makeExpr(.LocalGet, fld.typeId); lgLoc.strVal = locNm;
+                dArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgLoc)]);
+                mut dcV := lmir.makeExpr(.DirectCall, 0);
+                dcV.strVal = fDropFn; dcV.argStart = dArgs.start; dcV.argCount = dArgs.count;
+                mut dsV := lmir.makeStmt(.DropCall); dsV.strVal = locNm; dsV.exprId = lmir.pushExpr(mut mod, dcV);
+                armBlk := lmir.pushBlock(mut mod, [setV, dsV], -1);
+                mut swCases.pushBack(lmir.LmirSwitchCase { caseVal = tagIdx, blockId = armBlk });
+            }
+        }
+        fi += 1;
+    }
+    if swCases.length == 0 { return; }
+    cSpan := lmir.pushSwitchCases(mut mod, swCases);
+    mut lgTag := lmir.makeExpr(.LocalGet, tyId); lgTag.strVal = "$recv";
+    mut fgTag := lmir.makeExpr(.FieldGet, 2); fgTag.lhsId = lmir.pushExpr(mut mod, lgTag); fgTag.strVal = "__tag";
+    mut swS := lmir.makeStmt(.Switch);
+    swS.condId = lmir.pushExpr(mut mod, fgTag);
+    swS.caseStart = cSpan.start;
+    swS.caseCount = cSpan.count;
+    swS.elseBlockId = -1;
+    mut dStmts.pushBack(swS);
+};
+
+/** Emits a tag-dispatched (`StmtKind.Switch` on `__tag`) copy for a `$Union<...>` so inactive variants are never copied (P0-B01). */
+emitUnionCopyExpr := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    targetTy: Int,
+    tTd: lmir.LmirType,
+    srcExprId: Int,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+    isMutDest: Bool,
+): Int {
+    tmpNm := "$cp_un_" + ctx.tmpCounter.toText();
+    ctx.tmpCounter += 1;
+    mut ctx.curFnLocals.pushBack(LowerLocal {
+        name = tmpNm, typeId = targetTy, isMut = true,
+        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+    });
+    mut declS := lmir.makeStmt(.LocalDecl); declS.strVal = tmpNm; declS.exprId = srcExprId;
+    mut outStmts.pushBack(declS);
+    mut swCases: List<lmir.LmirSwitchCase> = [];
+    var fi := 1;
+    loop fi < tTd.fieldCount {
+        fld := mod.fields[tTd.fieldStart + fi];
+        if typeNeedsFieldCopy(mod, ctx, fld.typeId, 0) {
+            tagIdx := fi - 1;
+            mut armSts: List<lmir.LmirStmt> = [];
+            mut lgU := lmir.makeExpr(.LocalGet, targetTy); lgU.strVal = tmpNm;
+            mut fgV := lmir.makeExpr(.FieldGet, fld.typeId); fgV.lhsId = lmir.pushExpr(mut mod, lgU); fgV.strVal = fld.name;
+            copiedV := emitRecordCopyOpt(mut mod, mut ctx, fld.typeId, lmir.pushExpr(mut mod, fgV), mut armSts, depth + 1, isMutDest);
+            mut lgDst := lmir.makeExpr(.LocalGet, targetTy); lgDst.strVal = tmpNm;
+            mut fsV := lmir.makeStmt(.FieldSet);
+            fsV.targetId = lmir.pushExpr(mut mod, lgDst);
+            fsV.strVal = fld.name;
+            fsV.exprId = copiedV;
+            mut armSts.pushBack(fsV);
+            armBlk := lmir.pushBlock(mut mod, armSts, -1);
+            mut swCases.pushBack(lmir.LmirSwitchCase { caseVal = tagIdx, blockId = armBlk });
+        }
+        fi += 1;
+    }
+    if swCases.length > 0 {
+        cSpan := lmir.pushSwitchCases(mut mod, swCases);
+        mut lgTag := lmir.makeExpr(.LocalGet, targetTy); lgTag.strVal = tmpNm;
+        mut fgTag := lmir.makeExpr(.FieldGet, 2); fgTag.lhsId = lmir.pushExpr(mut mod, lgTag); fgTag.strVal = "__tag";
+        mut swS := lmir.makeStmt(.Switch);
+        swS.condId = lmir.pushExpr(mut mod, fgTag);
+        swS.caseStart = cSpan.start;
+        swS.caseCount = cSpan.count;
+        swS.elseBlockId = -1;
+        mut outStmts.pushBack(swS);
+    }
+    mut lgOut := lmir.makeExpr(.LocalGet, targetTy); lgOut.strVal = tmpNm;
+    lmir.pushExpr(mut mod, lgOut)
+};
+
 emitPayloadEnumDropStmts := fn(
     mod: mut lmir.LmirModule,
     ctx: mut LowerCtx,
@@ -5714,6 +5820,10 @@ pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetT
     if srcTy == targetTy and tTd.kind == .Record and ctx.payloadEnumNamesCount.has(targetTy.toText()) {
         if not typeNeedsFieldCopy(mod, ctx, targetTy, 0) { return srcExprId; }
         return emitPayloadEnumCopyExpr(mut mod, mut ctx, targetTy, tTd, srcExprId, mut outStmts, depth, isMutDest);
+    }
+    if srcTy == targetTy and isUnionType(mod, targetTy) {
+        if not typeNeedsFieldCopy(mod, ctx, targetTy, 0) { return srcExprId; }
+        return emitUnionCopyExpr(mut mod, mut ctx, targetTy, tTd, srcExprId, mut outStmts, depth, isMutDest);
     }
     /* Immutable binding of an immutable local pure-POD record cannot alias any mutation. */
     if srcTy == targetTy and not isMutDest and srcK == .LocalGet and not typeNeedsFieldCopy(mod, ctx, targetTy, 0) {

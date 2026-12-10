@@ -3112,9 +3112,78 @@ buildClosureEnvRecord := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
     (envTy = envTy, envInitExprId = lmir.pushExpr(mut mod, eRi))
 };
 
+/** Traces `sess.resolvedPlaceAliasByExpr` inside a closure body to add real root locals to `usedNms` (P0-W165-2). */
+collectPlaceAliasClosureRoots := fn(
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    rootExprId: Int,
+    usedNms: mut List<String>,
+): Unit {
+    mut queue: List<Int> = [rootExprId];
+    mut visited: Set<Int> = [];
+    mut emptyDecl: List<String> = [];
+    loop queue.length > 0 {
+        curEId := mut queue.popBack();
+        if curEId < 0 or curEId >= m.exprs.length or visited.has(curEId) { continue; }
+        mut visited.add(curEId);
+        ce := m.exprs[curEId];
+        if ce.kind == .Name {
+            pk := modPath + "#" + curEId.toText();
+            if sess.resolvedPlaceAliasByExpr.has(pk) {
+                pa := sess.placeAliasPool[sess.resolvedPlaceAliasByExpr[pk]];
+                if not pa.isTypeScope {
+                    if pa.baseExprId >= 0 {
+                        lowerTypes.walkAstExprNames(m, pa.baseExprId, mut usedNms, mut emptyDecl);
+                        mut queue.pushBack(pa.baseExprId);
+                    } else if pa.baseVarName =!= "" and not usedNms.contains(pa.baseVarName) {
+                        mut usedNms.pushBack(pa.baseVarName);
+                    }
+                }
+            }
+        } else if ce.kind == .Block {
+            var bsi := 0;
+            loop bsi < ce.childCount {
+                stB := m.stmts[m.childIds[ce.childStart + bsi]];
+                if stB.lhsId >= 0 { mut queue.pushBack(stB.lhsId); }
+                if stB.rhsId >= 0 { mut queue.pushBack(stB.rhsId); }
+                if stB.kind == .Decl and stB.declId >= 0 {
+                    dB := m.decls[stB.declId];
+                    if not dB.isAliasDestr and dB.kind =!= .Alias and dB.initExprId >= 0 {
+                        mut queue.pushBack(dB.initExprId);
+                    }
+                }
+                bsi += 1;
+            }
+            if ce.extraId >= 0 { mut queue.pushBack(ce.extraId); }
+        } else if ce.kind == .Match {
+            if ce.lhsId >= 0 { mut queue.pushBack(ce.lhsId); }
+            if ce.extraId >= 0 { mut queue.pushBack(ce.extraId); }
+            var mai := 0;
+            loop mai < ce.armCount and ce.armStart + mai < m.arms.length {
+                mArm := m.arms[ce.armStart + mai];
+                if mArm.guardExprId >= 0 { mut queue.pushBack(mArm.guardExprId); }
+                if mArm.bodyExprId >= 0 { mut queue.pushBack(mArm.bodyExprId); }
+                mai += 1;
+            }
+        } else {
+            if ce.lhsId >= 0 { mut queue.pushBack(ce.lhsId); }
+            if ce.rhsId >= 0 { mut queue.pushBack(ce.rhsId); }
+            if ce.extraId >= 0 { mut queue.pushBack(ce.extraId); }
+            if ce.kind == .Call or ce.kind == .TupleLit or ce.kind == .ListLit or ce.kind == .RecordLit or ce.kind == .ArrayRepeatLit {
+                var cci := 0;
+                loop cci < ce.childCount and ce.childStart + cci < m.childIds.length {
+                    mut queue.pushBack(m.childIds[ce.childStart + cci]);
+                    cci += 1;
+                }
+            }
+        }
+    }
+};
+
 /** Collects closure capture names, source local names, and LMIR types for a `FnLit`/`Lambda` expression. */
 collectClosureCaptures := fn(
-    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, m: ast.ModuleAst,
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String,
     e: ast.ExprNode, paramNames: List<String>,
     capNames: mut List<String>, capSrcNames: mut List<String>, capTys: mut List<Int>,
     outStmts: mut List<lmir.LmirStmt>, depth: Int,
@@ -3122,7 +3191,10 @@ collectClosureCaptures := fn(
     mut usedNms: List<String> = [];
     mut declNms: List<String> = [];
     loop paramNames as pn { mut declNms.pushBack(pn); }
-    if e.rhsId >= 0 { lowerTypes.walkAstExprNames(m, e.rhsId, mut usedNms, mut declNms); }
+    if e.rhsId >= 0 {
+        lowerTypes.walkAstExprNames(m, e.rhsId, mut usedNms, mut declNms);
+        collectPlaceAliasClosureRoots(sess, m, modPath, e.rhsId, mut usedNms);
+    }
     mut valSnapSet: Set<String> = [];
     if e.hasExplicitCaps {
         var eci := 0;
@@ -3208,7 +3280,7 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     mut capNames: List<String> = [];
     mut capSrcNames: List<String> = [];
     mut capTys: List<Int> = [];
-    collectClosureCaptures(mut mod, mut ctx, m, e, paramNames, mut capNames, mut capSrcNames, mut capTys, mut outStmts, depth);
+    collectClosureCaptures(mut mod, mut ctx, sess, m, modPath, e, paramNames, mut capNames, mut capSrcNames, mut capTys, mut outStmts, depth);
     envBuilt := buildClosureEnvRecord(mut mod, mut ctx, capNames, capSrcNames, capTys);
     envTy := envBuilt.envTy;
     envInitExprId := envBuilt.envInitExprId;
@@ -6701,7 +6773,13 @@ pub evalCalleeComptimeAtCallSite := fn(
 /** Lowers `try { ... }` / `try <expr>` panic capture directly onto LiteMIR `RecoverBlock` via `PanicSugar` + `RawResult`. */
 lowerTryPanicCaptureExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     mut tryStmts: List<lmir.LmirStmt> = [];
+    /* P0-B02: Scope unwind cleanup strictly to locals/defers created inside `try { ... }` so caught panics never drop outer locals or run outer defers. */
+    prevRecMinDepth := ctx.recoverCleanupMinDepth;
+    ctx.recoverDepth += 1;
+    ctx.recoverCleanupMinDepth = depth + 1;
     innerVal := if e.rhsId >= 0 { lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut tryStmts, depth + 1) } else { lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)) };
+    ctx.recoverDepth -= 1;
+    ctx.recoverCleanupMinDepth = prevRecMinDepth;
     innerTy := if innerVal >= 0 and innerVal < mod.exprs.length { mod.exprs[innerVal].typeId } else { 0 };
     pInfo := lowerDecl.resolveSugarPanicTypeAndCtor(mut mod, mut ctx, sess, modPath);
     panicTy := pInfo.panicTy;
@@ -7009,6 +7087,16 @@ lowerSyncAwaitExpr := fn(
         });
         mut nsStepDecl := lmir.makeStmt(.LocalDecl); nsStepDecl.strVal = nsStepNm; nsStepDecl.exprId = lmir.pushExpr(mut mod, dcNs);
         mut outStmts.pushBack(nsStepDecl);
+        if cMeta.dropFnName =!= "" {
+            mut lgDrNs := lmir.makeExpr(.LocalGet, childTy); lgDrNs.strVal = frameLocNm;
+            drArgsNs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgDrNs)]);
+            mut dcDrNs := lmir.makeExpr(.DirectCall, 0);
+            dcDrNs.strVal = cMeta.dropFnName; dcDrNs.argStart = drArgsNs.start; dcDrNs.argCount = drArgsNs.count;
+            mut drStNs := lmir.makeStmt(.DropCall);
+            drStNs.strVal = frameLocNm;
+            drStNs.exprId = lmir.pushExpr(mut mod, dcDrNs);
+            mut outStmts.pushBack(drStNs);
+        }
         if resTy <= 0 {
             return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
         }
@@ -7115,10 +7203,14 @@ lowerSyncAwaitExpr := fn(
     mut outStmts.pushBack(loopS);
 
     if cMeta.dropFnName =!= "" {
+        /* P0-B06: Wrap coroutine frame destructor in a real DirectCall inside .DropCall so the frame is freed on completion. */
         mut lgDr := lmir.makeExpr(.LocalGet, childTy); lgDr.strVal = frameLocNm;
+        drArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgDr)]);
+        mut dcDr := lmir.makeExpr(.DirectCall, 0);
+        dcDr.strVal = cMeta.dropFnName; dcDr.argStart = drArgs.start; dcDr.argCount = drArgs.count;
         mut drSt := lmir.makeStmt(.DropCall);
-        drSt.strVal = cMeta.dropFnName;
-        drSt.exprId = lmir.pushExpr(mut mod, lgDr);
+        drSt.strVal = frameLocNm;
+        drSt.exprId = lmir.pushExpr(mut mod, dcDr);
         mut outStmts.pushBack(drSt);
     }
 

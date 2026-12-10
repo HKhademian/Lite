@@ -1062,7 +1062,8 @@ C11Emitter.emitScalarIntrinsicExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr,
                     raw := if resC == uC { core } else { "(" + resC + ")" + core };
                     return if wrapBinParens and resC =!= uC { "(" + raw + ")" } else { raw };
                 }
-                core := "((" + uC + ")((" + uC + ")(" + a0 + ")" + opC + "(" + uC + ")(" + a1 + ")))";
+                /* P0-C02: Cast <32-bit operands to uint32_t before op so C integer promotion of uint16_t*uint16_t never triggers signed int overflow UB. */
+                core := "((" + uC + ")((uint32_t)(" + uC + ")(" + a0 + ")" + opC + "(uint32_t)(" + uC + ")(" + a1 + ")))";
                 raw := "(" + resC + ")(" + (if bits < 8 { cNarrowMaskExpr(core, bits, isS) } else { core }) + ")";
                 return if wrapBinParens { "(" + raw + ")" } else { raw };
             }
@@ -2845,26 +2846,26 @@ emitCSimdHelpers := fn(b: mut tb.TextBuilder, needSimd: Bool, needSimdSqrt: Bool
     mut b.append("LT_INLINE lt_v128 lt_simd_not(lt_v128 a) { lt_v128 o; o.u64[0] = ~a.u64[0]; o.u64[1] = ~a.u64[1]; return o; }\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_bitselect(lt_v128 m, lt_v128 a, lt_v128 b) { lt_v128 o; o.u64[0] = (a.u64[0] & m.u64[0]) | (b.u64[0] & ~m.u64[0]); o.u64[1] = (a.u64[1] & m.u64[1]) | (b.u64[1] & ~m.u64[1]); return o; }\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_shuffle(lt_v128 a, lt_v128 b, lt_v128 m) { lt_v128 o; for (int i = 0; i < 16; i++) { uint8_t idx = m.u8[i]; o.u8[i] = idx < 16u ? a.u8[idx] : (idx < 32u ? b.u8[idx - 16u] : 0u); } return o; }\n");
-    mut b.append("#define LT_SIMD_DEF_INT(SFX, FIELD, T, UT, UFIELD, N, MASK) \\\n");
+    mut b.append("#define LT_SIMD_DEF_INT(SFX, FIELD, T, UT, UWT, UFIELD, N, MASK) \\\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_splat_##SFX(T v) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = v; } return o; } \\\n");
     mut b.append("LT_INLINE T lt_simd_extract_##SFX(lt_v128 v, int64_t lane) { return v.FIELD[(size_t)(lane & (MASK))]; } \\\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_replace_##SFX(lt_v128 v, int64_t lane, T elem) { v.FIELD[(size_t)(lane & (MASK))] = elem; return v; } \\\n");
-    mut b.append("LT_INLINE lt_v128 lt_simd_add_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)(a.UFIELD[i] + b.UFIELD[i]); } return o; } \\\n");
-    mut b.append("LT_INLINE lt_v128 lt_simd_sub_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)(a.UFIELD[i] - b.UFIELD[i]); } return o; } \\\n");
-    mut b.append("LT_INLINE lt_v128 lt_simd_mul_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)(a.UFIELD[i] * b.UFIELD[i]); } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_add_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)((UWT)a.UFIELD[i] + (UWT)b.UFIELD[i]); } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_sub_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)((UWT)a.UFIELD[i] - (UWT)b.UFIELD[i]); } return o; } \\\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_mul_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)((UWT)a.UFIELD[i] * (UWT)b.UFIELD[i]); } return o; } \\\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_div_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = b.FIELD[i] == 0 ? (T)0 : (T)(a.FIELD[i] / b.FIELD[i]); } return o; } \\\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_min_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] < b.FIELD[i] ? a.FIELD[i] : b.FIELD[i]; } return o; } \\\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_max_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = a.FIELD[i] > b.FIELD[i] ? a.FIELD[i] : b.FIELD[i]; } return o; } \\\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_cmp_##SFX(lt_v128 a, lt_v128 b) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (a.FIELD[i] == b.FIELD[i]) ? (UT)(~(UT)0) : (UT)0; } return o; } \\\n");
-    mut b.append("LT_INLINE lt_v128 lt_simd_fma_##SFX(lt_v128 a, lt_v128 b, lt_v128 c) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)((UT)(a.UFIELD[i] * b.UFIELD[i]) + c.UFIELD[i]); } return o; }\n");
-    mut b.append("LT_SIMD_DEF_INT(i8, i8, int8_t, uint8_t, u8, 16, 15)\n");
-    mut b.append("LT_SIMD_DEF_INT(u8, u8, uint8_t, uint8_t, u8, 16, 15)\n");
-    mut b.append("LT_SIMD_DEF_INT(i16, i16, int16_t, uint16_t, u16, 8, 7)\n");
-    mut b.append("LT_SIMD_DEF_INT(u16, u16, uint16_t, uint16_t, u16, 8, 7)\n");
-    mut b.append("LT_SIMD_DEF_INT(i32, i32, int32_t, uint32_t, u32, 4, 3)\n");
-    mut b.append("LT_SIMD_DEF_INT(u32, u32, uint32_t, uint32_t, u32, 4, 3)\n");
-    mut b.append("LT_SIMD_DEF_INT(i64, i64, int64_t, uint64_t, u64, 2, 1)\n");
-    mut b.append("LT_SIMD_DEF_INT(u64, u64, uint64_t, uint64_t, u64, 2, 1)\n");
+    mut b.append("LT_INLINE lt_v128 lt_simd_fma_##SFX(lt_v128 a, lt_v128 b, lt_v128 c) { lt_v128 o; for (int i = 0; i < (N); i++) { o.UFIELD[i] = (UT)((UWT)(UT)((UWT)a.UFIELD[i] * (UWT)b.UFIELD[i]) + (UWT)c.UFIELD[i]); } return o; }\n");
+    mut b.append("LT_SIMD_DEF_INT(i8, i8, int8_t, uint8_t, uint32_t, u8, 16, 15)\n");
+    mut b.append("LT_SIMD_DEF_INT(u8, u8, uint8_t, uint8_t, uint32_t, u8, 16, 15)\n");
+    mut b.append("LT_SIMD_DEF_INT(i16, i16, int16_t, uint16_t, uint32_t, u16, 8, 7)\n");
+    mut b.append("LT_SIMD_DEF_INT(u16, u16, uint16_t, uint16_t, uint32_t, u16, 8, 7)\n");
+    mut b.append("LT_SIMD_DEF_INT(i32, i32, int32_t, uint32_t, uint32_t, u32, 4, 3)\n");
+    mut b.append("LT_SIMD_DEF_INT(u32, u32, uint32_t, uint32_t, uint32_t, u32, 4, 3)\n");
+    mut b.append("LT_SIMD_DEF_INT(i64, i64, int64_t, uint64_t, uint64_t, u64, 2, 1)\n");
+    mut b.append("LT_SIMD_DEF_INT(u64, u64, uint64_t, uint64_t, uint64_t, u64, 2, 1)\n");
     mut b.append("#undef LT_SIMD_DEF_INT\n");
     mut b.append("#define LT_SIMD_DEF_FLT(SFX, FIELD, T, UT, UFIELD, N, MASK) \\\n");
     mut b.append("LT_INLINE lt_v128 lt_simd_splat_##SFX(T v) { lt_v128 o; for (int i = 0; i < (N); i++) { o.FIELD[i] = v; } return o; } \\\n");

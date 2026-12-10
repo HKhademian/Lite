@@ -2350,7 +2350,11 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
                 var elSz := 1;
                 if e.typeId >= 0 and e.typeId < m.types.length {
                     elTy := m.types[e.typeId].elemTypeId;
-                    if elTy >= 0 and elTy < m.types.length and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                    if elTy >= 0 and elTy < m.types.length {
+                        physSz := wasmFrame.typeMemSizeAlign(m, elTy).size;
+                        if physSz > 0 { elSz = physSz; }
+                        else if m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                    }
                 }
                 if elSz > 1 {
                     emitI32Const(mut code, elSz);
@@ -2370,7 +2374,11 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
                 a0Ty := if a0Id >= 0 and a0Id < m.exprs.length { m.exprs[a0Id].typeId } else { -1 };
                 if a0Ty >= 0 and a0Ty < m.types.length {
                     elTy := m.types[a0Ty].elemTypeId;
-                    if elTy >= 0 and elTy < m.types.length and m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                    if elTy >= 0 and elTy < m.types.length {
+                        physSz := wasmFrame.typeMemSizeAlign(m, elTy).size;
+                        if physSz > 0 { elSz = physSz; }
+                        else if m.types[elTy].byteSize > 0 { elSz = m.types[elTy].byteSize; }
+                    }
                 }
                 if elSz > 1 {
                     emitI32Const(mut code, elSz);

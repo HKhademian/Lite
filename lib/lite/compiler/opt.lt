@@ -2328,6 +2328,63 @@ rootLocalName := fn(m: lmir.LmirModule, exprId: Int, depth: Int): String {
     ""
 };
 
+/** Invalidates locals passed to `mut`/`var` call parameters or targeted by `AddrOf` so `devirtualizeDynCalls` never reads stale closures (P0-B08). */
+invalidateMutatedLocalsInExpr := fn(
+    m: lmir.LmirModule,
+    exprId: Int,
+    writeCount: mut Map<String, Int>,
+    depth: Int,
+): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 32 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .IntrinsicCall and (e.intrinsicOp == .AddrOf or e.intrinsicOp == .ArrayDataPtrMut) and e.argCount >= 1 {
+        rn := rootLocalName(m, m.childIds[e.argStart], 0);
+        if rn =!= "" {
+            mut writeCount.set(rn, writeCount.getOr(rn, 0) + 2);
+        }
+    } else if e.kind == .DirectCall and m.fnIdxByName.has(e.strVal) {
+        cf := m.fns[m.fnIdxByName[e.strVal]];
+        var ai := 0;
+        loop ai < e.argCount and ai < cf.paramCount {
+            if cf.localStart + ai < m.locals.length and m.locals[cf.localStart + ai].isMut {
+                rn := rootLocalName(m, m.childIds[e.argStart + ai], 0);
+                if rn =!= "" {
+                    mut writeCount.set(rn, writeCount.getOr(rn, 0) + 2);
+                }
+            }
+            ai += 1;
+        }
+    } else if e.kind == .IndirectCall or e.kind == .DynCall {
+        var mutMask := -1;
+        if e.lhsId >= 0 and e.lhsId < m.exprs.length {
+            cTy := m.exprs[e.lhsId].typeId;
+            if cTy >= 0 and cTy < m.types.length and m.types[cTy].kind == .Fn {
+                mutMask = m.types[cTy].arrayLen;
+            }
+        }
+        var ai := 0;
+        var bit := 1;
+        loop ai < e.argCount {
+            argIsMut := mutMask < 0 or mutMask.bitAnd(bit) =!= 0;
+            if argIsMut {
+                rn := rootLocalName(m, m.childIds[e.argStart + ai], 0);
+                if rn =!= "" {
+                    mut writeCount.set(rn, writeCount.getOr(rn, 0) + 2);
+                }
+            }
+            bit = bit * 2;
+            ai += 1;
+        }
+    }
+    if e.lhsId >= 0 { invalidateMutatedLocalsInExpr(m, e.lhsId, mut writeCount, depth + 1); }
+    if e.rhsId >= 0 { invalidateMutatedLocalsInExpr(m, e.rhsId, mut writeCount, depth + 1); }
+    var ci := 0;
+    loop ci < e.argCount {
+        invalidateMutatedLocalsInExpr(m, m.childIds[e.argStart + ci], mut writeCount, depth + 1);
+        ci += 1;
+    }
+};
+
 collectSingleDefsBlock := fn(
     m: lmir.LmirModule,
     blkId: Int,
@@ -2353,6 +2410,9 @@ collectSingleDefsBlock := fn(
                 mut writeCount.set(rn, writeCount.getOr(rn, 0) + 2);
             }
         }
+        if s.exprId >= 0 { invalidateMutatedLocalsInExpr(m, s.exprId, mut writeCount, 0); }
+        if s.condId >= 0 { invalidateMutatedLocalsInExpr(m, s.condId, mut writeCount, 0); }
+        if s.targetId >= 0 { invalidateMutatedLocalsInExpr(m, s.targetId, mut writeCount, 0); }
         if s.thenBlockId >= 0 { collectSingleDefsBlock(m, s.thenBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
         if s.elseBlockId >= 0 { collectSingleDefsBlock(m, s.elseBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }
         if s.bodyBlockId >= 0 { collectSingleDefsBlock(m, s.bodyBlockId, isParam, mut writeCount, mut singleDefExpr, depth + 1); }

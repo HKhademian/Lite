@@ -2394,19 +2394,19 @@ paramNodeFlagBits := fn(m: ast.ModuleAst, prm: ast.ParamNode): Int {
     var fl := 0;
     pIsMut := prm.isMut or (prm.typeId >= 0 and prm.typeId < m.types.length and m.types[prm.typeId].kind == .Mut);
     pIsVar := prm.isVar or (prm.typeId >= 0 and prm.typeId < m.types.length and m.types[prm.typeId].kind == .Var);
-    if pIsMut { fl = fl | 1; }
-    if pIsVar { fl = fl | 2; }
-    if prm.isOptional or prm.defaultExprId >= 0 { fl = fl | 4; }
-    if prm.isRest { fl = fl | 8; }
+    if pIsMut { fl = fl.bitOr(1); }
+    if pIsVar { fl = fl.bitOr(2); }
+    if prm.isOptional or prm.defaultExprId >= 0 { fl = fl.bitOr(4); }
+    if prm.isRest { fl = fl.bitOr(8); }
     fl
 };
 
 expandedParamFlagBits := fn(ep: ExpandedParamEntry): Int {
     var fl := 0;
-    if ep.isMut { fl = fl | 1; }
-    if ep.isVar { fl = fl | 2; }
-    if ep.isOptional or ep.defaultExprId >= 0 { fl = fl | 4; }
-    if ep.isRest { fl = fl | 8; }
+    if ep.isMut { fl = fl.bitOr(1); }
+    if ep.isVar { fl = fl.bitOr(2); }
+    if ep.isOptional or ep.defaultExprId >= 0 { fl = fl.bitOr(4); }
+    if ep.isRest { fl = fl.bitOr(8); }
     fl
 };
 
@@ -3094,7 +3094,7 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
             if eTd.paramFlagsStart >= 0 and aTd.paramFlagsStart >= 0 {
                 ef := sess.tyParamFlags[eTd.paramFlagsStart + i];
                 af := sess.tyParamFlags[aTd.paramFlagsStart + i];
-                if (ef & 3) =!= (af & 3) { return false; }
+                if ef.bitAnd(3) =!= af.bitAnd(3) { return false; }
             }
             if not typesCompatible(sess, sess.tyChildren[aTd.childStart + i], sess.tyChildren[eTd.childStart + i]) {
                 return false;
@@ -12615,9 +12615,10 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
                 if evB.val == 8 { return TY_UINT8; }
                 if evB.val == 16 { return TY_UINT16; }
                 if evB.val == 32 { return TY_UINT32; }
+                if evB.val == 64 { return TY_INT; }
             }
         }
-        return TY_UINT64;
+        return TY_INT;
     }
     if genIntrKey == intrinsics.KEY_TYPE_FLOAT_BITS { return TY_FLOAT; }
     if genDeclMod =!= "" and genDeclId >= 0 and sess.moduleIdxByPath.has(genDeclMod) {
@@ -21963,8 +21964,8 @@ checkCallArgsNormal := fn(
             var pfi := 0;
             loop pfi < fnTd0.childCount {
                 fl := sess.tyParamFlags[fnTd0.paramFlagsStart + pfi];
-                if (fl & 8) =!= 0 { hasRest = true; }
-                else if (fl & 4) == 0 { minArgs += 1; }
+                if fl.bitAnd(8) =!= 0 { hasRest = true; }
+                else if fl.bitAnd(4) == 0 { minArgs += 1; }
                 pfi += 1;
             }
         }
@@ -22020,7 +22021,7 @@ checkCallArgsNormal := fn(
                 pOffset := if isInstMeth { ai + 1 } else { ai };
                 if pOffset < fnTd.childCount {
                     rawParamExp = sess.tyChildren[fnTd.childStart + pOffset];
-                } else if fnTd.paramFlagsStart >= 0 and fnTd.childCount > 0 and (sess.tyParamFlags[fnTd.paramFlagsStart + fnTd.childCount - 1] & 8) =!= 0 {
+                } else if fnTd.paramFlagsStart >= 0 and fnTd.childCount > 0 and sess.tyParamFlags[fnTd.paramFlagsStart + fnTd.childCount - 1].bitAnd(8) =!= 0 {
                     rawParamExp = sess.tyChildren[fnTd.childStart + fnTd.childCount - 1];
                 }
             }
@@ -23935,18 +23936,18 @@ bindFnLitParams := fn(
                 pTy = sess.tyChildren[sess.types[expFnU].childStart + valParamIdx];
                 if sess.types[expFnU].paramFlagsStart >= 0 and not pIsMut and not pIsVar {
                     expFl := sess.tyParamFlags[sess.types[expFnU].paramFlagsStart + valParamIdx];
-                    if (expFl & 1) =!= 0 { pIsMut = true; }
-                    if (expFl & 2) =!= 0 { pIsVar = true; }
+                    if expFl.bitAnd(1) =!= 0 { pIsMut = true; }
+                    if expFl.bitAnd(2) =!= 0 { pIsVar = true; }
                 }
                 if valParamIdx == 0 and (sess.types[expFnU].name == "set" or sess.types[expFnU].name == "modify") {
                     pIsMut = true;
                 }
             }
             var flP := 0;
-            if pIsMut { flP = flP | 1; }
-            if pIsVar { flP = flP | 2; }
-            if prm.isOptional or prm.defaultExprId >= 0 { flP = flP | 4; }
-            if prm.isRest { flP = flP | 8; }
+            if pIsMut { flP = flP.bitOr(1); }
+            if pIsVar { flP = flP.bitOr(2); }
+            if prm.isOptional or prm.defaultExprId >= 0 { flP = flP.bitOr(4); }
+            if prm.isRest { flP = flP.bitOr(8); }
             mut pTys.pushBack(pTy);
             mut pNames.pushBack(prm.name);
             mut pFlags.pushBack(flP);

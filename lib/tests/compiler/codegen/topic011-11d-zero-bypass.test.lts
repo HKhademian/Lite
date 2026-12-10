@@ -105,7 +105,7 @@ zeroBypassSrc := [
     "io.outputLine(dropLog, lstNoneCopy.isNone(), lstSomeCopy.unwrap().length, gSum, gRet, e1, e2, pTag, oFb, oSome, mOk, Type<Option<Bool>>.byteSize, Type<MyMaybe<Bool>>.byteSize);",
     ""
 ].join("\n");
-runAll3("topic011_11d_parity", zeroBypassSrc, "7 true 3 30 30 20 Dom:9 Panic 88 44 true 1 1\n");
+runAll3("topic011_11d_parity", zeroBypassSrc, "7 true 3 30 30 20 Dom:9 Panic 88 44 true 16 16\n");
 
 /* 2. Real Option.unwrap() / Option.expect() panic safety on .None (C11 exit != 0 + stderr message, LiteVM trap) */
 {
