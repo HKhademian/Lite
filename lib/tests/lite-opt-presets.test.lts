@@ -1,0 +1,145 @@
+/* Stage 26B.0 verification: zero-dep `OptConfig` presets in `lite/manifest`, LiteVM `lite.lt` evaluation
+ * under 20M gas, workspace-to-project preset inheritance, spread inheritance, and JSON DataDoc round-trip. */
+
+/* 1. Built-in presets match locked Topic 026 §2.1 matrix */
+test.check("Odev inline=RequiredOnly", manifest.OptConfig.Odev.inline == .RequiredOnly);
+test.check("Odev icf=false", not manifest.OptConfig.Odev.icf);
+test.check("Odev preserveNames=true", manifest.OptConfig.Odev.preserveNames);
+test.check("Odev debugAssertions=true", manifest.OptConfig.Odev.debugAssertions);
+test.check("Odev wasmLocalCoalesce=false", not manifest.OptConfig.Odev.wasmLocalCoalesce);
+
+test.check("O0 inline=RequiredOnly", manifest.OptConfig.O0.inline == .RequiredOnly);
+test.check("O0 icf=false", not manifest.OptConfig.O0.icf);
+test.check("O0 preserveNames=true", manifest.OptConfig.O0.preserveNames);
+
+test.check("O1 inline=Small", manifest.OptConfig.O1.inline == .Small);
+test.checkInt("O1 fanoutCap", 8, manifest.OptConfig.O1.inlineFanoutCap);
+test.checkInt("O1 maxCaller", 200, manifest.OptConfig.O1.inlineMaxCallerStmts);
+test.check("O1 generics=Mono", manifest.OptConfig.O1.generics == .Mono);
+test.check("O1 icf=true", manifest.OptConfig.O1.icf);
+test.check("O1 compactC=Clean", manifest.OptConfig.O1.compactC == .Clean);
+
+test.check("O2 inline=Full", manifest.OptConfig.O2.inline == .Full);
+test.check("O2 generics=Mono", manifest.OptConfig.O2.generics == .Mono);
+test.check("O2 icf=true", manifest.OptConfig.O2.icf);
+
+test.check("Os inline=AlwaysOnly", manifest.OptConfig.Os.inline == .AlwaysOnly);
+test.check("Os generics=AbiShare", manifest.OptConfig.Os.generics == .AbiShare);
+test.check("Os compactC=Terse", manifest.OptConfig.Os.compactC == .Terse);
+test.check("Os wasmLocalCoalesce=true", manifest.OptConfig.Os.wasmLocalCoalesce);
+
+test.check("Oz inline=RequiredOnly", manifest.OptConfig.Oz.inline == .RequiredOnly);
+test.check("Oz generics=StackErased", manifest.OptConfig.Oz.generics == .StackErased);
+test.check("Oz compactC=Terse", manifest.OptConfig.Oz.compactC == .Terse);
+test.check("Oz wasmLocalCoalesce=true", manifest.OptConfig.Oz.wasmLocalCoalesce);
+test.check("Oz preserveNames=false", not manifest.OptConfig.Oz.preserveNames);
+
+/* 2. Zero compiler dependency invariant on `lib/lite/manifest.lt` */
+repoRoot := host.findRepoRoot();
+manifestSrc := fs.readText(path.join(repoRoot, "lib/lite/manifest.lt")) else { "" };
+test.check("manifest.lt has zero compiler imports", manifestSrc =!= "" and not manifestSrc.contains("lite/compiler"));
+
+/* 3. Workspace + member `lite.lt` evaluation under LiteVM with spread inheritance & from-scratch preset */
+tmpDir := fs.makeTempDir("lite-26b0-opt-") else { "" };
+test.check("makeTempDir ok", tmpDir =!= "");
+wsManifest := path.join(tmpDir, "lite.lt");
+appDir := path.join(tmpDir, "app");
+_mkApp := fs.makeDir(appDir);
+appManifest := path.join(appDir, "lite.lt");
+
+wsSrc := [
+    "pub workspace := fn(): m.WorkspaceConfig {",
+    "    var mut ws := m.defineWorkspace(\"opt-ws\", [\"app\"]);",
+    "    mut presets: Map<String, m.OptConfig> = [];",
+    "    mut presets.set(\"wasmFast\", m.OptConfig { ...m.OptConfig.O1, generics = .AbiShare, wasmLocalCoalesce = true });",
+    "    mut presets.set(\"tinySeed\", m.OptConfig { ...m.OptConfig.Oz, inline = .RequiredOnly, generics = .StackErased });",
+    "    ws.optPresets = presets;",
+    "    ws",
+    "};",
+    "m := import \"lite/manifest\";",
+    "{ Map } := import \"type/map\";",
+    "{ String } := import \"type/string\";"
+].join("\n") + "\n";
+
+appSrc := [
+    "pub project := fn(): m.ProjectConfig {",
+    "    var mut p := m.defineProject(\"opt-app\", \"0.1.0\", .App, \"main.lts\");",
+    "    mut presets: Map<String, m.OptConfig> = [];",
+    "    mut presets.set(\"tinySeed\", m.OptConfig { ...m.OptConfig.Oz, generics = .BoxedErased });",
+    "    mut presets.set(\"customScratch\", m.OptConfig {",
+    "        inline = .AlwaysOnly,",
+    "        inlineFanoutCap = 3,",
+    "        inlineMaxCallerStmts = 77,",
+    "        generics = .AbiShare,",
+    "        switchLowering = false,",
+    "        indexedArrays = true,",
+    "        icf = false,",
+    "        constantFold = true,",
+    "        dce = true,",
+    "        noSuspendElision = false,",
+    "        compactC = .Readable,",
+    "        wasmLocalCoalesce = false,",
+    "        preserveNames = true,",
+    "        debugAssertions = false",
+    "    });",
+    "    p.optPresets = presets;",
+    "    p",
+    "};",
+    "m := import \"lite/manifest\";",
+    "{ Map } := import \"type/map\";",
+    "{ String } := import \"type/string\";"
+].join("\n") + "\n";
+
+_wWs := fs.writeText(wsManifest, wsSrc);
+_wApp := fs.writeText(appManifest, appSrc);
+
+tc := toolchain.discoverToolchain(repoRoot, "");
+ctx := project.discoverContext(appDir, tc);
+test.check("discoverContext ok: " + ctx.error, ctx.ok and ctx.hasWorkspace);
+test.check("inherited workspace preset wasmFast", ctx.project.optPresets.has("wasmFast"));
+test.check("wasmFast generics=AbiShare", ctx.project.optPresets["wasmFast"].generics == .AbiShare);
+test.check("wasmFast wasmLocalCoalesce=true", ctx.project.optPresets["wasmFast"].wasmLocalCoalesce);
+test.check("wasmFast inline=Small from O1", ctx.project.optPresets["wasmFast"].inline == .Small);
+
+test.check("member override tinySeed", ctx.project.optPresets.has("tinySeed"));
+test.check("tinySeed overridden to BoxedErased", ctx.project.optPresets["tinySeed"].generics == .BoxedErased);
+test.check("tinySeed keeps Oz compactC=Terse", ctx.project.optPresets["tinySeed"].compactC == .Terse);
+
+test.check("from-scratch customScratch", ctx.project.optPresets.has("customScratch"));
+cs := ctx.project.optPresets["customScratch"];
+test.check("customScratch inline=AlwaysOnly", cs.inline == .AlwaysOnly);
+test.checkInt("customScratch fanoutCap", 3, cs.inlineFanoutCap);
+test.checkInt("customScratch maxCaller", 77, cs.inlineMaxCallerStmts);
+test.check("customScratch switchLowering=false", not cs.switchLowering);
+test.check("customScratch compactC=Readable", cs.compactC == .Readable);
+test.check("customScratch preserveNames=true", cs.preserveNames);
+
+/* 4. JSON DataDoc round-trip + `extends` preset decoding */
+jsonSrc := "{\"name\":\"japp\",\"optPresets\":{\"shrunk\":{\"extends\":\"Oz\",\"generics\":\"boxed-erased\",\"icf\":false}}}";
+jLoaded := project.loadJsonManifestSource(tmpDir, path.join(tmpDir, "lite.json"), jsonSrc);
+test.check("json optPresets ok: " + jLoaded.error, jLoaded.ok and jLoaded.hasProject);
+test.check("json shrunk present", jLoaded.project.optPresets.has("shrunk"));
+shrunk := jLoaded.project.optPresets["shrunk"];
+test.check("json shrunk inherits Oz inline=RequiredOnly", shrunk.inline == .RequiredOnly);
+test.check("json shrunk inherits Oz compactC=Terse", shrunk.compactC == .Terse);
+test.check("json shrunk overrides generics=BoxedErased", shrunk.generics == .BoxedErased);
+test.check("json shrunk overrides icf=false", not shrunk.icf);
+
+resBuiltin := project.resolveOptPreset("Oz", ctx.project.optPresets, ctx.workspace.optPresets);
+test.check("resolveOptPreset built-in Oz", resBuiltin.found and resBuiltin.config.generics == .StackErased);
+resCustom := project.resolveOptPreset("wasmFast", ctx.project.optPresets, ctx.workspace.optPresets);
+test.check("resolveOptPreset custom wasmFast", resCustom.found and resCustom.config.generics == .AbiShare);
+resMissing := project.resolveOptPreset("noSuchPreset", ctx.project.optPresets, ctx.workspace.optPresets);
+test.check("resolveOptPreset rejects unknown", not resMissing.found);
+
+_rmTmp := fs.remove(tmpDir);
+test.done("stage26b0-opt-presets");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+manifest := import "lite/manifest";
+project := import "lite/project";
+host := import "lite/test-host";
+toolchain := import "lite/toolchain";
+{ String } := import "type/string";

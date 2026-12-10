@@ -34,6 +34,15 @@ pub preloadPath := fn(p: String): PreloadConfig { manifestMod.preloadPath(p) };
 pub stdlibDefault := fn(): StdlibConfig { manifestMod.stdlibDefault() };
 pub stdlibPath := fn(p: String): StdlibConfig { manifestMod.stdlibPath(p) };
 pub defaultTargetConfig := fn(): TargetConfig { manifestMod.defaultTargetConfig() };
+pub defaultOptConfig := fn(): OptConfig { manifestMod.defaultOptConfig() };
+pub inlineLevelToKey := fn(v: InlineLevel): String { manifestMod.inlineLevelToKey(v) };
+pub parseInlineLevel := fn(raw: String): (ok: Bool, value: InlineLevel) { manifestMod.parseInlineLevel(raw) };
+pub genericStrategyToKey := fn(v: GenericStrategy): String { manifestMod.genericStrategyToKey(v) };
+pub parseGenericStrategy := fn(raw: String): (ok: Bool, value: GenericStrategy) { manifestMod.parseGenericStrategy(raw) };
+pub cFormatModeToKey := fn(v: CFormatMode): String { manifestMod.cFormatModeToKey(v) };
+pub parseCFormatMode := fn(raw: String): (ok: Bool, value: CFormatMode) { manifestMod.parseCFormatMode(raw) };
+pub resolveBuiltinOptPreset := fn(name: String): (found: Bool, config: OptConfig) { manifestMod.resolveBuiltinOptPreset(name) };
+pub resolveOptPreset := fn(name: String, projPresets: Map<String, OptConfig>, wsPresets: Map<String, OptConfig>): (found: Bool, config: OptConfig) { manifestMod.resolveOptPreset(name, projPresets, wsPresets) };
 pub defaultTestConfig := fn(): TestConfig { manifestMod.defaultTestConfig() };
 pub defaultFormatConfig := fn(): FormatConfig { manifestMod.defaultFormatConfig() };
 pub defaultLintConfig := fn(): LintConfig { manifestMod.defaultLintConfig() };
@@ -368,6 +377,64 @@ decodeDepCapAllowsFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String)
     out
 };
 
+decodeOptConfigFromDoc := fn(doc: ser.DataDoc, objId: Int): OptConfig {
+    extRaw := ser.docFieldStringOr(doc, objId, "extends", "");
+    baseRes := if extRaw =!= "" { resolveBuiltinOptPreset(extRaw) } else { (found = true, config = defaultOptConfig()) };
+    var mut o := baseRes.config;
+    inlRaw := ser.docFieldStringOr(doc, objId, "inline", "");
+    if inlRaw =!= "" {
+        ir := parseInlineLevel(inlRaw);
+        if ir.ok { o.inline = ir.value; }
+    }
+    o.inlineFanoutCap = ser.docFieldIntOr(doc, objId, "inlineFanoutCap", o.inlineFanoutCap);
+    o.inlineMaxCallerStmts = ser.docFieldIntOr(doc, objId, "inlineMaxCallerStmts", o.inlineMaxCallerStmts);
+    genRaw := ser.docFieldStringOr(doc, objId, "generics", "");
+    if genRaw =!= "" {
+        gr := parseGenericStrategy(genRaw);
+        if gr.ok { o.generics = gr.value; }
+    }
+    o.switchLowering = ser.docFieldBoolOr(doc, objId, "switchLowering", o.switchLowering);
+    o.indexedArrays = ser.docFieldBoolOr(doc, objId, "indexedArrays", o.indexedArrays);
+    o.icf = ser.docFieldBoolOr(doc, objId, "icf", o.icf);
+    o.constantFold = ser.docFieldBoolOr(doc, objId, "constantFold", o.constantFold);
+    o.dce = ser.docFieldBoolOr(doc, objId, "dce", o.dce);
+    o.noSuspendElision = ser.docFieldBoolOr(doc, objId, "noSuspendElision", o.noSuspendElision);
+    ccRaw := ser.docFieldStringOr(doc, objId, "compactC", "");
+    if ccRaw =!= "" {
+        cr := parseCFormatMode(ccRaw);
+        if cr.ok { o.compactC = cr.value; }
+    }
+    o.wasmLocalCoalesce = ser.docFieldBoolOr(doc, objId, "wasmLocalCoalesce", o.wasmLocalCoalesce);
+    o.preserveNames = ser.docFieldBoolOr(doc, objId, "preserveNames", o.preserveNames);
+    o.debugAssertions = ser.docFieldBoolOr(doc, objId, "debugAssertions", o.debugAssertions);
+    o
+};
+
+decodeOptPresetsFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): Map<String, OptConfig> {
+    mut out: Map<String, OptConfig> = [];
+    fid := ser.docField(doc, objId, fieldName);
+    if fid < 0 or fid >= doc.nodes.length or doc.nodes[fid].kind =!= .Object { return out; }
+    nd := doc.nodes[fid];
+    var i := 0;
+    loop i < nd.childCount {
+        pk := doc.keyPool[nd.keyStart + i];
+        cid := doc.childIds[nd.childStart + i];
+        if pk =!= "" and cid >= 0 and cid < doc.nodes.length and doc.nodes[cid].kind == .Object {
+            mut out.set(pk, decodeOptConfigFromDoc(doc, cid));
+        }
+        i += 1;
+    }
+    out
+};
+
+inheritOptPresets := fn(wsPresets: Map<String, OptConfig>, projPresets: Map<String, OptConfig>): Map<String, OptConfig> {
+    if wsPresets.size == 0 { return projPresets; }
+    mut merged: Map<String, OptConfig> = [];
+    loop wsPresets.keys() as k { mut merged.set(k, wsPresets[k]); }
+    loop projPresets.keys() as k { mut merged.set(k, projPresets[k]); }
+    merged
+};
+
 /** Decodes a `ProjectConfig` from object node `objId` inside `doc`. */
 pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     var mut cfg := defaultProjectConfig();
@@ -459,6 +526,7 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     cfg.restrictPaths = decodeRestrictPathsFromDoc(doc, objId, "restrictPaths");
     cfg.grants = decodeGrantsFromDoc(doc, objId, "grants");
     cfg.allowDependencyCapabilities = decodeDepCapAllowsFromDoc(doc, objId, "allowDependencyCapabilities");
+    cfg.optPresets = decodeOptPresetsFromDoc(doc, objId, "optPresets");
     cfg
 };
 
@@ -474,6 +542,7 @@ pub decodeWorkspaceFromDoc := fn(doc: ser.DataDoc, objId: Int): WorkspaceConfig 
     cfg.lint = decodeLintFromDoc(doc, objId, "lint");
     cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
     cfg.allowDependencyCapabilities = decodeDepCapAllowsFromDoc(doc, objId, "allowDependencyCapabilities");
+    cfg.optPresets = decodeOptPresetsFromDoc(doc, objId, "optPresets");
     cfg
 };
 
@@ -810,10 +879,12 @@ pub discoverContext := fn(startPath: String, tcOverride: toolchain.ToolchainInfo
         if hasWs {
             proj.format = ws.format;
             proj.lint = ws.lint;
+            proj.optPresets = ws.optPresets;
         }
     } else if hasWs {
         proj.format = inheritFormatConfig(ws.format, proj.format);
         proj.lint = inheritLintConfig(ws.lint, proj.lint);
+        proj.optPresets = inheritOptPresets(ws.optPresets, proj.optPresets);
     }
 
     pinnedTc := if proj.toolchain =!= "" { proj.toolchain } else if hasWs { ws.toolchain } else { "" };
@@ -1216,6 +1287,10 @@ pub {
     StdlibMode,
     StdlibConfig,
     TargetConfig,
+    InlineLevel,
+    GenericStrategy,
+    CFormatMode,
+    OptConfig,
     BuildProfile,
     DependencySpec,
     TestConfig,

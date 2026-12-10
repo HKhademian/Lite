@@ -42,6 +42,155 @@ pub TargetConfig := record {
     pub wasmStackSize: Int = 0;
 };
 
+/** Inlining aggressiveness tier for `OptConfig`. */
+pub InlineLevel := enum {
+    RequiredOnly;
+    AlwaysOnly;
+    Small;
+    Full;
+};
+
+/** Generic instantiation and code-sharing strategy for `OptConfig`. */
+pub GenericStrategy := enum {
+    Mono;
+    AbiShare;
+    StackErased;
+    BoxedErased;
+};
+
+/** C11 emitted source formatting density for `OptConfig`. */
+pub CFormatMode := enum {
+    Readable;
+    Clean;
+    Terse;
+};
+
+/** Pure, overwritable compiler optimization configuration (`-Odev`, `-O0`..`-Oz`, custom `lite.lt` presets, and CLI overrides). */
+pub OptConfig := record {
+    pub inline: InlineLevel = .Small;
+    pub inlineFanoutCap: Int = 8;
+    pub inlineMaxCallerStmts: Int = 200;
+    pub generics: GenericStrategy = .Mono;
+    pub switchLowering: Bool = true;
+    pub indexedArrays: Bool = true;
+    pub icf: Bool = true;
+    pub constantFold: Bool = true;
+    pub dce: Bool = true;
+    pub noSuspendElision: Bool = true;
+    pub compactC: CFormatMode = .Clean;
+    pub wasmLocalCoalesce: Bool = false;
+    pub preserveNames: Bool = false;
+    pub debugAssertions: Bool = false;
+};
+
+/** Fast dev/test preset (`-Odev`): `.RequiredOnly` inlining, no ICF, preserved names, debug assertions on. */
+pub OptConfig.Odev := OptConfig {
+    inline = .RequiredOnly,
+    inlineFanoutCap = 0,
+    inlineMaxCallerStmts = 0,
+    generics = .Mono,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = false,
+    constantFold = false,
+    dce = true,
+    noSuspendElision = false,
+    compactC = .Clean,
+    wasmLocalCoalesce = false,
+    preserveNames = true,
+    debugAssertions = true
+};
+
+/** Unoptimized debug preset (`-O0`): equivalent to `-Odev` for 1-to-1 source reasoning and fast iteration. */
+pub OptConfig.O0 := OptConfig {
+    inline = .RequiredOnly,
+    inlineFanoutCap = 0,
+    inlineMaxCallerStmts = 0,
+    generics = .Mono,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = false,
+    constantFold = false,
+    dce = true,
+    noSuspendElision = false,
+    compactC = .Clean,
+    wasmLocalCoalesce = false,
+    preserveNames = true,
+    debugAssertions = true
+};
+
+/** Balanced default preset (`-O1`): fanout-capped `.Small` inlining, `.Mono` generics, ICF on, clean C11. */
+pub OptConfig.O1 := OptConfig {
+    inline = .Small,
+    inlineFanoutCap = 8,
+    inlineMaxCallerStmts = 200,
+    generics = .Mono,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = true,
+    constantFold = true,
+    dce = true,
+    noSuspendElision = true,
+    compactC = .Clean,
+    wasmLocalCoalesce = false,
+    preserveNames = false,
+    debugAssertions = false
+};
+
+/** Peak runtime speed preset (`-O2`): `.Full` inlining, `.Mono` generics, ICF on, clean C11. */
+pub OptConfig.O2 := OptConfig {
+    inline = .Full,
+    inlineFanoutCap = 16,
+    inlineMaxCallerStmts = 400,
+    generics = .Mono,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = true,
+    constantFold = true,
+    dce = true,
+    noSuspendElision = true,
+    compactC = .Clean,
+    wasmLocalCoalesce = false,
+    preserveNames = false,
+    debugAssertions = false
+};
+
+/** Size-balanced fast binary preset (`-Os`): `.AlwaysOnly` inlining, `.AbiShare` generics, terse C11, WASM local coalescing. */
+pub OptConfig.Os := OptConfig {
+    inline = .AlwaysOnly,
+    inlineFanoutCap = 4,
+    inlineMaxCallerStmts = 120,
+    generics = .AbiShare,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = true,
+    constantFold = true,
+    dce = true,
+    noSuspendElision = true,
+    compactC = .Terse,
+    wasmLocalCoalesce = true,
+    preserveNames = false,
+    debugAssertions = false
+};
+
+/** Ultra-compact minimum size preset (`-Oz`): `.RequiredOnly` inlining, `.StackErased` generics, ICF on, terse C11, WASM local coalescing. */
+pub OptConfig.Oz := OptConfig {
+    inline = .RequiredOnly,
+    inlineFanoutCap = 0,
+    inlineMaxCallerStmts = 0,
+    generics = .StackErased,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = true,
+    constantFold = true,
+    dce = true,
+    noSuspendElision = true,
+    compactC = .Terse,
+    wasmLocalCoalesce = true,
+    preserveNames = false,
+    debugAssertions = false
+};
+
 /** Named build profile (e.g. `debug`, `release`, `size`). */
 pub BuildProfile := record {
     pub name: String;
@@ -191,6 +340,7 @@ pub ProjectConfig := record {
     pub restrictPaths: List<PathRestriction> = [];
     pub grants: List<CapabilityGrant> = [];
     pub allowDependencyCapabilities: List<DependencyCapabilityAllow> = [];
+    pub optPresets: Map<String, OptConfig> = [];
 };
 
 /** Canonical typed configuration for a multi-project Lite workspace. */
@@ -208,6 +358,7 @@ pub WorkspaceConfig := record {
     pub lint: LintConfig;
     pub tasks: List<TaskConfig>;
     pub allowDependencyCapabilities: List<DependencyCapabilityAllow> = [];
+    pub optPresets: Map<String, OptConfig> = [];
 };
 
 /* --- Default constructors & ergonomic builders --- */
@@ -310,6 +461,88 @@ pub allowDepCapabilities := fn(dependency: String, capabilities: List<Capability
     DependencyCapabilityAllow { dependency = dependency, capabilities = capabilities }
 };
 
+/** Returns the default balanced optimization preset (`OptConfig.O1`). */
+pub defaultOptConfig := fn(): OptConfig { OptConfig.O1 };
+
+/** Formats an `InlineLevel` to its canonical kebab-case CLI/manifest string. */
+pub inlineLevelToKey := fn(v: InlineLevel): String {
+    match v {
+        .RequiredOnly { "required-only" }
+        .AlwaysOnly { "always-only" }
+        .Small { "small" }
+        .Full { "full" }
+    }
+};
+
+/** Parses a CLI/manifest `InlineLevel` string (`required-only|always-only|small|full`). */
+pub parseInlineLevel := fn(raw: String): (ok: Bool, value: InlineLevel) {
+    low := raw.trim().toLowerAscii();
+    if low == "required-only" or low == "requiredonly" { return (ok = true, value = .RequiredOnly); }
+    if low == "always-only" or low == "alwaysonly" { return (ok = true, value = .AlwaysOnly); }
+    if low == "small" { return (ok = true, value = .Small); }
+    if low == "full" { return (ok = true, value = .Full); }
+    (ok = false, value = .Small)
+};
+
+/** Formats a `GenericStrategy` to its canonical kebab-case CLI/manifest string. */
+pub genericStrategyToKey := fn(v: GenericStrategy): String {
+    match v {
+        .Mono { "mono" }
+        .AbiShare { "abi-share" }
+        .StackErased { "stack-erased" }
+        .BoxedErased { "boxed-erased" }
+    }
+};
+
+/** Parses a CLI/manifest `GenericStrategy` string (`mono|abi-share|stack-erased|boxed-erased`). */
+pub parseGenericStrategy := fn(raw: String): (ok: Bool, value: GenericStrategy) {
+    low := raw.trim().toLowerAscii();
+    if low == "mono" { return (ok = true, value = .Mono); }
+    if low == "abi-share" or low == "abishare" or low == "shared-abi" { return (ok = true, value = .AbiShare); }
+    if low == "stack-erased" or low == "stackerased" { return (ok = true, value = .StackErased); }
+    if low == "boxed-erased" or low == "boxederased" { return (ok = true, value = .BoxedErased); }
+    (ok = false, value = .Mono)
+};
+
+/** Formats a `CFormatMode` to its canonical kebab-case CLI/manifest string. */
+pub cFormatModeToKey := fn(v: CFormatMode): String {
+    match v {
+        .Readable { "readable" }
+        .Clean { "clean" }
+        .Terse { "terse" }
+    }
+};
+
+/** Parses a CLI/manifest `CFormatMode` string (`readable|clean|terse`). */
+pub parseCFormatMode := fn(raw: String): (ok: Bool, value: CFormatMode) {
+    low := raw.trim().toLowerAscii();
+    if low == "readable" { return (ok = true, value = .Readable); }
+    if low == "clean" { return (ok = true, value = .Clean); }
+    if low == "terse" { return (ok = true, value = .Terse); }
+    (ok = false, value = .Clean)
+};
+
+/** Resolves a built-in optimization preset name (`Odev`, `O0`, `O1`, `O2`, `Os`, `Oz`). */
+pub resolveBuiltinOptPreset := fn(name: String): (found: Bool, config: OptConfig) {
+    raw := name.trim();
+    low := raw.toLowerAscii();
+    if low == "odev" or low == "dev" { return (found = true, config = OptConfig.Odev); }
+    if low == "o0" or low == "0" { return (found = true, config = OptConfig.O0); }
+    if low == "o1" or low == "1" { return (found = true, config = OptConfig.O1); }
+    if low == "o2" or low == "2" or low == "o3" or low == "3" { return (found = true, config = OptConfig.O2); }
+    if low == "os" or low == "s" { return (found = true, config = OptConfig.Os); }
+    if low == "oz" or low == "z" { return (found = true, config = OptConfig.Oz); }
+    (found = false, config = OptConfig.O1)
+};
+
+/** Resolves a preset name checking project `optPresets`, then workspace `optPresets`, then built-in presets. */
+pub resolveOptPreset := fn(name: String, projPresets: Map<String, OptConfig>, wsPresets: Map<String, OptConfig>): (found: Bool, config: OptConfig) {
+    key := name.trim();
+    if projPresets.has(key) { return (found = true, config = projPresets[key]); }
+    if wsPresets.has(key) { return (found = true, config = wsPresets[key]); }
+    resolveBuiltinOptPreset(key)
+};
+
 pub defaultProjectConfig := fn(): ProjectConfig {
     emptyProfs: List<BuildProfile> = [];
     emptyDeps: List<DependencySpec> = [];
@@ -317,6 +550,7 @@ pub defaultProjectConfig := fn(): ProjectConfig {
     emptyRestricts: List<PathRestriction> = [];
     emptyGrants: List<CapabilityGrant> = [];
     emptyDepCaps: List<DependencyCapabilityAllow> = [];
+    emptyOptPresets: Map<String, OptConfig> = [];
     ProjectConfig {
         ok = true,
         error = "",
@@ -339,7 +573,8 @@ pub defaultProjectConfig := fn(): ProjectConfig {
         tasks = emptyTasks,
         restrictPaths = emptyRestricts,
         grants = emptyGrants,
-        allowDependencyCapabilities = emptyDepCaps
+        allowDependencyCapabilities = emptyDepCaps,
+        optPresets = emptyOptPresets
     }
 };
 
@@ -356,6 +591,7 @@ pub defaultWorkspaceConfig := fn(): WorkspaceConfig {
     emptyMembers: List<String> = [];
     emptyTasks: List<TaskConfig> = [];
     emptyDepCaps: List<DependencyCapabilityAllow> = [];
+    emptyOptPresets: Map<String, OptConfig> = [];
     WorkspaceConfig {
         ok = true,
         error = "",
@@ -369,7 +605,8 @@ pub defaultWorkspaceConfig := fn(): WorkspaceConfig {
         format = defaultFormatConfig(),
         lint = defaultLintConfig(),
         tasks = emptyTasks,
-        allowDependencyCapabilities = emptyDepCaps
+        allowDependencyCapabilities = emptyDepCaps,
+        optPresets = emptyOptPresets
     }
 };
 
@@ -512,6 +749,39 @@ encodeDepCapAllowsToDoc := fn(doc: mut ser.DataDoc, allows: List<DependencyCapab
     ser.docPushArray(mut doc, items)
 };
 
+encodeOptConfigToDoc := fn(doc: mut ser.DataDoc, o: OptConfig): Int {
+    ser.docPushObject(mut doc, [
+        "inline", "inlineFanoutCap", "inlineMaxCallerStmts", "generics",
+        "switchLowering", "indexedArrays", "icf", "constantFold", "dce",
+        "noSuspendElision", "compactC", "wasmLocalCoalesce", "preserveNames", "debugAssertions"
+        ], [
+            ser.docPushString(mut doc, inlineLevelToKey(o.inline)),
+            ser.docPushInt(mut doc, o.inlineFanoutCap),
+            ser.docPushInt(mut doc, o.inlineMaxCallerStmts),
+            ser.docPushString(mut doc, genericStrategyToKey(o.generics)),
+            ser.docPushBool(mut doc, o.switchLowering),
+            ser.docPushBool(mut doc, o.indexedArrays),
+            ser.docPushBool(mut doc, o.icf),
+            ser.docPushBool(mut doc, o.constantFold),
+            ser.docPushBool(mut doc, o.dce),
+            ser.docPushBool(mut doc, o.noSuspendElision),
+            ser.docPushString(mut doc, cFormatModeToKey(o.compactC)),
+            ser.docPushBool(mut doc, o.wasmLocalCoalesce),
+            ser.docPushBool(mut doc, o.preserveNames),
+            ser.docPushBool(mut doc, o.debugAssertions)
+    ])
+};
+
+encodeOptPresetsToDoc := fn(doc: mut ser.DataDoc, presets: Map<String, OptConfig>): Int {
+    mut pks: List<String> = [];
+    mut pvs: List<Int> = [];
+    loop presets.keys() as pk {
+        mut pks.pushBack(pk);
+        mut pvs.pushBack(encodeOptConfigToDoc(mut doc, presets[pk]));
+    }
+    ser.docPushObject(mut doc, pks, pvs)
+};
+
 /** Encodes `cfg` into a format-agnostic `DataDoc` object node and returns its node ID. */
 pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     mut ks: List<String> = ["name", "version", "kind", "entry", "srcDir"];
@@ -598,6 +868,10 @@ pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
         mut ks.pushBack("allowDependencyCapabilities");
         mut vs.pushBack(encodeDepCapAllowsToDoc(mut doc, cfg.allowDependencyCapabilities));
     }
+    if cfg.optPresets.size > 0 {
+        mut ks.pushBack("optPresets");
+        mut vs.pushBack(encodeOptPresetsToDoc(mut doc, cfg.optPresets));
+    }
     ser.docPushObject(mut doc, ks, vs)
 };
 
@@ -626,6 +900,10 @@ pub encodeWorkspaceToDoc := fn(doc: mut ser.DataDoc, cfg: WorkspaceConfig): Int 
     if cfg.allowDependencyCapabilities.length > 0 {
         mut ks.pushBack("allowDependencyCapabilities");
         mut vs.pushBack(encodeDepCapAllowsToDoc(mut doc, cfg.allowDependencyCapabilities));
+    }
+    if cfg.optPresets.size > 0 {
+        mut ks.pushBack("optPresets");
+        mut vs.pushBack(encodeOptPresetsToDoc(mut doc, cfg.optPresets));
     }
     ser.docPushObject(mut doc, ks, vs)
 };
