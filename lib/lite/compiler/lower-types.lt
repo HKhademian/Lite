@@ -221,6 +221,11 @@ pub LowerCtx := record {
     pub payloadEnumNamesCount: Map<String, Int>;
     pub payloadEnumCasePayField: Map<String, String> = [];
     pub payloadEnumCasePayTy: Map<String, Int> = [];
+    pub autoWrapStartByTypeId: Map<Int, Int> = [];
+    pub autoWrapCountByTypeId: Map<Int, Int> = [];
+    pub autoWrapCaseIdxPool: List<Int> = [];
+    pub autoWrapPayFieldPool: List<String> = [];
+    pub autoWrapPayTyPool: List<Int> = [];
     pub resultRawByTypeId: Map<Int, ResultRawFns> = [];
     pub toErrorFnByPair: Map<String, String> = [];
     pub panicFromMsgFnByTypeId: Map<Int, String> = [];
@@ -2639,6 +2644,24 @@ instantiateOwnedEnumMember := fn(
         }
         mut ctx.payloadEnumNamesStart.set(peId.toText(), peNameStart);
         mut ctx.payloadEnumNamesCount.set(peId.toText(), gd.fieldCount);
+        awAll1 := getDeclAttr(sess, gModPath, gm, gd, .AutoWrap).found;
+        awStart1 := ctx.autoWrapCaseIdxPool.length;
+        var awCnt1 := 0;
+        var awi1 := 0;
+        loop awi1 < gd.fieldCount {
+            cfAw1 := gm.fields[gd.fieldStart + awi1];
+            if cfAw1.typeId >= 0 and (awAll1 or check.attrSpanHasIntrinsicAttr(sess, gModPath, cfAw1.attrStart, cfAw1.attrCount, .AutoWrap)) {
+                mut ctx.autoWrapCaseIdxPool.pushBack(awi1);
+                mut ctx.autoWrapPayFieldPool.pushBack("__pay");
+                mut ctx.autoWrapPayTyPool.pushBack(firstPayTy);
+                awCnt1 += 1;
+            }
+            awi1 += 1;
+        }
+        if awCnt1 > 0 {
+            mut ctx.autoWrapStartByTypeId.set(peId, awStart1);
+            mut ctx.autoWrapCountByTypeId.set(peId, awCnt1);
+        }
         return peId;
     }
     eId := lmir.pushType(mut mod, lmir.LmirType {
@@ -3632,6 +3655,25 @@ instantiateGenericEnumDecl := fn(
         }
         mut ctx.payloadEnumNamesStart.set(peId.toText(), peNameStart);
         mut ctx.payloadEnumNamesCount.set(peId.toText(), gd.fieldCount);
+        awAll2 := getDeclAttr(sess, gModPath, gm, gd, .AutoWrap).found;
+        awStart2 := ctx.autoWrapCaseIdxPool.length;
+        var awCnt2 := 0;
+        var awi2 := 0;
+        loop awi2 < gd.fieldCount {
+            cfAw2 := gm.fields[gd.fieldStart + awi2];
+            if varPayTys[awi2] >= 0 and (awAll2 or check.attrSpanHasIntrinsicAttr(sess, gModPath, cfAw2.attrStart, cfAw2.attrCount, .AutoWrap)) {
+                pFldAw2 := if isHeteroPay { "__p" + awi2.toText() } else { "__pay" };
+                mut ctx.autoWrapCaseIdxPool.pushBack(awi2);
+                mut ctx.autoWrapPayFieldPool.pushBack(pFldAw2);
+                mut ctx.autoWrapPayTyPool.pushBack(varPayTys[awi2]);
+                awCnt2 += 1;
+            }
+            awi2 += 1;
+        }
+        if awCnt2 > 0 {
+            mut ctx.autoWrapStartByTypeId.set(peId, awStart2);
+            mut ctx.autoWrapCountByTypeId.set(peId, awCnt2);
+        }
         return peId;
     }
     eId := lmir.pushType(mut mod, lmir.LmirType {
@@ -6618,11 +6660,73 @@ pub wrapInUnionExpr := fn(mod: mut lmir.LmirModule, unionTy: Int, valExpr: Int):
     lmir.pushExpr(mut mod, uRi)
 };
 
-/** Coerces a scalar, member, narrower union (widening), or flow-narrowed wider union (residual sub-union) into `dstUnionTy`. */
+/** True when LMIR union type `unionTy` contains member type `memTy`. */
+unionContainsMemberType := fn(mod: lmir.LmirModule, unionTy: Int, memTy: Int): Bool {
+    if unionTy < 0 or unionTy >= mod.types.length or memTy < 0 or memTy >= mod.types.length { return false; }
+    uTd := mod.types[unionTy];
+    var ui := 0;
+    loop ui < uTd.paramCount {
+        mTy := mod.childIds[uTd.paramStart + ui];
+        if mTy == memTy or mod.types[mTy].name == mod.types[memTy].name { return true; }
+        ui += 1;
+    }
+    false
+};
+
+/** Single-step `#AutoWrap` coercion: wraps `valExpr` into the unique matching `#AutoWrap` variant of payload enum `dstEnumTy`. */
+pub coerceAutoWrapExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, dstEnumTy: Int, valExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    if valExpr < 0 or valExpr >= mod.exprs.length or dstEnumTy < 0 or dstEnumTy >= mod.types.length { return valExpr; }
+    valTy := mod.exprs[valExpr].typeId;
+    if valTy == dstEnumTy or not ctx.autoWrapStartByTypeId.has(dstEnumTy) { return valExpr; }
+    st := ctx.autoWrapStartByTypeId[dstEnumTy];
+    cnt := ctx.autoWrapCountByTypeId[dstEnumTy];
+    var hitCase := -1;
+    var hitFld := "";
+    var hitPayTy := -1;
+    var i := 0;
+    loop i < cnt {
+        pTy := ctx.autoWrapPayTyPool[st + i];
+        if pTy == valTy or (isUnionType(mod, pTy) and unionContainsMemberType(mod, pTy, valTy)) {
+            hitCase = ctx.autoWrapCaseIdxPool[st + i];
+            hitFld = ctx.autoWrapPayFieldPool[st + i];
+            hitPayTy = pTy;
+            break;
+        }
+        i += 1;
+    }
+    if hitCase < 0 { return valExpr; }
+    dstTd := mod.types[dstEnumTy];
+    coercedPay := if hitPayTy =!= valTy and isUnionType(mod, hitPayTy) {
+        coerceUnionExpr(mut mod, mut ctx, hitPayTy, valExpr, mut outStmts, depth)
+    } else { valExpr };
+    mut args: List<Int> = [];
+    var fi := 0;
+    loop fi < dstTd.fieldCount {
+        fld := mod.fields[dstTd.fieldStart + fi];
+        if fi == 0 {
+            mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = hitCase;
+            mut args.pushBack(lmir.pushExpr(mut mod, ic));
+        } else if fld.name == hitFld {
+            mut args.pushBack(coercedPay);
+        } else {
+            mut args.pushBack(zeroExprForLmirType(mut mod, fld.typeId));
+        }
+        fi += 1;
+    }
+    sp := lmir.pushChildren(mut mod, args);
+    mut ri := lmir.makeExpr(.RecordInit, dstEnumTy);
+    ri.strVal = dstTd.name; ri.argStart = sp.start; ri.argCount = sp.count;
+    lmir.pushExpr(mut mod, ri)
+};
+
+/** Coerces a scalar, member, narrower union (widening), `#AutoWrap` payload, or flow-narrowed wider union (residual sub-union) into `dstUnionTy`. */
 pub coerceUnionExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, dstUnionTy: Int, valExpr: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if valExpr < 0 or valExpr >= mod.exprs.length { return valExpr; }
     valTy := mod.exprs[valExpr].typeId;
     if valTy == dstUnionTy { return valExpr; }
+    if ctx.autoWrapStartByTypeId.has(dstUnionTy) {
+        return coerceAutoWrapExpr(mut mod, mut ctx, dstUnionTy, valExpr, mut outStmts, depth);
+    }
     if not isUnionType(mod, dstUnionTy) { return valExpr; }
     if not isUnionType(mod, valTy) {
         return wrapInUnionExpr(mut mod, dstUnionTy, valExpr);
@@ -7135,6 +7239,9 @@ pub coerceTupleExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy:
     srcTy := mod.exprs[srcExpr].typeId;
     if srcTy == targetTy or targetTy < 0 or targetTy >= mod.types.length or srcTy < 0 or srcTy >= mod.types.length {
         return srcExpr;
+    }
+    if ctx.autoWrapStartByTypeId.has(targetTy) {
+        return coerceAutoWrapExpr(mut mod, mut ctx, targetTy, srcExpr, mut outStmts, depth);
     }
     sTd := mod.types[srcTy];
     dTd := mod.types[targetTy];

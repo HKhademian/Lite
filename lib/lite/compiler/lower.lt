@@ -700,6 +700,26 @@ lowerEnumTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
         mut ctx.payloadEnumNamesStart.set(peId.toText(), peNameStart);
         mut ctx.payloadEnumNamesCount.set(peId.toText(), enVarCnt);
+        awAll0 := lowerTypes.getDeclAttr(sess, modPath, m, d, .AutoWrap).found;
+        awStart0 := ctx.autoWrapCaseIdxPool.length;
+        var awCnt0 := 0;
+        var awi0 := 0;
+        loop awi0 < enVarCnt {
+            cfMod0 := if hasEnExp { sess.expandedFieldsPool[enExpStart + awi0].srcMod } else { modPath };
+            cfAw0 := if hasEnExp { sess.expandedFieldsPool[enExpStart + awi0].field } else { m.fields[d.fieldStart + awi0] };
+            if varPayTys[awi0] >= 0 and (awAll0 or check.attrSpanHasIntrinsicAttr(sess, cfMod0, cfAw0.attrStart, cfAw0.attrCount, .AutoWrap)) {
+                pFldAw0 := if isHeteroPay { "__p" + awi0.toText() } else { "__pay" };
+                mut ctx.autoWrapCaseIdxPool.pushBack(awi0);
+                mut ctx.autoWrapPayFieldPool.pushBack(pFldAw0);
+                mut ctx.autoWrapPayTyPool.pushBack(varPayTys[awi0]);
+                awCnt0 += 1;
+            }
+            awi0 += 1;
+        }
+        if awCnt0 > 0 {
+            mut ctx.autoWrapStartByTypeId.set(peId, awStart0);
+            mut ctx.autoWrapCountByTypeId.set(peId, awCnt0);
+        }
         registerEnumNamedEmbedsLmir(mod, mut ctx, m, d, fullName, peId);
         return;
     }
@@ -7839,7 +7859,7 @@ lowerEntryTopLevelValueDecl := fn(
             gInit = lowerTypes.zeroExprForLmirType(mut mod, gTy);
         }
     }
-    if gTy >= 0 and gTy < mod.types.length and lowerTypes.isUnionType(mod, gTy) and gInit >= 0 and gInit < mod.exprs.length and mod.exprs[gInit].typeId =!= gTy {
+    if gTy >= 0 and gTy < mod.types.length and (lowerTypes.isUnionType(mod, gTy) or ctx.autoWrapStartByTypeId.has(gTy)) and gInit >= 0 and gInit < mod.exprs.length and mod.exprs[gInit].typeId =!= gTy {
         gInit = lowerTypes.coerceUnionExpr(mut mod, mut ctx, gTy, gInit, mut topStmts, 0);
     }
     needDrop := gTy >= 0 and gTy < mod.types.length and ctx.dropFnByTypeId.has(gTy);

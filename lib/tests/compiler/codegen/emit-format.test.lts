@@ -111,7 +111,7 @@ if ccInfo.available {
     errFile := path.join((tmpC else { "" }), "err.txt");
     _w := fs.writeText(cFile, cLines.stdout);
     emptyEnv: List<String> = [];
-    emptyIn: List<Int> = [];
+    emptyIn: List<Byte> = [];
     ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cFile, "-o", exeFile], (tmpC else { "" }), emptyEnv, 30000, emptyIn, outFile, errFile);
     test.checkInt("cc #line strict compile: " + (fs.readText(errFile) else { "" }), 0, ccRes.status);
     runRes := proc.runBytes(exeFile, emptyEnv, (tmpC else { "" }), emptyEnv, 10000, emptyIn, outFile, errFile);
@@ -175,3 +175,4 @@ host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
+{ Byte } := import "type/uint";

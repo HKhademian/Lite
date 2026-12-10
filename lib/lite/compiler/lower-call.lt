@@ -1895,7 +1895,7 @@ resolveCalleeOverloadAndCoerceArgs := fn(
                         } else {
                             lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth)
                     });
-                } else if lowerTypes.isUnionType(mod, expPTy) {
+                } else if lowerTypes.isUnionType(mod, expPTy) or ctx.autoWrapStartByTypeId.has(expPTy) {
                     mut argIds.setAt(pai, lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth));
                 } else if lowerTypes.isScalarValueType(mod, expPTy) and lowerTypes.isScalarValueType(mod, gotATy) {
                     mut cSc := lmir.makeExpr(.Cast, expPTy); cSc.lhsId = argIds[pai];

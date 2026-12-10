@@ -1,0 +1,163 @@
+/* Wave 17A Stage 17A.2 regression tests (`P0-A08`, `P0-A09`, `Topic 036 #4 & #7`):
+   - Universal structural variance (immutable cov, fn contra/cov, RawPtr/List/mut invariant)
+   - Strict concrete numeric widths & signs (`Int32` != `Int`, `Byte` != `Int`, `Float32` != `Float`)
+   - `Result<T, E>` checks BOTH `T` and `E`
+   - Reject `List<T>` as `Array<T, N>`, `$AnonRec` structural identity, `Int<Bogus>`
+   - General `#AutoWrap` (whole-enum + per-variant, Law 0 ambiguity error, single-step non-transitive, exact match wins) across C11, Direct `.wasm`, and LiteVM
+   - `P0-A09` (`validateImplViaAndMethods` missing methods & signature mismatch, qualified interface identity, generic constraints on `List<T>` and rigid `TypeParam`) */
+
+root := project.findRepoRoot();
+libDir := path.join(root, "lib");
+stdPreload := path.join(libDir, "$preload.lt");
+emptyPkgs: Map<String, String> = [];
+emptyEnv: List<String> = [];
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+tmpRes := fs.makeTempDir("lite-w17a-s2-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+checkFail := fn(name: String, src: String): Unit {
+    fp := path.join(wsDir, name + ".lts");
+    test.check("write " + name, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, fp, .ActiveAll);
+    test.check(name + " rejected", not res.ok);
+};
+
+checkPass := fn(name: String, src: String): Unit {
+    fp := path.join(wsDir, name + ".lts");
+    test.check("write " + name, (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, fp, .ActiveAll);
+    test.check(name + " passes: " + res.error, res.ok);
+};
+
+/* 1. Universal structural variance */
+checkPass("var_cov_box", "Box := record<T: Type> { pub v: T; };\nb: Box<Int> = Box<Int> { v = 1 };\nw: Box<Int | String> = b;\n_ := w;\n");
+checkPass("var_contra_sink", "Sink := record<T: Type> { pub f: fn(T): Unit; };\ns: Sink<Int | String> = Sink<Int | String> { f = fn(x: Int | String): Unit {} };\nn: Sink<Int> = s;\n_ := n;\n");
+checkFail("var_contra_sink_bad", "Sink := record<T: Type> { pub f: fn(T): Unit; };\ns: Sink<Int> = Sink<Int> { f = fn(x: Int): Unit {} };\nw: Sink<Int | String> = s;\n_ := w;\n");
+checkFail("var_inv_list", "xs: List<Int> = [1];\nws: List<Int | String> = xs;\n_ := ws;\n");
+checkFail("var_inv_mut_param", "f := fn(x: var Int | String): Unit { x = \"oops\"; };\nvar n: Int = 1;\nf(var n);\n");
+
+/* 2. Strict concrete numeric widths & signs */
+checkPass("num_literals_adapt", "a: Int32 = 42;\nb: Byte = 255;\nc: Float32 = 1.5;\nd: Int8 = -10;\n_ := (a, b, c, d);\n");
+checkFail("num_int32_to_int64", "a: Int32 = 1;\nb: Int = a;\n_ := b;\n");
+checkFail("num_byte_to_int", "a: Byte = 1;\nb: Int = a;\n_ := b;\n");
+checkFail("num_u64_to_int", "a: UnsignedInt64 = 1;\nb: Int = a;\n_ := b;\n");
+checkFail("num_f32_to_f64", "a: Float32 = 1.0;\nb: Float = a;\n_ := b;\n");
+
+/* 3. Result<T, E> checks BOTH T and E */
+checkFail("result_err_mismatch", "NetErr := record { code: Int; };\nParseErr := record { msg: String; };\nr: Result<Int, NetErr> = .ok(1);\nbad: Result<Int, ParseErr> = r;\n_ := bad;\n");
+
+/* 4. Reject List as Array, $AnonRec collision, Int<Bogus> */
+checkFail("list_to_array_bad", "xs: List<Int> = [1, 2];\narr: [Int; 2] = xs;\n_ := arr;\n");
+checkFail("anon_rec_collision", "var a := { x = 1 };\na = { y = 1 };\n_ := a;\n");
+checkFail("non_generic_type_args", "x: Int<String> = 1;\n_ := x;\n");
+
+/* 5. General #AutoWrap negative rules */
+checkFail("autowrap_law0_ambig", "#AutoWrap\nAmb := enum { A(Int); B(Int); };\nx: Amb = 1;\n_ := x;\n");
+checkFail("autowrap_non_transitive_user", "#AutoWrap\nInner := enum { I(Int); };\n#AutoWrap\nOuter := enum { O(Inner); };\nx: Outer = 1;\n_ := x;\n");
+checkFail("autowrap_non_transitive_opt", "x: Option<Option<Int>> = 1;\n_ := x;\n");
+
+/* 6. P0-A09 impl & interface soundness */
+checkFail("impl_missing_method_with_body", "Two := interface { a: fn(s: Self): Int; b: fn(s: Self): Int; };\nFoo := record { x: Int; };\nimpl Foo as Two { a := fn(s: Self): Int { s.x }; };\n_ := Foo { x = 1 };\n");
+checkFail("impl_sig_mismatch", "Show := interface { show: fn(s: Self): String; };\nFoo := record { x: Int; };\nimpl Foo as Show { show := fn(s: Self): Int { s.x }; };\n_ := Foo { x = 1 };\n");
+checkFail("iface_type_arg_spoof", "Boxed := interface<T: Type> { get: fn(s: Self): T; };\nFoo := record { x: Int; };\nimpl Foo as Boxed<Int> { get := fn(s: Self): Int { s.x }; };\ntake := fn(b: Boxed<String>): String { b.get() };\n_ := take(Foo { x = 1 });\n");
+checkFail("generic_constraint_list", "Show := interface { show: fn(s: Self): String; };\nNoShow := record { x: Int; };\nf := fn<T: Type<Show>>(xs: List<T>): Int { xs.length };\n_ := f([NoShow { x = 1 }]);\n");
+checkFail("generic_constraint_unconstrained_tp", "Show := interface { show: fn(s: Self): String; };\nneed := fn<T: Type<Show>>(x: T): String { x.show() };\nwrap := fn<U: Type>(x: U): String { need(x) };\n_ := wrap;\n");
+
+/* 7. General #AutoWrap 3-backend parity (C11, Direct .wasm, LiteVM) */
+{
+    awPath := path.join(wsDir, "autowrap_parity.lts");
+    awSrc :=
+    "io := import \"core/io\";\n" +
+        "#AutoWrap\n" +
+        "Val := enum {\n" +
+        "    Num(Int);\n" +
+        "    Text(String);\n" +
+        "};\n" +
+        "Selective := enum {\n" +
+        "    #AutoWrap\n" +
+        "    Primary(Int);\n" +
+        "    Secondary(Int);\n" +
+        "};\n" +
+        "Holder := record {\n" +
+        "    v: Val;\n" +
+        "    s: Selective;\n" +
+        "};\n" +
+        "describe := fn(v: Val): String {\n" +
+        "    match v {\n" +
+        "        .Num(n) { \"N:\" + n.toText() }\n" +
+        "        .Text(t) { \"T:\" + t }\n" +
+        "    }\n" +
+        "};\n" +
+        "makeVal := fn(flag: Bool): Val {\n" +
+        "    if flag { return 7; }\n" +
+        "    \"hi\"\n" +
+        "};\n" +
+        "a: Val = 42;\n" +
+        "b: Val = \"ok\";\n" +
+        "h := Holder { v = 99, s = 5 };\n" +
+        "sVal := match h.s { .Primary(n) { n } .Secondary(n) { -n } };\n" +
+        "opt: Option<Int> = 13;\n" +
+        "io.outputLine(describe(a), describe(b), describe(makeVal(true)), describe(makeVal(false)), describe(h.v), sVal.toText(), opt.unwrapOr(0).toText());\n";
+    wantOut := "N:42 T:ok N:7 T:hi N:99 5 13\n";
+    test.check("write autowrap_parity.lts", (match fs.writeText(awPath, awSrc) { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, awPath, .ActiveAll);
+    test.check("autowrap_parity check ok: " + chk.error, chk.ok);
+    if chk.ok {
+        mC := lower.lowerProject(mut sess, awPath, lower.native64Profile(), true);
+        test.check("autowrap_parity lower native64 ok: " + mC.error, mC.ok);
+        cRes := emitC.emitC(mC, false);
+        test.check("autowrap_parity emitC ok: " + cRes.error, cRes.ok);
+        cPath := path.join(wsDir, "autowrap_parity.c");
+        binPath := path.join(wsDir, "autowrap_parity.bin");
+        test.check("write autowrap_parity.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+        cc := proc.run(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"], wsDir, emptyEnv, true, "");
+        test.checkInt("autowrap_parity C11 compile ok: " + cc.stderr, 0, cc.status);
+        if cc.status == 0 {
+            rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+            test.checkInt("autowrap_parity C11 exit 0: " + rC.stderr, 0, rC.status);
+            test.checkText("autowrap_parity C11 output", wantOut, rC.stdout);
+        }
+
+        var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+        mW := lower.lowerProject(mut sessW, awPath, lower.wasm32Profile(), true);
+        test.check("autowrap_parity lower wasm32 ok: " + mW.error, mW.ok);
+        wRes := emitWasm.emitWasm(mW);
+        test.check("autowrap_parity emitWasm ok: " + wRes.error, wRes.ok);
+        wasmPath := path.join(wsDir, "autowrap_parity.wasm");
+        test.check("write autowrap_parity.wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
+        runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+        rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+        test.checkInt("autowrap_parity Wasm exit 0: " + rW.stderr, 0, rW.status);
+        test.checkText("autowrap_parity Wasm output", wantOut, rW.stdout);
+
+        emptyVmArgs: List<lvm.LvmVal> = [];
+        vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+        test.check("autowrap_parity LiteVM ok: " + vmRes.error, vmRes.ok);
+        test.checkText("autowrap_parity LiteVM output", wantOut, vmRes.stdout);
+    }
+}
+
+_rmEnd := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

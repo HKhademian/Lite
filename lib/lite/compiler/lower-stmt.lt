@@ -545,7 +545,7 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
         }
         if fv < 0 {
             fv = lowerTypes.zeroExprForLmirType(mut mod, fld.typeId);
-        } else if lowerTypes.isUnionType(mod, fld.typeId) and fv < mod.exprs.length and mod.exprs[fv].typeId =!= fld.typeId {
+        } else if (lowerTypes.isUnionType(mod, fld.typeId) or ctx.autoWrapStartByTypeId.has(fld.typeId)) and fv < mod.exprs.length and mod.exprs[fv].typeId =!= fld.typeId {
             fv = lowerTypes.coerceUnionExpr(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
         }
         if hasAnyAstDefault {
@@ -852,7 +852,7 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             } else {
                 initE = lowerTypes.emitRecordCopyOpt(mut mod, mut ctx, lTy, initE, mut outStmts, depth, d.isMut);
             }
-            if lTy >= 0 and lTy < mod.types.length and lowerTypes.isUnionType(mod, lTy) and initE >= 0 and initE < mod.exprs.length and mod.exprs[initE].typeId =!= lTy {
+            if lTy >= 0 and lTy < mod.types.length and (lowerTypes.isUnionType(mod, lTy) or ctx.autoWrapStartByTypeId.has(lTy)) and initE >= 0 and initE < mod.exprs.length and mod.exprs[initE].typeId =!= lTy {
                 initE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
             }
             if initNode.kind == .Name and lowerTypes.typeHasCustomCopy(mod, ctx, lTy, 0) {
@@ -1000,7 +1000,7 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         if lTy >= 0 and lTy < mod.types.length and mod.types[lTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
             lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[valExpr].typeId, mod.types[lTy].name);
             valExpr = lowerTypes.boxValueToInterface(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
-        } else if lTy >= 0 and lTy < mod.types.length and lowerTypes.isUnionType(mod, lTy) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
+        } else if lTy >= 0 and lTy < mod.types.length and (lowerTypes.isUnionType(mod, lTy) or ctx.autoWrapStartByTypeId.has(lTy)) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
             valExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
         }
         if lowerTypes.isLmirTypeMoveOnly(mod, ctx, lTy, 0) {
