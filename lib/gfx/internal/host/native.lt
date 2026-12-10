@@ -1,0 +1,30 @@
+/* Native C11 / desktop 6-op graphics & audio host backend (`macos`, `linux`, `windows`). */
+
+/** Opens a native display target with UTF-8 `title` and logical `(width, height)`. */
+pub surfOpen := fn(titlePtr: c.BytePtr, titleLen: Int, width: Int, height: Int): Int #extern("lite_host", "host_surf_open");
+
+/** Resizes a native display target to `(width, height)`. */
+pub surfResize := fn(handle: Int, width: Int, height: Int): Unit #extern("lite_host", "host_surf_resize");
+
+/** Presents a contiguous `width * height * 4` RGBA8 byte buffer to the native display. */
+pub surfPresentRgba := fn(handle: Int, rgbaPtr: c.BytePtr, width: Int, height: Int): Unit #extern("lite_host", "host_surf_present_rgba");
+
+/** Polls the packed 48-byte LE input header plus queued key events into `dstPtr[0..cap]`. */
+pub surfPoll := fn(handle: Int, dstPtr: c.BytePtr, cap: Int): Int #extern("lite_host", "host_surf_poll");
+
+/** Closes the native display target and releases host resources. */
+pub surfClose := fn(handle: Int): Unit #extern("lite_host", "host_surf_close");
+
+/** Emits a short synthesized tone (`frequency` Hz, `durationMs` ms, `volume` 1..100). */
+pub audioTone := fn(frequency: Int, durationMs: Int, volume: Int): Unit #extern("lite_host", "host_audio_tone");
+
+/** Native targets drive `Surface.run` synchronously in Lite (`false`). */
+pub surfRunRegister := fn(handle: Int): Bool {
+    _ := handle;
+    false
+};
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+c := import "./contract";

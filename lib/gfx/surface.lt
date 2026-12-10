@@ -1,17 +1,18 @@
-/** Abstract, target-independent 2D desktop & headless drawing surface (`lite.gfx.surface.v1`). */
+/* Pure-Lite abstract drawing surface over `SoftwareFramebuffer` + minimal 7-op `gfx/internal/host` bridge. */
 
-/** 2D point in logical surface coordinates. */
-pub Point := record {
-    pub x: Float;
-    pub y: Float;
-}
-
-/** Opaque nominal handle identifying an open abstract drawing surface. */
+/** Opaque handle to an open drawing surface. */
 pub Surface := record {
     handle: Int;
 };
 
-/** Snapshot of surface state and user input for the current frame. */
+/** Opaque handle to an offscreen RGBA pixel texture created with `Texture.create`. */
+pub Texture := record {
+    handle: Int;
+    pub width: Int;
+    pub height: Int;
+};
+
+/** Per-frame input and geometry snapshot returned by `Surface.poll`. */
 pub FrameInput := record {
     pub open: Bool;
     pub width: Int;
@@ -21,12 +22,9 @@ pub FrameInput := record {
     pub pointerDown: Bool;
     pub key: String;
     pub deltaMs: Int;
-}
+};
 
-/** Owner-qualified alias for `FrameInput`. */
-pub Surface.FrameInput := alias FrameInput;
-
-/** Runtime performance and resource vitals for an active surface. */
+/** Live performance and resource vitals returned by `Surface.vitals`. */
 pub Vitals := record {
     pub frameCount: Int;
     pub frameTimeMs: Float;
@@ -38,25 +36,21 @@ pub Vitals := record {
     pub heapAllocs: Int;
     pub liveBytes: Int;
     pub tempPeakBytes: Int;
-}
+};
 
-/** Owner-qualified alias for `Vitals`. */
-pub Surface.Vitals := alias Vitals;
-
-/** Window geometry and fullscreen state snapshot for an active surface. */
+/** Passive window geometry snapshot returned by `Surface.bounds`. */
 pub Bounds := record {
     pub x: Int;
     pub y: Int;
     pub width: Int;
     pub height: Int;
     pub fullscreen: Bool;
-}
+};
 
-/** Opaque nominal offscreen RGBA pixel texture handle created by `Texture.create`. */
-pub Texture := record {
-    handle: Int;
-    pub width: Int;
-    pub height: Int;
+/** 2D logical pixel coordinate. */
+pub Point := record {
+    pub x: Float;
+    pub y: Float;
 };
 
 /** Constructs a `Point` from `(x, y)` coordinates. */
@@ -67,139 +61,350 @@ pub Point.of := fn(x: Float, y: Float): Self {
 /** Frame callback invoked once per frame by `Surface.run`; return `false` to stop the loop. */
 pub FrameCallback := alias #Escaping fn(FrameInput): Bool;
 
-/* Private declarative host bindings (`lite_host`) backing `Surface` and `Texture`. */
-hostSurfOpen := fn(title: String, width: Int, height: Int): Int #extern("lite_host", "surf_open");
-hostSurfPollOpen := fn(handle: Int): Bool #extern("lite_host", "surf_poll_open");
-hostSurfPollWidth := fn(handle: Int): Int #extern("lite_host", "surf_poll_width");
-hostSurfPollHeight := fn(handle: Int): Int #extern("lite_host", "surf_poll_height");
-hostSurfPollPx := fn(handle: Int): Float #extern("lite_host", "surf_poll_px");
-hostSurfPollPy := fn(handle: Int): Float #extern("lite_host", "surf_poll_py");
-hostSurfPollPdown := fn(handle: Int): Bool #extern("lite_host", "surf_poll_pdown");
-hostSurfPollKey := fn(handle: Int): String #extern("lite_host", "surf_poll_key");
-hostSurfPollDt := fn(handle: Int): Int #extern("lite_host", "surf_poll_dt");
-hostSurfPresent := fn(handle: Int): Unit #extern("lite_host", "surf_present");
-hostSurfClose := fn(handle: Int): Unit #extern("lite_host", "surf_close");
-hostSurfRunRegister := fn(handle: Int, onFrame: FrameCallback): Bool #extern("lite_host", "surf_run_register");
-hostSurfClear := fn(handle: Int, r: Float, g: Float, b: Float, a: Float): Unit #extern("lite_host", "surf_clear");
-hostSurfFillRect := fn(handle: Int, x: Float, y: Float, w: Float, h: Float, r: Float, g: Float, b: Float, a: Float): Unit #extern("lite_host", "surf_fill_rect");
-hostSurfStrokeRect := fn(handle: Int, x: Float, y: Float, w: Float, h: Float, lw: Float, r: Float, g: Float, b: Float, a: Float): Unit #extern("lite_host", "surf_stroke_rect");
-hostSurfFillCircle := fn(handle: Int, cx: Float, cy: Float, radius: Float, r: Float, g: Float, b: Float, a: Float): Unit #extern("lite_host", "surf_fill_circle");
-hostSurfStrokeLine := fn(handle: Int, x0: Float, y0: Float, x1: Float, y1: Float, lw: Float, r: Float, g: Float, b: Float, a: Float): Unit #extern("lite_host", "surf_stroke_line");
-hostSurfDrawText := fn(handle: Int, content: String, x: Float, y: Float, size: Float, r: Float, g: Float, b: Float, a: Float): Unit #extern("lite_host", "surf_draw_text");
-hostSurfCapture := fn(handle: Int, outPath: String): Bool #extern("lite_host", "surf_capture");
-hostSurfSetTargetFps := fn(handle: Int, fps: Float): Unit #extern("lite_host", "surf_set_target_fps");
-hostSurfNoop := fn(handle: Int): Unit #extern("lite_host", "surf_noop");
-hostSurfPlayTone := fn(handle: Int, frequency: Int, durationMs: Int, volume: Int): Unit #extern("lite_host", "surf_play_tone");
-hostSurfResize := fn(handle: Int, width: Int, height: Int): Unit #extern("lite_host", "surf_resize");
-hostSurfSetFullscreen := fn(handle: Int, enabled: Bool): Unit #extern("lite_host", "surf_set_fullscreen");
-hostSurfIsKeyDown := fn(handle: Int, key: String): Bool #extern("lite_host", "surf_is_key_down");
-hostSurfIsKeyPressed := fn(handle: Int, key: String): Bool #extern("lite_host", "surf_is_key_pressed");
-hostSurfIsKeyReleased := fn(handle: Int, key: String): Bool #extern("lite_host", "surf_is_key_released");
-hostSurfIsPtrPressed := fn(handle: Int): Bool #extern("lite_host", "surf_is_ptr_pressed");
-hostSurfIsPtrReleased := fn(handle: Int): Bool #extern("lite_host", "surf_is_ptr_released");
-hostSurfWheelDelta := fn(handle: Int): Float #extern("lite_host", "surf_wheel_delta");
-hostSurfSetClip := fn(handle: Int, x: Float, y: Float, w: Float, h: Float): Unit #extern("lite_host", "surf_set_clip");
-hostSurfClearClip := fn(handle: Int): Unit #extern("lite_host", "surf_clear_clip");
-hostSurfFillTriangle := fn(handle: Int, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, r: Float, g: Float, b: Float, a: Float): Unit #extern("lite_host", "surf_fill_triangle");
-hostSurfBlit := fn(handle: Int, texHandle: Int, x: Float, y: Float): Unit #extern("lite_host", "surf_blit");
-hostSurfBlitScaled := fn(handle: Int, texHandle: Int, x: Float, y: Float, w: Float, h: Float): Unit #extern("lite_host", "surf_blit_scaled");
-hostTexCreate := fn(width: Int, height: Int): Int #extern("lite_host", "tex_create");
-hostTexSetPixel := fn(handle: Int, x: Int, y: Int, r: Float, g: Float, b: Float, a: Float): Unit #extern("lite_host", "tex_set_pixel");
-hostTexDestroy := fn(handle: Int): Unit #extern("lite_host", "tex_destroy");
+SurfaceSlot := record {
+    alive: Bool;
+    hostHandle: Int;
+    fb: fbLib.SoftwareFramebuffer;
+    open: Bool;
+    fullscreen: Bool;
+    runRegistered: Bool;
+    targetFps: Float;
+    frameCount: Int;
+    lastPresentNs: Int;
+    frameTimeMs: Float;
+    avgFrameTimeMs: Float;
+    pointerX: Float;
+    pointerY: Float;
+    pointerDown: Bool;
+    prevPointerDown: Bool;
+    wheelDelta: Float;
+    deltaMs: Int;
+    pendingKey: String;
+    keysDown: Set<String>;
+    prevKeysDown: Set<String>;
+    runCb: Option<FrameCallback>;
+};
+
+TextureSlot := record {
+    alive: Bool;
+    width: Int;
+    height: Int;
+    pixels: List<Byte>;
+};
+
+var mut surfSlots: List<SurfaceSlot> = [];
+var mut surfInited := false;
+var mut texSlots: List<TextureSlot> = [];
+var mut texInited := false;
+var mut pollScratch: List<Byte> = [];
+
+emptyBytes := fn(): List<Byte> {
+    out: List<Byte> = [];
+    out
+};
+
+emptyKeySet := fn(): Set<String> {
+    out: Set<String> = [];
+    out
+};
+
+cloneKeySet := fn(src: Set<String>): Set<String> {
+    mut out: Set<String> = [];
+    loop src as k {
+        mut out.add(k);
+    }
+    out
+};
+
+ensureTables := fn(): Unit {
+    if not surfInited {
+        surfInited = true;
+        mut surfSlots.pushBack(SurfaceSlot {
+            alive = false, hostHandle = 0, fb = fbLib.SoftwareFramebuffer.create(0, 0),
+            open = false, fullscreen = false, runRegistered = false, targetFps = 60.0,
+            frameCount = 0, lastPresentNs = 0, frameTimeMs = 0.0, avgFrameTimeMs = 0.0,
+            pointerX = 0.0, pointerY = 0.0, pointerDown = false, prevPointerDown = false,
+            wheelDelta = 0.0, deltaMs = 16, pendingKey = "",
+            keysDown = emptyKeySet(), prevKeysDown = emptyKeySet(), runCb = .None
+        });
+    }
+    if not texInited {
+        texInited = true;
+        mut texSlots.pushBack(TextureSlot { alive = false, width = 0, height = 0, pixels = emptyBytes() });
+    }
+    if pollScratch.length < 4096 {
+        pollScratch = List<Byte>.zeroed(4096);
+    }
+};
+
+validSurf := fn(h: Int): Bool {
+    h > 0 and h < surfSlots.length and surfSlots[h].alive
+};
+
+validTex := fn(h: Int): Bool {
+    h > 0 and h < texSlots.length and texSlots[h].alive
+};
+
+clampByteF := fn(v: Float): Byte {
+    x := cast<Int>(math.round(v * 255.0));
+    cast<Byte>(if x < 0 { 0 } else if x > 255 { 255 } else { x })
+};
 
 /** Opens an abstract drawing surface with the requested logical title and dimensions. */
 pub Surface.open := fn(title: String, width: Int, height: Int): Self {
-    Self { handle = hostSurfOpen(title, width, height) }
+    ensureTables();
+    w := if width > 0 { width } else { 640 };
+    h := if height > 0 { height } else { 480 };
+    hostH := gfxHost.openSurface(title, w, h);
+    nowNs := time.monotonicNs();
+    slot := SurfaceSlot {
+        alive = true,
+        hostHandle = hostH,
+        fb = fbLib.SoftwareFramebuffer.create(w, h),
+        open = true,
+        fullscreen = false,
+        runRegistered = false,
+        targetFps = 60.0,
+        frameCount = 0,
+        lastPresentNs = nowNs,
+        frameTimeMs = 0.0,
+        avgFrameTimeMs = 0.0,
+        pointerX = 0.0,
+        pointerY = 0.0,
+        pointerDown = false,
+        prevPointerDown = false,
+        wheelDelta = 0.0,
+        deltaMs = 16,
+        pendingKey = "",
+        keysDown = emptyKeySet(),
+        prevKeysDown = emptyKeySet(),
+        runCb = .None
+    };
+    var idx := 1;
+    loop idx < surfSlots.length {
+        if not surfSlots[idx].alive {
+            mut surfSlots.setAt(idx, slot);
+            return Self { handle = idx };
+        }
+        idx += 1;
+    }
+    id := surfSlots.length;
+    mut surfSlots.pushBack(slot);
+    Self { handle = id }
 };
 
 /** Polls current surface state and input events for the next frame. */
 pub Surface.poll := fn(surface: Self): FrameInput {
     h := surface.handle;
-    FrameInput {
-        open = hostSurfPollOpen(h),
-        width = hostSurfPollWidth(h),
-        height = hostSurfPollHeight(h),
-        pointerX = hostSurfPollPx(h),
-        pointerY = hostSurfPollPy(h),
-        pointerDown = hostSurfPollPdown(h),
-        key = hostSurfPollKey(h),
-        deltaMs = hostSurfPollDt(h)
+    if not validSurf(h) {
+        return FrameInput {
+            open = false, width = 0, height = 0, pointerX = 0.0, pointerY = 0.0,
+            pointerDown = false, key = "", deltaMs = 16
+        };
     }
+    var mut st := surfSlots[h];
+    st.prevKeysDown = cloneKeySet(st.keysDown);
+    st.prevPointerDown = st.pointerDown;
+    st.pendingKey = "";
+    st.wheelDelta = 0.0;
+    snap := gfxHost.pollSurface(st.hostHandle, mut pollScratch);
+    if snap.hasHostData {
+        st.open = snap.open;
+        st.pointerDown = snap.pointerDown;
+        st.pointerX = snap.pointerX;
+        st.pointerY = snap.pointerY;
+        st.wheelDelta = snap.wheelDelta;
+        st.deltaMs = snap.dtMs;
+        if snap.width > 0 and snap.height > 0 and (snap.width =!= st.fb.width or snap.height =!= st.fb.height) {
+            mut st.fb.resize(snap.width, snap.height);
+        }
+        loop snap.events as ev {
+            if ev.kind == gfxHost.EVENT_KEY_DOWN {
+                mut st.keysDown.add(ev.key);
+                st.pendingKey = ev.key;
+            } else if ev.kind == gfxHost.EVENT_KEY_UP {
+                _ := mut st.keysDown.remove(ev.key);
+            }
+        }
+    }
+    out := FrameInput {
+        open = st.open,
+        width = st.fb.width,
+        height = st.fb.height,
+        pointerX = st.pointerX,
+        pointerY = st.pointerY,
+        pointerDown = st.pointerDown,
+        key = st.pendingKey,
+        deltaMs = st.deltaMs
+    };
+    mut surfSlots.setAt(h, st);
+    out
+};
+
+flushDisplayOnly := fn(h: Int): Unit {
+    if not validSurf(h) { return; }
+    st := surfSlots[h];
+    gfxHost.presentRgba(st.hostHandle, st.fb.pixels, st.fb.width, st.fb.height);
 };
 
 /** Presents the current frame to the backing display target. */
 pub Surface.present := fn(surface: Self): Unit {
-    hostSurfPresent(surface.handle);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    gfxHost.presentRgba(st.hostHandle, st.fb.pixels, st.fb.width, st.fb.height);
+    nowNs := time.monotonicNs();
+    elapsedMs := if st.lastPresentNs > 0 and nowNs > st.lastPresentNs {
+        cast<Float>(nowNs - st.lastPresentNs) / 1000000.0
+    } else {
+        0.016
+    };
+    ftMs := if elapsedMs > 0.001 { elapsedMs } else { 0.001 };
+    st.lastPresentNs = nowNs;
+    st.frameCount += 1;
+    st.frameTimeMs = ftMs;
+    st.avgFrameTimeMs = if st.frameCount == 1 { ftMs } else { st.avgFrameTimeMs * 0.9 + ftMs * 0.1 };
+    mut surfSlots.setAt(h, st);
+};
+
+closeInternal := fn(h: Int, force: Bool): Unit {
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    if not force and st.runRegistered { return; }
+    st.open = false;
+    st.runRegistered = false;
+    st.runCb = .None;
+    gfxHost.closeSurface(st.hostHandle);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Closes the surface and releases its host resources. */
 pub Surface.close := fn(surface: Self): Unit {
-    hostSurfClose(surface.handle);
+    closeInternal(surface.handle, false);
 };
 
-/** Exported single-frame step invoked by browser rAF hosts or the synchronous `Surface.run` loop. */
-__lite_surf_step := fn(handle: Int, onFrame: FrameCallback): Bool #export("__lite_surf_step") {
-    surf := Surface { =handle };
+stepWithCallback := fn(h: Int, onFrame: FrameCallback): Bool {
+    surf := Surface { handle = h };
     frame := surf.poll();
-    if not frame.open { return false; }
+    if not frame.open {
+        closeInternal(h, true);
+        return false;
+    }
     cont := onFrame(frame);
     if cont {
         surf.present();
     } else {
-        surf.close();
+        flushDisplayOnly(h);
+        closeInternal(h, true);
     }
     cont
+};
+
+/** Exported single-frame step invoked by browser rAF hosts for the registered `Surface.run` callback. */
+__lite_surf_step := fn(hostHandle: Int): Bool #export("__lite_surf_step") {
+    var slotId := 0;
+    var i := 1;
+    loop i < surfSlots.length {
+        if surfSlots[i].alive and surfSlots[i].hostHandle == hostHandle {
+            slotId = i;
+            break;
+        }
+        i += 1;
+    }
+    if slotId <= 0 { return false; }
+    cbOpt := surfSlots[slotId].runCb;
+    match cbOpt {
+        .Some(cb) { stepWithCallback(slotId, cb) }
+        .None { false }
+    }
 };
 
 /** Runs a portable host-driven frame loop (`poll -> onFrame -> present`) across desktop, headless, and browser hosts until the surface closes or `onFrame` returns `false`. */
 pub Surface.run := fn(surface: Self, onFrame: FrameCallback): Unit {
     h := surface.handle;
-    if not hostSurfRunRegister(h, onFrame) {
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    st.runCb = .Some(onFrame);
+    registered := gfxHost.registerRun(st.hostHandle);
+    st.runRegistered = registered;
+    mut surfSlots.setAt(h, st);
+    if not registered {
         loop {
-            if not __lite_surf_step(h, onFrame) { break; }
+            if not stepWithCallback(h, onFrame) { break; }
         }
     }
 };
 
 /** Clears the entire surface to `fill`. */
 pub Surface.clear := fn(surface: Self, fill: Color): Unit {
-    hostSurfClear(surface.handle, fill.r, fill.g, fill.b, fill.a);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.clear(fill);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Fills `area` with `fill`. */
 pub Surface.fillRect := fn(surface: Self, area: Rect, fill: Color): Unit {
-    hostSurfFillRect(surface.handle, area.x, area.y, area.width, area.height, fill.r, fill.g, fill.b, fill.a);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.fillRect(area, fill);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Strokes the outline of `area` with thickness `lineWidth` and color `stroke`. */
 pub Surface.strokeRect := fn(surface: Self, area: Rect, lineWidth: Float, stroke: Color): Unit {
-    hostSurfStrokeRect(surface.handle, area.x, area.y, area.width, area.height, lineWidth, stroke.r, stroke.g, stroke.b, stroke.a);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.strokeRect(area, lineWidth, stroke);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Fills a circle centered at `center` with `radius` and color `fill`. */
 pub Surface.fillCircle := fn(surface: Self, center: Point, radius: Float, fill: Color): Unit {
-    hostSurfFillCircle(surface.handle, center.x, center.y, radius, fill.r, fill.g, fill.b, fill.a);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.fillCircle(center.x, center.y, radius, fill);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Strokes a line segment from `start` to `finish` with thickness `lineWidth` and color `stroke`. */
 pub Surface.strokeLine := fn(surface: Self, start: Point, finish: Point, lineWidth: Float, stroke: Color): Unit {
-    hostSurfStrokeLine(surface.handle, start.x, start.y, finish.x, finish.y, lineWidth, stroke.r, stroke.g, stroke.b, stroke.a);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.strokeLine(start.x, start.y, finish.x, finish.y, lineWidth, stroke);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Draws `content` at `at` using logical pixel height `size` and color `fill`. */
 pub Surface.drawText := fn(surface: Self, content: String, at: Point, size: Float, fill: Color): Unit {
-    hostSurfDrawText(surface.handle, content, at.x, at.y, size, fill.r, fill.g, fill.b, fill.a);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.drawText(content, at.x, at.y, size, fill);
+    mut surfSlots.setAt(h, st);
 };
 
-/** Captures the current surface contents to an image file at `outPath` (backend-encoded PNG). */
+/** Captures the current surface contents to a PNG image file at `outPath` using the pure-Lite PNG encoder. */
 pub Surface.capture := fn(surface: Self, outPath: String): (ok: Bool, error: String) {
-    ok := hostSurfCapture(surface.handle, outPath);
-    (ok = ok, error = if ok { "" } else { "headless capture unsupported" })
+    h := surface.handle;
+    if not validSurf(h) {
+        return (ok = false, error = "invalid surface handle");
+    }
+    fbLib.writePng(surfSlots[h].fb, outPath)
 };
 
 /** Sets the target frame rate in frames per second (`<= 0.0` releases the cap and runs uncapped; default is `60.0`). */
 pub Surface.setTargetFps := fn(surface: Self, fps: Float): Unit {
-    hostSurfSetTargetFps(surface.handle, fps);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    st.targetFps = if fps > 0.0 { fps } else { 0.0 };
+    mut surfSlots.setAt(h, st);
 };
 
 /** Sets the target frame time in milliseconds (`<= 0.0` releases the cap and runs uncapped). */
@@ -216,48 +421,76 @@ pub Surface.uncapFrameRate := fn(surface: Self): Unit {
     surface.setTargetFps(0.0);
 };
 
-/** Reads live performance and resource vitals (frame count, frame time, FPS, CPU time, and resident memory bytes). */
+/** Reads live performance and resource vitals (frame count, frame time, FPS, CPU time, and framebuffer memory bytes). */
 pub Surface.vitals := fn(surface: Self): Vitals {
-    hostSurfNoop(surface.handle);
+    h := surface.handle;
+    if not validSurf(h) {
+        return Vitals {
+            frameCount = 0, frameTimeMs = 0.0, avgFrameTimeMs = 0.0, fps = 0.0, targetFps = 0.0,
+            cpuTimeMs = 0.0, memoryBytes = 0, heapAllocs = 0, liveBytes = 0, tempPeakBytes = 0
+        };
+    }
+    st := surfSlots[h];
+    fps := if st.frameTimeMs > 0.0 { 1000.0 / st.frameTimeMs } else { 0.0 };
+    pxBytes := st.fb.pixels.length;
     Vitals {
-        frameCount = 0,
-        frameTimeMs = 0.0,
-        avgFrameTimeMs = 0.0,
-        fps = 0.0,
-        targetFps = 0.0,
-        cpuTimeMs = 0.0,
-        memoryBytes = 0,
+        frameCount = st.frameCount,
+        frameTimeMs = st.frameTimeMs,
+        avgFrameTimeMs = st.avgFrameTimeMs,
+        fps = fps,
+        targetFps = st.targetFps,
+        cpuTimeMs = st.frameTimeMs,
+        memoryBytes = pxBytes + 4096,
         heapAllocs = 0,
-        liveBytes = 0,
+        liveBytes = pxBytes,
         tempPeakBytes = 0
     }
 };
 
-/** Plays a short synthesized sine tone (`frequency` Hz, `durationMs` ms, `volume` 1..100) asynchronously on desktop hosts. */
+/** Plays a short synthesized sine tone (`frequency` Hz, `durationMs` ms, `volume` 1..100) through the unified audio bridge. */
 pub Surface.playTone := fn(surface: Self, frequency: Int, durationMs: Int, volume: Int): Unit {
-    hostSurfPlayTone(surface.handle, frequency, durationMs, volume);
+    _ := surface;
+    if frequency < 20 or frequency > 20000 or durationMs <= 0 or durationMs > 3000 or volume <= 0 or volume > 100 {
+        return;
+    }
+    gfxHost.playAudioTone(frequency, durationMs, volume);
 };
 
 /** Returns passive window geometry (`x`, `y`, `width`, `height`) and `fullscreen` state for `surface`. */
 pub Surface.bounds := fn(surface: Self): Bounds {
     h := surface.handle;
+    if not validSurf(h) {
+        return Bounds { x = 0, y = 0, width = 0, height = 0, fullscreen = false };
+    }
+    st := surfSlots[h];
     Bounds {
         x = 0,
         y = 0,
-        width = hostSurfPollWidth(h),
-        height = hostSurfPollHeight(h),
-        fullscreen = false
+        width = st.fb.width,
+        height = st.fb.height,
+        fullscreen = st.fullscreen
     }
 };
 
 /** Resizes `surface` and its backing framebuffer to `width x height` logical pixels. */
 pub Surface.resize := fn(surface: Self, width: Int, height: Int): Unit {
-    hostSurfResize(surface.handle, width, height);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    w := if width > 0 { width } else { 1 };
+    ht := if height > 0 { height } else { 1 };
+    var mut st := surfSlots[h];
+    mut st.fb.resize(w, ht);
+    gfxHost.resizeSurface(st.hostHandle, w, ht);
+    mut surfSlots.setAt(h, st);
 };
 
-/** Enters or exits native fullscreen mode on desktop hosts. */
+/** Enters or exits fullscreen state on `surface`. */
 pub Surface.setFullscreen := fn(surface: Self, enabled: Bool): Unit {
-    hostSurfSetFullscreen(surface.handle, enabled);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    st.fullscreen = enabled;
+    mut surfSlots.setAt(h, st);
 };
 
 /** Current logical width of `self` in pixels. */
@@ -298,84 +531,170 @@ pub Surface.toggleFullscreen := fn(surface: Self): Unit {
 
 /** True while key `key` is currently held down on `surface`. */
 pub Surface.isKeyDown := fn(surface: Self, key: String): Bool {
-    hostSurfIsKeyDown(surface.handle, key)
+    h := surface.handle;
+    if not validSurf(h) { return false; }
+    surfSlots[h].keysDown.has(key)
 };
 
 /** True only on the frame key `key` transitions from up to down on `surface`. */
 pub Surface.isKeyPressed := fn(surface: Self, key: String): Bool {
-    hostSurfIsKeyPressed(surface.handle, key)
+    h := surface.handle;
+    if not validSurf(h) { return false; }
+    st := surfSlots[h];
+    st.keysDown.has(key) and not st.prevKeysDown.has(key)
 };
 
 /** True only on the frame key `key` transitions from down to up on `surface`. */
 pub Surface.isKeyReleased := fn(surface: Self, key: String): Bool {
-    hostSurfIsKeyReleased(surface.handle, key)
+    h := surface.handle;
+    if not validSurf(h) { return false; }
+    st := surfSlots[h];
+    not st.keysDown.has(key) and st.prevKeysDown.has(key)
 };
 
 /** True only on the frame the primary pointer button transitions from up to down. */
 pub Surface.isPointerPressed := fn(surface: Self): Bool {
-    hostSurfIsPtrPressed(surface.handle)
+    h := surface.handle;
+    if not validSurf(h) { return false; }
+    st := surfSlots[h];
+    st.pointerDown and not st.prevPointerDown
 };
 
 /** True only on the frame the primary pointer button transitions from down to up. */
 pub Surface.isPointerReleased := fn(surface: Self): Bool {
-    hostSurfIsPtrReleased(surface.handle)
+    h := surface.handle;
+    if not validSurf(h) { return false; }
+    st := surfSlots[h];
+    not st.pointerDown and st.prevPointerDown
 };
 
 /** Vertical scroll wheel delta accumulated since the previous frame. */
 pub Surface.wheelDelta := fn(surface: Self): Float {
-    hostSurfWheelDelta(surface.handle)
+    h := surface.handle;
+    if not validSurf(h) { return 0.0; }
+    surfSlots[h].wheelDelta
 };
 
 /** Restricts subsequent drawing calls on `surface` to `area`. */
 pub Surface.setClipRect := fn(surface: Self, area: Rect): Unit {
-    hostSurfSetClip(surface.handle, area.x, area.y, area.width, area.height);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.setClipRect(area);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Clears the active clipping rectangle so drawing spans the full surface. */
 pub Surface.clearClipRect := fn(surface: Self): Unit {
-    hostSurfClearClip(surface.handle);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.clearClipRect();
+    mut surfSlots.setAt(h, st);
 };
 
 /** Fills the solid triangle `(a, b, c)` on `surface` with color `fill`. */
 pub Surface.fillTriangle := fn(surface: Self, a: Point, b: Point, c: Point, fill: Color): Unit {
-    hostSurfFillTriangle(surface.handle, a.x, a.y, b.x, b.y, c.x, c.y, fill.r, fill.g, fill.b, fill.a);
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y, fill);
+    mut surfSlots.setAt(h, st);
 };
 
-/** Allocates a transparent `width x height` offscreen RGBA texture. */
+/** Allocates a transparent `width x height` offscreen RGBA texture in pure Lite. */
 pub Texture.create := fn(width: Int, height: Int): Self {
-    Self { handle = hostTexCreate(width, height), =width, =height }
+    ensureTables();
+    w := if width > 0 { width } else { 1 };
+    h := if height > 0 { height } else { 1 };
+    slot := TextureSlot { alive = true, width = w, height = h, pixels = List<Byte>.zeroed(w * h * 4) };
+    var idx := 1;
+    loop idx < texSlots.length {
+        if not texSlots[idx].alive {
+            mut texSlots.setAt(idx, slot);
+            return Self { handle = idx, width = w, height = h };
+        }
+        idx += 1;
+    }
+    id := texSlots.length;
+    mut texSlots.pushBack(slot);
+    Self { handle = id, width = w, height = h }
 };
 
 /** Writes color `fill` directly to pixel `(x, y)` inside offscreen texture `tex`. */
 pub Texture.setPixel := fn(tex: Self, x: Int, y: Int, fill: Color): Unit {
-    hostTexSetPixel(tex.handle, x, y, fill.r, fill.g, fill.b, fill.a);
+    th := tex.handle;
+    if not validTex(th) { return; }
+    var mut ts := texSlots[th];
+    if x < 0 or y < 0 or x >= ts.width or y >= ts.height { return; }
+    off := (y * ts.width + x) * 4;
+    mut ts.pixels.setAt(off, clampByteF(fill.r));
+    mut ts.pixels.setAt(off + 1, clampByteF(fill.g));
+    mut ts.pixels.setAt(off + 2, clampByteF(fill.b));
+    mut ts.pixels.setAt(off + 3, clampByteF(fill.a));
+    mut texSlots.setAt(th, ts);
 };
 
 /** Alpha-blends offscreen texture `tex` onto `surface` at top-left `at`. */
 pub Surface.blit := fn(surface: Self, tex: Texture, at: Point): Unit {
-    hostSurfBlit(surface.handle, tex.handle, at.x, at.y);
+    h := surface.handle;
+    th := tex.handle;
+    if not validSurf(h) or not validTex(th) { return; }
+    ts := texSlots[th];
+    var mut st := surfSlots[h];
+    mut st.fb.blitRgba(ts.pixels, ts.width, ts.height, at.x, at.y);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Alpha-blends offscreen texture `tex` scaled to `dest` on `surface`. */
 pub Surface.blitScaled := fn(surface: Self, tex: Texture, dest: Rect): Unit {
-    hostSurfBlitScaled(surface.handle, tex.handle, dest.x, dest.y, dest.width, dest.height);
+    h := surface.handle;
+    th := tex.handle;
+    if not validSurf(h) or not validTex(th) { return; }
+    ts := texSlots[th];
+    var mut st := surfSlots[h];
+    mut st.fb.blitRgbaScaled(ts.pixels, ts.width, ts.height, dest);
+    mut surfSlots.setAt(h, st);
+};
+
+/** Alpha-blends a raw RGBA8 byte buffer `(srcW x srcH)` scaled onto `dest` on `surface`. */
+pub Surface.blitRgbaScaled := fn(surface: Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit {
+    h := surface.handle;
+    if not validSurf(h) { return; }
+    var mut st := surfSlots[h];
+    mut st.fb.blitRgbaScaled(srcPixels, srcW, srcH, dest);
+    mut surfSlots.setAt(h, st);
 };
 
 /** Releases offscreen texture `tex` and recycles its handle slot. */
 pub Texture.destroy := fn(tex: Self): Unit {
-    hostTexDestroy(tex.handle);
+    th := tex.handle;
+    if not validTex(th) { return; }
+    mut texSlots.setAt(th, TextureSlot { alive = false, width = 0, height = 0, pixels = emptyBytes() });
 };
 
-/** Captures a checkpoint for per-frame scratch strings (O(1) no-op on GC targets, slab rewind on C11). */
-pub scratchMark := fn(): Int #extern("lite_host", "surf_scratch_mark");
+/** Captures a checkpoint for per-frame scratch strings (pure-Lite O(1) no-op). */
+pub scratchMark := fn(): Int {
+    0
+};
 
-/** Reclaims frame-scratch strings allocated after `mark` (O(1) no-op on GC targets, frees transient C11 slabs). */
-pub scratchRewind := fn(mark: Int): Unit #extern("lite_host", "surf_scratch_rewind");
+/** Reclaims frame-scratch strings allocated after `mark` (pure-Lite O(1) no-op). */
+pub scratchRewind := fn(mark: Int): Unit {
+    _ := mark;
+};
 
+time := import "core/time";
 { Color } := import "gfx/color";
+fbLib := import "gfx/framebuffer";
+gfxHost := import "gfx/internal/host/select";
 pub { Rect } := import "math/geom";
+math := import "math/scalar";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
 { Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Set } := import "type/set";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
 { Unit } := import "type/unit";

@@ -3502,48 +3502,27 @@ emitCTimeHost := fn(b: mut tb.TextBuilder): Unit {
 emitCSurfaceHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("typedef struct { bool open; int64_t w; int64_t h; } lt_surf_slot;\n");
     mut b.append("static lt_surf_slot lt_surfs[16] LT_UNUSED;\n");
-    mut b.append("static int64_t LT_UNUSED surf_open(lt_str t, int64_t w, int64_t h) { (void)t; for (int64_t i = 1; i < 16; i++) { if (!lt_surfs[i].open) { lt_surfs[i].open = true; lt_surfs[i].w = w > 0 ? w : 640; lt_surfs[i].h = h > 0 ? h : 480; return i; } } return 1; }\n");
-    mut b.append("static void LT_UNUSED surf_close(int64_t h) { if (h > 0 && h < 16) lt_surfs[h].open = false; }\n");
-    mut b.append("static void LT_UNUSED surf_present(int64_t h) { (void)h; }\n");
-    mut b.append("static void LT_UNUSED surf_resize(int64_t h, int64_t w, int64_t h2) { if (h > 0 && h < 16) { lt_surfs[h].w = w; lt_surfs[h].h = h2; } }\n");
-    mut b.append("static void LT_UNUSED surf_set_target_fps(int64_t h, double fps) { (void)h; (void)fps; }\n");
-    mut b.append("static void LT_UNUSED surf_set_fullscreen(int64_t h, bool en) { (void)h; (void)en; }\n");
-    mut b.append("static void LT_UNUSED surf_clear(int64_t h, double r, double g, double bl, double a) { (void)h; (void)r; (void)g; (void)bl; (void)a; }\n");
-    mut b.append("static void LT_UNUSED surf_set_clip(int64_t h, double x, double y, double w, double ht) { (void)h; (void)x; (void)y; (void)w; (void)ht; }\n");
-    mut b.append("static void LT_UNUSED surf_clear_clip(int64_t h) { (void)h; }\n");
-    mut b.append("static void LT_UNUSED surf_fill_rect(int64_t h, double x, double y, double w, double ht, double r, double g, double bl, double a) { (void)h; (void)x; (void)y; (void)w; (void)ht; (void)r; (void)g; (void)bl; (void)a; }\n");
-    mut b.append("static void LT_UNUSED surf_stroke_rect(int64_t h, double x, double y, double w, double ht, double lw, double r, double g, double bl, double a) { (void)h; (void)x; (void)y; (void)w; (void)ht; (void)lw; (void)r; (void)g; (void)bl; (void)a; }\n");
-    mut b.append("static void LT_UNUSED surf_fill_circle(int64_t h, double x, double y, double rad, double r, double g, double bl, double a) { (void)h; (void)x; (void)y; (void)rad; (void)r; (void)g; (void)bl; (void)a; }\n");
-    mut b.append("static void LT_UNUSED surf_stroke_line(int64_t h, double x0, double y0, double x1, double y1, double lw, double r, double g, double bl, double a) { (void)h; (void)x0; (void)y0; (void)x1; (void)y1; (void)lw; (void)r; (void)g; (void)bl; (void)a; }\n");
-    mut b.append("static void LT_UNUSED surf_draw_text(int64_t h, lt_str s, double x, double y, double sz, double r, double g, double bl, double a) { (void)h; (void)s; (void)x; (void)y; (void)sz; (void)r; (void)g; (void)bl; (void)a; }\n");
-    mut b.append("static void LT_UNUSED surf_fill_triangle(int64_t h, double x0, double y0, double x1, double y1, double x2, double y2, double r, double g, double bl, double a) { (void)h; (void)x0; (void)y0; (void)x1; (void)y1; (void)x2; (void)y2; (void)r; (void)g; (void)bl; (void)a; }\n");
-    mut b.append("static void LT_UNUSED surf_play_tone(int64_t h, int64_t freq, int64_t dur, int64_t vol) { (void)h; (void)freq; (void)dur; (void)vol; }\n");
-    mut b.append("static bool LT_UNUSED surf_poll_open(int64_t h) { return (h > 0 && h < 16) ? lt_surfs[h].open : false; }\n");
-    mut b.append("static int64_t LT_UNUSED surf_poll_width(int64_t h) { return (h > 0 && h < 16) ? lt_surfs[h].w : 0; }\n");
-    mut b.append("static int64_t LT_UNUSED surf_poll_height(int64_t h) { return (h > 0 && h < 16) ? lt_surfs[h].h : 0; }\n");
-    mut b.append("static double LT_UNUSED surf_poll_px(int64_t h) { (void)h; return 0.0; }\n");
-    mut b.append("static double LT_UNUSED surf_poll_py(int64_t h) { (void)h; return 0.0; }\n");
-    mut b.append("static bool LT_UNUSED surf_poll_pdown(int64_t h) { (void)h; return false; }\n");
-    mut b.append("static lt_str LT_UNUSED surf_poll_key(int64_t h) { (void)h; return LT_EMPTY_STR; }\n");
-    mut b.append("static int64_t LT_UNUSED surf_poll_dt(int64_t h) { (void)h; return 16; }\n");
-    mut b.append("static bool LT_UNUSED surf_run_register(int64_t h, int32_t cb) { (void)h; (void)cb; return false; }\n");
-    mut b.append("static bool LT_UNUSED surf_is_key_down(int64_t h, lt_str k) { (void)h; (void)k; return false; }\n");
-    mut b.append("static bool LT_UNUSED surf_is_key_pressed(int64_t h, lt_str k) { (void)h; (void)k; return false; }\n");
-    mut b.append("static bool LT_UNUSED surf_is_key_released(int64_t h, lt_str k) { (void)h; (void)k; return false; }\n");
-    mut b.append("static bool LT_UNUSED surf_is_ptr_pressed(int64_t h) { (void)h; return false; }\n");
-    mut b.append("static bool LT_UNUSED surf_is_ptr_released(int64_t h) { (void)h; return false; }\n");
-    mut b.append("static double LT_UNUSED surf_wheel_delta(int64_t h) { (void)h; return 0.0; }\n");
-    mut b.append("static void LT_UNUSED surf_blit(int64_t sh, int64_t th, double x, double y) { (void)sh; (void)th; (void)x; (void)y; }\n");
-    mut b.append("static void LT_UNUSED surf_blit_scaled(int64_t sh, int64_t th, double x, double y, double w, double ht) { (void)sh; (void)th; (void)x; (void)y; (void)w; (void)ht; }\n");
-    mut b.append("static int64_t LT_UNUSED tex_create(int64_t w, int64_t h) { (void)w; (void)h; return 1; }\n");
-    mut b.append("static void LT_UNUSED tex_set_pixel(int64_t th, int64_t x, int64_t y, double r, double g, double bl, double a) { (void)th; (void)x; (void)y; (void)r; (void)g; (void)bl; (void)a; }\n");
-    mut b.append("static void LT_UNUSED tex_destroy(int64_t th) { (void)th; }\n");
-    mut b.append("static bool LT_UNUSED surf_capture(int64_t h, lt_str p) { (void)h; (void)p; return false; }\n");
-    mut b.append("static void LT_UNUSED surf_noop(int64_t h) { (void)h; }\n");
-    mut b.append("static bool LT_UNUSED surf_bool_false(int64_t h) { (void)h; return false; }\n");
-    mut b.append("static double LT_UNUSED surf_f64_zero(int64_t h) { (void)h; return 0.0; }\n");
-    mut b.append("static int64_t LT_UNUSED surf_scratch_mark(void) { return 0; }\n");
-    mut b.append("static void LT_UNUSED surf_scratch_rewind(int64_t mk) { (void)mk; }\n");
+    mut b.append("static int64_t LT_UNUSED host_surf_open(const void *tp, int64_t tl, int64_t w, int64_t h) {\n");
+    mut b.append("    (void)tp; (void)tl;\n");
+    mut b.append("    for (int64_t i = 1; i < 16; i++) {\n");
+    mut b.append("        if (!lt_surfs[i].open) { lt_surfs[i].open = true; lt_surfs[i].w = w > 0 ? w : 640; lt_surfs[i].h = h > 0 ? h : 480; return i; }\n");
+    mut b.append("    }\n");
+    mut b.append("    return 1;\n");
+    mut b.append("}\n");
+    mut b.append("static void LT_UNUSED host_surf_resize(int64_t h, int64_t w, int64_t h2) {\n");
+    mut b.append("    if (h > 0 && h < 16) { lt_surfs[h].w = w > 0 ? w : 1; lt_surfs[h].h = h2 > 0 ? h2 : 1; }\n");
+    mut b.append("}\n");
+    mut b.append("static void LT_UNUSED host_surf_present_rgba(int64_t h, const void *rgba, int64_t w, int64_t h2) { (void)h; (void)rgba; (void)w; (void)h2; }\n");
+    mut b.append("static int64_t LT_UNUSED host_surf_poll(int64_t h, void *dst, int64_t cap) {\n");
+    mut b.append("    if (!dst || cap < 48 || h <= 0 || h >= 16) return 0;\n");
+    mut b.append("    uint8_t *out = (uint8_t *)dst; lt_memset(out, 0, 48u);\n");
+    mut b.append("    uint32_t flags = lt_surfs[h].open ? 1u : 0u;\n");
+    mut b.append("    int32_t w = (int32_t)lt_surfs[h].w, ht = (int32_t)lt_surfs[h].h, dt = 16;\n");
+    mut b.append("    lt_memcpy(out + 0, &flags, 4u); lt_memcpy(out + 4, &w, 4u); lt_memcpy(out + 8, &ht, 4u); lt_memcpy(out + 12, &dt, 4u);\n");
+    mut b.append("    return 48;\n");
+    mut b.append("}\n");
+    mut b.append("static void LT_UNUSED host_surf_close(int64_t h) { if (h > 0 && h < 16) lt_surfs[h].open = false; }\n");
+    mut b.append("static void LT_UNUSED host_audio_tone(int64_t freq, int64_t dur, int64_t vol) { (void)freq; (void)dur; (void)vol; }\n");
 };
 
 emitCPoolHost := fn(b: mut tb.TextBuilder): Unit {
@@ -3802,7 +3781,7 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
             if en.startsWith("time_") { needTime = true; }
             if en.startsWith("rt_alloc") or en.startsWith("rt_calloc") or en.startsWith("rt_realloc") or en.startsWith("rt_free") or en.startsWith("rt_arena") { needRtAlloc = true; }
             if en.startsWith("pool_") { needPool = true; }
-            if en.startsWith("surf_") or en.startsWith("tex_") { needSurface = true; }
+            if en.startsWith("host_surf_") or en == "host_audio_tone" { needSurface = true; }
             if en == "crypto_random_fill" { needCryptoRand = true; }
             if en == "sys_arg_count" or en == "sys_arg_at" { needArgs = true; }
             if en.startsWith("sys_") { needSysIo = true; }

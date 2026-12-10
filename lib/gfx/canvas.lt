@@ -1,11 +1,11 @@
-/* Beginner pixel-graphics canvas layered on top of `gfx/surface`, `gfx/color`, and `media/audio`. */
+/* Beginner pixel-graphics canvas unified directly on pure-Lite `SoftwareFramebuffer`, `gfx/surface`, and `media/audio`. */
 
 /** Canvas dimensions and window title returned by setup and query calls. */
 pub Context := record {
     pub width: Int;
     pub height: Int;
     pub title: String;
-}
+};
 
 /** Play-stage snapshot of canvas dimensions, title, mode, and redraw counter. */
 pub Snapshot := record {
@@ -14,12 +14,6 @@ pub Snapshot := record {
     pub title: String;
     pub playing: Bool;
     pub drawCount: Int;
-}
-
-/** Encoded canvas draw command opcode matching the Play stage wire format. */
-CanvasOp := enum: Int {
-    Clear = 1;
-    FillRect = 2;
 };
 
 var canvasWidth := 0;
@@ -28,19 +22,12 @@ var canvasTitle := "";
 var canvasPlaying := false;
 var canvasDrawCount := 0;
 var canvasBg: Color = Color.BLACK;
-var mut canvasPixels: List<Int> = [];
-var mut canvasOps: List<Int> = [];
+var mut canvasFb := fbLib.SoftwareFramebuffer.create(0, 0);
+var canvasDirty := false;
+var canvasHostHandle := 0;
 
 clampSize := fn(value: Int): Int {
     if value < 0 { 0 } else { value }
-};
-
-packArgb := fn(color: Color): Int {
-    cast<Int>(Rgba8.fromColor(color).packArgbU32())
-};
-
-unpackArgb := fn(argb: Int): Color {
-    Rgba8.unpackArgbU32(cast<UnsignedInt32>(argb)).toColor()
 };
 
 /** Constructs a normalized `Color` from clamped 8-bit RGBA channels (`0..255`). */
@@ -57,28 +44,39 @@ makeContext := fn(): Context {
     Context { width = canvasWidth, height = canvasHeight, title = canvasTitle }
 };
 
+ensureCanvasHost := fn(w: Int, h: Int, title: String): Unit {
+    if w <= 0 or h <= 0 { return; }
+    if canvasHostHandle <= 0 {
+        canvasHostHandle = gfxHost.openSurface(title, w, h);
+    } else {
+        gfxHost.resizeSurface(canvasHostHandle, w, h);
+    }
+};
+
 /** Configures a static canvas context using `width`, `height`, and `title`. */
 pub create := fn(width: Int, height: Int, title: String): Context {
+    gfxHost.ensureCanvasBackend();
     canvasWidth = clampSize(width);
     canvasHeight = clampSize(height);
     canvasTitle = title;
     canvasPlaying = false;
     canvasBg = Color.BLACK;
-    canvasPixels = [];
-    canvasOps = [];
+    canvasFb = fbLib.SoftwareFramebuffer.create(canvasWidth, canvasHeight);
+    canvasDirty = false;
     canvasDrawCount += 1;
     makeContext()
 };
 
 /** Configures an interactive animated canvas context and starts Play mode. */
 pub play := fn(width: Int, height: Int, title: String): Context {
+    gfxHost.ensureCanvasBackend();
     canvasWidth = clampSize(width);
     canvasHeight = clampSize(height);
     canvasTitle = title;
     canvasPlaying = true;
     canvasBg = Color.BLACK;
-    canvasPixels = [];
-    canvasOps = [];
+    canvasFb = fbLib.SoftwareFramebuffer.create(canvasWidth, canvasHeight);
+    canvasDirty = false;
     canvasDrawCount += 1;
     makeContext()
 };
@@ -87,8 +85,8 @@ pub play := fn(width: Int, height: Int, title: String): Context {
 pub resize := fn(width: Int, height: Int): Context {
     canvasWidth = clampSize(width);
     canvasHeight = clampSize(height);
-    canvasPixels = [];
-    canvasOps = [];
+    mut canvasFb.resize(canvasWidth, canvasHeight);
+    canvasDirty = true;
     canvasDrawCount += 1;
     makeContext()
 };
@@ -101,20 +99,18 @@ pub context := fn(): Context {
 /** Clears the active canvas using its latest configured dimensions and `color`. */
 pub clear := fn(color: Color): Unit {
     canvasBg = color;
-    canvasPixels = [];
-    canvasOps = [CanvasOp.Clear.value, packArgb(color)];
+    mut canvasFb.clear(color);
+    canvasDirty = true;
+    canvasDrawCount += 1;
 };
 
 /** Draws a single pixel at `(x, y)` on the active canvas. */
 pub setPixel := fn(x: Int, y: Int, color: Color): Unit {
     if canvasWidth <= 0 or canvasHeight <= 0 { return; }
     if x < 0 or x >= canvasWidth or y < 0 or y >= canvasHeight { return; }
-    (mut canvasOps).pushBack(CanvasOp.FillRect.value);
-    mut canvasOps.pushBack(x);
-    mut canvasOps.pushBack(y);
-    mut canvasOps.pushBack(1);
-    mut canvasOps.pushBack(1);
-    mut canvasOps.pushBack(packArgb(color));
+    c8 := Rgba8.fromColor(color);
+    mut canvasFb.blendPixel(x, y, cast<Int>(c8.r), cast<Int>(c8.g), cast<Int>(c8.b), cast<Int>(c8.a));
+    canvasDirty = true;
 };
 
 /** Erases a single pixel at `(x, y)` back to the active canvas background color. */
@@ -125,22 +121,28 @@ pub unsetPixel := fn(x: Int, y: Int): Unit {
 /** Fills an axis-aligned rectangle `(x, y, width, height)` using alpha blending. */
 pub fillRect := fn(x: Int, y: Int, width: Int, height: Int, color: Color): Unit {
     if canvasWidth <= 0 or canvasHeight <= 0 or width <= 0 or height <= 0 { return; }
-    (mut canvasOps).pushBack(CanvasOp.FillRect.value);
-    mut canvasOps.pushBack(x);
-    mut canvasOps.pushBack(y);
-    mut canvasOps.pushBack(width);
-    mut canvasOps.pushBack(height);
-    mut canvasOps.pushBack(packArgb(color));
+    mut canvasFb.fillRect(
+        surfLib.Rect.of(cast<Float>(x), cast<Float>(y), cast<Float>(width), cast<Float>(height)),
+        color
+    );
+    canvasDirty = true;
 };
 
 /** Submits a row-major `width * height` pixel list for the latest canvas dimensions. */
 pub draw := fn(pixels: List<Color>): Unit {
-    mut packed: List<Int> = [];
-    loop pixels as px {
-        mut packed.pushBack(packArgb(px));
+    total := canvasWidth * canvasHeight;
+    count := if pixels.length < total { pixels.length } else { total };
+    var i := 0;
+    loop i < count {
+        c8 := Rgba8.fromColor(pixels[i]);
+        off := i * 4;
+        mut canvasFb.pixels.setAt(off, c8.r);
+        mut canvasFb.pixels.setAt(off + 1, c8.g);
+        mut canvasFb.pixels.setAt(off + 2, c8.b);
+        mut canvasFb.pixels.setAt(off + 3, c8.a);
+        i += 1;
     }
-    canvasPixels = packed;
-    canvasOps = [];
+    canvasDirty = true;
     canvasDrawCount += 1;
 };
 
@@ -156,92 +158,64 @@ pub getTitle := fn(): String #export("__lite_play_canvas_title") { canvasTitle }
 /** True when interactive Play mode was started with `play(...)`. */
 pub isPlaying := fn(): Bool #export("__lite_play_canvas_is_playing") { canvasPlaying };
 
-/** Returns a snapshot of the most recently drawn packed ARGB pixel buffer. */
-pub getPixels := fn(): List<Int> { canvasPixels };
-
-/** Returns pending packed draw commands without clearing them. */
-pub getOps := fn(): List<Int> { canvasOps };
-
-/** Returns pending packed draw commands and clears the internal command queue. */
-pub takeOps := fn(): List<Int> {
-    out := canvasOps;
-    canvasOps = [];
+/** Returns a packed ARGB32 snapshot of the current `SoftwareFramebuffer` pixels. */
+pub getPixels := fn(): List<Int> {
+    total := canvasWidth * canvasHeight;
+    mut out: List<Int> = List<Int>.withCapacity(total);
+    var i := 0;
+    loop i < total {
+        off := i * 4;
+        r := cast<Int>(canvasFb.pixels[off]);
+        g := cast<Int>(canvasFb.pixels[off + 1]);
+        b := cast<Int>(canvasFb.pixels[off + 2]);
+        a := cast<Int>(canvasFb.pixels[off + 3]);
+        argb := a.shiftLeft(24).bitOr(r.shiftLeft(16)).bitOr(g.shiftLeft(8)).bitOr(b);
+        mut out.pushBack(argb);
+        i += 1;
+    }
     out
 };
 
-/** Host bridge: returns current canvas metadata for the browser Play stage. */
+/** Returns the flat RGBA8 byte buffer backing the active canvas. */
+pub getRgbaBytes := fn(): List<Byte> {
+    canvasFb.pixels
+};
+
+/** Host bridge: returns current canvas metadata for the browser Play stage and `./bin/lite play`. */
 pub litePlayCanvasSnapshot := fn(): Snapshot {
     Snapshot { width = canvasWidth, height = canvasHeight, title = canvasTitle, playing = canvasPlaying, drawCount = canvasDrawCount }
 };
 
-/** Host bridge: returns current packed pixel buffer for the browser Play stage. */
-pub litePlayCanvasPixels := fn(): List<Int> #export("__lite_play_canvas_pixels") { canvasPixels };
-
-/** Host bridge: drains queued packed draw ops for the browser Play stage. */
-pub litePlayCanvasTakeOps := fn(): List<Int> #export("__lite_play_canvas_take_ops") { takeOps() };
+/** Host bridge: presents the pure-Lite canvas `SoftwareFramebuffer` via `host_surf_present_rgba` when dirty. */
+pub litePlayCanvasFlush := fn(): Bool #export("__lite_play_canvas_flush") {
+    if canvasWidth <= 0 or canvasHeight <= 0 or not canvasDirty { return false; }
+    ensureCanvasHost(canvasWidth, canvasHeight, canvasTitle);
+    gfxHost.presentRgba(canvasHostHandle, canvasFb.pixels, canvasWidth, canvasHeight);
+    canvasDirty = false;
+    true
+};
 
 defaultScale := fn(width: Int): Int {
     if width <= 240 { 3 } else if width <= 480 { 2 } else { 1 }
 };
 
-/** Renders any queued `gfx/canvas` pixel buffer, draw ops, and `media/audio` tones onto `win`, returning the updated draw count. */
+/** Renders the current pure-Lite `gfx/canvas` framebuffer onto `win`, returning the updated draw count. */
 pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, muted: Bool): Int {
     effScale := if scale < 1 { 1 } else { scale };
     scaleF := cast<Float>(effScale);
     var nextDraw := lastDrawCount;
-    pxLen := canvasPixels.length;
-    if pxLen > 0 and pxLen == canvasWidth * canvasHeight and canvasDrawCount =!= lastDrawCount {
+    if canvasWidth > 0 and canvasHeight > 0 and (canvasDirty or canvasDrawCount =!= lastDrawCount) {
         nextDraw = canvasDrawCount;
-        loop 0..canvasHeight as py {
-            rowOff := py * canvasWidth;
-            var pxIdx := 0;
-            loop pxIdx < canvasWidth {
-                colVal := canvasPixels[rowOff + pxIdx];
-                var runEnd := pxIdx + 1;
-                loop runEnd < canvasWidth and canvasPixels[rowOff + runEnd] == colVal {
-                    runEnd += 1;
-                }
-                win.fillRect(surfLib.Rect.of(cast<Float>(pxIdx) * scaleF, cast<Float>(py) * scaleF, cast<Float>(runEnd - pxIdx) * scaleF, scaleF), unpackArgb(colVal));
-                pxIdx = runEnd;
-            }
-        }
+        win.blitRgbaScaled(
+            canvasFb.pixels,
+            canvasWidth,
+            canvasHeight,
+            surfLib.Rect.of(0.0, 0.0, cast<Float>(canvasWidth) * scaleF, cast<Float>(canvasHeight) * scaleF)
+        );
+        canvasDirty = false;
     }
-    ops := takeOps();
-    n := ops.length;
-    var i := 0;
-    loop i < n {
-        if .Some(op) := Type<CanvasOp>.from(ops[i]) {
-            match op {
-                .Clear {
-                    if i + 1 < n {
-                        win.fillRect(surfLib.Rect.of(0.0, 0.0, cast<Float>(canvasWidth) * scaleF, cast<Float>(canvasHeight) * scaleF), unpackArgb(ops[i + 1]));
-                        i += 2;
-                    } else {
-                        break;
-                    }
-                }
-                .FillRect {
-                    if i + 5 < n {
-                        win.fillRect(surfLib.Rect.of(cast<Float>(ops[i + 1]) * scaleF, cast<Float>(ops[i + 2]) * scaleF, cast<Float>(ops[i + 3]) * scaleF, cast<Float>(ops[i + 4]) * scaleF), unpackArgb(ops[i + 5]));
-                        i += 6;
-                    } else {
-                        break;
-                    }
-                }
-            }
-        } else {
-            break;
-        }
-    }
-    tones := audioLib.drain();
-    if not muted {
-        tn := tones.length;
-        var ti := 0;
-        loop ti + 2 < tn {
-            win.playTone(tones[ti], tones[ti + 1], tones[ti + 2]);
-            ti += 3;
-        }
-    }
+    _tones := audioLib.drain();
+    _m := muted;
     nextDraw
 };
 
@@ -272,15 +246,15 @@ pub start := fn(onUpdate: fn(Float): Int): Unit {
     win.close();
 };
 
+gfxHost := import "gfx/internal/host/select";
 audioLib := import "media/audio";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Type } := import "type/meta";
-{ Option } := import "type/option";
 { String } := import "type/string";
-{ UnsignedInt32 } := import "type/uint";
+{ Byte } := import "type/uint";
 { Unit } := import "type/unit";
 { Color, Rgba8 } := import "./color";
+fbLib := import "./framebuffer";
 surfLib := import "./surface";

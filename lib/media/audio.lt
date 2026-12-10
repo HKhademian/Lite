@@ -1,45 +1,82 @@
-/** Validated tone request in hertz (20..20000), milliseconds (1..3000), and percent volume (1..100). */
+/* Pure-Lite audio synthesis facade routing through `gfx/internal/host/select` (`host_audio_tone`)
+ * with an overridable `AudioSink` interface for headless capture and custom audio drivers. */
 
+/** Validated tone request in hertz (20..20000), milliseconds (1..3000), and percent volume (1..100). */
 pub Note := record {
     pub frequency: Int;
     pub durationMs: Int;
     pub volume: Int;
-}
+};
 
 /** Constructs a `Note` with `frequency` Hz, `durationMs` ms, and `volume` (1..100). */
 pub Note.of := fn(frequency: Int, durationMs: Int, volume: Int): Self {
     Self { =frequency, =durationMs, =volume }
 };
 
+/** Overridable audio output sink contract (`HostAudioSink` by default, or `MemoryAudioSink` in tests). */
+pub AudioSink := interface {
+    pub playTone: fn(self: mut Self, frequency: Int, durationMs: Int, volume: Int): Unit;
+};
+
+/** Default host-backed audio sink forwarding tones to the target `host_audio_tone` bridge. */
+pub HostAudioSink := record {};
+
+/** `AudioSink` implementation forwarding validated tones to the selected platform host backend. */
+pub impl HostAudioSink as AudioSink {
+    playTone := fn(self: mut Self, frequency: Int, durationMs: Int, volume: Int): Unit {
+        _ := self;
+        gfxHost.playAudioTone(frequency, durationMs, volume);
+    };
+};
+
+/** Pure-Lite in-memory audio sink that captures played tones for deterministic headless tests. */
+pub MemoryAudioSink := record {
+    pub tones: List<Note>;
+};
+
+/** Constructs an empty `MemoryAudioSink`. */
+pub MemoryAudioSink.new := fn(): Self {
+    empty: List<Note> = [];
+    Self { tones = empty }
+};
+
+/** `AudioSink` implementation appending each tone to `self.tones`. */
+pub impl MemoryAudioSink as AudioSink {
+    playTone := fn(self: mut Self, frequency: Int, durationMs: Int, volume: Int): Unit {
+        mut self.tones.pushBack(Note { =frequency, =durationMs, =volume });
+    };
+};
+
+/** Ambient overridable audio sink (`HostAudioSink` by default). */
+pub context mut defaultAudioSink: AudioSink = HostAudioSink {};
+
 var mut toneQueue: List<Int> = [];
 
-/** Queues a tone in hertz (20..20000), milliseconds (1..3000), and volume (1..100); out-of-range calls are ignored. */
-pub tone := fn(frequency: Int, durationMs: Int, volume: Int): Unit {
+/** Emits a tone (`frequency` Hz 20..20000, `durationMs` 1..3000, `volume` 1..100) via `defaultAudioSink` and records it in the local queue. */
+pub tone := fn(frequency: Int, durationMs: Int, volume: Int) context(defaultAudioSink: mut AudioSink): Unit {
     if frequency < 20 or frequency > 20000 { return; }
     if durationMs <= 0 or durationMs > 3000 { return; }
     if volume <= 0 or volume > 100 { return; }
+    gfxHost.ensureAudioBackend();
     (mut toneQueue).pushBack(frequency);
     mut toneQueue.pushBack(durationMs);
     mut toneQueue.pushBack(volume);
-}
+    mut defaultAudioSink.playTone(frequency, durationMs, volume);
+};
 
-/** Queues `note` for playback if all fields are within valid bounds. */
-pub Note.play := fn(note: Self): Unit {
+/** Emits `note` for playback if all fields are within valid bounds. */
+pub Note.play := fn(note: Self) context(defaultAudioSink: mut AudioSink): Unit {
     tone(frequency = note.frequency, durationMs = note.durationMs, volume = note.volume);
 };
 
-/** Returns queued `[frequency, durationMs, volume, ...]` triples and clears the internal queue. */
+/** Returns recorded `[frequency, durationMs, volume, ...]` triples and clears the local queue. */
 pub drain := fn(): List<Int> {
     out := toneQueue;
     toneQueue = [];
     out
-}
+};
 
-/** Host bridge: drains queued tone triples for the browser Play stage. */
-pub litePlayAudioDrain := fn(): List<Int> #export("__lite_play_audio_drain") { drain() }
-
-/* Optional Web Audio tone queue for Lite Play programs. */
-
+gfxHost := import "gfx/internal/host/select";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Unit } := import "type/unit";

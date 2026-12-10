@@ -1549,6 +1549,15 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
         vm.memTop = if vm.persistentMemMark >= 64 { vm.persistentMemMark } else { 64 };
         return valUnit();
     }
+    if extNm == "time_monotonic_ns" { return valInt(time.monotonicNs()); }
+    if extNm == "time_epoch_ns" { return valInt(time.epochNs()); }
+    if extNm == "time_sleep_ms" { return valUnit(); }
+    if extNm == "host_surf_open" { return valInt(1); }
+    if extNm == "host_surf_resize" or extNm == "host_surf_present_rgba" or extNm == "host_surf_close" or extNm == "host_audio_tone" {
+        return valUnit();
+    }
+    if extNm == "host_surf_poll" { return valInt(0); }
+    if extNm == "host_surf_run_register" { return valBool(false); }
     if extNm == "rt_arena_used_bytes" {
         used := vm.memTop - 64;
         return valInt(if used > 0 { used } else { 0 });
@@ -3004,6 +3013,7 @@ pub stepLvmWithHosts := fn(vm: mut LvmState, prog: LvmProgram, hostTable: LvmHos
 };
 
 crypto := import "core/crypto";
+time := import "core/time";
 { Bool } := import "type/bool";
 { Float, Float32 } := import "type/float";
 { Int } := import "type/int";

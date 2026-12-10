@@ -1,0 +1,192 @@
+/* Compile-time target selection for the 7-op graphics & audio host bridge plus packed poll decoder. */
+
+/** Selected target `Module<GfxHostBackend>` (`browser` on WASM, `native` on desktop OS, `headless` elsewhere). */
+pub backend: Module<c.GfxHostBackend> = alias comptime if target.OS == "wasi" {
+    import "./headless"
+} else if target.OS == "wasm" {
+    import "./browser"
+} else if target.FREESTANDING {
+    import "./headless"
+} else if target.OS == "windows" {
+    import "./native"
+} else if target.OS == "macos" or target.OS == "linux" {
+    import "./native"
+} else {
+    import "./headless"
+};
+
+/** Decoded single keyboard edge event from `host_surf_poll`. */
+pub KeyEvent := record {
+    pub kind: Int;
+    pub key: String;
+};
+
+/** Decoded snapshot returned by `pollSurface`. */
+pub PollSnapshot := record {
+    pub hasHostData: Bool;
+    pub open: Bool;
+    pub pointerDown: Bool;
+    pub fullscreen: Bool;
+    pub width: Int;
+    pub height: Int;
+    pub dtMs: Int;
+    pub pointerX: Float;
+    pub pointerY: Float;
+    pub wheelDelta: Float;
+    pub events: List<KeyEvent>;
+};
+
+/** Opens a host surface using UTF-8 title bytes and logical `(width, height)`. */
+pub openSurface := fn(title: String, width: Int, height: Int): Int {
+    bs := title.bytes().toList();
+    if bs.length == 0 {
+        empty: List<Byte> = [cast<Byte>(0)];
+        return backend.surfOpen(empty.rawDataPtr(), 0, width, height);
+    }
+    backend.surfOpen(bs.rawDataPtr(), bs.length, width, height)
+};
+
+/** Resizes a host surface. */
+pub resizeSurface := fn(handle: Int, width: Int, height: Int): Unit {
+    backend.surfResize(handle, width, height);
+};
+
+/** Presents a flat `width * height * 4` RGBA8 byte buffer to the host display. */
+pub presentRgba := fn(handle: Int, pixels: List<Byte>, width: Int, height: Int): Unit {
+    if width <= 0 or height <= 0 or pixels.length < width * height * 4 { return; }
+    backend.surfPresentRgba(handle, pixels.rawDataPtr(), width, height);
+};
+
+/** Closes a host surface. */
+pub closeSurface := fn(handle: Int): Unit {
+    backend.surfClose(handle);
+};
+
+/** Emits a short audio tone through the selected host backend. */
+pub playAudioTone := fn(frequency: Int, durationMs: Int, volume: Int): Unit {
+    backend.audioTone(frequency, durationMs, volume);
+};
+
+/** Registers a surface handle with the browser rAF driver (`false` on synchronous hosts). */
+pub registerRun := fn(handle: Int): Bool {
+    backend.surfRunRegister(handle)
+};
+
+/** Touches `backend.audioTone` so lazy `context` audio callers always resolve the target audio binding. */
+pub ensureAudioBackend := fn(): Unit {
+    _a := backend.audioTone;
+};
+
+/** Touches display host bindings so lazy `#export` canvas callers always resolve the target surface bindings. */
+pub ensureCanvasBackend := fn(): Unit {
+    _o := backend.surfOpen;
+    _r := backend.surfResize;
+    _p := backend.surfPresentRgba;
+};
+
+readU32Le := fn(buf: List<Byte>, off: Int): Int {
+    b0 := cast<Int>(buf[off]);
+    b1 := cast<Int>(buf[off + 1]);
+    b2 := cast<Int>(buf[off + 2]);
+    b3 := cast<Int>(buf[off + 3]);
+    b0.bitOr(b1.shiftLeft(8)).bitOr(b2.shiftLeft(16)).bitOr(b3.shiftLeft(24))
+};
+
+readI32Le := fn(buf: List<Byte>, off: Int): Int {
+    raw := readU32Le(buf, off);
+    if cast<Int>(buf[off + 3]) >= 128 { raw - 4294967296 } else { raw }
+};
+
+readF64Le := fn(buf: List<Byte>, off: Int): Float {
+    var bits: UnsignedInt64 = cast<UnsignedInt64>(0);
+    var i := 0;
+    loop i < 8 {
+        b := cast<UnsignedInt64>(cast<Int>(buf[off + i]));
+        bits = bits.bitOr(b.shiftLeft(i * 8));
+        i += 1;
+    }
+    bitCast<UnsignedInt64, Float>(bits)
+};
+
+decodeKeyUtf8 := fn(buf: List<Byte>, start: Int, len: Int): String {
+    if len <= 0 { return ""; }
+    mut sub: List<Byte> = List<Byte>.withCapacity(len);
+    var i := 0;
+    loop i < len {
+        mut sub.pushBack(buf[start + i]);
+        i += 1;
+    }
+    hio.bytesToStringLossy(sub, len)
+};
+
+/** Polls the host surface into `buf` (at least 48 bytes) and decodes header + key events. */
+pub pollSurface := fn(handle: Int, buf: mut List<Byte>): PollSnapshot {
+    mut evs: List<KeyEvent> = [];
+    if buf.length < c.POLL_HEADER_BYTES {
+        return PollSnapshot {
+            hasHostData = false, open = true, pointerDown = false, fullscreen = false,
+            width = 0, height = 0, dtMs = 16, pointerX = 0.0, pointerY = 0.0, wheelDelta = 0.0,
+            events = evs
+        };
+    }
+    n := backend.surfPoll(handle, buf.rawDataPtr(), buf.length);
+    if n < c.POLL_HEADER_BYTES {
+        return PollSnapshot {
+            hasHostData = false, open = true, pointerDown = false, fullscreen = false,
+            width = 0, height = 0, dtMs = 16, pointerX = 0.0, pointerY = 0.0, wheelDelta = 0.0,
+            events = evs
+        };
+    }
+    flags := readU32Le(buf, 0);
+    w := readI32Le(buf, 4);
+    h := readI32Le(buf, 8);
+    dtMs := readI32Le(buf, 12);
+    px := readF64Le(buf, 16);
+    py := readF64Le(buf, 24);
+    wheel := readF64Le(buf, 32);
+    evCount := readU32Le(buf, 40);
+    var pos := c.POLL_HEADER_BYTES;
+    var ei := 0;
+    loop ei < evCount and pos + 2 <= n {
+        kind := cast<Int>(buf[pos]);
+        klen := cast<Int>(buf[pos + 1]);
+        pos += 2;
+        if pos + klen > n { break; }
+        mut evs.pushBack(KeyEvent { kind = kind, key = decodeKeyUtf8(buf, pos, klen) });
+        pos += klen;
+        ei += 1;
+    }
+    PollSnapshot {
+        hasHostData = true,
+        open = flags.bitAnd(c.POLL_FLAG_OPEN) =!= 0,
+        pointerDown = flags.bitAnd(c.POLL_FLAG_POINTER_DOWN) =!= 0,
+        fullscreen = flags.bitAnd(c.POLL_FLAG_FULLSCREEN) =!= 0,
+        width = w,
+        height = h,
+        dtMs = dtMs,
+        pointerX = px,
+        pointerY = py,
+        wheelDelta = wheel,
+        events = evs
+    }
+};
+
+/** Packed poll event kind 1: key transitioned down (`[1, len, utf8...]`). */
+pub EVENT_KEY_DOWN := c.EVENT_KEY_DOWN;
+
+/** Packed poll event kind 2: key transitioned up (`[2, len, utf8...]`). */
+pub EVENT_KEY_UP := c.EVENT_KEY_UP;
+
+/** Packed `host_surf_poll` header size in bytes. */
+pub POLL_HEADER_BYTES := c.POLL_HEADER_BYTES;
+
+hio := import "core/internal/host-io/contract";
+target := import "core/target";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Byte, UnsignedInt64 } := import "type/uint";
+{ Unit } := import "type/unit";
+c := import "./contract";

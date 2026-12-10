@@ -1,0 +1,38 @@
+/* Minimal 7-op ABI-opaque graphics & audio host bridge contract (`73C-1`). */
+
+/** Packed `host_surf_poll` header size in bytes (48-byte LE struct followed by variable key events). */
+pub POLL_HEADER_BYTES := 48;
+
+/** `host_surf_poll` flag bit 0: surface window is still open. */
+pub POLL_FLAG_OPEN := 1;
+
+/** `host_surf_poll` flag bit 1: primary pointer button is currently pressed. */
+pub POLL_FLAG_POINTER_DOWN := 2;
+
+/** `host_surf_poll` flag bit 2: surface is currently in fullscreen mode. */
+pub POLL_FLAG_FULLSCREEN := 4;
+
+/** Packed poll event kind 1: key transitioned down (`[1, len, utf8...]`). */
+pub EVENT_KEY_DOWN := 1;
+
+/** Packed poll event kind 2: key transitioned up (`[2, len, utf8...]`). */
+pub EVENT_KEY_UP := 2;
+
+/** Re-exported raw byte pointer alias from `core/internal/host-io/contract`. */
+pub BytePtr := alias hio.BytePtr;
+
+/** Minimal platform display & audio host module interface (`comptime`-selected in `select.lt`). */
+pub GfxHostBackend := interface {
+    pub surfOpen: fn(titlePtr: BytePtr, titleLen: Int, width: Int, height: Int): Int;
+    pub surfResize: fn(handle: Int, width: Int, height: Int): Unit;
+    pub surfPresentRgba: fn(handle: Int, rgbaPtr: BytePtr, width: Int, height: Int): Unit;
+    pub surfPoll: fn(handle: Int, dstPtr: BytePtr, cap: Int): Int;
+    pub surfClose: fn(handle: Int): Unit;
+    pub audioTone: fn(frequency: Int, durationMs: Int, volume: Int): Unit;
+    pub surfRunRegister: fn(handle: Int): Bool;
+};
+
+hio := import "core/internal/host-io/contract";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";

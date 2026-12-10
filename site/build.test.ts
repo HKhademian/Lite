@@ -1023,15 +1023,18 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     }) as unknown as {
       ok: boolean;
       play: unknown;
-      canvas: { width: number; height: number; title: string; ops: number[] } | null;
+      canvas: { width: number; height: number; title: string; rgba?: Uint8Array | null } | null;
     };
     assert.equal(staticRes.ok, true);
     assert.equal(staticRes.play, null);
-    assert(staticRes.canvas !== null);
+    assert(staticRes.canvas !== null && staticRes.canvas.rgba instanceof Uint8Array);
     assert.equal(staticRes.canvas.width, 8);
     assert.equal(staticRes.canvas.height, 6);
     assert.equal(staticRes.canvas.title, 'Static');
-    assert.equal(staticRes.canvas.ops[0], 1);
+    assert.equal(staticRes.canvas.rgba[0], 10);
+    assert.equal(staticRes.canvas.rgba[1], 20);
+    assert.equal(staticRes.canvas.rgba[2], 30);
+    assert.equal(staticRes.canvas.rgba[(3 * 8 + 2) * 4 + 0], 255);
 
     const playRes = await send({
       id: 5,
@@ -1051,7 +1054,7 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
       args: [],
     }) as unknown as {
       ok: boolean;
-      play: { width: number; height: number; title: string; hasUpdate: boolean; status: number; ops: number[] } | null;
+      play: { width: number; height: number; title: string; hasUpdate: boolean; status: number; rgba?: Uint8Array | null } | null;
       tones: number[];
     };
     assert.equal(playRes.ok, true);
@@ -1065,12 +1068,13 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
       ok: boolean;
       action: string;
       status: number;
-      frame: { ops: number[] };
+      frame: { rgba?: Uint8Array | null };
     };
     assert.equal(stepRes.ok, true);
     assert.equal(stepRes.action, 'step');
     assert.equal(stepRes.status, 0);
-    assert.equal(stepRes.frame.ops[0], 1);
+    assert(stepRes.frame.rgba instanceof Uint8Array);
+    assert.equal(stepRes.frame.rgba[(2 * 16 + 1) * 4 + 0], 255);
 
     const keyRes = await send({ id: 7, action: 'keydown', key: 'ArrowRight' }) as unknown as {
       ok: boolean;
@@ -1081,13 +1085,12 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
 
     const ptrRes = await send({ id: 8, action: 'pointerdown', x: 5, y: 4, button: 0 }) as unknown as {
       ok: boolean;
-      frame: { ops: number[] };
+      frame: { rgba?: Uint8Array | null };
       tones: number[];
     };
     assert.equal(ptrRes.ok, true);
-    assert.equal(ptrRes.frame.ops[0], 2);
-    assert.equal(ptrRes.frame.ops[1], 5);
-    assert.equal(ptrRes.frame.ops[2], 4);
+    assert(ptrRes.frame.rgba instanceof Uint8Array);
+    assert(ptrRes.frame.rgba[(4 * 16 + 5) * 4 + 1]! > 150);
     assert.deepEqual(ptrRes.tones, [523, 80, 15]);
 
     await mockSelf.onmessage!({ data: { action: 'stop' } });
@@ -1102,15 +1105,16 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
       ].join('\n'),
       stdin: '',
       args: [],
-    }) as unknown as { ok: boolean; play: { hasUpdate: boolean; ops: number[] } | null };
+    }) as unknown as { ok: boolean; play: { hasUpdate: boolean; rgba?: Uint8Array | null } | null };
     assert.equal(aliasRes.ok, true);
     assert.equal(aliasRes.play?.hasUpdate, true);
     const aliasStep = await send({ id: 10, action: 'step', dt: 0.016 }) as unknown as {
       ok: boolean;
-      frame: { ops: number[] };
+      frame: { rgba?: Uint8Array | null };
     };
     assert.equal(aliasStep.ok, true);
-    assert.equal(aliasStep.frame.ops[0], 1);
+    assert(aliasStep.frame.rgba instanceof Uint8Array);
+    assert.deepEqual([aliasStep.frame.rgba[0], aliasStep.frame.rgba[1], aliasStep.frame.rgba[2]], [1, 2, 3]);
     await mockSelf.onmessage!({ data: { action: 'stop' } });
 
     const surfStaticRes = await send({
@@ -2214,14 +2218,20 @@ test('editor-client helpers: line numbers, error parsing, auto-indent, outdent, 
 
 test('play-stage helpers: renderFrameToImageData and mapPointerToCell', () => {
   const buf = new Uint8ClampedArray(4 * 4 * 4);
-  renderFrameToImageData({ width: 4, height: 4, ops: [1, 0xff112233, 2, 1, 1, 2, 2, 0xff445566] }, buf, 4, 4);
-  // Clear pixel (0, 0) ARGB 0xff112233 -> RGBA (0x11, 0x22, 0x33, 0xff)
+  const frameRgba = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < frameRgba.length; i += 4) {
+    frameRgba[i] = 0x11;
+    frameRgba[i + 1] = 0x22;
+    frameRgba[i + 2] = 0x33;
+    frameRgba[i + 3] = 0xff;
+  }
+  frameRgba[20] = 0x44;
+  frameRgba[21] = 0x55;
+  frameRgba[22] = 0x66;
+  frameRgba[23] = 0xff;
+  renderFrameToImageData({ width: 4, height: 4, rgba: frameRgba }, buf, 4, 4);
   assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x11, 0x22, 0x33, 0xff]);
-  // Rect pixel (1, 1) -> offset (1 * 4 + 1) * 4 = 20 -> RGBA (0x44, 0x55, 0x66, 0xff)
   assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x44, 0x55, 0x66, 0xff]);
-
-  renderFrameToImageData({ width: 2, height: 2, pixels: [0x80aabbcc, 0, 0, 0] }, buf, 2, 2);
-  assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0xaa, 0xbb, 0xcc, 0x80]);
 
   const cell = mapPointerToCell(150, 100, { left: 0, top: 0, width: 300, height: 200 }, 30, 20);
   assert.deepEqual(cell, { x: 15, y: 10 });
@@ -2229,32 +2239,28 @@ test('play-stage helpers: renderFrameToImageData and mapPointerToCell', () => {
   assert.deepEqual(letterboxed, { x: 0, y: 10 });
 });
 
-test('play-stage preserves persisted op-list canvas across empty frames, incremental rects, and pause, and resets on new session (INC-20261210-04)', () => {
+test('play-stage preserves persisted canvas across empty frames and resets on new session (INC-20261210-04)', () => {
   const buf = new Uint8ClampedArray(4 * 4 * 4);
-  // 1. Op-list frame (Clear + FillRect) with empty pixels: []
-  renderFrameToImageData({ width: 4, height: 4, pixels: [], ops: [1, 0xff112233, 2, 1, 1, 2, 2, 0xff445566] }, buf, 4, 4);
+  const frameA = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < frameA.length; i += 4) {
+    frameA[i] = 0x11;
+    frameA[i + 1] = 0x22;
+    frameA[i + 2] = 0x33;
+    frameA[i + 3] = 0xff;
+  }
+  frameA[20] = 0x44;
+  frameA[21] = 0x55;
+  frameA[22] = 0x66;
+  frameA[23] = 0xff;
+  renderFrameToImageData({ width: 4, height: 4, rgba: frameA }, buf, 4, 4);
   assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x11, 0x22, 0x33, 0xff]);
   assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x44, 0x55, 0x66, 0xff]);
 
-  // 2. Empty op-list frame (e.g. dt < 0.016 early return or pointermove reply) must preserve all pixels
-  renderFrameToImageData({ width: 4, height: 4, pixels: [], ops: [] }, buf, 4, 4);
+  // Empty frame (rgba: null when pure-Lite framebuffer was not modified) must preserve all pixels
+  renderFrameToImageData({ width: 4, height: 4, rgba: null }, buf, 4, 4);
   assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x11, 0x22, 0x33, 0xff]);
   assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x44, 0x55, 0x66, 0xff]);
 
-  // 3. Incremental FillRect-only frame (no Clear, pixels: []) preserves prior pixels while drawing new rect
-  renderFrameToImageData({ width: 4, height: 4, pixels: [], ops: [2, 3, 3, 1, 1, 0xff778899] }, buf, 4, 4);
-  assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x11, 0x22, 0x33, 0xff]);
-  assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x44, 0x55, 0x66, 0xff]);
-  const cornerOff = (3 * 4 + 3) * 4;
-  assert.deepEqual([buf[cornerOff], buf[cornerOff + 1], buf[cornerOff + 2], buf[cornerOff + 3]], [0x77, 0x88, 0x99, 0xff]);
-
-  // 4. Explicit Clear (op === 1) still clears cleanly
-  renderFrameToImageData({ width: 4, height: 4, pixels: [], ops: [1, 0xff010203] }, buf, 4, 4);
-  assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x01, 0x02, 0x03, 0xff]);
-  assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x01, 0x02, 0x03, 0xff]);
-  assert.deepEqual([buf[cornerOff], buf[cornerOff + 1], buf[cornerOff + 2], buf[cornerOff + 3]], [0x01, 0x02, 0x03, 0xff]);
-
-  // 5. createPlayStage.applyFrame skips redundant putImageData on empty frames and clears cleanly on fresh startSession
   let putCalls = 0;
   let lastBlit = new Uint8ClampedArray(0);
   const mockCanvas = {
@@ -2284,57 +2290,69 @@ test('play-stage preserves persisted op-list canvas across empty frames, increme
     },
   });
 
-  stage.startSession({ width: 4, height: 4, title: 'Sample A', pixels: [], ops: [1, 0xff112233, 2, 1, 1, 2, 2, 0xff445566], hasUpdate: false }, true);
+  stage.startSession({ width: 4, height: 4, title: 'Sample A', rgba: frameA, hasUpdate: false }, true);
   assert.equal(putCalls, 1);
   assert.deepEqual([lastBlit[0], lastBlit[1], lastBlit[2], lastBlit[3]], [0x11, 0x22, 0x33, 0xff]);
   assert.deepEqual([lastBlit[20], lastBlit[21], lastBlit[22], lastBlit[23]], [0x44, 0x55, 0x66, 0xff]);
 
   // Empty pointermove/pause reply at same dimensions must not blit or wipe
-  stage.applyFrame({ width: 4, height: 4, title: 'Sample A', pixels: [], ops: [] });
+  stage.applyFrame({ width: 4, height: 4, title: 'Sample A', rgba: null });
   assert.equal(putCalls, 1);
   assert.deepEqual([lastBlit[20], lastBlit[21], lastBlit[22], lastBlit[23]], [0x44, 0x55, 0x66, 0xff]);
 
-  // Switching to a fresh session with the same dimensions starts from a clean zeroed buffer
+  // Switching to a fresh session with the same dimensions starts from a clean buffer
+  const frameB = new Uint8Array(4 * 4 * 4);
+  frameB[0] = 0xaa;
+  frameB[1] = 0xbb;
+  frameB[2] = 0xcc;
+  frameB[3] = 0xff;
   stage.stop();
-  stage.startSession({ width: 4, height: 4, title: 'Sample B', pixels: [], ops: [2, 0, 0, 1, 1, 0xffaabbcc], hasUpdate: false }, true);
+  stage.startSession({ width: 4, height: 4, title: 'Sample B', rgba: frameB, hasUpdate: false }, true);
   assert.equal(putCalls, 2);
   assert.deepEqual([lastBlit[0], lastBlit[1], lastBlit[2], lastBlit[3]], [0xaa, 0xbb, 0xcc, 0xff]);
   assert.deepEqual([lastBlit[20], lastBlit[21], lastBlit[22], lastBlit[23]], [0, 0, 0, 0]);
 });
 
 test('surface drawGlyphs renders integer-snapped crisp glyphs that fit ui/im HUD & button bounds (INC-20261210-06)', async () => {
-  const out = join(root, 'dist', 'site');
-  const runtimeUrl = pathToFileURL(join(out, 'playground', 'wasm-runtime.js')).href;
-  const rt = await import(runtimeUrl) as {
-    measureSurfaceText: (txt: string, sz: number) => { width: number; height: number; scale: number };
-  };
-
-  // Integer scaling & crisp height invariants across sz = 8..14
-  assert.deepEqual(rt.measureSurfaceText('A', 8), { width: 3, height: 5, scale: 1 });
-  for (const sz of [9, 10, 11, 12]) {
-    assert.deepEqual(rt.measureSurfaceText('A', sz), { width: 5, height: 7, scale: 1 });
-    assert.deepEqual(rt.measureSurfaceText(':', sz), { width: 1, height: 7, scale: 1 });
-  }
-  assert.deepEqual(rt.measureSurfaceText('A', 14), { width: 10, height: 14, scale: 2 });
-
-  // Verify real ui/im HUD, button, toggle, and hint strings fit strictly inside their container inner widths
-  const layoutBudgets: ReadonlyArray<readonly [string, number, number]> = [
-    ['VOXEL TANK ARENA 3D', 10, 176],
-    ['WAVE 2   SCORE 0', 11, 176],
-    ['WASD: Drive  Mouse+Click/Space: Fire', 8, 176],
-    ['Restart [Space]', 10, 114],
-    ['STAR TUNNEL RACER', 10, 166],
-    ['SCORE 120   x1', 11, 166],
-    ['SHIELD', 8, 40],
-    ['Play Again [Space]', 10, 114],
-    ['Mesh: Dodecahedron', 10, 128],
-    ['[X] Pause Orbit [Space]', 10, 128],
-    ['Reset Cam', 10, 52],
-  ];
-  for (const [text, sz, maxW] of layoutBudgets) {
-    const m = rt.measureSurfaceText(text, sz);
-    assert(m.width > 0 && m.width <= maxW, `expected "${text}" @ sz=${String(sz)} (${String(m.width)}px) <= ${String(maxW)}px`);
-  }
+  // Verify pure-Lite gfx/font.measureText integer scaling & ui/im layout budgets end-to-end in Direct WASM
+  const metricsSrc = [
+    'font := import "gfx/font";',
+    'io := import "core/io";',
+    'chk := fn(label: String, txt: String, sz: Float, wantW: Int, wantH: Int, wantS: Int): Unit {',
+    '    m := font.measureText(txt, sz);',
+    '    if m.width =!= wantW or m.height =!= wantH or m.scale =!= wantS {',
+    '        io.outputLine("BAD:" + label + ":" + m.width.toText() + "x" + m.height.toText() + "@" + m.scale.toText());',
+    '    }',
+    '};',
+    'chk("A8", "A", 8.0, 3, 5, 1);',
+    'chk("A9", "A", 9.0, 5, 7, 1);',
+    'chk("A10", "A", 10.0, 5, 7, 1);',
+    'chk("A11", "A", 11.0, 5, 7, 1);',
+    'chk("A12", "A", 12.0, 5, 7, 1);',
+    'chk("colon10", ":", 10.0, 1, 7, 1);',
+    'chk("A14", "A", 14.0, 10, 14, 2);',
+    'fit := fn(txt: String, sz: Float, maxW: Int): Unit {',
+    '    m := font.measureText(txt, sz);',
+    '    if m.width <= 0 or m.width > maxW { io.outputLine("OVERFLOW:" + txt + ":" + m.width.toText()); }',
+    '};',
+    'fit("VOXEL TANK ARENA 3D", 10.0, 176);',
+    'fit("WAVE 2   SCORE 0", 11.0, 176);',
+    'fit("WASD: Drive  Mouse+Click/Space: Fire", 8.0, 176);',
+    'fit("Restart [Space]", 10.0, 114);',
+    'fit("STAR TUNNEL RACER", 10.0, 166);',
+    'fit("SCORE 120   x1", 11.0, 166);',
+    'fit("SHIELD", 8.0, 40);',
+    'fit("Play Again [Space]", 10.0, 114);',
+    'fit("Mesh: Dodecahedron", 10.0, 128);',
+    'fit("[X] Pause Orbit [Space]", 10.0, 128);',
+    'fit("Reset Cam", 10.0, 52);',
+    'io.outputLine("FONT_OK");',
+  ].join('\n');
+  const mComp = await compileLiteWithWasm({ source: metricsSrc, file: 'font-metrics.lts', emit: 'wasm', opt: 'Odev' });
+  assert.equal(mComp.ok, true, mComp.stderr);
+  const mRun = await runLiteWasm(mComp.bytes!);
+  assert.equal(mRun.ok, true, mRun.error || mRun.stderr);
+  assert.equal(mRun.stdout, 'FONT_OK\n');
 
   // End-to-end Direct WASM ui/im render check: zero vertical overlap, zero button overflow, 1px crisp colon
   const src = [

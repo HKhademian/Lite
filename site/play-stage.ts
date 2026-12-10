@@ -6,8 +6,6 @@ export interface PlayFrameLike {
   title?: string;
   playing?: boolean;
   rgba?: Uint8Array | null;
-  pixels?: readonly number[] | null;
-  ops?: readonly number[] | null;
   hasUpdate?: boolean;
   status?: number;
 }
@@ -82,102 +80,16 @@ interface WorkerInstanceLike {
 
 type WorkerConstructorLike = new (url: string, options: { type: string }) => WorkerInstanceLike;
 
-function setStagePixel(
-  data: Uint8ClampedArray,
-  idx: number,
-  r: number,
-  g: number,
-  b: number,
-  a: number,
-): void {
-  const off = idx * 4;
-  if (a >= 255) {
-    data[off] = r;
-    data[off + 1] = g;
-    data[off + 2] = b;
-    data[off + 3] = 255;
-    return;
-  }
-  if (a <= 0) return;
-  const inv = 255 - a;
-  const dstA = data[off + 3] ?? 0;
-  if (dstA === 0) {
-    data[off] = r;
-    data[off + 1] = g;
-    data[off + 2] = b;
-    data[off + 3] = a;
-  } else {
-    data[off] = Math.round((r * a + (data[off] ?? 0) * inv) / 255);
-    data[off + 1] = Math.round((g * a + (data[off + 1] ?? 0) * inv) / 255);
-    data[off + 2] = Math.round((b * a + (data[off + 2] ?? 0) * inv) / 255);
-    data[off + 3] = Math.min(255, dstA + Math.round((a * inv) / 255));
-  }
-}
-
-/** Renders Play `rgba`, `pixels`, and `ops` (op=1 clear, op=2 fillRect with ARGB->RGBA conversion) into an ImageData byte buffer. */
+/** Copies a flat RGBA8 `PlayFrameLike.rgba` buffer directly into an ImageData byte buffer. */
 export function renderFrameToImageData(
   frame: PlayFrameLike,
   data: Uint8ClampedArray,
-  stageWidth: number,
-  stageHeight: number,
+  _stageWidth: number,
+  _stageHeight: number,
 ): void {
-  if (frame.rgba && ArrayBuffer.isView(frame.rgba)) {
-    const bytes = new Uint8Array(frame.rgba.buffer, frame.rgba.byteOffset, frame.rgba.byteLength);
-    data.set(bytes.subarray(0, data.length));
-  } else if (Array.isArray(frame.pixels) && frame.pixels.length > 0) {
-    const count = Math.min(frame.pixels.length, stageWidth * stageHeight);
-    for (let i = 0; i < count; i += 1) {
-      const c = Number(frame.pixels[i]) >>> 0;
-      const off = i * 4;
-      data[off] = (c >>> 16) & 255;
-      data[off + 1] = (c >>> 8) & 255;
-      data[off + 2] = c & 255;
-      data[off + 3] = (c >>> 24) & 255;
-    }
-  }
-
-  const ops = frame.ops;
-  if (!Array.isArray(ops) || ops.length === 0) return;
-
-  let idx = 0;
-  while (idx < ops.length) {
-    const op = Number(ops[idx++]);
-    if (op === 1 && idx < ops.length) {
-      const c = Number(ops[idx++]) >>> 0;
-      const a = (c >>> 24) & 255;
-      const r = (c >>> 16) & 255;
-      const g = (c >>> 8) & 255;
-      const b = c & 255;
-      for (let off = 0; off < data.length; off += 4) {
-        data[off] = r;
-        data[off + 1] = g;
-        data[off + 2] = b;
-        data[off + 3] = a;
-      }
-    } else if (op === 2 && idx + 4 < ops.length) {
-      const rx = Number(ops[idx++]);
-      const ry = Number(ops[idx++]);
-      const rw = Number(ops[idx++]);
-      const rh = Number(ops[idx++]);
-      const c = Number(ops[idx++]) >>> 0;
-      const a = (c >>> 24) & 255;
-      const r = (c >>> 16) & 255;
-      const g = (c >>> 8) & 255;
-      const b = c & 255;
-      const x0 = Math.max(0, Math.trunc(rx));
-      const y0 = Math.max(0, Math.trunc(ry));
-      const x1 = Math.min(stageWidth, Math.trunc(rx + rw));
-      const y1 = Math.min(stageHeight, Math.trunc(ry + rh));
-      for (let py = y0; py < y1; py += 1) {
-        const rowOff = py * stageWidth;
-        for (let px = x0; px < x1; px += 1) {
-          setStagePixel(data, rowOff + px, r, g, b, a);
-        }
-      }
-    } else {
-      break;
-    }
-  }
+  if (!frame.rgba || !ArrayBuffer.isView(frame.rgba)) return;
+  const bytes = new Uint8Array(frame.rgba.buffer, frame.rgba.byteOffset, frame.rgba.byteLength);
+  data.set(bytes.subarray(0, data.length));
 }
 
 /** Maps a pointer event inside an `object-fit: contain` canvas box to exact Play cell coordinates. */
@@ -461,10 +373,7 @@ export function createPlayStage(options: CreatePlayStageOptions): PlayStageContr
       if (titleEl) titleEl.textContent = label;
       canvas.title = label;
     }
-    const hasVisualUpdate =
-      Boolean(frame.rgba && ArrayBuffer.isView(frame.rgba)) ||
-      (Array.isArray(frame.pixels) && frame.pixels.length > 0) ||
-      (Array.isArray(frame.ops) && frame.ops.length > 0);
+    const hasVisualUpdate = Boolean(frame.rgba && ArrayBuffer.isView(frame.rgba) && frame.rgba.byteLength > 0);
     if (!hasVisualUpdate && !resized) return;
     if (hasVisualUpdate) {
       renderFrameToImageData(frame, stageImage.data, stageWidth, stageHeight);

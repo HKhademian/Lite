@@ -1,0 +1,60 @@
+/* Pure-Lite headless / freestanding graphics & audio backend (zero `#extern`). */
+
+var mut nextHeadlessHandle := 1;
+
+/** Opens an inert headless display handle (`> 0`). */
+pub surfOpen := fn(titlePtr: c.BytePtr, titleLen: Int, width: Int, height: Int): Int {
+    _p := titlePtr;
+    _l := titleLen;
+    _w := width;
+    _h := height;
+    h := nextHeadlessHandle;
+    nextHeadlessHandle += 1;
+    h
+};
+
+/** Resizes a headless handle (no-op; framebuffer dimensions live in pure Lite). */
+pub surfResize := fn(handle: Int, width: Int, height: Int): Unit {
+    _h := handle;
+    _w := width;
+    _ht := height;
+};
+
+/** Presents a headless RGBA buffer (no-op; capture reads directly from `SoftwareFramebuffer`). */
+pub surfPresentRgba := fn(handle: Int, rgbaPtr: c.BytePtr, width: Int, height: Int): Unit {
+    _h := handle;
+    _p := rgbaPtr;
+    _w := width;
+    _ht := height;
+};
+
+/** Polls a headless handle (`0` bytes written -> caller preserves current open/size state). */
+pub surfPoll := fn(handle: Int, dstPtr: c.BytePtr, cap: Int): Int {
+    _h := handle;
+    _p := dstPtr;
+    _c := cap;
+    0
+};
+
+/** Closes a headless handle (no-op). */
+pub surfClose := fn(handle: Int): Unit {
+    _h := handle;
+};
+
+/** Headless audio sink (no-op). */
+pub audioTone := fn(frequency: Int, durationMs: Int, volume: Int): Unit {
+    _f := frequency;
+    _d := durationMs;
+    _v := volume;
+};
+
+/** Headless targets always run synchronously (`false`). */
+pub surfRunRegister := fn(handle: Int): Bool {
+    _h := handle;
+    false
+};
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+c := import "./contract";

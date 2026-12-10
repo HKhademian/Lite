@@ -1,0 +1,584 @@
+/* Overridable pure-Lite `SurfaceBackend` interface, default `SoftwareFramebuffer`, and stored-deflate PNG encoder. */
+
+/** Target-neutral 2D drawing backend contract implemented by `SoftwareFramebuffer` and custom renderers. */
+pub SurfaceBackend := interface {
+    pub width: fn(self: Self): Int;
+    pub height: fn(self: Self): Int;
+    pub resize: fn(self: mut Self, width: Int, height: Int): Unit;
+    pub clear: fn(self: mut Self, fill: Color): Unit;
+    pub setClipRect: fn(self: mut Self, area: Rect): Unit;
+    pub clearClipRect: fn(self: mut Self): Unit;
+    pub fillRect: fn(self: mut Self, area: Rect, fill: Color): Unit;
+    pub strokeRect: fn(self: mut Self, area: Rect, lineWidth: Float, stroke: Color): Unit;
+    pub fillCircle: fn(self: mut Self, cx: Float, cy: Float, radius: Float, fill: Color): Unit;
+    pub strokeLine: fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color): Unit;
+    pub fillTriangle: fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color): Unit;
+    pub drawText: fn(self: mut Self, content: String, x: Float, y: Float, size: Float, fill: Color): Unit;
+    pub blitRgba: fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float): Unit;
+    pub blitRgbaScaled: fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit;
+};
+
+/** Default pure-Lite CPU software rasterizer backed by a flat `width * height * 4` RGBA8 `List<Byte>`. */
+pub SoftwareFramebuffer := record {
+    pub width: Int;
+    pub height: Int;
+    pub pixels: List<Byte>;
+    hasClip: Bool;
+    clipX0: Int;
+    clipY0: Int;
+    clipX1: Int;
+    clipY1: Int;
+};
+
+clampByteF := fn(v: Float): Int {
+    x := cast<Int>(math.round(v * 255.0));
+    if x < 0 { 0 } else if x > 255 { 255 } else { x }
+};
+
+clampInt := fn(v: Int, lo: Int, hi: Int): Int {
+    if v < lo { lo } else if v > hi { hi } else { v }
+};
+
+/** Allocates a zeroed `width x height` RGBA8 `SoftwareFramebuffer`. */
+pub SoftwareFramebuffer.create := fn(width: Int, height: Int): Self {
+    w := if width > 0 { width } else { 0 };
+    h := if height > 0 { height } else { 0 };
+    px := if w > 0 and h > 0 { List<Byte>.zeroed(w * h * 4) } else { emptyBytes() };
+    SoftwareFramebuffer {
+        width = w,
+        height = h,
+        pixels = px,
+        hasClip = false,
+        clipX0 = 0,
+        clipY0 = 0,
+        clipX1 = w,
+        clipY1 = h
+    }
+};
+
+emptyBytes := fn(): List<Byte> {
+    out: List<Byte> = [];
+    out
+};
+
+/** Resizes `fb` to `(width, height)` and clears any active clip rectangle. */
+pub SoftwareFramebuffer.resize := fn(fb: mut Self, width: Int, height: Int): Unit {
+    w := if width > 0 { width } else { 0 };
+    h := if height > 0 { height } else { 0 };
+    fb.width = w;
+    fb.height = h;
+    fb.pixels = if w > 0 and h > 0 { List<Byte>.zeroed(w * h * 4) } else { emptyBytes() };
+    fb.hasClip = false;
+    fb.clipX0 = 0;
+    fb.clipY0 = 0;
+    fb.clipX1 = w;
+    fb.clipY1 = h;
+};
+
+/** Alpha-blends a single RGBA8 pixel `(r, g, b, a)` at `(x, y)` respecting bounds and clip rect. */
+pub SoftwareFramebuffer.blendPixel := fn(fb: mut Self, x: Int, y: Int, r: Int, g: Int, b: Int, a: Int): Unit {
+    if x < 0 or y < 0 or x >= fb.width or y >= fb.height or a <= 0 { return; }
+    if fb.hasClip {
+        if x < fb.clipX0 or y < fb.clipY0 or x >= fb.clipX1 or y >= fb.clipY1 { return; }
+    }
+    off := (y * fb.width + x) * 4;
+    if a >= 255 {
+        mut fb.pixels.setAt(off, cast<Byte>(r));
+        mut fb.pixels.setAt(off + 1, cast<Byte>(g));
+        mut fb.pixels.setAt(off + 2, cast<Byte>(b));
+        mut fb.pixels.setAt(off + 3, cast<Byte>(255));
+        return;
+    }
+    inv := 255 - a;
+    dstR := cast<Int>(fb.pixels[off]);
+    dstG := cast<Int>(fb.pixels[off + 1]);
+    dstB := cast<Int>(fb.pixels[off + 2]);
+    dstA := cast<Int>(fb.pixels[off + 3]);
+    outR := (r * a + dstR * inv + 127) / 255;
+    outG := (g * a + dstG * inv + 127) / 255;
+    outB := (b * a + dstB * inv + 127) / 255;
+    outA := dstA + (a * (255 - dstA) + 127) / 255;
+    mut fb.pixels.setAt(off, cast<Byte>(outR));
+    mut fb.pixels.setAt(off + 1, cast<Byte>(outG));
+    mut fb.pixels.setAt(off + 2, cast<Byte>(outB));
+    mut fb.pixels.setAt(off + 3, cast<Byte>(if outA > 255 { 255 } else { outA }));
+};
+
+/** Clears every pixel in `fb` to `fill` (ignoring the clip rect). */
+pub SoftwareFramebuffer.clear := fn(fb: mut Self, fill: Color): Unit {
+    r := cast<Byte>(clampByteF(fill.r));
+    g := cast<Byte>(clampByteF(fill.g));
+    b := cast<Byte>(clampByteF(fill.b));
+    a := cast<Byte>(clampByteF(fill.a));
+    n := fb.pixels.length;
+    var i := 0;
+    loop i + 3 < n {
+        mut fb.pixels.setAt(i, r);
+        mut fb.pixels.setAt(i + 1, g);
+        mut fb.pixels.setAt(i + 2, b);
+        mut fb.pixels.setAt(i + 3, a);
+        i += 4;
+    }
+};
+
+/** Restricts subsequent drawing on `fb` to `area`. */
+pub SoftwareFramebuffer.setClipRect := fn(fb: mut Self, area: Rect): Unit {
+    x0 := clampInt(cast<Int>(math.floor(area.x)), 0, fb.width);
+    y0 := clampInt(cast<Int>(math.floor(area.y)), 0, fb.height);
+    x1 := clampInt(cast<Int>(math.ceil(area.x + area.width)), 0, fb.width);
+    y1 := clampInt(cast<Int>(math.ceil(area.y + area.height)), 0, fb.height);
+    fb.hasClip = true;
+    fb.clipX0 = x0;
+    fb.clipY0 = y0;
+    fb.clipX1 = x1;
+    fb.clipY1 = y1;
+};
+
+/** Clears the active clipping rectangle on `fb`. */
+pub SoftwareFramebuffer.clearClipRect := fn(fb: mut Self): Unit {
+    fb.hasClip = false;
+};
+
+fillRectBytes := fn(fb: mut SoftwareFramebuffer, rx: Float, ry: Float, rw: Float, rh: Float, r: Int, g: Int, b: Int, a: Int): Unit {
+    if rw <= 0.0 or rh <= 0.0 or a <= 0 or fb.width <= 0 or fb.height <= 0 { return; }
+    var x0 := clampInt(cast<Int>(math.floor(rx)), 0, fb.width);
+    var y0 := clampInt(cast<Int>(math.floor(ry)), 0, fb.height);
+    var x1 := clampInt(cast<Int>(math.ceil(rx + rw)), 0, fb.width);
+    var y1 := clampInt(cast<Int>(math.ceil(ry + rh)), 0, fb.height);
+    if fb.hasClip {
+        if fb.clipX0 > x0 { x0 = fb.clipX0; }
+        if fb.clipY0 > y0 { y0 = fb.clipY0; }
+        if fb.clipX1 < x1 { x1 = fb.clipX1; }
+        if fb.clipY1 < y1 { y1 = fb.clipY1; }
+    }
+    if x0 >= x1 or y0 >= y1 { return; }
+    if a >= 255 {
+        rb := cast<Byte>(r);
+        gb := cast<Byte>(g);
+        bb := cast<Byte>(b);
+        ab := cast<Byte>(255);
+        var py := y0;
+        loop py < y1 {
+            rowOff := py * fb.width;
+            var px := x0;
+            loop px < x1 {
+                off := (rowOff + px) * 4;
+                mut fb.pixels.setAt(off, rb);
+                mut fb.pixels.setAt(off + 1, gb);
+                mut fb.pixels.setAt(off + 2, bb);
+                mut fb.pixels.setAt(off + 3, ab);
+                px += 1;
+            }
+            py += 1;
+        }
+        return;
+    }
+    var py := y0;
+    loop py < y1 {
+        var px := x0;
+        loop px < x1 {
+            mut fb.blendPixel(px, py, r, g, b, a);
+            px += 1;
+        }
+        py += 1;
+    }
+};
+
+/** Fills `area` on `fb` with `fill`. */
+pub SoftwareFramebuffer.fillRect := fn(fb: mut Self, area: Rect, fill: Color): Unit {
+    fillRectBytes(mut fb, area.x, area.y, area.width, area.height, clampByteF(fill.r), clampByteF(fill.g), clampByteF(fill.b), clampByteF(fill.a));
+};
+
+/** Strokes the perimeter of `area` with thickness `lineWidth` and color `stroke`. */
+pub SoftwareFramebuffer.strokeRect := fn(fb: mut Self, area: Rect, lineWidth: Float, stroke: Color): Unit {
+    t := if lineWidth > 1.0 { lineWidth } else { 1.0 };
+    r := clampByteF(stroke.r);
+    g := clampByteF(stroke.g);
+    b := clampByteF(stroke.b);
+    a := clampByteF(stroke.a);
+    fillRectBytes(mut fb, area.x, area.y, area.width, t, r, g, b, a);
+    fillRectBytes(mut fb, area.x, area.y + area.height - t, area.width, t, r, g, b, a);
+    fillRectBytes(mut fb, area.x, area.y + t, t, area.height - t * 2.0, r, g, b, a);
+    fillRectBytes(mut fb, area.x + area.width - t, area.y + t, t, area.height - t * 2.0, r, g, b, a);
+};
+
+/** Fills a circle centered at `(cx, cy)` with `radius` and color `fill`. */
+pub SoftwareFramebuffer.fillCircle := fn(fb: mut Self, cx: Float, cy: Float, radius: Float, fill: Color): Unit {
+    if radius <= 0.0 { return; }
+    r := clampByteF(fill.r);
+    g := clampByteF(fill.g);
+    b := clampByteF(fill.b);
+    a := clampByteF(fill.a);
+    if a <= 0 { return; }
+    r2 := radius * radius;
+    x0 := clampInt(cast<Int>(math.floor(cx - radius)), 0, fb.width);
+    y0 := clampInt(cast<Int>(math.floor(cy - radius)), 0, fb.height);
+    x1 := clampInt(cast<Int>(math.ceil(cx + radius)), 0, fb.width);
+    y1 := clampInt(cast<Int>(math.ceil(cy + radius)), 0, fb.height);
+    var py := y0;
+    loop py < y1 {
+        dy := cast<Float>(py) + 0.5 - cy;
+        dy2 := dy * dy;
+        var px := x0;
+        loop px < x1 {
+            dx := cast<Float>(px) + 0.5 - cx;
+            if dx * dx + dy2 <= r2 {
+                mut fb.blendPixel(px, py, r, g, b, a);
+            }
+            px += 1;
+        }
+        py += 1;
+    }
+};
+
+/** Strokes a line segment from `(x0, y0)` to `(x1, y1)` with thickness `lineWidth` and color `stroke`. */
+pub SoftwareFramebuffer.strokeLine := fn(fb: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color): Unit {
+    r := clampByteF(stroke.r);
+    g := clampByteF(stroke.g);
+    b := clampByteF(stroke.b);
+    a := clampByteF(stroke.a);
+    if a <= 0 { return; }
+    dx := x1 - x0;
+    dy := y1 - y0;
+    adx := math.abs(dx);
+    ady := math.abs(dy);
+    steps := cast<Int>(math.ceil(if adx > ady { adx } else { ady }));
+    effSteps := if steps > 1 { steps } else { 1 };
+    rad := if lineWidth > 1.0 { cast<Int>(math.floor(lineWidth * 0.5)) } else { 0 };
+    var i := 0;
+    loop i <= effSteps {
+        t := cast<Float>(i) / cast<Float>(effSteps);
+        px := cast<Int>(math.round(x0 + dx * t));
+        py := cast<Int>(math.round(y0 + dy * t));
+        if rad == 0 {
+            mut fb.blendPixel(px, py, r, g, b, a);
+        } else {
+            var oy := -rad;
+            loop oy <= rad {
+                var ox := -rad;
+                loop ox <= rad {
+                    mut fb.blendPixel(px + ox, py + oy, r, g, b, a);
+                    ox += 1;
+                }
+                oy += 1;
+            }
+        }
+        i += 1;
+    }
+};
+
+/** Fills a solid triangle `(x0, y0) - (x1, y1) - (x2, y2)` with color `fill`. */
+pub SoftwareFramebuffer.fillTriangle := fn(fb: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color): Unit {
+    r := clampByteF(fill.r);
+    g := clampByteF(fill.g);
+    b := clampByteF(fill.b);
+    a := clampByteF(fill.a);
+    if a <= 0 { return; }
+    var ax := x0;
+    var ay := y0;
+    var bx := x1;
+    var by := y1;
+    var cx := x2;
+    var cy := y2;
+    area := (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if math.abs(area) < 0.000001 { return; }
+    if area < 0.0 {
+        tx := bx;
+        ty := by;
+        bx = cx;
+        by = cy;
+        cx = tx;
+        cy = ty;
+    }
+    minXf := math.min(ax, math.min(bx, cx));
+    maxXf := math.max(ax, math.max(bx, cx));
+    minYf := math.min(ay, math.min(by, cy));
+    maxYf := math.max(ay, math.max(by, cy));
+    var minX := clampInt(cast<Int>(math.floor(minXf)), 0, fb.width - 1);
+    var maxX := clampInt(cast<Int>(math.ceil(maxXf)), 0, fb.width - 1);
+    var minY := clampInt(cast<Int>(math.floor(minYf)), 0, fb.height - 1);
+    var maxY := clampInt(cast<Int>(math.ceil(maxYf)), 0, fb.height - 1);
+    if fb.hasClip {
+        if fb.clipX0 > minX { minX = fb.clipX0; }
+        if fb.clipY0 > minY { minY = fb.clipY0; }
+        if fb.clipX1 - 1 < maxX { maxX = fb.clipX1 - 1; }
+        if fb.clipY1 - 1 < maxY { maxY = fb.clipY1 - 1; }
+    }
+    if minX > maxX or minY > maxY { return; }
+    var py := minY;
+    loop py <= maxY {
+        fy := cast<Float>(py) + 0.5;
+        var px := minX;
+        loop px <= maxX {
+            fx := cast<Float>(px) + 0.5;
+            e0 := (bx - ax) * (fy - ay) - (by - ay) * (fx - ax);
+            e1 := (cx - bx) * (fy - by) - (cy - by) * (fx - bx);
+            e2 := (ax - cx) * (fy - cy) - (ay - cy) * (fx - cx);
+            if e0 >= 0.0 and e1 >= 0.0 and e2 >= 0.0 {
+                mut fb.blendPixel(px, py, r, g, b, a);
+            }
+            px += 1;
+        }
+        py += 1;
+    }
+};
+
+/** Draws crisp integer-snapped bitmap text using `gfx/font` at `(x, y)` with logical height `size`. */
+pub SoftwareFramebuffer.drawText := fn(fb: mut Self, content: String, x: Float, y: Float, size: Float, fill: Color): Unit {
+    if content.length == 0 { return; }
+    r := clampByteF(fill.r);
+    g := clampByteF(fill.g);
+    b := clampByteF(fill.b);
+    a := clampByteF(fill.a);
+    if a <= 0 { return; }
+    p := font.fontParams(size);
+    glyphH := p.rows * p.scale;
+    roundedSz := cast<Int>(math.round(size));
+    reqH := if roundedSz > glyphH { roundedSz } else { glyphH };
+    oy := cast<Int>(math.round(y)) + (reqH - glyphH) / 2;
+    spaceAdv := (if p.compact { 2 } else { 3 }) * p.scale;
+    gap := p.scale;
+    var cx := cast<Int>(math.round(x));
+    bs := content.bytes().toList();
+    var i := 0;
+    loop i < bs.length {
+        code := cast<Int>(bs[i]);
+        if code == 32 {
+            cx += spaceAdv;
+        } else {
+            gl := font.glyphForByte(code, p.compact);
+            span := gl.trimmedSpan();
+            if span.first <= span.last {
+                var col := span.first;
+                loop col <= span.last {
+                    bits := gl.col(col);
+                    gx := cx + (col - span.first) * p.scale;
+                    var row := 0;
+                    loop row < p.rows {
+                        if bits.bitAnd(1.shiftLeft(row)) =!= 0 {
+                            gy := oy + row * p.scale;
+                            var sy := 0;
+                            loop sy < p.scale {
+                                var sx := 0;
+                                loop sx < p.scale {
+                                    mut fb.blendPixel(gx + sx, gy + sy, r, g, b, a);
+                                    sx += 1;
+                                }
+                                sy += 1;
+                            }
+                        }
+                        row += 1;
+                    }
+                    col += 1;
+                }
+                cx += (span.last - span.first + 1) * p.scale + gap;
+            }
+        }
+        i += 1;
+    }
+};
+
+/** Alpha-blends an RGBA8 source buffer `(srcW x srcH)` onto `fb` at top-left `(dx, dy)`. */
+pub SoftwareFramebuffer.blitRgba := fn(fb: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float): Unit {
+    if srcW <= 0 or srcH <= 0 or srcPixels.length < srcW * srcH * 4 { return; }
+    ox := cast<Int>(math.floor(dx));
+    oy := cast<Int>(math.floor(dy));
+    var sy := 0;
+    loop sy < srcH {
+        rowOff := sy * srcW;
+        var sx := 0;
+        loop sx < srcW {
+            i := (rowOff + sx) * 4;
+            mut fb.blendPixel(ox + sx, oy + sy, cast<Int>(srcPixels[i]), cast<Int>(srcPixels[i + 1]), cast<Int>(srcPixels[i + 2]), cast<Int>(srcPixels[i + 3]));
+            sx += 1;
+        }
+        sy += 1;
+    }
+};
+
+/** Alpha-blends an RGBA8 source buffer `(srcW x srcH)` scaled onto `dest` on `fb`. */
+pub SoftwareFramebuffer.blitRgbaScaled := fn(fb: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit {
+    if srcW <= 0 or srcH <= 0 or dest.width <= 0.0 or dest.height <= 0.0 or srcPixels.length < srcW * srcH * 4 { return; }
+    x0 := clampInt(cast<Int>(math.floor(dest.x)), 0, fb.width);
+    y0 := clampInt(cast<Int>(math.floor(dest.y)), 0, fb.height);
+    x1 := clampInt(cast<Int>(math.ceil(dest.x + dest.width)), 0, fb.width);
+    y1 := clampInt(cast<Int>(math.ceil(dest.y + dest.height)), 0, fb.height);
+    var py := y0;
+    loop py < y1 {
+        sy := clampInt(cast<Int>(math.floor(((cast<Float>(py) - dest.y) / dest.height) * cast<Float>(srcH))), 0, srcH - 1);
+        rowOff := sy * srcW;
+        var px := x0;
+        loop px < x1 {
+            sx := clampInt(cast<Int>(math.floor(((cast<Float>(px) - dest.x) / dest.width) * cast<Float>(srcW))), 0, srcW - 1);
+            i := (rowOff + sx) * 4;
+            mut fb.blendPixel(px, py, cast<Int>(srcPixels[i]), cast<Int>(srcPixels[i + 1]), cast<Int>(srcPixels[i + 2]), cast<Int>(srcPixels[i + 3]));
+            px += 1;
+        }
+        py += 1;
+    }
+};
+
+/** `SurfaceBackend` implementation for `SoftwareFramebuffer`. */
+pub impl SoftwareFramebuffer as SurfaceBackend {
+    width := fn(self: Self): Int { self.width };
+    height := fn(self: Self): Int { self.height };
+    resize := fn(self: mut Self, width: Int, height: Int): Unit { mut self.resize(width, height); };
+    clear := fn(self: mut Self, fill: Color): Unit { mut self.clear(fill); };
+    setClipRect := fn(self: mut Self, area: Rect): Unit { mut self.setClipRect(area); };
+    clearClipRect := fn(self: mut Self): Unit { mut self.clearClipRect(); };
+    fillRect := fn(self: mut Self, area: Rect, fill: Color): Unit { mut self.fillRect(area, fill); };
+    strokeRect := fn(self: mut Self, area: Rect, lineWidth: Float, stroke: Color): Unit { mut self.strokeRect(area, lineWidth, stroke); };
+    fillCircle := fn(self: mut Self, cx: Float, cy: Float, radius: Float, fill: Color): Unit { mut self.fillCircle(cx, cy, radius, fill); };
+    strokeLine := fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color): Unit { mut self.strokeLine(x0, y0, x1, y1, lineWidth, stroke); };
+    fillTriangle := fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color): Unit { mut self.fillTriangle(x0, y0, x1, y1, x2, y2, fill); };
+    drawText := fn(self: mut Self, content: String, x: Float, y: Float, size: Float, fill: Color): Unit { mut self.drawText(content, x, y, size, fill); };
+    blitRgba := fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float): Unit { mut self.blitRgba(srcPixels, srcW, srcH, dx, dy); };
+    blitRgbaScaled := fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit { mut self.blitRgbaScaled(srcPixels, srcW, srcH, dest); };
+};
+
+pushU32Be := fn(out: mut List<Byte>, v: UnsignedInt32): Unit {
+    mut out.pushBack(cast<Byte>(v.shiftRight(24).bitAnd(255)));
+    mut out.pushBack(cast<Byte>(v.shiftRight(16).bitAnd(255)));
+    mut out.pushBack(cast<Byte>(v.shiftRight(8).bitAnd(255)));
+    mut out.pushBack(cast<Byte>(v.bitAnd(255)));
+};
+
+crc32Update := fn(crcIn: UnsignedInt32, b: Byte): UnsignedInt32 {
+    poly: UnsignedInt32 = 3988292384;
+    var c := crcIn.bitXor(cast<UnsignedInt32>(cast<Int>(b)));
+    var bit := 0;
+    loop bit < 8 {
+        if c.bitAnd(1) =!= 0 {
+            c = c.shiftRight(1).bitXor(poly);
+        } else {
+            c = c.shiftRight(1);
+        }
+        bit += 1;
+    }
+    c
+};
+
+appendPngChunk := fn(out: mut List<Byte>, t0: Int, t1: Int, t2: Int, t3: Int, payload: List<Byte>): Unit {
+    pushU32Be(mut out, cast<UnsignedInt32>(payload.length));
+    var crc: UnsignedInt32 = 4294967295;
+    b0 := cast<Byte>(t0);
+    b1 := cast<Byte>(t1);
+    b2 := cast<Byte>(t2);
+    b3 := cast<Byte>(t3);
+    mut out.pushBack(b0);
+    mut out.pushBack(b1);
+    mut out.pushBack(b2);
+    mut out.pushBack(b3);
+    crc = crc32Update(crc, b0);
+    crc = crc32Update(crc, b1);
+    crc = crc32Update(crc, b2);
+    crc = crc32Update(crc, b3);
+    var i := 0;
+    loop i < payload.length {
+        pb := payload[i];
+        mut out.pushBack(pb);
+        crc = crc32Update(crc, pb);
+        i += 1;
+    }
+    pushU32Be(mut out, crc.bitXor(4294967295));
+};
+
+/** Encodes `fb` into a valid uncompressed (stored-deflate) RGBA8 PNG byte buffer in 100% pure Lite. */
+pub encodePng := fn(fb: SoftwareFramebuffer): List<Byte> {
+    if fb.width <= 0 or fb.height <= 0 { return emptyBytes(); }
+    rowStride := fb.width * 4;
+    rawLen := fb.height * (1 + rowStride);
+    mut raw: List<Byte> = List<Byte>.withCapacity(rawLen);
+    var s1 := 1;
+    var s2 := 0;
+    var y := 0;
+    loop y < fb.height {
+        mut raw.pushBack(cast<Byte>(0));
+        s2 = (s2 + s1) % 65521;
+        rowStart := y * rowStride;
+        var x := 0;
+        loop x < rowStride {
+            pxB := fb.pixels[rowStart + x];
+            mut raw.pushBack(pxB);
+            s1 = (s1 + cast<Int>(pxB)) % 65521;
+            s2 = (s2 + s1) % 65521;
+            x += 1;
+        }
+        y += 1;
+    }
+    mut zbuf: List<Byte> = List<Byte>.withCapacity(rawLen + 64);
+    mut zbuf.pushBack(cast<Byte>(120));
+    mut zbuf.pushBack(cast<Byte>(1));
+    var off := 0;
+    loop off < rawLen or (rawLen == 0 and off == 0) {
+        rem := rawLen - off;
+        chunkLen := if rem > 65535 { 65535 } else { rem };
+        isLast := off + chunkLen >= rawLen;
+        mut zbuf.pushBack(cast<Byte>(if isLast { 1 } else { 0 }));
+        nlen := chunkLen.bitXor(65535);
+        mut zbuf.pushBack(cast<Byte>(chunkLen.bitAnd(255)));
+        mut zbuf.pushBack(cast<Byte>(chunkLen.shiftRight(8).bitAnd(255)));
+        mut zbuf.pushBack(cast<Byte>(nlen.bitAnd(255)));
+        mut zbuf.pushBack(cast<Byte>(nlen.shiftRight(8).bitAnd(255)));
+        var j := 0;
+        loop j < chunkLen {
+            mut zbuf.pushBack(raw[off + j]);
+            j += 1;
+        }
+        off += chunkLen;
+        if isLast { break; }
+    }
+    adler: UnsignedInt32 = cast<UnsignedInt32>(s2).shiftLeft(16).bitOr(cast<UnsignedInt32>(s1));
+    pushU32Be(mut zbuf, adler);
+
+    mut png: List<Byte> = List<Byte>.withCapacity(zbuf.length + 128);
+    mut png.pushBack(cast<Byte>(137));
+    mut png.pushBack(cast<Byte>(80));
+    mut png.pushBack(cast<Byte>(78));
+    mut png.pushBack(cast<Byte>(71));
+    mut png.pushBack(cast<Byte>(13));
+    mut png.pushBack(cast<Byte>(10));
+    mut png.pushBack(cast<Byte>(26));
+    mut png.pushBack(cast<Byte>(10));
+
+    mut ihdr: List<Byte> = List<Byte>.withCapacity(13);
+    pushU32Be(mut ihdr, cast<UnsignedInt32>(fb.width));
+    pushU32Be(mut ihdr, cast<UnsignedInt32>(fb.height));
+    mut ihdr.pushBack(cast<Byte>(8));
+    mut ihdr.pushBack(cast<Byte>(6));
+    mut ihdr.pushBack(cast<Byte>(0));
+    mut ihdr.pushBack(cast<Byte>(0));
+    mut ihdr.pushBack(cast<Byte>(0));
+    appendPngChunk(mut png, 73, 72, 68, 82, ihdr);
+    appendPngChunk(mut png, 73, 68, 65, 84, zbuf);
+    appendPngChunk(mut png, 73, 69, 78, 68, emptyBytes());
+    png
+};
+
+/** Encodes `fb` as PNG and writes it to `outPath` via `core/file`. */
+pub writePng := fn(fb: SoftwareFramebuffer, outPath: String): (ok: Bool, error: String) {
+    if outPath == "" {
+        return (ok = false, error = "empty capture path");
+    }
+    bytes := encodePng(fb);
+    if bytes.length == 0 {
+        return (ok = false, error = "empty framebuffer");
+    }
+    match fs.writeBytes(outPath, bytes[..]) {
+        .ok(_) { (ok = true, error = "") }
+        .err(e) { (ok = false, error = e.format()) }
+    }
+};
+
+fs := import "core/file";
+{ Rect } := import "math/geom";
+math := import "math/scalar";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Byte, UnsignedInt32 } := import "type/uint";
+{ Unit } := import "type/unit";
+{ Color } := import "./color";
+font := import "./font";

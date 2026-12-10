@@ -5,13 +5,14 @@ buildProject := fn(): m.ProjectConfig {
     cfg.srcDir = ".";
     cfg.stdlib = m.stdlibPath(".");
     cfg.restrictPaths = [
-        m.restrictPath("core/internal/**", ["core/**", "type/**"]),
-        m.restrictPath("type/internal/**", ["type/**", "core/runtime.lt"])
+        m.restrictPath("core/internal/**", ["core/**", "type/**", "gfx/internal/host/**"]),
+        m.restrictPath("type/internal/**", ["type/**", "core/runtime.lt"]),
+        m.restrictPath("gfx/internal/**", ["gfx/**", "media/**"])
     ];
     cfg.grants = [
         m.grant(.IntrinsicDecl, ["lite/intrinsic/**"]),
         m.grant(.IntrinsicImport, ["core/**", "type/**", "lite/intrinsic/**", "lite/compiler/intrinsics.lt"]),
-        m.grant(.ExternFfi, ["core/internal/**", "core/crypto.lt", "core/process.lt", "core/time.lt", "gfx/**", "external/**", "type/string.lt"])
+        m.grant(.ExternFfi, ["core/internal/**", "core/crypto.lt", "core/process.lt", "core/time.lt", "gfx/internal/host/**", "external/**", "type/string.lt"])
     ];
     cfg.lint.warnUndocumented = true;
     cfg

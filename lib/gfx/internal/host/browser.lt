@@ -1,0 +1,27 @@
+/* Browser / WASM 7-op graphics & audio host backend (`target.OS == "wasm"`). */
+
+/** Opens a browser display target with UTF-8 `title` and logical `(width, height)`. */
+pub surfOpen := fn(titlePtr: c.BytePtr, titleLen: Int, width: Int, height: Int): Int #extern("lite_host", "host_surf_open");
+
+/** Resizes a browser display target to `(width, height)`. */
+pub surfResize := fn(handle: Int, width: Int, height: Int): Unit #extern("lite_host", "host_surf_resize");
+
+/** Presents a contiguous `width * height * 4` RGBA8 byte buffer to the display. */
+pub surfPresentRgba := fn(handle: Int, rgbaPtr: c.BytePtr, width: Int, height: Int): Unit #extern("lite_host", "host_surf_present_rgba");
+
+/** Polls the packed 48-byte LE input header plus queued key events into `dstPtr[0..cap]`. */
+pub surfPoll := fn(handle: Int, dstPtr: c.BytePtr, cap: Int): Int #extern("lite_host", "host_surf_poll");
+
+/** Closes the browser display target and releases host resources. */
+pub surfClose := fn(handle: Int): Unit #extern("lite_host", "host_surf_close");
+
+/** Emits a short synthesized tone (`frequency` Hz, `durationMs` ms, `volume` 1..100). */
+pub audioTone := fn(frequency: Int, durationMs: Int, volume: Int): Unit #extern("lite_host", "host_audio_tone");
+
+/** Registers `handle` with the browser host rAF driver (`true` = host drives `__lite_surf_step`). */
+pub surfRunRegister := fn(handle: Int): Bool #extern("lite_host", "host_surf_run_register");
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";
+c := import "./contract";

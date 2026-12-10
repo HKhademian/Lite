@@ -15,85 +15,6 @@ export function decodeWasmString(memory, ptr, len) {
   return td.decode(new Uint8Array(memory.buffer, p, n));
 }
 
-const GLYPH_5X7 = {
-  ' ': [], '!': [0,0,95,0,0], '"': [0,7,0,7,0], '#': [20,127,20,127,20],
-  '$': [36,42,127,42,18], '%': [35,19,8,100,98], '&': [54,73,85,34,80], "'": [0,5,3,0,0],
-  '(': [0,28,34,65,0], ')': [0,65,34,28,0], '*': [20,8,62,8,20], '+': [8,8,62,8,8],
-  ',': [0,64,48,0,0], '-': [8,8,8,8,8], '.': [0,0,64,0,0], '/': [32,16,8,4,2],
-  '0': [62,81,73,69,62], '1': [0,66,127,64,0], '2': [66,97,81,73,70], '3': [33,65,69,75,49],
-  '4': [24,20,18,127,16], '5': [39,69,69,69,57], '6': [60,74,73,73,48], '7': [1,113,9,5,3],
-  '8': [54,73,73,73,54], '9': [6,73,73,41,30], ':': [0,0,36,0,0], ';': [0,64,36,0,0],
-  '<': [8,20,34,65,0], '=': [20,20,20,20,20], '>': [0,65,34,20,8], '?': [2,1,81,9,6],
-  '@': [50,73,121,65,62],
-  'A': [126,17,17,17,126], 'B': [127,73,73,73,54], 'C': [62,65,65,65,34], 'D': [127,65,65,34,28],
-  'E': [127,73,73,73,65], 'F': [127,9,9,9,1], 'G': [62,65,73,73,122], 'H': [127,8,8,8,127],
-  'I': [0,65,127,65,0], 'J': [32,64,65,63,1], 'K': [127,8,20,34,65], 'L': [127,64,64,64,64],
-  'M': [127,2,12,2,127], 'N': [127,4,8,16,127], 'O': [62,65,65,65,62], 'P': [127,9,9,9,6],
-  'Q': [62,65,81,33,94], 'R': [127,9,25,41,70], 'S': [70,73,73,73,49], 'T': [1,1,127,1,1],
-  'U': [63,64,64,64,63], 'V': [31,32,64,32,31], 'W': [63,64,56,64,63], 'X': [99,20,8,20,99],
-  'Y': [7,8,112,8,7], 'Z': [97,81,73,69,67],
-  '[': [0,127,65,65,0], ']': [0,65,65,127,0], '^': [4,2,1,2,4], '_': [64,64,64,64,64],
-  '|': [0,0,127,0,0], '~': [8,4,8,16,8],
-};
-
-const GLYPH_3X5 = {
-  ' ': [], '!': [23], '"': [3,0,3], '#': [10,31,10,31,10],
-  '$': [18,21,31,21,9], '%': [17,8,4,2,17], '&': [10,21,21,8,20], "'": [3],
-  '(': [14,17], ')': [17,14], '*': [10,4,10], '+': [4,14,4],
-  ',': [16,8], '-': [4,4,4], '.': [16], '/': [16,12,3],
-  '0': [31,17,31], '1': [18,31,16], '2': [29,21,23], '3': [21,21,31],
-  '4': [7,4,31], '5': [23,21,29], '6': [31,21,29], '7': [1,1,31],
-  '8': [31,21,31], '9': [23,21,31], ':': [10], ';': [16,10],
-  '<': [4,10,17], '=': [10,10,10], '>': [17,10,4], '?': [1,21,7],
-  '@': [14,17,21,23],
-  'A': [30,5,30], 'B': [31,21,10], 'C': [14,17,17], 'D': [31,17,14],
-  'E': [31,21,17], 'F': [31,5,1], 'G': [14,17,21,29], 'H': [31,4,31],
-  'I': [17,31,17], 'J': [8,16,15], 'K': [31,4,27], 'L': [31,16,16],
-  'M': [31,2,4,2,31], 'N': [31,2,4,31], 'O': [14,17,14], 'P': [31,5,2],
-  'Q': [14,17,25,22], 'R': [31,5,26], 'S': [18,21,9], 'T': [1,31,1],
-  'U': [31,16,31], 'V': [15,16,15], 'W': [15,16,12,16,15], 'X': [27,4,27],
-  'Y': [3,28,3], 'Z': [25,21,19],
-  '[': [31,17], ']': [17,31], '^': [2,1,2], '_': [16,16,16],
-  '|': [31], '~': [4,2,4,2],
-};
-
-function trimGlyphCols(cols) {
-  let first = 0;
-  let last = cols.length - 1;
-  while (first <= last && cols[first] === 0) first += 1;
-  while (last >= first && cols[last] === 0) last -= 1;
-  return first <= last ? [first, last] : null;
-}
-
-export function measureSurfaceText(txt, sz) {
-  const s = String(txt ?? '');
-  if (!s) return { width: 0, height: 0, scale: 1 };
-  const sizeNum = Number(sz);
-  const compact = sizeNum <= 8.5;
-  const table = compact ? GLYPH_3X5 : GLYPH_5X7;
-  const rows = compact ? 5 : 7;
-  const scale = compact ? 1 : Math.max(1, Math.floor(sizeNum / 7));
-  const spaceAdv = (compact ? 2 : 3) * scale;
-  const gap = scale;
-  let cx = 0;
-  let lastGap = 0;
-  for (let i = 0; i < s.length; i += 1) {
-    const ch = s[i].toUpperCase();
-    if (ch === ' ') {
-      cx += spaceAdv;
-      lastGap = 0;
-      continue;
-    }
-    const cols = table[ch] || table['?'];
-    const span = cols ? trimGlyphCols(cols) : null;
-    if (span) {
-      cx += (span[1] - span[0] + 1) * scale + gap;
-      lastGap = gap;
-    }
-  }
-  return { width: Math.max(0, cx - lastGap), height: rows * scale, scale };
-}
-
 function createMemVfs(cwd, initialFiles) {
   const fileMap = new Map();
   const dirSet = new Set(['/', cwd]);
@@ -223,154 +144,57 @@ function createLiteHost(opts) {
     return hit;
   };
 
-  const readLinearListI64 = (h) => {
-    const ptr = Number(h) >>> 0;
-    const m = getMem();
-    if (!ptr || !m || ptr + 24 > m.buffer.byteLength) return [];
-    const dv = new DataView(m.buffer);
-    const data = dv.getUint32(ptr + 4, true);
-    const len = Number(dv.getBigInt64(ptr + 8, true));
-    if (!data || len <= 0 || data + len * 8 > m.buffer.byteLength) return [];
-    const out = new Array(len);
-    for (let i = 0; i < len; i += 1) out[i] = dv.getBigInt64(data + i * 8, true);
-    return out;
-  };
-
   let lastEnvVal = '';
   let tmpDirSeq = 1;
   let inStart = false;
 
   const surfaces = new Map();
-  const textures = new Map();
   let nextSurfH = 1n;
-  let nextTexH = 1n;
   let lastSurfH = 0n;
-  let registeredRunArgs = null;
+  let registeredRunHandle = 0n;
   const surfTones = [];
   const getSurf = (h) => surfaces.get(BigInt(h)) || null;
-  const clampByte = (v) => { const x = Math.round(Number(v) * 255); return x < 0 ? 0 : (x > 255 ? 255 : x); };
-  const blendPixel = (s, x, y, r, g, b, a) => {
-    if (x < 0 || y < 0 || x >= s.w || y >= s.h || a <= 0) return;
-    if (s.clip) {
-      if (x < s.clip[0] || y < s.clip[1] || x >= s.clip[2] || y >= s.clip[3]) return;
-    }
-    const off = (y * s.w + x) * 4;
-    if (a >= 255) {
-      s.pixels[off] = r; s.pixels[off + 1] = g; s.pixels[off + 2] = b; s.pixels[off + 3] = 255;
-      return;
-    }
-    const dstR = s.pixels[off], dstG = s.pixels[off + 1], dstB = s.pixels[off + 2], dstA = s.pixels[off + 3];
-    const inv = 255 - a;
-    s.pixels[off] = Math.round((r * a + dstR * inv) / 255);
-    s.pixels[off + 1] = Math.round((g * a + dstG * inv) / 255);
-    s.pixels[off + 2] = Math.round((b * a + dstB * inv) / 255);
-    s.pixels[off + 3] = Math.min(255, dstA + Math.round((a * (255 - dstA)) / 255));
-  };
-  const fillRectPx = (s, rx, ry, rw, rh, r, g, b, a) => {
-    if (!s || rw <= 0 || rh <= 0 || a <= 0) return;
-    let x0 = Math.max(0, Math.floor(rx));
-    let y0 = Math.max(0, Math.floor(ry));
-    let x1 = Math.min(s.w, Math.ceil(rx + rw));
-    let y1 = Math.min(s.h, Math.ceil(ry + rh));
-    if (s.clip) {
-      x0 = Math.max(x0, s.clip[0]); y0 = Math.max(y0, s.clip[1]);
-      x1 = Math.min(x1, s.clip[2]); y1 = Math.min(y1, s.clip[3]);
-    }
-    for (let y = y0; y < y1; y += 1) {
-      for (let x = x0; x < x1; x += 1) blendPixel(s, x, y, r, g, b, a);
-    }
-  };
-  const drawGlyphs = (s, txt, px, py, sz, r, g, b, a) => {
-    if (!s || !txt || a <= 0) return;
-    const sizeNum = Number(sz);
-    const compact = sizeNum <= 8.5;
-    const table = compact ? GLYPH_3X5 : GLYPH_5X7;
-    const rows = compact ? 5 : 7;
-    const scale = compact ? 1 : Math.max(1, Math.floor(sizeNum / 7));
-    const glyphH = rows * scale;
-    const reqH = Math.max(glyphH, Math.round(sizeNum));
-    const oy = Math.round(Number(py)) + Math.floor((reqH - glyphH) / 2);
-    const spaceAdv = (compact ? 2 : 3) * scale;
-    const gap = scale;
-    let cx = Math.round(Number(px));
-    for (let i = 0; i < txt.length; i += 1) {
-      const ch = txt[i].toUpperCase();
-      if (ch === ' ') {
-        cx += spaceAdv;
-        continue;
-      }
-      const cols = table[ch] || table['?'];
-      const span = cols ? trimGlyphCols(cols) : null;
-      if (span) {
-        const firstCol = span[0];
-        const lastCol = span[1];
-        for (let col = firstCol; col <= lastCol; col += 1) {
-          const bits = cols[col];
-          const gx = cx + (col - firstCol) * scale;
-          for (let row = 0; row < rows; row += 1) {
-            if ((bits & (1 << row)) !== 0) {
-              const gy = oy + row * scale;
-              for (let sy = 0; sy < scale; sy += 1) {
-                for (let sx = 0; sx < scale; sx += 1) {
-                  blendPixel(s, gx + sx, gy + sy, r, g, b, a);
-                }
-              }
-            }
-          }
-        }
-        cx += (lastCol - firstCol + 1) * scale + gap;
-      }
-    }
-  };
   if (stateOut) {
     stateOut.setInStart = (v) => { inStart = Boolean(v); };
-    stateOut.readNumList = (h) => readLinearListI64(h).map((v) => Number(v));
-    stateOut.getRegisteredRunArgs = () => registeredRunArgs;
+    stateOut.getRegisteredRunHandle = () => registeredRunHandle;
     stateOut.getLastSurface = () => getSurf(lastSurfH);
     stateOut.drainTones = () => surfTones.splice(0, surfTones.length);
     stateOut.surfaceBeforeStep = (dtMs) => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
+      const s = getSurf(registeredRunHandle || lastSurfH);
       if (s) s.dtMs = Math.max(0, Number(dtMs) | 0);
       return s;
     };
     stateOut.surfaceAfterStep = (keep) => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
+      const s = getSurf(registeredRunHandle || lastSurfH);
       if (!s) return;
-      s.prevKeysDown = new Set(s.keysDown);
-      s.prevPdown = s.pdown;
-      s.pendingKey = '';
-      s.wheelDelta = 0;
       if (!keep) s.open = false;
     };
     stateOut.surfaceKeyDown = (k) => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
-      if (!s) return;
-      const ks = String(k ?? '');
-      s.keysDown.add(ks);
-      s.pendingKey = ks;
+      const s = getSurf(registeredRunHandle || lastSurfH);
+      if (s) s.events.push([1, String(k ?? '')]);
     };
     stateOut.surfaceKeyUp = (k) => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
-      if (s) s.keysDown.delete(String(k ?? ''));
+      const s = getSurf(registeredRunHandle || lastSurfH);
+      if (s) s.events.push([2, String(k ?? '')]);
     };
     stateOut.surfaceWheel = (dy) => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
+      const s = getSurf(registeredRunHandle || lastSurfH);
       if (s && Number.isFinite(Number(dy))) s.wheelDelta += Number(dy);
     };
     stateOut.surfacePtrMove = (x, y) => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
+      const s = getSurf(registeredRunHandle || lastSurfH);
       if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); }
     };
     stateOut.surfacePtrDown = (x, y) => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
+      const s = getSurf(registeredRunHandle || lastSurfH);
       if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); s.pdown = true; }
     };
     stateOut.surfacePtrUp = (x, y) => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
+      const s = getSurf(registeredRunHandle || lastSurfH);
       if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); s.pdown = false; }
     };
     stateOut.surfaceClose = () => {
-      const s = getSurf(registeredRunArgs ? registeredRunArgs[0] : lastSurfH);
+      const s = getSurf(registeredRunHandle || lastSurfH);
       if (s) s.open = false;
     };
   }
@@ -600,201 +424,94 @@ function createLiteHost(opts) {
     proc_last_stderr() { return [0, 0]; },
     proc_last_err() { return allocConstString('process execution unsupported in wasm runtime'); },
     pool_cpu_count() { return 1n; },
-    surf_open(tp, tl, w, h) {
+    host_surf_open(tp, tl, w, h) {
       const sw = Math.max(1, Number(w) | 0);
       const sh = Math.max(1, Number(h) | 0);
       const id = nextSurfH++;
       lastSurfH = id;
       surfaces.set(id, {
-        w: sw, h: sh, title: readStr(tp, tl) || 'Lite', pixels: new Uint8Array(sw * sh * 4),
-        open: true, clip: null, targetFps: 60,
-        px: 0, py: 0, pdown: false, prevPdown: false,
-        keysDown: new Set(), prevKeysDown: new Set(), pendingKey: '',
-        wheelDelta: 0, dtMs: 16, runRegistered: false,
+        w: sw, h: sh, title: readStr(tp, Number(tl)) || 'Lite', pixels: new Uint8Array(sw * sh * 4),
+        open: true, fullscreen: false, px: 0, py: 0, pdown: false,
+        events: [], wheelDelta: 0, dtMs: 16, runRegistered: false,
       });
       return id;
     },
-    surf_close(h) {
+    host_surf_resize(h, w, h2) {
+      const s = getSurf(h);
+      if (!s) return;
+      const nw = Math.max(1, Number(w) | 0);
+      const nh = Math.max(1, Number(h2) | 0);
+      s.w = nw; s.h = nh; s.pixels = new Uint8Array(nw * nh * 4);
+    },
+    host_surf_present_rgba(h, rgbaPtr, w, h2) {
+      const s = getSurf(h);
+      if (!s) return;
+      const nw = Math.max(1, Number(w) | 0);
+      const nh = Math.max(1, Number(h2) | 0);
+      const byteLen = nw * nh * 4;
+      const ptr = Number(rgbaPtr) >>> 0;
+      const memU8 = u8();
+      if (ptr + byteLen > memU8.length) return;
+      if (s.w !== nw || s.h !== nh || s.pixels.length !== byteLen) {
+        s.w = nw; s.h = nh; s.pixels = new Uint8Array(byteLen);
+      }
+      s.pixels.set(memU8.subarray(ptr, ptr + byteLen));
+    },
+    host_surf_poll(h, dstPtr, cap) {
+      const s = getSurf(h);
+      const c = Math.max(0, Number(cap));
+      const base = Number(dstPtr) >>> 0;
+      if (!s || c < 48 || base === 0) return 0n;
+      const m = getMem();
+      if (!m || base + 48 > m.buffer.byteLength) return 0n;
+      const dv = new DataView(m.buffer);
+      const memU8 = u8();
+      const flags = (s.open ? 1 : 0) | (s.pdown ? 2 : 0) | (s.fullscreen ? 4 : 0);
+      dv.setUint32(base + 0, flags >>> 0, true);
+      dv.setInt32(base + 4, s.w | 0, true);
+      dv.setInt32(base + 8, s.h | 0, true);
+      dv.setInt32(base + 12, s.dtMs | 0, true);
+      dv.setFloat64(base + 16, s.px, true);
+      dv.setFloat64(base + 24, s.py, true);
+      dv.setFloat64(base + 32, s.wheelDelta, true);
+      let pos = 48;
+      let evCount = 0;
+      for (let i = 0; i < s.events.length; i += 1) {
+        const [kind, key] = s.events[i];
+        const kb = te.encode(key);
+        const kl = Math.min(255, kb.length);
+        if (pos + 2 + kl > c || base + pos + 2 + kl > memU8.length) break;
+        memU8[base + pos] = kind & 0xff;
+        memU8[base + pos + 1] = kl & 0xff;
+        if (kl > 0) memU8.set(kb.subarray(0, kl), base + pos + 2);
+        pos += 2 + kl;
+        evCount += 1;
+      }
+      dv.setUint32(base + 40, evCount >>> 0, true);
+      dv.setUint32(base + 44, 0, true);
+      s.events.length = 0;
+      s.wheelDelta = 0;
+      return BigInt(pos);
+    },
+    host_surf_close(h) {
       const s = getSurf(h);
       if (!s) return;
       if (inStart && s.runRegistered) return;
       s.open = false;
     },
-    surf_present() {},
-    surf_resize(h, w, h2) {
-      const s = getSurf(h);
-      if (!s) return;
-      const nw = Math.max(1, Number(w) | 0);
-      const nh = Math.max(1, Number(h2) | 0);
-      s.w = nw; s.h = nh; s.pixels = new Uint8Array(nw * nh * 4); s.clip = null;
-    },
-    surf_set_target_fps(h, fps) { const s = getSurf(h); if (s && Number(fps) > 0) s.targetFps = Number(fps); },
-    surf_set_fullscreen() {},
-    surf_clear(h, r, g, b, a) {
-      const s = getSurf(h);
-      if (!s) return;
-      const cr = clampByte(r), cg = clampByte(g), cb = clampByte(b), ca = clampByte(a);
-      const px = s.pixels;
-      for (let i = 0; i < px.length; i += 4) { px[i] = cr; px[i + 1] = cg; px[i + 2] = cb; px[i + 3] = ca; }
-    },
-    surf_set_clip(h, x, y, w, ch) {
-      const s = getSurf(h);
-      if (!s) return;
-      const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
-      const x1 = Math.min(s.w, Math.ceil(x + w)), y1 = Math.min(s.h, Math.ceil(y + ch));
-      s.clip = [x0, y0, x1, y1];
-    },
-    surf_clear_clip(h) { const s = getSurf(h); if (s) s.clip = null; },
-    surf_fill_rect(h, x, y, w, ch, r, g, b, a) {
-      fillRectPx(getSurf(h), x, y, w, ch, clampByte(r), clampByte(g), clampByte(b), clampByte(a));
-    },
-    surf_stroke_rect(h, x, y, w, ch, lw, r, g, b, a) {
-      const s = getSurf(h);
-      if (!s) return;
-      const t = Math.max(1, Number(lw) || 1);
-      const cr = clampByte(r), cg = clampByte(g), cb = clampByte(b), ca = clampByte(a);
-      fillRectPx(s, x, y, w, t, cr, cg, cb, ca);
-      fillRectPx(s, x, y + ch - t, w, t, cr, cg, cb, ca);
-      fillRectPx(s, x, y, t, ch, cr, cg, cb, ca);
-      fillRectPx(s, x + w - t, y, t, ch, cr, cg, cb, ca);
-    },
-    surf_fill_circle(h, cx, cy, rad, r, g, b, a) {
-      const s = getSurf(h);
-      if (!s || rad <= 0) return;
-      const ca = clampByte(a);
-      if (ca <= 0) return;
-      const cr = clampByte(r), cg = clampByte(g), cb = clampByte(b);
-      const rr = rad * rad;
-      const x0 = Math.max(0, Math.floor(cx - rad)), x1 = Math.min(s.w - 1, Math.ceil(cx + rad));
-      const y0 = Math.max(0, Math.floor(cy - rad)), y1 = Math.min(s.h - 1, Math.ceil(cy + rad));
-      for (let py = y0; py <= y1; py += 1) {
-        const dy = py + 0.5 - cy;
-        for (let px = x0; px <= x1; px += 1) {
-          const dx = px + 0.5 - cx;
-          if (dx * dx + dy * dy <= rr) blendPixel(s, px, py, cr, cg, cb, ca);
-        }
-      }
-    },
-    surf_stroke_line(h, x0, y0, x1, y1, lw, r, g, b, a) {
-      const s = getSurf(h);
-      if (!s) return;
-      const ca = clampByte(a);
-      if (ca <= 0) return;
-      const cr = clampByte(r), cg = clampByte(g), cb = clampByte(b);
-      const rad = Math.max(0.5, (Number(lw) || 1) * 0.5);
-      const rr = rad * rad;
-      const minX = Math.max(0, Math.floor(Math.min(x0, x1) - rad - 1));
-      const maxX = Math.min(s.w - 1, Math.ceil(Math.max(x0, x1) + rad + 1));
-      const minY = Math.max(0, Math.floor(Math.min(y0, y1) - rad - 1));
-      const maxY = Math.min(s.h - 1, Math.ceil(Math.max(y0, y1) + rad + 1));
-      const abx = x1 - x0, aby = y1 - y0, abLen2 = abx * abx + aby * aby;
-      for (let py = minY; py <= maxY; py += 1) {
-        for (let px = minX; px <= maxX; px += 1) {
-          const cx = px + 0.5, cy = py + 0.5;
-          let t = abLen2 > 0 ? ((cx - x0) * abx + (cy - y0) * aby) / abLen2 : 0;
-          if (t < 0) t = 0; else if (t > 1) t = 1;
-          const dx = cx - (x0 + t * abx), dy = cy - (y0 + t * aby);
-          if (dx * dx + dy * dy <= rr) blendPixel(s, px, py, cr, cg, cb, ca);
-        }
-      }
-    },
-    surf_draw_text(h, tp, tl, x, y, sz, r, g, b, a) {
-      drawGlyphs(getSurf(h), readStr(tp, tl), x, y, sz, clampByte(r), clampByte(g), clampByte(b), clampByte(a));
-    },
-    surf_fill_triangle(h, x0, y0, x1, y1, x2, y2, r, g, b, a) {
-      const s = getSurf(h);
-      if (!s) return;
-      const ca = clampByte(a);
-      if (ca <= 0) return;
-      const cr = clampByte(r), cg = clampByte(g), cb = clampByte(b);
-      const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2)));
-      const maxX = Math.min(s.w - 1, Math.ceil(Math.max(x0, x1, x2)));
-      const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2)));
-      const maxY = Math.min(s.h - 1, Math.ceil(Math.max(y0, y1, y2)));
-      const area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
-      if (area === 0) return;
-      const sgn = area > 0 ? 1 : -1;
-      for (let py = minY; py <= maxY; py += 1) {
-        const cy = py + 0.5;
-        for (let px = minX; px <= maxX; px += 1) {
-          const cx = px + 0.5;
-          const e0 = ((x1 - x0) * (cy - y0) - (y1 - y0) * (cx - x0)) * sgn;
-          const e1 = ((x2 - x1) * (cy - y1) - (y2 - y1) * (cx - x1)) * sgn;
-          const e2 = ((x0 - x2) * (cy - y2) - (y0 - y2) * (cx - x2)) * sgn;
-          if (e0 >= 0 && e1 >= 0 && e2 >= 0) blendPixel(s, px, py, cr, cg, cb, ca);
-        }
-      }
-    },
-    surf_play_tone(h, freq, durMs, vol) {
+    host_audio_tone(freq, durMs, vol) {
       const f = Number(freq), d = Number(durMs), v = Number(vol);
       if (f >= 20 && f <= 20000 && d > 0 && d <= 3000 && v > 0 && v <= 100) {
         surfTones.push(f, d, v);
       }
     },
-    surf_poll_open(h) { const s = getSurf(h); return s && s.open ? 1 : 0; },
-    surf_poll_width(h) { const s = getSurf(h); return BigInt(s ? s.w : 0); },
-    surf_poll_height(h) { const s = getSurf(h); return BigInt(s ? s.h : 0); },
-    surf_poll_px(h) { const s = getSurf(h); return s ? s.px : 0; },
-    surf_poll_py(h) { const s = getSurf(h); return s ? s.py : 0; },
-    surf_poll_pdown(h) { const s = getSurf(h); return s && s.pdown ? 1 : 0; },
-    surf_poll_key(h) { const s = getSurf(h); return allocString(s ? s.pendingKey : ''); },
-    surf_poll_dt(h) { const s = getSurf(h); return BigInt(s ? s.dtMs : 16); },
-    surf_run_register(...args) {
-      const s = args.length > 0 ? getSurf(args[0]) : null;
+    host_surf_run_register(h) {
+      const bid = BigInt(h);
+      const s = getSurf(bid);
       if (s) s.runRegistered = true;
-      registeredRunArgs = args;
+      registeredRunHandle = bid;
       return interactiveSurface ? 1 : 0;
     },
-    surf_is_key_down(h, p, l) { const s = getSurf(h); return s && s.keysDown.has(readStr(p, l)) ? 1 : 0; },
-    surf_is_key_pressed(h, p, l) { const s = getSurf(h); const k = readStr(p, l); return s && s.keysDown.has(k) && !s.prevKeysDown.has(k) ? 1 : 0; },
-    surf_is_key_released(h, p, l) { const s = getSurf(h); const k = readStr(p, l); return s && !s.keysDown.has(k) && s.prevKeysDown.has(k) ? 1 : 0; },
-    surf_is_ptr_pressed(h) { const s = getSurf(h); return s && s.pdown && !s.prevPdown ? 1 : 0; },
-    surf_is_ptr_released(h) { const s = getSurf(h); return s && !s.pdown && s.prevPdown ? 1 : 0; },
-    surf_wheel_delta(h) { const s = getSurf(h); return s ? s.wheelDelta : 0; },
-    tex_create(w, h) {
-      const tw = Math.max(1, Number(w) | 0), th = Math.max(1, Number(h) | 0);
-      const id = nextTexH++;
-      textures.set(id, { w: tw, h: th, pixels: new Uint8Array(tw * th * 4) });
-      return id;
-    },
-    tex_set_pixel(th, x, y, r, g, b, a) {
-      const t = textures.get(BigInt(th));
-      const ix = Number(x) | 0, iy = Number(y) | 0;
-      if (!t || ix < 0 || iy < 0 || ix >= t.w || iy >= t.h) return;
-      const off = (iy * t.w + ix) * 4;
-      t.pixels[off] = clampByte(r); t.pixels[off + 1] = clampByte(g);
-      t.pixels[off + 2] = clampByte(b); t.pixels[off + 3] = clampByte(a);
-    },
-    tex_destroy(th) { textures.delete(BigInt(th)); },
-    surf_blit(sh, th, dx, dy) {
-      const s = getSurf(sh), t = textures.get(BigInt(th));
-      if (!s || !t) return;
-      const ox = Math.floor(dx), oy = Math.floor(dy);
-      for (let y = 0; y < t.h; y += 1) {
-        for (let x = 0; x < t.w; x += 1) {
-          const i = (y * t.w + x) * 4;
-          blendPixel(s, ox + x, oy + y, t.pixels[i], t.pixels[i + 1], t.pixels[i + 2], t.pixels[i + 3]);
-        }
-      }
-    },
-    surf_blit_scaled(sh, th, dx, dy, dw, dh) {
-      const s = getSurf(sh), t = textures.get(BigInt(th));
-      if (!s || !t || dw <= 0 || dh <= 0) return;
-      const x0 = Math.max(0, Math.floor(dx)), y0 = Math.max(0, Math.floor(dy));
-      const x1 = Math.min(s.w, Math.ceil(dx + dw)), y1 = Math.min(s.h, Math.ceil(dy + dh));
-      for (let py = y0; py < y1; py += 1) {
-        const sy = Math.min(t.h - 1, Math.max(0, Math.floor(((py - dy) / dh) * t.h)));
-        for (let px = x0; px < x1; px += 1) {
-          const sx = Math.min(t.w - 1, Math.max(0, Math.floor(((px - dx) / dw) * t.w)));
-          const i = (sy * t.w + sx) * 4;
-          blendPixel(s, px, py, t.pixels[i], t.pixels[i + 1], t.pixels[i + 2], t.pixels[i + 3]);
-        }
-      }
-    },
-    surf_capture() { return 0; },
-    surf_noop() {},
-    surf_scratch_mark() { return 0n; },
-    surf_scratch_rewind() {},
   };
 }
 
@@ -869,15 +586,10 @@ export async function createDirectWasmSession(bytes, opts = {}) {
 
   let play = null;
   let staticFrame = null;
-  const runArgs = hostState.getRegisteredRunArgs();
+  const runHandle = hostState.getRegisteredRunHandle();
   const lastSurf = hostState.getLastSurface();
   const hasPlayCanvas = typeof exports.__lite_play_canvas_width === 'function';
-  const drainPlayAudio = () => (
-    typeof exports.__lite_play_audio_drain === 'function'
-      ? hostState.readNumList(exports.__lite_play_audio_drain())
-      : []
-  );
-  if (runArgs && lastSurf && typeof exports.__lite_surf_step === 'function') {
+  if (runHandle && lastSurf && typeof exports.__lite_surf_step === 'function') {
     const readSurfFrame = () => ({
       width: lastSurf.w,
       height: lastSurf.h,
@@ -889,7 +601,7 @@ export async function createDirectWasmSession(bytes, opts = {}) {
     const stepSurface = (dtMs) => {
       if (!lastSurf.open) return 1;
       hostState.surfaceBeforeStep(dtMs);
-      const keep = Boolean(exports.__lite_surf_step(...runArgs));
+      const keep = Boolean(exports.__lite_surf_step(runHandle));
       hostState.surfaceAfterStep(keep);
       return keep ? 0 : 1;
     };
@@ -904,7 +616,7 @@ export async function createDirectWasmSession(bytes, opts = {}) {
       pointerUp(x, y) { hostState.surfacePtrUp(x, y); },
       wheel(dy) { hostState.surfaceWheel(dy); stepSurface(0); },
       stop() { hostState.surfaceClose(); },
-      drainTones() { return hostState.drainTones().concat(drainPlayAudio()); },
+      drainTones() { return hostState.drainTones(); },
     };
   } else if (lastSurf && lastSurf.w > 0 && lastSurf.h > 0) {
     staticFrame = {
@@ -937,20 +649,17 @@ export async function createDirectWasmSession(bytes, opts = {}) {
       }
       const isPlayFn = exports.__lite_play_canvas_is_playing;
       const alive = canvasPlaying && (typeof isPlayFn === 'function' ? Boolean(isPlayFn()) : true);
-      const pixels = typeof exports.__lite_play_canvas_pixels === 'function'
-        ? hostState.readNumList(exports.__lite_play_canvas_pixels())
-        : null;
-      const ops = typeof exports.__lite_play_canvas_take_ops === 'function'
-        ? hostState.readNumList(exports.__lite_play_canvas_take_ops())
-        : null;
+      const flushed = typeof exports.__lite_play_canvas_flush === 'function'
+        ? Boolean(exports.__lite_play_canvas_flush())
+        : false;
+      const surf = flushed ? hostState.getLastSurface() : null;
       return {
         width: w,
         height: h,
         title,
         playing: alive,
         hasUpdate: Boolean(fnUpdate),
-        pixels,
-        ops,
+        rgba: surf ? new Uint8Array(surf.pixels) : null,
       };
     };
     const sendPlayKey = (fn, k) => {
@@ -985,7 +694,7 @@ export async function createDirectWasmSession(bytes, opts = {}) {
       },
       wheel() {},
       stop() { canvasPlaying = false; },
-      drainTones: drainPlayAudio,
+      drainTones() { return hostState.drainTones(); },
     };
   }
 
@@ -1006,11 +715,7 @@ export async function createDirectWasmSession(bytes, opts = {}) {
     }
   }
 
-  const initialTones = play
-    ? play.drainTones()
-    : (typeof exports.__lite_play_audio_drain === 'function'
-      ? hostState.readNumList(exports.__lite_play_audio_drain())
-      : hostState.drainTones());
+  const initialTones = play ? play.drainTones() : hostState.drainTones();
   return {
     ok,
     exitCode,

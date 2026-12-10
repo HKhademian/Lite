@@ -30,14 +30,11 @@ canvas.unsetPixel(2, 3);
 canvas.fillRect(0, 0, 0, 2, semiBlue);
 canvas.fillRect(1, 1, 2, 2, semiBlue);
 
-ops1 := canvas.takeOps();
-test.checkInt("clear + set/unset pixel + rect op length", 2 + 6 + 6 + 6, countList(ops1));
-test.checkInt("clear opcode", 1, ops1[0]);
-test.checkInt("clear color", opaqueRedU32, ops1[1]);
-test.checkInt("pixel opcode", 2, ops1[2]);
-test.checkInt("unsetPixel restores background color", opaqueRedU32, ops1[13]);
-test.checkInt("rect width", 2, ops1[17]);
-test.checkInt("ops drained", 0, countList(canvas.getOps()));
+px1 := canvas.getPixels();
+test.checkInt("rendered framebuffer pixel count", 8 * 6, countList(px1));
+test.checkInt("clear pixel color", opaqueRedU32, px1[0]);
+test.checkInt("unsetPixel restores background color", opaqueRedU32, px1[3 * 8 + 2]);
+test.checkBool("alpha-blended fillRect modifies pixel (1,1)", true, px1[1 * 8 + 1] =!= opaqueRedU32);
 
 playCtx := canvas.play(width = 12, height = 10, title = "Bounce");
 test.checkBool("play active", true, canvas.isPlaying());
@@ -60,7 +57,7 @@ board.drawCircle(8, 7, 3, canvas.rgba(100, 180, 255, 160));
 board.fillCircle(8, 7, 1, canvas.rgb(0, 255, 0));
 board.drawSpriteScaled(2, 2, ["#.", ".#"], "#", 2, canvas.rgb(255, 255, 0));
 board.drawSprite(2, 2, ["#.", ".#"], "#", canvas.rgb(255, 255, 0));
-test.checkBool("board helpers emit ops", true, countList(canvas.takeOps()) > 0);
+test.checkBool("board helpers render pixels into framebuffer", true, canvas.getPixels()[2 * 16 + 2] =!= canvas.getPixels()[0]);
 
 audio.tone(19, 100, 50);
 audio.tone(20001, 100, 50);

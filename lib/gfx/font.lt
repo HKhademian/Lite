@@ -1,0 +1,250 @@
+/* Pure-Lite crisp integer-snapped 5x7 and 3x5 bitmap font metrics and glyph bitmasks (INC-20261210-06). */
+
+/** Pixel bounding box and integer scale returned by `measureText`. */
+pub TextMetrics := record {
+    pub width: Int;
+    pub height: Int;
+    pub scale: Int;
+};
+
+/** Compact column-bitmask glyph descriptor (`len` in `0..5`; bit `r` of `cK` is row `r`). */
+pub Glyph := record {
+    pub c0: Int;
+    pub c1: Int;
+    pub c2: Int;
+    pub c3: Int;
+    pub c4: Int;
+    pub len: Int;
+};
+
+/** Returns the `idx`-th column bitmask (`0..4`) of `g`. */
+pub Glyph.col := fn(g: Self, idx: Int): Int {
+    if idx == 0 { g.c0 } else if idx == 1 { g.c1 } else if idx == 2 { g.c2 } else if idx == 3 { g.c3 } else if idx == 4 { g.c4 } else { 0 }
+};
+
+/** Returns `(first, last)` non-empty column indices of `g`, or `(1, 0)` when empty. */
+pub Glyph.trimmedSpan := fn(g: Self): (first: Int, last: Int) {
+    if g.len <= 0 { return (first = 1, last = 0); }
+    var first := 0;
+    var last := g.len - 1;
+    loop first <= last and g.col(first) == 0 {
+        first += 1;
+    }
+    loop last >= first and g.col(last) == 0 {
+        last -= 1;
+    }
+    (first = first, last = last)
+};
+
+g0 := fn(): Glyph { Glyph { c0 = 0, c1 = 0, c2 = 0, c3 = 0, c4 = 0, len = 0 } };
+g1 := fn(a: Int): Glyph { Glyph { c0 = a, c1 = 0, c2 = 0, c3 = 0, c4 = 0, len = 1 } };
+g2 := fn(a: Int, b: Int): Glyph { Glyph { c0 = a, c1 = b, c2 = 0, c3 = 0, c4 = 0, len = 2 } };
+g3 := fn(a: Int, b: Int, c: Int): Glyph { Glyph { c0 = a, c1 = b, c2 = c, c3 = 0, c4 = 0, len = 3 } };
+g4 := fn(a: Int, b: Int, c: Int, d: Int): Glyph { Glyph { c0 = a, c1 = b, c2 = c, c3 = d, c4 = 0, len = 4 } };
+g5 := fn(a: Int, b: Int, c: Int, d: Int, e: Int): Glyph { Glyph { c0 = a, c1 = b, c2 = c, c3 = d, c4 = e, len = 5 } };
+
+foldUpperAscii := fn(code: Int): Int {
+    if code >= 97 and code <= 122 { code - 32 } else { code }
+};
+
+glyph5x7Punct := fn(c: Int): Glyph {
+    if c == 32 { return g0(); }
+    if c == 33 { return g5(0, 0, 95, 0, 0); }
+    if c == 34 { return g5(0, 7, 0, 7, 0); }
+    if c == 35 { return g5(20, 127, 20, 127, 20); }
+    if c == 36 { return g5(36, 42, 127, 42, 18); }
+    if c == 37 { return g5(35, 19, 8, 100, 98); }
+    if c == 38 { return g5(54, 73, 85, 34, 80); }
+    if c == 39 { return g5(0, 5, 3, 0, 0); }
+    if c == 40 { return g5(0, 28, 34, 65, 0); }
+    if c == 41 { return g5(0, 65, 34, 28, 0); }
+    if c == 42 { return g5(20, 8, 62, 8, 20); }
+    if c == 43 { return g5(8, 8, 62, 8, 8); }
+    if c == 44 { return g5(0, 64, 48, 0, 0); }
+    if c == 45 { return g5(8, 8, 8, 8, 8); }
+    if c == 46 { return g5(0, 0, 64, 0, 0); }
+    if c == 47 { return g5(32, 16, 8, 4, 2); }
+    if c == 58 { return g5(0, 0, 36, 0, 0); }
+    if c == 59 { return g5(0, 64, 36, 0, 0); }
+    if c == 60 { return g5(8, 20, 34, 65, 0); }
+    if c == 61 { return g5(20, 20, 20, 20, 20); }
+    if c == 62 { return g5(0, 65, 34, 20, 8); }
+    if c == 63 { return g5(2, 1, 81, 9, 6); }
+    if c == 64 { return g5(50, 73, 121, 65, 62); }
+    if c == 91 { return g5(0, 127, 65, 65, 0); }
+    if c == 93 { return g5(0, 65, 65, 127, 0); }
+    if c == 94 { return g5(4, 2, 1, 2, 4); }
+    if c == 95 { return g5(64, 64, 64, 64, 64); }
+    if c == 124 { return g5(0, 0, 127, 0, 0); }
+    if c == 126 { return g5(8, 4, 8, 16, 8); }
+    g5(2, 1, 81, 9, 6)
+};
+
+glyph5x7Alnum := fn(c: Int): Glyph {
+    if c == 48 { return g5(62, 81, 73, 69, 62); }
+    if c == 49 { return g5(0, 66, 127, 64, 0); }
+    if c == 50 { return g5(66, 97, 81, 73, 70); }
+    if c == 51 { return g5(33, 65, 69, 75, 49); }
+    if c == 52 { return g5(24, 20, 18, 127, 16); }
+    if c == 53 { return g5(39, 69, 69, 69, 57); }
+    if c == 54 { return g5(60, 74, 73, 73, 48); }
+    if c == 55 { return g5(1, 113, 9, 5, 3); }
+    if c == 56 { return g5(54, 73, 73, 73, 54); }
+    if c == 57 { return g5(6, 73, 73, 41, 30); }
+    if c == 65 { return g5(126, 17, 17, 17, 126); }
+    if c == 66 { return g5(127, 73, 73, 73, 54); }
+    if c == 67 { return g5(62, 65, 65, 65, 34); }
+    if c == 68 { return g5(127, 65, 65, 34, 28); }
+    if c == 69 { return g5(127, 73, 73, 73, 65); }
+    if c == 70 { return g5(127, 9, 9, 9, 1); }
+    if c == 71 { return g5(62, 65, 73, 73, 122); }
+    if c == 72 { return g5(127, 8, 8, 8, 127); }
+    if c == 73 { return g5(0, 65, 127, 65, 0); }
+    if c == 74 { return g5(32, 64, 65, 63, 1); }
+    if c == 75 { return g5(127, 8, 20, 34, 65); }
+    if c == 76 { return g5(127, 64, 64, 64, 64); }
+    if c == 77 { return g5(127, 2, 12, 2, 127); }
+    if c == 78 { return g5(127, 4, 8, 16, 127); }
+    if c == 79 { return g5(62, 65, 65, 65, 62); }
+    if c == 80 { return g5(127, 9, 9, 9, 6); }
+    if c == 81 { return g5(62, 65, 81, 33, 94); }
+    if c == 82 { return g5(127, 9, 25, 41, 70); }
+    if c == 83 { return g5(70, 73, 73, 73, 49); }
+    if c == 84 { return g5(1, 1, 127, 1, 1); }
+    if c == 85 { return g5(63, 64, 64, 64, 63); }
+    if c == 86 { return g5(31, 32, 64, 32, 31); }
+    if c == 87 { return g5(63, 64, 56, 64, 63); }
+    if c == 88 { return g5(99, 20, 8, 20, 99); }
+    if c == 89 { return g5(7, 8, 112, 8, 7); }
+    if c == 90 { return g5(97, 81, 73, 69, 67); }
+    glyph5x7Punct(c)
+};
+
+glyph3x5Punct := fn(c: Int): Glyph {
+    if c == 32 { return g0(); }
+    if c == 33 { return g1(23); }
+    if c == 34 { return g3(3, 0, 3); }
+    if c == 35 { return g5(10, 31, 10, 31, 10); }
+    if c == 36 { return g5(18, 21, 31, 21, 9); }
+    if c == 37 { return g5(17, 8, 4, 2, 17); }
+    if c == 38 { return g5(10, 21, 21, 8, 20); }
+    if c == 39 { return g1(3); }
+    if c == 40 { return g2(14, 17); }
+    if c == 41 { return g2(17, 14); }
+    if c == 42 { return g3(10, 4, 10); }
+    if c == 43 { return g3(4, 14, 4); }
+    if c == 44 { return g2(16, 8); }
+    if c == 45 { return g3(4, 4, 4); }
+    if c == 46 { return g1(16); }
+    if c == 47 { return g3(16, 12, 3); }
+    if c == 58 { return g1(10); }
+    if c == 59 { return g2(16, 10); }
+    if c == 60 { return g3(4, 10, 17); }
+    if c == 61 { return g3(10, 10, 10); }
+    if c == 62 { return g3(17, 10, 4); }
+    if c == 63 { return g3(1, 21, 7); }
+    if c == 64 { return g4(14, 17, 21, 23); }
+    if c == 91 { return g2(31, 17); }
+    if c == 93 { return g2(17, 31); }
+    if c == 94 { return g3(2, 1, 2); }
+    if c == 95 { return g3(16, 16, 16); }
+    if c == 124 { return g1(31); }
+    if c == 126 { return g4(4, 2, 4, 2); }
+    g3(1, 21, 7)
+};
+
+glyph3x5Alnum := fn(c: Int): Glyph {
+    if c == 48 { return g3(31, 17, 31); }
+    if c == 49 { return g3(18, 31, 16); }
+    if c == 50 { return g3(29, 21, 23); }
+    if c == 51 { return g3(21, 21, 31); }
+    if c == 52 { return g3(7, 4, 31); }
+    if c == 53 { return g3(23, 21, 29); }
+    if c == 54 { return g3(31, 21, 29); }
+    if c == 55 { return g3(1, 1, 31); }
+    if c == 56 { return g3(31, 21, 31); }
+    if c == 57 { return g3(23, 21, 31); }
+    if c == 65 { return g3(30, 5, 30); }
+    if c == 66 { return g3(31, 21, 10); }
+    if c == 67 { return g3(14, 17, 17); }
+    if c == 68 { return g3(31, 17, 14); }
+    if c == 69 { return g3(31, 21, 17); }
+    if c == 70 { return g3(31, 5, 1); }
+    if c == 71 { return g4(14, 17, 21, 29); }
+    if c == 72 { return g3(31, 4, 31); }
+    if c == 73 { return g3(17, 31, 17); }
+    if c == 74 { return g3(8, 16, 15); }
+    if c == 75 { return g3(31, 4, 27); }
+    if c == 76 { return g3(31, 16, 16); }
+    if c == 77 { return g5(31, 2, 4, 2, 31); }
+    if c == 78 { return g4(31, 2, 4, 31); }
+    if c == 79 { return g3(14, 17, 14); }
+    if c == 80 { return g3(31, 5, 2); }
+    if c == 81 { return g4(14, 17, 25, 22); }
+    if c == 82 { return g3(31, 5, 26); }
+    if c == 83 { return g3(18, 21, 9); }
+    if c == 84 { return g3(1, 31, 1); }
+    if c == 85 { return g3(31, 16, 31); }
+    if c == 86 { return g3(15, 16, 15); }
+    if c == 87 { return g5(15, 16, 12, 16, 15); }
+    if c == 88 { return g3(27, 4, 27); }
+    if c == 89 { return g3(3, 28, 3); }
+    if c == 90 { return g3(25, 21, 19); }
+    glyph3x5Punct(c)
+};
+
+/** Looks up the uppercase-folded bitmap `Glyph` for ASCII byte `code` in either compact 3x5 or 5x7 mode. */
+pub glyphForByte := fn(code: Int, compact: Bool): Glyph {
+    u := foldUpperAscii(code);
+    if compact { glyph3x5Alnum(u) } else { glyph5x7Alnum(u) }
+};
+
+/** Computes integer scale (`>= 1`) and compact-mode flag (`size <= 8.5`) for a requested pixel height. */
+pub fontParams := fn(size: Float): (compact: Bool, rows: Int, scale: Int) {
+    compact := size <= 8.5;
+    rows := if compact { 5 } else { 7 };
+    rawScale := cast<Int>(math.floor(size / 7.0));
+    scale := if compact { 1 } else if rawScale < 1 { 1 } else { rawScale };
+    (compact = compact, rows = rows, scale = scale)
+};
+
+/** Measures the exact rendered pixel bounding box of `text` at pixel height `size`. */
+pub measureText := fn(text: String, size: Float): TextMetrics {
+    if text.length == 0 {
+        return TextMetrics { width = 0, height = 0, scale = 1 };
+    }
+    p := fontParams(size);
+    spaceAdv := (if p.compact { 2 } else { 3 }) * p.scale;
+    gap := p.scale;
+    var cx := 0;
+    var lastGap := 0;
+    bs := text.bytes().toList();
+    var i := 0;
+    loop i < bs.length {
+        code := cast<Int>(bs[i]);
+        if code == 32 {
+            cx += spaceAdv;
+            lastGap = 0;
+        } else {
+            g := glyphForByte(code, p.compact);
+            span := g.trimmedSpan();
+            if span.first <= span.last {
+                cx += (span.last - span.first + 1) * p.scale + gap;
+                lastGap = gap;
+            }
+        }
+        i += 1;
+    }
+    w := cx - lastGap;
+    TextMetrics {
+        width = if w > 0 { w } else { 0 },
+        height = p.rows * p.scale,
+        scale = p.scale
+    }
+};
+
+math := import "math/scalar";
+{ Bool } := import "type/bool";
+{ Float } := import "type/float";
+{ Int } := import "type/int";
+{ String } := import "type/string";
