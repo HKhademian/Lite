@@ -411,6 +411,49 @@ pub SignedInteger.uncheckedTruncate := fn(value: Float): Self #inline(.Hint) {
     )
 };
 
+/** Saturating float-to-`SignedInteger` truncation (`NaN` -> `0`, `-Inf`/underflow -> `MIN`, `+Inf`/overflow -> `MAX`). */
+pub SignedInteger.saturatingTruncate := fn(value: Float): Self #inline(.Hint) {
+    if value =!= value { return cast<Self>(0); }
+    bits := Type<Self>.bitSize;
+    if bits == 64 {
+        if value <= -9223372036854775808.0 { return cast<Self>(SignedInt64.MIN); }
+        if value >= 9223372036854775808.0 { return cast<Self>(SignedInt64.MAX); }
+        return cast<Self>(prim.floatToSignedInt<prim.FloatBits<64>, prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value)));
+    }
+    half: SignedInt64 = cast<SignedInt64>(1).shiftLeft(bits - 1);
+    minI := -half;
+    maxI := half - 1;
+    minF := cast<Float>(minI);
+    maxF := cast<Float>(maxI);
+    if value <= minF { return cast<Self>(minI); }
+    if value >= maxF { return cast<Self>(maxI); }
+    cast<Self>(prim.floatToSignedInt<prim.FloatBits<64>, prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value)))
+};
+
+/** Checked float-to-`SignedInteger` truncation (`ok = false` on `NaN`, `±Inf`, or out-of-range truncation). */
+pub SignedInteger.checkedTruncate := fn(value: Float): (value: Self, ok: Bool) #inline(.Hint) {
+    bits := Type<Self>.bitSize;
+    if bits == 64 {
+        if value >= -9223372036854775808.0 and value < 9223372036854775808.0 {
+            return (
+                value = cast<Self>(prim.floatToSignedInt<prim.FloatBits<64>, prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value))),
+                ok = true
+            );
+        }
+        return (value = cast<Self>(0), ok = false);
+    }
+    half: SignedInt64 = cast<SignedInt64>(1).shiftLeft(bits - 1);
+    minF := cast<Float>(-half);
+    maxF := cast<Float>(half - 1);
+    if value > minF - 1.0 and value < maxF + 1.0 {
+        return (
+            value = cast<Self>(prim.floatToSignedInt<prim.FloatBits<64>, prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value))),
+            ok = true
+        );
+    }
+    (value = cast<Self>(0), ok = false)
+};
+
 /** Returns the count of set bits in any `SignedInteger`. */
 pub SignedInteger.countOnes := fn(self: Self): Int #inline(.Hint) {
     cast<Int>(scalarOps.intCountOnes<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))

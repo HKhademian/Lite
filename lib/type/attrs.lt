@@ -1,5 +1,6 @@
 /* Public compile-time attribute protocol (`Attribute<Target>`, `RepeatableAttribute`) and
-   built-in compiler attributes (`packed`, `overlap`, `align`, `extern`, `export`, `sealed`,
-   `no_niche`, `inline`, `pure`, `intrinsic`), re-exported from `lib/lite/intrinsic/attrs.lt`. */
+   built-in compiler attributes (`Packed`, `Overlap`, `Align`, `Extern`, `Export`, `Sealed`,
+   `NoNiche`, `Inline`, `Pure`, `Intrinsic`, `NoEscape`, `Escaping`, `AutoWrap`),
+   re-exported from `lib/lite/intrinsic/attrs.lt`. */
 
 pub import "lite/intrinsic/attrs";

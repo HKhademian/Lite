@@ -24,7 +24,9 @@ pub {
     OptionSugar,
     PanicSugar,
     ResultSugar,
+    SliceMutSugar,
     SliceSugar,
+    SliceViewSugar,
     TaskSugar
 } := import "lite/intrinsic/sugar";
 { Array } := import "./array";

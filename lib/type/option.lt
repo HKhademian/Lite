@@ -3,6 +3,7 @@
 /** Explicit optional value: `.None` when absent, `.Some(value)` when present. */
 pub Option := enum<T: Type> {
     None;
+    #AutoWrap
     Some(T);
 };
 
@@ -101,6 +102,7 @@ pub impl<T: Type> Option<T> as RawOption<T> {
 diag := import "core/diag";
 { RawBool } := import "lite/intrinsic/primitives";
 { RawOption } := import "lite/intrinsic/sugar";
+{ AutoWrap } := import "./attrs";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
 { Cloneable, Defaultable } := import "./ops";

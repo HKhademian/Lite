@@ -152,6 +152,27 @@ pub impl Type<Pure> as Attribute<Function>;
 /** Transitional lowercase `Pure` comptime alias (`#pure` -> `Pure`). */
 pub pure: Type<Pure> = Pure;
 
+/** Marks a function, parameter, or view type as non-escaping (`#NoEscape`). */
+pub NoEscape := record #intrinsic(.Attr.NoEscape) {};
+
+pub impl Type<NoEscape> as Attribute<Function>;
+pub impl Type<NoEscape> as Attribute<Record>;
+pub impl Type<NoEscape> as Attribute<Distinct>;
+pub impl Type<NoEscape> as Attribute<Alias>;
+pub impl Type<NoEscape> as Attribute<Binding>;
+
+/** Marks a closure parameter or function binding as escaping (`#Escaping`). */
+pub Escaping := record #intrinsic(.Attr.Escaping) {};
+
+pub impl Type<Escaping> as Attribute<Function>;
+pub impl Type<Escaping> as Attribute<Binding>;
+
+/** Enables single-step expected-type implicit wrapping on an enum or single-payload enum variant (`#AutoWrap`). */
+pub AutoWrap := record #intrinsic(.Attr.AutoWrap) {};
+
+pub impl Type<AutoWrap> as Attribute<Enum>;
+pub impl Type<AutoWrap> as Attribute<Field>;
+
 { RawString } := import "./containers";
 { IntrinsicId } := import "./id";
 { Distinct, Enum, Function, InlineMode, Interface, Record, Type } := import "./meta";

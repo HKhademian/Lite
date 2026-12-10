@@ -403,6 +403,45 @@ pub UnsignedInteger.uncheckedTruncate := fn(value: Float): Self #inline(.Hint) {
     )
 };
 
+/** Saturating float-to-`UnsignedInteger` truncation (`NaN`/negative -> `0`, `+Inf`/overflow -> `MAX`). */
+pub UnsignedInteger.saturatingTruncate := fn(value: Float): Self #inline(.Hint) {
+    if value =!= value or value <= 0.0 { return cast<Self>(0); }
+    bits := Type<Self>.bitSize;
+    if bits == 64 {
+        if value >= 18446744073709551616.0 { return cast<Self>(UnsignedInt64.MAX); }
+        return cast<Self>(prim.floatToUnsignedInt<prim.FloatBits<64>, prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value)));
+    }
+    one: UnsignedInt64 = 1;
+    maxU := one.shiftLeft(bits) - one;
+    maxF := cast<Float>(maxU);
+    if value >= maxF { return cast<Self>(maxU); }
+    cast<Self>(prim.floatToUnsignedInt<prim.FloatBits<64>, prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value)))
+};
+
+/** Checked float-to-`UnsignedInteger` truncation (`ok = false` on `NaN`, negative, `+Inf`, or out-of-range truncation). */
+pub UnsignedInteger.checkedTruncate := fn(value: Float): (value: Self, ok: Bool) #inline(.Hint) {
+    bits := Type<Self>.bitSize;
+    if bits == 64 {
+        if value >= 0.0 and value < 18446744073709551616.0 {
+            return (
+                value = cast<Self>(prim.floatToUnsignedInt<prim.FloatBits<64>, prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value))),
+                ok = true
+            );
+        }
+        return (value = cast<Self>(0), ok = false);
+    }
+    one: UnsignedInt64 = 1;
+    maxU := one.shiftLeft(bits) - one;
+    maxF := cast<Float>(maxU);
+    if value >= 0.0 and value < maxF + 1.0 {
+        return (
+            value = cast<Self>(prim.floatToUnsignedInt<prim.FloatBits<64>, prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value))),
+            ok = true
+        );
+    }
+    (value = cast<Self>(0), ok = false)
+};
+
 /** Checked unsigned addition on any `UnsignedInteger`. */
 pub UnsignedInteger.checkedAdd := fn(self: Self, rhs: Self): (value: Self, ok: Bool) #inline(.Hint) {
     r := scalarOps.unsignedCheckedAdd<Type<Self>.bitSize>(

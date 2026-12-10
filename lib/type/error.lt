@@ -30,6 +30,7 @@ pub Error.format := fn(self: Self): String {
 
 /** Explicit structural view of fallible `T ! E` outcomes (`.ok(value)` / `.err(error)`). */
 pub Result := enum<T: Type, E: Type = Error> {
+    #AutoWrap
     ok(T);
     err(E);
 };
@@ -104,6 +105,7 @@ intrCtrl := import "lite/intrinsic/control";
 intrErr := import "lite/intrinsic/error";
 { Never, RawBool } := import "lite/intrinsic/primitives";
 { PanicSugar, RawResult } := import "lite/intrinsic/sugar";
+{ AutoWrap } := import "./attrs";
 { Formattable, Debug } := import "./formattable";
 { Int } := import "./int";
 { String } := import "./string";

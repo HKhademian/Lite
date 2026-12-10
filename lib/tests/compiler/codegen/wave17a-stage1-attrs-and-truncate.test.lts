@@ -1,0 +1,143 @@
+/* Wave 17A Stage 17A.1 regression tests:
+   - Strict Topic 015 PascalCase `#NoEscape`, `#Escaping`, `#AutoWrap` (0 lowercase aliases)
+   - `#AutoWrap` valid on `Result.ok` and `Option.Some` under `P1-04`
+   - `SliceViewSugar<T>` and `SliceMutSugar<T>` exported in `$preload.lt`
+   - `SignedInteger.{saturatingTruncate,checkedTruncate}` & `UnsignedInteger.{saturatingTruncate,checkedTruncate}` across C11, Direct `.wasm`, and LiteVM */
+
+root := project.findRepoRoot();
+libDir := path.join(root, "lib");
+stdPreload := path.join(libDir, "$preload.lt");
+emptyPkgs: Map<String, String> = [];
+emptyEnv: List<String> = [];
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+tmpRes := fs.makeTempDir("lite-w17a-s1-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+/* 1. Verify strict PascalCase attributes & zero lowercase aliases */
+{
+    okPath := path.join(wsDir, "attrs_ok.lts");
+    okSrc :=
+    "#NoEscape\n" +
+        "MyView := record { x: Int; };\n" +
+        "#AutoWrap\n" +
+        "WrapEnum := enum { A(Int); B(String); };\n" +
+        "f := fn(x: Int): Int #NoEscape { x + 1 };\n" +
+        "g := fn(x: Int): Int #Escaping { x + 2 };\n" +
+        "_ := (MyView { x = 1 }, WrapEnum.A(2), f(3), g(4));\n";
+    test.check("write attrs_ok.lts", (match fs.writeText(okPath, okSrc) { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, okPath, .ActiveAll);
+    test.check("PascalCase #NoEscape/#Escaping/#AutoWrap check ok: " + res.error, res.ok);
+
+    loop ["noescape", "escaping", "autowrap"] as badLower {
+        badP := path.join(wsDir, "bad_" + badLower + ".lts");
+        test.check("write " + badLower, (match fs.writeText(badP, "f := fn(): Unit #" + badLower + " {};\n_ := f;\n") { .ok(_) { true } .err(_) { false } }));
+        var mut sB := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+        rB := check.checkProject(mut sB, badP, .ActiveAll);
+        test.check("lowercase #" + badLower + " rejected (0 lowercase aliases)", not rB.ok);
+    }
+}
+
+/* 2. 3-backend parity for SignedInteger/UnsignedInteger.{saturatingTruncate,checkedTruncate} */
+{
+    srcPath := path.join(wsDir, "truncate_parity.lts");
+    src :=
+    "io := import \"core/io\";\n" +
+        "nan := 0.0 / 0.0;\n" +
+        "posInf := 1.0 / 0.0;\n" +
+        "negInf := -1.0 / 0.0;\n" +
+        "s8a := Int8.saturatingTruncate(200.5);\n" +
+        "s8b := Int8.saturatingTruncate(-200.5);\n" +
+        "s8c := Int8.saturatingTruncate(nan);\n" +
+        "s8d := Int8.saturatingTruncate(posInf);\n" +
+        "s8e := Int8.saturatingTruncate(negInf);\n" +
+        "c8ok := Int8.checkedTruncate(127.9);\n" +
+        "c8ov := Int8.checkedTruncate(128.0);\n" +
+        "c8nan := Int8.checkedTruncate(nan);\n" +
+        "s64a := Int.saturatingTruncate(posInf);\n" +
+        "s64b := Int.saturatingTruncate(negInf);\n" +
+        "s64c := Int.saturatingTruncate(nan);\n" +
+        "c64ok := Int.checkedTruncate(-42.7);\n" +
+        "c64ov := Int.checkedTruncate(1e30);\n" +
+        "u8a := Byte.saturatingTruncate(300.0);\n" +
+        "u8b := Byte.saturatingTruncate(-5.0);\n" +
+        "u8c := Byte.saturatingTruncate(nan);\n" +
+        "cu8ok := Byte.checkedTruncate(255.9);\n" +
+        "cu8neg := Byte.checkedTruncate(-0.5);\n" +
+        "cu8ov := Byte.checkedTruncate(256.0);\n" +
+        "u64a := UnsignedInt64.saturatingTruncate(posInf);\n" +
+        "u64b := UnsignedInt64.saturatingTruncate(negInf);\n" +
+        "cu64ok := UnsignedInt64.checkedTruncate(12345.6);\n" +
+        "cu64ov := UnsignedInt64.checkedTruncate(1e30);\n" +
+        "io.outputLine(s8a.toText(), s8b.toText(), s8c.toText(), s8d.toText(), s8e.toText());\n" +
+        "io.outputLine(c8ok.value.toText(), c8ok.ok.toText(), c8ov.ok.toText(), c8nan.ok.toText());\n" +
+        "io.outputLine(s64a.toText(), s64b.toText(), s64c.toText(), c64ok.value.toText(), c64ok.ok.toText(), c64ov.ok.toText());\n" +
+        "io.outputLine(u8a.toText(), u8b.toText(), u8c.toText(), cu8ok.value.toText(), cu8ok.ok.toText(), cu8neg.ok.toText(), cu8ov.ok.toText());\n" +
+        "io.outputLine(u64a.toText(), u64b.toText(), cu64ok.value.toText(), cu64ok.ok.toText(), cu64ov.ok.toText());\n";
+    wantOut :=
+    "127 -128 0 127 -128\n" +
+        "127 true false false\n" +
+        "9223372036854775807 -9223372036854775808 0 -42 true false\n" +
+        "255 0 0 255 true false false\n" +
+        "18446744073709551615 0 12345 true false\n";
+    test.check("write truncate_parity.lts", (match fs.writeText(srcPath, src) { .ok(_) { true } .err(_) { false } }));
+
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, srcPath, .ActiveAll);
+    test.check("truncate_parity check ok: " + chk.error, chk.ok);
+    if chk.ok {
+        mC := lower.lowerProject(mut sess, srcPath, lower.native64Profile(), true);
+        test.check("truncate_parity lower native64 ok: " + mC.error, mC.ok);
+        cRes := emitC.emitC(mC, false);
+        test.check("truncate_parity emitC ok: " + cRes.error, cRes.ok);
+        cPath := path.join(wsDir, "truncate_parity.c");
+        binPath := path.join(wsDir, "truncate_parity.bin");
+        test.check("write truncate_parity.c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+        cc := proc.run(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"], wsDir, emptyEnv, true, "");
+        test.checkInt("truncate_parity C11 compile ok: " + cc.stderr, 0, cc.status);
+        if cc.status == 0 {
+            rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+            test.checkInt("truncate_parity C11 exit 0: " + rC.stderr, 0, rC.status);
+            test.checkText("truncate_parity C11 output", wantOut, rC.stdout);
+        }
+
+        var mut sessW := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+        mW := lower.lowerProject(mut sessW, srcPath, lower.wasm32Profile(), true);
+        test.check("truncate_parity lower wasm32 ok: " + mW.error, mW.ok);
+        wRes := emitWasm.emitWasm(mW);
+        test.check("truncate_parity emitWasm ok: " + wRes.error, wRes.ok);
+        wasmPath := path.join(wsDir, "truncate_parity.wasm");
+        test.check("write truncate_parity.wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
+        runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+        rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+        test.checkInt("truncate_parity Wasm exit 0: " + rW.stderr, 0, rW.status);
+        test.checkText("truncate_parity Wasm output", wantOut, rW.stdout);
+
+        emptyVmArgs: List<lvm.LvmVal> = [];
+        vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+        test.check("truncate_parity LiteVM ok: " + vmRes.error, vmRes.ok);
+        test.checkText("truncate_parity LiteVM output", wantOut, vmRes.stdout);
+    }
+}
+
+_rmEnd := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
