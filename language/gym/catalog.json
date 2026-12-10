@@ -539,8 +539,8 @@
       "brokenStarterSyntax": false,
       "expectedStarterFailure": "compile-error",
       "hints": [
-        "Record destructuring does not allow bare `{ base, bonus }` without `=`.",
-        "Change `{ base, bonus } := entry;` to `{ = base, = bonus } := entry;`."
+        "Record construction does not allow bare `bonus` without `=`.",
+        "Change `Score { base = 10 + delta, bonus }` to `Score { base = 10 + delta, = bonus }` (while record destructuring uses `{ base, bonus } := entry;`)."
       ],
       "relatedDocs": [
         "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
@@ -593,7 +593,7 @@
       "expectedStarterFailure": "wrong-output",
       "hints": [
         "`pair` stores `right` before `left`, so positional `(l, right)` swaps the values.",
-        "Destructure by field name and shorthand: `(l = left, = right) := pair;`."
+        "Destructure by field name using `as` and shorthand: `(left as l, right) := pair;`."
       ],
       "relatedDocs": [
         "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",

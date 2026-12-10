@@ -465,9 +465,315 @@ docgenTxt := fs.readText(path.join(libRoot, "lite/docgen.lt")) else { "" };
 test.check("zero DeclKind.ModuleSpread in docgen.lt", not docgenTxt.contains("DeclKind.ModuleSpread") and not docgenTxt.contains(".ModuleSpread"));
 test.check("zero namePool ' as ' splitting in docgen.lt", not docgenTxt.contains("indexOf(\" as \")"));
 
+/* ============================================================================
+ * 17. Topic 031 Pillar 2 — Executable Public Surface Snapshot CI Gate &
+ *     Documented `IntrinsicId` Ratchet (Wave 16.6):
+ *     (a) Exact golden `lib/$preload.lt` `pub default` & transitive `pub` surface
+ *     (b) Exact golden reserved keywords (`lexer.lt`), contextual keywords (`parser.lt`),
+ *         and built-in attributes (`lib/lite/intrinsic/attrs.lt`)
+ *     (c) 100% documented `pub IntrinsicId.*` + exact equality ratchet (`251` leaf / `260` total)
+ *     (d) Zero ghost hardcoded type names across `check.lt`, `lower-types.lt`, `lower.lt`, `lsp.lt`.
+ * ============================================================================ */
+checkExactStringSet := fn(label: String, actual: Set<String>, expectedList: List<String>): Unit {
+    mut expSet: Set<String> = [];
+    mut missing: List<String> = [];
+    loop expectedList as e {
+        mut expSet.add(e);
+        if not actual.has(e) { mut missing.pushBack(e); }
+    }
+    mut extra: List<String> = [];
+    loop actual as a {
+        if not expSet.has(a) { mut extra.pushBack(a); }
+    }
+    test.check(label + " missing=[" + missing.join(", ") + "]", missing.length == 0);
+    test.check(label + " extra=[" + extra.join(", ") + "]", extra.length == 0);
+};
+
+extractQuotedStringAfter := fn(line: String, marker: String): String {
+    idx := line.indexOf(marker, 0);
+    if idx < 0 { return ""; }
+    q1 := line.indexOf("\"", idx + marker.length);
+    if q1 < 0 { return ""; }
+    q2 := line.indexOf("\"", q1 + 1);
+    if q2 <= q1 { return ""; }
+    line.slice(q1 + 1, q2)
+};
+
+extractTopPubDeclName := fn(raw: String): String {
+    if not raw.startsWith("pub ") { return ""; }
+    var rest := raw.slice(4, raw.length).trim();
+    if rest.startsWith("impl ") or rest.startsWith("impl<") or rest.startsWith("default ") or
+        rest.startsWith("default<") or rest.startsWith("import ") or rest.startsWith("{") {
+        return "";
+    }
+    if rest.startsWith("var ") { rest = rest.slice(4, rest.length).trim(); }
+    if rest.startsWith("mut ") { rest = rest.slice(4, rest.length).trim(); }
+    if rest.startsWith("context ") {
+        rest = rest.slice(8, rest.length).trim();
+        if rest.startsWith("mut ") { rest = rest.slice(4, rest.length).trim(); }
+    }
+    var i := 0;
+    loop i < rest.length {
+        ch := rest.at(i);
+        isId := (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "_";
+        if not isId { break; }
+        i += 1;
+    }
+    if i == 0 { return ""; }
+    after := rest.slice(i, rest.length).trim();
+    if after.startsWith(":") or after.startsWith("=") { rest.slice(0, i) } else { "" }
+};
+
+walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Set<String>, pubSyms: mut Set<String>): Unit {
+    if visited.has(filePath) { return; }
+    mut visited.add(filePath);
+    src := fs.readText(filePath) else { "" };
+    lines := src.split("\n");
+    var i := 0;
+    loop i < lines.length {
+        raw := lines[i];
+        if raw.startsWith("pub import \"") {
+            spec := extractQuotedStringAfter(raw, "pub import ");
+            if spec =!= "" {
+                var target := if spec.startsWith(".") {
+                    path.resolve(path.parentDir(filePath), spec)
+                } else {
+                    path.resolve(libDir, spec)
+                };
+                if not target.endsWith(".lt") { target = target + ".lt"; }
+                walkPreloadPublicSurface(libDir, target, mut visited, mut pubSyms);
+            }
+        } else if raw.startsWith("pub {") {
+            var block := raw.trim();
+            loop not block.contains(";") and i + 1 < lines.length {
+                i += 1;
+                block = block + " " + lines[i].trim();
+            }
+            lBrace := block.indexOf("{", 0);
+            rBrace := block.indexOf("}", lBrace + 1);
+            if lBrace >= 0 and rBrace > lBrace and block.contains(":= import \"") {
+                items := block.slice(lBrace + 1, rBrace).split(",");
+                loop items as itRaw {
+                    it := itRaw.trim();
+                    if it == "" { continue; }
+                    asIdx := it.indexOf(" as ", 0);
+                    nm := if asIdx >= 0 { it.slice(asIdx + 4, it.length).trim() } else { it };
+                    if nm =!= "" { mut pubSyms.add(nm); }
+                }
+            }
+        } else if raw.startsWith("pub ") {
+            nm := extractTopPubDeclName(raw);
+            if nm =!= "" { mut pubSyms.add(nm); }
+        }
+        i += 1;
+    }
+};
+
+/* 17a. Exact golden `lib/$preload.lt` `pub default` and transitive `pub` surface. */
+{
+    preloadPath := path.join(libRoot, "$preload.lt");
+    preloadSrc := fs.readText(preloadPath) else { "" };
+    mut actualDefaults: Set<String> = [];
+    loop preloadSrc.split("\n") as ln {
+        t := ln.trim();
+        if t.startsWith("pub default ") or t.startsWith("pub default<") {
+            mut actualDefaults.add(t);
+        }
+    }
+    goldenDefaults: List<String> = [
+        "pub default Bool as BoolLiteral;",
+        "pub default Int as IntegerLiteral;",
+        "pub default Float as FloatingLiteral;",
+        "pub default String as StringLiteral;",
+        "pub default Array<T, N> as ArrayLiteral<T, N>;",
+        "pub default List<T> as ListLiteral<T>;",
+        "pub default Map<K, V> as MapLiteral<K, V>;",
+        "pub default Range as RangeLiteral<Int>;",
+        "pub default InclusiveRange as InclusiveRangeLiteral<Int>;",
+        "pub default RangeFrom as RangeFromLiteral<Int>;",
+        "pub default RangeTo as RangeToLiteral<Int>;",
+        "pub default RangeToInclusive as RangeToInclusiveLiteral<Int>;",
+        "pub default RangeFull as RangeFullLiteral;",
+        "pub default Array<T, N> as ArraySugar<T, N>;",
+        "pub default Slice<T> as SliceSugar<T>;",
+        "pub default Option<T> as OptionSugar<T>;",
+        "pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;",
+        "pub default Panic as PanicSugar<String>;",
+        "pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;",
+        "pub default Task<R> as TaskSugar<R>;",
+        "pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;"
+    ];
+    checkExactStringSet("preload pub default bindings", actualDefaults, goldenDefaults);
+
+    mut visMods: Set<String> = [];
+    mut actualPreloadSyms: Set<String> = [];
+    walkPreloadPublicSurface(libRoot, preloadPath, mut visMods, mut actualPreloadSyms);
+    goldenPreloadSyms: List<String> = [
+        "Alias", "Align", "AnyTarget", "Array", "ArrayIter", "ArrayLiteral", "ArraySugar",
+        "Attribute", "AwaitCarrier", "AwaitOutput", "Awaitable", "Binding", "Block", "Bool",
+        "BoolLiteral", "Byte", "Control", "Copy", "Coro", "Debug", "Distinct", "Drop", "Enum",
+        "EnumValue", "Error", "Export", "Extern", "Field", "FieldOf", "FieldType", "Float",
+        "Float16", "Float32", "Float64", "Float8", "Floating", "FloatingLiteral", "Flow",
+        "FlowStep", "FlowSugar", "Formattable", "FromArrayLiteral", "FromBoolLiteral",
+        "FromFloatingLiteral", "FromInclusiveRangeLiteral", "FromIntegerLiteral",
+        "FromListLiteral", "FromMapLiteral", "FromRangeFromLiteral", "FromRangeFullLiteral",
+        "FromRangeLiteral", "FromRangeToInclusiveLiteral", "FromRangeToLiteral",
+        "FromStringLiteral", "Function", "Gen", "GenSugar", "HostIn", "Impl", "InclusiveRange",
+        "InclusiveRangeIter", "InclusiveRangeLiteral", "IndexGet", "IndexGetMut", "IndexModify",
+        "IndexSet", "Init", "Inline", "InlineMode", "Int", "Int1", "Int16", "Int2", "Int32",
+        "Int4", "Int64", "Int8", "IntComparator", "Integer", "IntegerLiteral", "Interface",
+        "Intrinsic", "Iterable", "Iterator", "List", "ListIter", "ListLiteral", "Map",
+        "MapEntry", "MapFields", "MapIter", "MapLiteral", "Module", "Move", "Never", "Nibble",
+        "NoNiche", "Number", "Option", "OptionSugar", "Overlap", "Packed", "Panic",
+        "PanicSugar", "Pure", "Range", "RangeFrom", "RangeFromLiteral", "RangeFull",
+        "RangeFullLiteral", "RangeIter", "RangeLiteral", "RangeTo", "RangeToInclusive",
+        "RangeToInclusiveLiteral", "RangeToLiteral", "RawIterator", "Record",
+        "RepeatableAttribute", "Result", "ResultSugar", "Resumable", "Scalar", "Sealed", "Set",
+        "SetIter", "SignedInt", "SignedInt1", "SignedInt16", "SignedInt2", "SignedInt32",
+        "SignedInt4", "SignedInt64", "SignedInt8", "SignedIntPtrSize", "SignedInteger",
+        "SignedNumber", "Slice", "SliceIter", "SliceSugar", "Step", "String", "StringLiteral",
+        "Syncable", "Task", "TaskSugar", "TaskWait", "ToError", "Tuple", "Type",
+        "UNICODE_MAX_SCALAR", "UNICODE_REPLACEMENT_CHAR", "Union", "Unit", "UnsignedInt",
+        "UnsignedInt1", "UnsignedInt16", "UnsignedInt2", "UnsignedInt32", "UnsignedInt4",
+        "UnsignedInt64", "UnsignedInt8", "UnsignedIntPtrSize", "UnsignedInteger", "Yieldable",
+        "align", "bitCast", "compileError", "debug", "earliestIndex", "export", "extern",
+        "fieldOffset", "format", "inline", "intrinsic", "isValidScalar", "isXidContinue",
+        "isXidStart", "no_niche", "overlap", "packed", "pure", "sealed", "sortIndicesBy"
+    ];
+    checkExactStringSet("preload transitive pub surface", actualPreloadSyms, goldenPreloadSyms);
+}
+
+/* 17b. Exact golden reserved keywords (`lexer.lt`), contextual keywords (`parser.lt`), & attributes (`attrs.lt`). */
+{
+    lexerSrc := fs.readText(path.join(libRoot, "lite/compiler/lexer.lt")) else { "" };
+    kwFnStart := lexerSrc.indexOf("pub isKeyword := fn", 0);
+    kwFnEnd := lexerSrc.indexOf("};", kwFnStart);
+    kwBody := if kwFnStart >= 0 and kwFnEnd > kwFnStart { lexerSrc.slice(kwFnStart, kwFnEnd) } else { "" };
+    mut actualReserved: Set<String> = [];
+    var kPos := 0;
+    loop {
+        hit := kwBody.indexOf("word == \"", kPos);
+        if hit < 0 { break; }
+        qEnd := kwBody.indexOf("\"", hit + 9);
+        if qEnd <= hit + 9 { break; }
+        mut actualReserved.add(kwBody.slice(hit + 9, qEnd));
+        kPos = qEnd + 1;
+    }
+    goldenReserved: List<String> = [
+        "and", "break", "comptime", "continue", "do", "else", "enum", "finally", "fn", "if",
+        "import", "loop", "match", "mut", "not", "or", "pub", "record", "return", "then",
+        "using", "var"
+    ];
+    checkExactStringSet("lexer reserved keywords", actualReserved, goldenReserved);
+
+    parserSrc := fs.readText(path.join(libRoot, "lite/compiler/parser.lt")) else { "" };
+    mut actualContextual: Set<String> = [];
+    var pPos := 0;
+    loop {
+        hit := parserSrc.indexOf("isName(\"", pPos);
+        if hit < 0 { break; }
+        qEnd := parserSrc.indexOf("\"", hit + 8);
+        if qEnd <= hit + 8 { break; }
+        mut actualContextual.add(parserSrc.slice(hit + 8, qEnd));
+        pPos = qEnd + 1;
+    }
+    goldenContextual: List<String> = [
+        "Self", "alias", "as", "async", "await", "collected", "comptime", "context", "count",
+        "default", "defer", "distinct", "dyn", "flow", "gen", "get", "impl", "interface",
+        "modify", "module", "property", "result", "set", "sync", "task", "try", "type",
+        "value", "via", "yield", "yieldAll"
+    ];
+    checkExactStringSet("parser contextual keywords", actualContextual, goldenContextual);
+
+    attrsSrc := fs.readText(path.join(libRoot, "lite/intrinsic/attrs.lt")) else { "" };
+    mut actualAttrs: Set<String> = [];
+    loop attrsSrc.split("\n") as ln {
+        nm := extractTopPubDeclName(ln);
+        if nm =!= "" { mut actualAttrs.add(nm); }
+    }
+    goldenAttrs: List<String> = [
+        "Alias", "Align", "AnyTarget", "Attribute", "Binding", "Block", "Control", "Export",
+        "Extern", "Field", "Impl", "Inline", "Intrinsic", "NoNiche", "Overlap", "Packed",
+        "Pure", "RepeatableAttribute", "Sealed", "align", "export", "extern", "inline",
+        "intrinsic", "no_niche", "overlap", "packed", "pure", "sealed"
+    ];
+    checkExactStringSet("builtin attributes surface", actualAttrs, goldenAttrs);
+}
+
+/* 17c. 100% documented `pub IntrinsicId.*` check + exact count equality ratchet. */
+{
+    idSrc := fs.readText(path.join(libRoot, "lite/intrinsic/id.lt")) else { "" };
+    idLines := idSrc.split("\n");
+    var totalIdDecls := 0;
+    var leafIdDecls := 0;
+    mut undocIds: List<String> = [];
+    var ii := 0;
+    loop ii < idLines.length {
+        ln := idLines[ii];
+        if ln.startsWith("pub IntrinsicId.") {
+            totalIdDecls += 1;
+            if ln.contains(": IntrinsicId :=") { leafIdDecls += 1; }
+            prev := if ii > 0 { idLines[ii - 1].trim() } else { "" };
+            if not (prev.startsWith("/**") and prev.endsWith("*/")) {
+                mut undocIds.pushBack(ln.trim());
+            }
+        }
+        ii += 1;
+    }
+    INTRINSIC_ID_RATCHET_LEAF := 251;
+    INTRINSIC_ID_RATCHET_TOTAL := 260;
+    test.check("100% of pub IntrinsicId.* entries documented: missing=" + undocIds.join("; "), undocIds.length == 0);
+    test.checkInt("IntrinsicId leaf count exact ratchet == 251", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
+    test.checkInt("IntrinsicId total pub count exact ratchet == 260", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
+}
+
+/* 17d. Zero ghost hardcoded built-in type names across compiler front/middle-end & LSP. */
+{
+    bannedGhostAlways: List<String> = [
+        "\"CompilerInt\"", "\"CompilerBool\"", "\"RawString\"",
+        "\"UInt\"", "\"UInt1\"", "\"UInt2\"", "\"UInt4\"", "\"UInt8\"",
+        "\"UInt16\"", "\"UInt32\"", "\"UInt64\""
+    ];
+    ghostScanFiles: List<String> = [
+        "lite/compiler/check.lt",
+        "lite/compiler/lower-types.lt",
+        "lite/compiler/lower.lt",
+        "lite/compiler/lsp.lt"
+    ];
+    loop ghostScanFiles as rel {
+        txt := fs.readText(path.join(libRoot, rel)) else { "" };
+        test.check("read " + rel + " for ghost scan", txt.length > 0);
+        loop bannedGhostAlways as ghost {
+            test.check(rel + " has zero ghost name " + ghost, not txt.contains(ghost));
+        }
+        test.check(rel + " has zero == \"Any\" check", not txt.contains("== \"Any\""));
+        test.check(rel + " has zero == \"Unknown\" check", not txt.contains("== \"Unknown\""));
+    }
+    lspSrcG := fs.readText(path.join(libRoot, "lite/compiler/lsp.lt")) else { "" };
+    test.check("lsp.lt has zero \"Unknown\" fallback string", not lspSrcG.contains("\"Unknown\""));
+    lowerTysSrcG := fs.readText(path.join(libRoot, "lite/compiler/lower-types.lt")) else { "" };
+    test.check("lower-types.lt has zero \"Any\" ghost string", not lowerTysSrcG.contains("\"Any\""));
+    checkSrcG := fs.readText(path.join(libRoot, "lite/compiler/check.lt")) else { "" };
+    rnStart := checkSrcG.indexOf("resolveAstNamedType :=", 0);
+    rnEnd := checkSrcG.indexOf("resolveAstGenericType :=", rnStart);
+    rnBody := if rnStart >= 0 and rnEnd > rnStart { checkSrcG.slice(rnStart, rnEnd) } else { "" };
+    test.check("resolveAstNamedType found for ghost audit", rnBody.length > 0);
+    test.check("resolveAstNamedType has zero hardcoded \"Never\"", not rnBody.contains("\"Never\""));
+    test.check("resolveAstNamedType has zero hardcoded \"Type\"", not rnBody.contains("\"Type\""));
+    rdStart := checkSrcG.indexOf("isStdDistinct := modHasIntrinsicImportCap", 0);
+    rdEnd := checkSrcG.indexOf("resolveFnOrTypeMemberDecl :=", rdStart);
+    rdBody := if rdStart >= 0 and rdEnd > rdStart { checkSrcG.slice(rdStart, rdEnd) } else { "" };
+    test.check("resolveDistinctDecl block found for ghost audit", rdBody.length > 0);
+    test.check("resolveDistinctDecl routes Never via KEY_TYPE_NEVER (no \"Never\" string)", not rdBody.contains("\"Never\"") and rdBody.contains("KEY_TYPE_NEVER"));
+}
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
 project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
 { List } := import "type/list";
+{ Set } := import "type/set";
 { String } := import "type/string";
+{ Unit } := import "type/unit";

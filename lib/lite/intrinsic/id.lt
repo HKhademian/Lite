@@ -9,278 +9,537 @@ pub IntrinsicId := distinct #intrinsic;
 pub IntrinsicId.Root: IntrinsicId := "lite.intrinsic.id";
 
 /* --- 1. Core hardware, runtime & literal payload types --- */
+/** Namespace for compiler-intrinsic core hardware, runtime, and literal payload types. */
 pub IntrinsicId.Type := record {};
+/** Uninhabited bottom type (`Never`) for diverging expressions. */
 pub IntrinsicId.Type.Never: IntrinsicId := "lite.type.never";
+/** Arbitrary-precision compile-time integer type (`CompilerInt`). */
 pub IntrinsicId.Type.CompilerInt: IntrinsicId := "lite.type.compiler_int";
+/** Signless fixed-width N-bit hardware integer storage type (`IntegerBits<N>`). */
 pub IntrinsicId.Type.IntegerBits: IntrinsicId := "lite.type.integer_bits";
+/** IEEE-754 fixed-width N-bit floating-point storage type (`FloatBits<N>`). */
 pub IntrinsicId.Type.FloatBits: IntrinsicId := "lite.type.float_bits";
+/** Hardware-width SIMD bit-vector register type (`SimdBus<BITS>`). */
 pub IntrinsicId.Type.SimdBus: IntrinsicId := "lite.type.simd_bus";
+/** Untyped/typed raw linear-memory pointer type (`RawPtr<T>`). */
 pub IntrinsicId.Type.RawPtr: IntrinsicId := "lite.type.raw_ptr";
+/** Layer-0 immutable UTF-8 byte-slice string carrier (`RawString`). */
 pub IntrinsicId.Type.RawString: IntrinsicId := "lite.type.raw_string";
+/** Layer-0 fixed-length contiguous array storage (`RawArray<T, N>`). */
 pub IntrinsicId.Type.RawArray: IntrinsicId := "lite.type.raw_array";
+/** Compiler-lowered resumable coroutine state-machine handle (`Coro<Y, R, In>`). */
 pub IntrinsicId.Type.Coro: IntrinsicId := "lite.type.coro";
+/** Compile-time type reflection descriptor (`Type<T>`). */
 pub IntrinsicId.Type.MetaType: IntrinsicId := "lite.type.meta_type";
+/** Compile-time boolean literal payload carrier (`RawBoolLiteral`). */
 pub IntrinsicId.Type.RawBoolLiteral: IntrinsicId := "lite.type.raw_bool_literal";
+/** Compile-time integer literal payload carrier (`RawIntLiteral`). */
 pub IntrinsicId.Type.RawIntLiteral: IntrinsicId := "lite.type.raw_int_literal";
+/** Compile-time floating-point literal payload carrier (`RawFloatLiteral`). */
 pub IntrinsicId.Type.RawFloatLiteral: IntrinsicId := "lite.type.raw_float_literal";
+/** Compile-time UTF-8 string literal payload carrier (`RawStringBytes`). */
 pub IntrinsicId.Type.RawStringBytes: IntrinsicId := "lite.type.raw_string_bytes";
 
 /* --- 2. Target platform compile-time constants --- */
+/** Namespace for target-architecture compile-time constants. */
 pub IntrinsicId.Const := record {};
+/** Target pointer/word width in bits (`TARGET_WORD_BITS`). */
 pub IntrinsicId.Const.TargetWordBits: IntrinsicId := "lite.const.target_word_bits";
+/** Target preferred SIMD register width in bits (`TARGET_SIMD_BITS`). */
 pub IntrinsicId.Const.TargetSimdBits: IntrinsicId := "lite.const.target_simd_bits";
+/** Target operating system identifier string (`TARGET_OS`). */
 pub IntrinsicId.Const.TargetOs: IntrinsicId := "lite.const.target_os";
+/** Target CPU/VM architecture identifier string (`TARGET_ARCH`). */
 pub IntrinsicId.Const.TargetArch: IntrinsicId := "lite.const.target_arch";
+/** Boolean flag indicating whether target runs freestanding without host OS (`TARGET_FREESTANDING`). */
 pub IntrinsicId.Const.TargetFreestanding: IntrinsicId := "lite.const.target_freestanding";
 
 /* --- 3. Atomic hardware, memory, SIMD, container, control & coroutine operations --- */
+/** Namespace for atomic hardware, memory, SIMD, container, control, and coroutine operations. */
 pub IntrinsicId.Op := record {};
+/** Two's-complement wrapping integer addition (`intAddWrap<N>`). */
 pub IntrinsicId.Op.IntAddWrap: IntrinsicId := "lite.op.int_add_wrap";
+/** Two's-complement wrapping integer subtraction (`intSubWrap<N>`). */
 pub IntrinsicId.Op.IntSubWrap: IntrinsicId := "lite.op.int_sub_wrap";
+/** Two's-complement wrapping integer multiplication (`intMulWrap<N>`). */
 pub IntrinsicId.Op.IntMulWrap: IntrinsicId := "lite.op.int_mul_wrap";
+/** Bitwise AND on N-bit integers (`intBitAnd<N>`). */
 pub IntrinsicId.Op.IntBitAnd: IntrinsicId := "lite.op.int_bit_and";
+/** Bitwise OR on N-bit integers (`intBitOr<N>`). */
 pub IntrinsicId.Op.IntBitOr: IntrinsicId := "lite.op.int_bit_or";
+/** Bitwise XOR on N-bit integers (`intBitXor<N>`). */
 pub IntrinsicId.Op.IntBitXor: IntrinsicId := "lite.op.int_bit_xor";
+/** Bitwise NOT on N-bit integers (`intBitNot<N>`). */
 pub IntrinsicId.Op.IntBitNot: IntrinsicId := "lite.op.int_bit_not";
+/** Logical shift left on N-bit integers (`intShiftLeft<N>`). */
 pub IntrinsicId.Op.IntShiftLeft: IntrinsicId := "lite.op.int_shift_left";
+/** Narrowing bit truncation from M-bit to N-bit integer (`intTruncate<M, N>`). */
 pub IntrinsicId.Op.IntTruncate: IntrinsicId := "lite.op.int_truncate";
+/** Bit-exact equality comparison on N-bit integers (`intEq<N>`). */
 pub IntrinsicId.Op.IntEq: IntrinsicId := "lite.op.int_eq";
+/** Checked signed integer addition returning `(value, overflow)` (`signedIntAddOverflow<N>`). */
 pub IntrinsicId.Op.SignedIntAddOverflow: IntrinsicId := "lite.op.signed_int_add_overflow";
+/** Checked unsigned integer addition returning `(value, overflow)` (`unsignedIntAddOverflow<N>`). */
 pub IntrinsicId.Op.UnsignedIntAddOverflow: IntrinsicId := "lite.op.unsigned_int_add_overflow";
+/** Checked signed integer subtraction returning `(value, overflow)` (`signedIntSubOverflow<N>`). */
 pub IntrinsicId.Op.SignedIntSubOverflow: IntrinsicId := "lite.op.signed_int_sub_overflow";
+/** Checked unsigned integer subtraction returning `(value, overflow)` (`unsignedIntSubOverflow<N>`). */
 pub IntrinsicId.Op.UnsignedIntSubOverflow: IntrinsicId := "lite.op.unsigned_int_sub_overflow";
+/** Checked signed integer multiplication returning `(value, overflow)` (`signedIntMulOverflow<N>`). */
 pub IntrinsicId.Op.SignedIntMulOverflow: IntrinsicId := "lite.op.signed_int_mul_overflow";
+/** Checked unsigned integer multiplication returning `(value, overflow)` (`unsignedIntMulOverflow<N>`). */
 pub IntrinsicId.Op.UnsignedIntMulOverflow: IntrinsicId := "lite.op.unsigned_int_mul_overflow";
+/** Truncating signed integer division (`signedIntDiv<N>`). */
 pub IntrinsicId.Op.SignedIntDiv: IntrinsicId := "lite.op.signed_int_div";
+/** Unsigned integer division (`unsignedIntDiv<N>`). */
 pub IntrinsicId.Op.UnsignedIntDiv: IntrinsicId := "lite.op.unsigned_int_div";
+/** Truncating signed integer remainder (`signedIntRem<N>`). */
 pub IntrinsicId.Op.SignedIntRem: IntrinsicId := "lite.op.signed_int_rem";
+/** Unsigned integer remainder (`unsignedIntRem<N>`). */
 pub IntrinsicId.Op.UnsignedIntRem: IntrinsicId := "lite.op.unsigned_int_rem";
+/** Arithmetic (sign-extending) shift right on signed N-bit integers (`signedIntShiftRight<N>`). */
 pub IntrinsicId.Op.SignedIntShiftRight: IntrinsicId := "lite.op.signed_int_shift_right";
+/** Logical (zero-filling) shift right on unsigned N-bit integers (`unsignedIntShiftRight<N>`). */
 pub IntrinsicId.Op.UnsignedIntShiftRight: IntrinsicId := "lite.op.unsigned_int_shift_right";
+/** Sign-extending widening cast from M-bit to N-bit integer (`signedIntExtend<M, N>`). */
 pub IntrinsicId.Op.SignedIntExtend: IntrinsicId := "lite.op.signed_int_extend";
+/** Zero-extending widening cast from M-bit to N-bit integer (`unsignedIntExtend<M, N>`). */
 pub IntrinsicId.Op.UnsignedIntExtend: IntrinsicId := "lite.op.unsigned_int_extend";
+/** Signed less-than comparison on N-bit integers (`signedIntLt<N>`). */
 pub IntrinsicId.Op.SignedIntLt: IntrinsicId := "lite.op.signed_int_lt";
+/** Unsigned less-than comparison on N-bit integers (`unsignedIntLt<N>`). */
 pub IntrinsicId.Op.UnsignedIntLt: IntrinsicId := "lite.op.unsigned_int_lt";
+/** IEEE-754 floating-point addition (`floatAdd<N>`). */
 pub IntrinsicId.Op.FloatAdd: IntrinsicId := "lite.op.float_add";
+/** IEEE-754 floating-point subtraction (`floatSub<N>`). */
 pub IntrinsicId.Op.FloatSub: IntrinsicId := "lite.op.float_sub";
+/** IEEE-754 floating-point multiplication (`floatMul<N>`). */
 pub IntrinsicId.Op.FloatMul: IntrinsicId := "lite.op.float_mul";
+/** IEEE-754 floating-point division (`floatDiv<N>`). */
 pub IntrinsicId.Op.FloatDiv: IntrinsicId := "lite.op.float_div";
+/** IEEE-754 floating-point unary negation (`floatNeg<N>`). */
 pub IntrinsicId.Op.FloatNeg: IntrinsicId := "lite.op.float_neg";
+/** IEEE-754 fused multiply-add (`floatFma<N>`). */
 pub IntrinsicId.Op.FloatFma: IntrinsicId := "lite.op.float_fma";
+/** IEEE-754 width conversion between M-bit and N-bit floats (`floatConvert<M, N>`). */
 pub IntrinsicId.Op.FloatConvert: IntrinsicId := "lite.op.float_convert";
+/** IEEE-754 floating-point equality comparison (`floatEq<N>`). */
 pub IntrinsicId.Op.FloatEq: IntrinsicId := "lite.op.float_eq";
+/** IEEE-754 floating-point less-than comparison (`floatLt<N>`). */
 pub IntrinsicId.Op.FloatLt: IntrinsicId := "lite.op.float_lt";
+/** IEEE-754 floating-point less-than-or-equal comparison (`floatLe<N>`). */
 pub IntrinsicId.Op.FloatLe: IntrinsicId := "lite.op.float_le";
+/** Signed integer to IEEE-754 float conversion (`signedIntToFloat<M, N>`). */
 pub IntrinsicId.Op.SignedIntToFloat: IntrinsicId := "lite.op.signed_int_to_float";
+/** Unsigned integer to IEEE-754 float conversion (`unsignedIntToFloat<M, N>`). */
 pub IntrinsicId.Op.UnsignedIntToFloat: IntrinsicId := "lite.op.unsigned_int_to_float";
+/** Truncating IEEE-754 float to signed integer conversion (`floatToSignedInt<M, N>`). */
 pub IntrinsicId.Op.FloatToSignedInt: IntrinsicId := "lite.op.float_to_signed_int";
+/** Truncating IEEE-754 float to unsigned integer conversion (`floatToUnsignedInt<M, N>`). */
 pub IntrinsicId.Op.FloatToUnsignedInt: IntrinsicId := "lite.op.float_to_unsigned_int";
+/** Same-width bit-pattern reinterpretation cast (`bitCast<From, To>`). */
 pub IntrinsicId.Op.BitCast: IntrinsicId := "lite.op.bit_cast";
+/** Bitwise AND across a SIMD register (`simdBitAnd<BITS>`). */
 pub IntrinsicId.Op.SimdBitAnd: IntrinsicId := "lite.op.simd_bit_and";
+/** Bitwise OR across a SIMD register (`simdBitOr<BITS>`). */
 pub IntrinsicId.Op.SimdBitOr: IntrinsicId := "lite.op.simd_bit_or";
+/** Bitwise XOR across a SIMD register (`simdBitXor<BITS>`). */
 pub IntrinsicId.Op.SimdBitXor: IntrinsicId := "lite.op.simd_bit_xor";
+/** Bitwise NOT across a SIMD register (`simdBitNot<BITS>`). */
 pub IntrinsicId.Op.SimdBitNot: IntrinsicId := "lite.op.simd_bit_not";
+/** Bitwise conditional select across SIMD registers (`simdBitSelect<BITS>`). */
 pub IntrinsicId.Op.SimdBitSelect: IntrinsicId := "lite.op.simd_bit_select";
+/** Broadcasts a scalar value to every lane of a SIMD register (`simdSplat`). */
 pub IntrinsicId.Op.SimdSplat: IntrinsicId := "lite.op.simd_splat";
+/** Extracts one scalar lane from a SIMD register (`simdExtractLane`). */
 pub IntrinsicId.Op.SimdExtractLane: IntrinsicId := "lite.op.simd_extract_lane";
+/** Replaces one scalar lane in a SIMD register (`simdReplaceLane`). */
 pub IntrinsicId.Op.SimdReplaceLane: IntrinsicId := "lite.op.simd_replace_lane";
+/** Permutes lanes from two SIMD registers by compile-time indices (`simdShuffle`). */
 pub IntrinsicId.Op.SimdShuffle: IntrinsicId := "lite.op.simd_shuffle";
+/** Lane-wise SIMD addition (`simdLaneAdd`). */
 pub IntrinsicId.Op.SimdLaneAdd: IntrinsicId := "lite.op.simd_lane_add";
+/** Lane-wise SIMD subtraction (`simdLaneSub`). */
 pub IntrinsicId.Op.SimdLaneSub: IntrinsicId := "lite.op.simd_lane_sub";
+/** Lane-wise SIMD multiplication (`simdLaneMul`). */
 pub IntrinsicId.Op.SimdLaneMul: IntrinsicId := "lite.op.simd_lane_mul";
+/** Lane-wise SIMD division (`simdLaneDiv`). */
 pub IntrinsicId.Op.SimdLaneDiv: IntrinsicId := "lite.op.simd_lane_div";
+/** Lane-wise SIMD minimum (`simdLaneMin`). */
 pub IntrinsicId.Op.SimdLaneMin: IntrinsicId := "lite.op.simd_lane_min";
+/** Lane-wise SIMD maximum (`simdLaneMax`). */
 pub IntrinsicId.Op.SimdLaneMax: IntrinsicId := "lite.op.simd_lane_max";
+/** Lane-wise SIMD comparison producing a mask vector (`simdLaneCmp`). */
 pub IntrinsicId.Op.SimdLaneCmp: IntrinsicId := "lite.op.simd_lane_cmp";
+/** Lane-wise SIMD floating-point square root (`simdLaneSqrt`). */
 pub IntrinsicId.Op.SimdLaneSqrt: IntrinsicId := "lite.op.simd_lane_sqrt";
+/** Lane-wise SIMD fused multiply-add (`simdLaneFma`). */
 pub IntrinsicId.Op.SimdLaneFma: IntrinsicId := "lite.op.simd_lane_fma";
+/** Unconditional runtime trap / abort instruction (`trap`). */
 pub IntrinsicId.Op.Trap: IntrinsicId := "lite.op.trap";
+/** Compile-time diagnostic failure intrinsic (`compileError`). */
 pub IntrinsicId.Op.CompileError: IntrinsicId := "lite.op.compile_error";
+/** Constructs a null raw pointer (`ptrNull<T>`). */
 pub IntrinsicId.Op.PtrNull: IntrinsicId := "lite.op.ptr_null";
+/** Pointer element offset arithmetic (`ptrAdd<T>`). */
 pub IntrinsicId.Op.PtrAdd: IntrinsicId := "lite.op.ptr_add";
+/** Signed element distance between two raw pointers (`ptrDiff<T>`). */
 pub IntrinsicId.Op.PtrDiff: IntrinsicId := "lite.op.ptr_diff";
+/** Reinterprets a raw pointer to another element type (`ptrCast<From, To>`). */
 pub IntrinsicId.Op.PtrCast: IntrinsicId := "lite.op.ptr_cast";
+/** Raw pointer address equality comparison (`ptrEq<T>`). */
 pub IntrinsicId.Op.PtrEq: IntrinsicId := "lite.op.ptr_eq";
+/** Takes the raw memory address of a local/place (`addrOf<T>`). */
 pub IntrinsicId.Op.AddrOf: IntrinsicId := "lite.op.addr_of";
+/** Reads a value of type `T` from a raw pointer (`ptrLoad<T>`). */
 pub IntrinsicId.Op.PtrLoad: IntrinsicId := "lite.op.ptr_load";
+/** Writes a value of type `T` through a raw pointer (`ptrStore<T>`). */
 pub IntrinsicId.Op.PtrStore: IntrinsicId := "lite.op.ptr_store";
+/** Non-overlapping bulk memory copy (`memCopy<T>`). */
 pub IntrinsicId.Op.MemCopy: IntrinsicId := "lite.op.mem_copy";
+/** Overlap-safe bulk memory move (`memMove<T>`). */
 pub IntrinsicId.Op.MemMove: IntrinsicId := "lite.op.mem_move";
+/** Zero-fills a contiguous memory region (`memZero<T>`). */
 pub IntrinsicId.Op.MemZero: IntrinsicId := "lite.op.mem_zero";
+/** Lexicographical byte-wise memory comparison (`memCmp`). */
 pub IntrinsicId.Op.MemCmp: IntrinsicId := "lite.op.mem_cmp";
+/** Invokes `T`'s destructor in place at a raw pointer (`dropInPlace<T>`). */
 pub IntrinsicId.Op.DropInPlace: IntrinsicId := "lite.op.drop_in_place";
+/** Invokes `T`'s value copy semantics (`copyValue<T>`). */
 pub IntrinsicId.Op.CopyValue: IntrinsicId := "lite.op.copy_value";
+/** Returns a mutable borrow of the pointee of a raw pointer (`ptrDerefMut<T>`). */
 pub IntrinsicId.Op.PtrDerefMut: IntrinsicId := "lite.op.ptr_deref_mut";
+/** Unwraps a mutable borrow of a `distinct` wrapper to its underlying representation (`distinctUnwrapMut`). */
 pub IntrinsicId.Op.DistinctUnwrapMut: IntrinsicId := "lite.op.distinct_unwrap_mut";
+/** Returns the raw UTF-8 byte pointer of a `RawString` (`strBytesPtr`). */
 pub IntrinsicId.Op.StrBytesPtr: IntrinsicId := "lite.op.str_bytes_ptr";
+/** Returns the UTF-8 byte length of a `RawString` (`strByteLen`). */
 pub IntrinsicId.Op.StrByteLen: IntrinsicId := "lite.op.str_byte_len";
+/** Allocates/constructs a `RawString` from a raw byte pointer and length (`strFromBytes`). */
 pub IntrinsicId.Op.StrFromBytes: IntrinsicId := "lite.op.str_from_bytes";
+/** Creates a zero-copy byte sub-view of a `RawString` (`strSubView`). */
 pub IntrinsicId.Op.StrSubView: IntrinsicId := "lite.op.str_sub_view";
+/** Returns the compile-time element count of a fixed `RawArray` (`arrayLength`). */
 pub IntrinsicId.Op.ArrayLength: IntrinsicId := "lite.op.array_length";
+/** Unchecked element read from a fixed `RawArray` (`arrayUncheckedGet`). */
 pub IntrinsicId.Op.ArrayUncheckedGet: IntrinsicId := "lite.op.array_unchecked_get";
+/** Unchecked element write into a fixed `RawArray` (`arrayUncheckedSet`). */
 pub IntrinsicId.Op.ArrayUncheckedSet: IntrinsicId := "lite.op.array_unchecked_set";
+/** Returns a read-only raw pointer to a fixed `RawArray`'s elements (`arrayDataPtr`). */
 pub IntrinsicId.Op.ArrayDataPtr: IntrinsicId := "lite.op.array_data_ptr";
+/** Returns a mutable raw pointer to a fixed `RawArray`'s elements (`arrayDataPtrMut`). */
 pub IntrinsicId.Op.ArrayDataPtrMut: IntrinsicId := "lite.op.array_data_ptr_mut";
+/** Formats a 64-bit IEEE-754 float into shortest round-trip UTF-8 text (`float64ToText`). */
 pub IntrinsicId.Op.Float64ToText: IntrinsicId := "lite.op.float64_to_text";
+/** Formats a 32-bit IEEE-754 float into shortest round-trip UTF-8 text (`float32ToText`). */
 pub IntrinsicId.Op.Float32ToText: IntrinsicId := "lite.op.float32_to_text";
+/** Extracts the raw boolean value from a `RawBoolLiteral` (`rawBoolValue`). */
 pub IntrinsicId.Op.RawBoolValue: IntrinsicId := "lite.op.raw_bool_value";
+/** Converts a `RawIntLiteral` into signed N-bit `IntegerBits<N>` (`rawIntAsSigned`). */
 pub IntrinsicId.Op.RawIntAsSigned: IntrinsicId := "lite.op.raw_int_as_signed";
+/** Converts a `RawIntLiteral` into unsigned N-bit `IntegerBits<N>` (`rawIntAsUnsigned`). */
 pub IntrinsicId.Op.RawIntAsUnsigned: IntrinsicId := "lite.op.raw_int_as_unsigned";
+/** Converts a `RawIntLiteral` into N-bit `FloatBits<N>` (`rawIntAsFloat`). */
 pub IntrinsicId.Op.RawIntAsFloat: IntrinsicId := "lite.op.raw_int_as_float";
+/** Reports whether a `RawIntLiteral` is negative (`rawIntIsNegative`). */
 pub IntrinsicId.Op.RawIntIsNegative: IntrinsicId := "lite.op.raw_int_is_negative";
+/** Converts a `RawFloatLiteral` into N-bit `FloatBits<N>` (`rawFloatAsBits`). */
 pub IntrinsicId.Op.RawFloatAsBits: IntrinsicId := "lite.op.raw_float_as_bits";
+/** Materializes a `RawStringBytes` literal into a `RawString` (`rawStringValue`). */
 pub IntrinsicId.Op.RawStringValue: IntrinsicId := "lite.op.raw_string_value";
+/** Returns the byte length of a `RawStringBytes` literal (`rawStringByteLen`). */
 pub IntrinsicId.Op.RawStringByteLen: IntrinsicId := "lite.op.raw_string_byte_len";
+/** Returns one byte at an index within a `RawStringBytes` literal (`rawStringByteAt`). */
 pub IntrinsicId.Op.RawStringByteAt: IntrinsicId := "lite.op.raw_string_byte_at";
+/** Resumes a compiler-lowered `Coro<Y, R, In>` state machine by one step (`coroResume`). */
 pub IntrinsicId.Op.CoroResume: IntrinsicId := "lite.op.coro_resume";
+/** Parks the synchronous thread on a `TaskWait` descriptor inside lowered `sync`/`.await` loops (`syncParkWait`). */
 pub IntrinsicId.Op.SyncParkWait: IntrinsicId := "lite.op.sync_park_wait";
 
 /* --- 4. Compiler-intrinsic `impl` bindings --- */
+/** Namespace for compiler-intrinsic `impl` bindings. */
 pub IntrinsicId.Impl := record {};
+/** Compiler-synthesized `Drop` implementation binding for `Coro<Y, R, In>` frames. */
 pub IntrinsicId.Impl.CoroDrop: IntrinsicId := "lite.impl.coro_drop";
 
 /* --- 5. Value lifecycle interfaces & hooks --- */
+/** Namespace for value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`) and hook methods. */
 pub IntrinsicId.Lifecycle := record {};
+/** Marker contract for types that can be safely default/zero initialized (`Init`). */
 pub IntrinsicId.Lifecycle.Init: IntrinsicId := "lite.lifecycle.init";
+/** Marker contract for movable types (`Move`). */
 pub IntrinsicId.Lifecycle.Move: IntrinsicId := "lite.lifecycle.move";
+/** Value-duplication contract (`Copy`). */
 pub IntrinsicId.Lifecycle.Copy: IntrinsicId := "lite.lifecycle.copy";
+/** `Copy.copy` hook method identity. */
 pub IntrinsicId.Lifecycle.CopyFn: IntrinsicId := "lite.lifecycle.copy_fn";
+/** Deterministic scope-exit destructor contract (`Drop`). */
 pub IntrinsicId.Lifecycle.Drop: IntrinsicId := "lite.lifecycle.drop";
+/** `Drop.drop` hook method identity. */
 pub IntrinsicId.Lifecycle.DropFn: IntrinsicId := "lite.lifecycle.drop_fn";
 
 /* --- 6. Meta reflection categories & structural properties --- */
+/** Namespace for compile-time meta reflection categories, properties, and structural operators. */
 pub IntrinsicId.Meta := record {};
+/** Meta category contract satisfied by all `enum` types (`Enum`). */
 pub IntrinsicId.Meta.Enum: IntrinsicId := "lite.meta.enum";
+/** Meta category contract satisfied by all `record` types (`Record`). */
 pub IntrinsicId.Meta.Record: IntrinsicId := "lite.meta.record";
+/** Meta category contract satisfied by all tuple types (`Tuple`). */
 pub IntrinsicId.Meta.Tuple: IntrinsicId := "lite.meta.tuple";
+/** Meta category contract satisfied by all union types (`Union`). */
 pub IntrinsicId.Meta.Union: IntrinsicId := "lite.meta.union";
+/** Meta category contract satisfied by all `distinct` types (`Distinct`). */
 pub IntrinsicId.Meta.Distinct: IntrinsicId := "lite.meta.distinct";
+/** Meta category contract satisfied by all fixed-size array types (`Array`). */
 pub IntrinsicId.Meta.Array: IntrinsicId := "lite.meta.array";
+/** Meta category contract satisfied by all function types (`Function`). */
 pub IntrinsicId.Meta.Function: IntrinsicId := "lite.meta.function";
+/** Meta category contract satisfied by all interface types (`Interface`). */
 pub IntrinsicId.Meta.Interface: IntrinsicId := "lite.meta.interface";
+/** Meta category contract satisfied by all module types (`Module`). */
 pub IntrinsicId.Meta.Module: IntrinsicId := "lite.meta.module";
+/** Compile-time bit size property (`Type<T>.bitSize`). */
 pub IntrinsicId.Meta.TypeBitSize: IntrinsicId := "lite.meta.type_bit_size";
+/** Compile-time byte size property (`Type<T>.byteSize`). */
 pub IntrinsicId.Meta.TypeByteSize: IntrinsicId := "lite.meta.type_byte_size";
+/** Compile-time byte alignment property (`Type<T>.byteAlign`). */
 pub IntrinsicId.Meta.TypeByteAlign: IntrinsicId := "lite.meta.type_byte_align";
+/** Compile-time canonical type name property (`Type<T>.name`). */
 pub IntrinsicId.Meta.TypeName: IntrinsicId := "lite.meta.type_name";
+/** Enum variant name reflection property (`e.name`). */
 pub IntrinsicId.Meta.EnumName: IntrinsicId := "lite.meta.enum_name";
+/** Enum variant discriminant value reflection property (`e.value`). */
 pub IntrinsicId.Meta.EnumValue: IntrinsicId := "lite.meta.enum_value";
+/** Associated underlying integer type of an enum (`EnumValue<E>`). */
 pub IntrinsicId.Meta.EnumValueType: IntrinsicId := "lite.meta.enum_value_type";
+/** Checked discriminant-to-enum constructor (`Enum.from`). */
 pub IntrinsicId.Meta.EnumFrom: IntrinsicId := "lite.meta.enum_from";
+/** Compile-time count of variants in an enum (`Type<E>.variantCount`). */
 pub IntrinsicId.Meta.EnumVariantCount: IntrinsicId := "lite.meta.enum_variant_count";
+/** Compile-time count of fields in a record (`Type<R>.fieldCount`). */
 pub IntrinsicId.Meta.RecordFieldCount: IntrinsicId := "lite.meta.record_field_count";
+/** Compile-time element count of a tuple (`Type<T>.length`). */
 pub IntrinsicId.Meta.TupleLength: IntrinsicId := "lite.meta.tuple_length";
+/** Compile-time member count of a union (`Type<U>.variantCount`). */
 pub IntrinsicId.Meta.UnionVariantCount: IntrinsicId := "lite.meta.union_variant_count";
+/** Compile-time element count of a fixed array (`Type<[T; N]>.length`). */
 pub IntrinsicId.Meta.ArrayLength: IntrinsicId := "lite.meta.array_length";
+/** Compiler-synthesized compile-time field/slot descriptor enum (`FieldOf<T>`). */
 pub IntrinsicId.Meta.FieldOf: IntrinsicId := "lite.meta.field_of";
+/** Compile-time type of field/slot `F` on `T` (`FieldType<T, F>`). */
 pub IntrinsicId.Meta.FieldType: IntrinsicId := "lite.meta.field_type";
+/** Compile-time byte offset of field/slot `F` on `T` (`fieldOffset<T, F>`). */
 pub IntrinsicId.Meta.FieldOffset: IntrinsicId := "lite.meta.field_offset";
+/** Compile-time mapped product type applying a wrapper to every field of `R` (`MapFields<R, W>`). */
 pub IntrinsicId.Meta.MapFields: IntrinsicId := "lite.meta.map_fields";
+/** Compile-time resolved output type of awaiting `T` (`AwaitOutput<T>`). */
 pub IntrinsicId.Meta.AwaitOutput: IntrinsicId := "lite.meta.await_output";
+/** Compile-time resolved carrier type of awaiting `T` (`AwaitCarrier<T>`). */
 pub IntrinsicId.Meta.AwaitCarrier: IntrinsicId := "lite.meta.await_carrier";
+/** Compile-time indexed field read (`fieldGet<T, F>`). */
 pub IntrinsicId.Meta.FieldGet: IntrinsicId := "lite.meta.field_get";
+/** Compile-time indexed field write (`fieldSet<T, F>`). */
 pub IntrinsicId.Meta.FieldSet: IntrinsicId := "lite.meta.field_set";
+/** Zero-initializes a value of an `Init`-satisfying type (`zeroInit<T>`). */
 pub IntrinsicId.Meta.ZeroInit: IntrinsicId := "lite.meta.zero_init";
+/** Attribute target marker representing a record/interface field declaration (`Field`). */
 pub IntrinsicId.Meta.Field: IntrinsicId := "lite.meta.field";
+/** Attribute target marker representing a variable/value binding declaration (`Binding`). */
 pub IntrinsicId.Meta.Binding: IntrinsicId := "lite.meta.binding";
+/** Attribute target marker representing an `alias` declaration (`Alias`). */
 pub IntrinsicId.Meta.Alias: IntrinsicId := "lite.meta.alias";
+/** Attribute target marker representing an `impl` declaration (`Impl`). */
 pub IntrinsicId.Meta.Impl: IntrinsicId := "lite.meta.impl";
+/** Attribute target marker representing a block expression (`Block`). */
 pub IntrinsicId.Meta.Block: IntrinsicId := "lite.meta.block";
+/** Attribute target marker representing a control-flow statement/expression (`Control`). */
 pub IntrinsicId.Meta.Control: IntrinsicId := "lite.meta.control";
 
 /* --- 7. Attribute protocol & built-in compiler attributes --- */
+/** Namespace for the attribute protocol contracts and built-in compiler attributes. */
 pub IntrinsicId.Attr := record {};
+/** Universal attribute target marker matching any declaration or statement (`AnyTarget`). */
 pub IntrinsicId.Attr.AnyTarget: IntrinsicId := "lite.attr.any_target";
+/** Attribute contract interface parameterized by allowed target (`Attribute<Target>`). */
 pub IntrinsicId.Attr.Contract: IntrinsicId := "lite.attr.contract";
+/** Marker contract allowing an attribute to be attached multiple times (`RepeatableAttribute`). */
 pub IntrinsicId.Attr.Repeatable: IntrinsicId := "lite.attr.repeatable";
+/** Compiler-intrinsic binding attribute (`#intrinsic(...)`). */
 pub IntrinsicId.Attr.Intrinsic: IntrinsicId := "lite.attr.intrinsic";
+/** Function/field inlining policy attribute (`#inline(...)`). */
 pub IntrinsicId.Attr.Inline: IntrinsicId := "lite.attr.inline";
+/** Byte-packed zero-padding layout attribute (`#packed`). */
 pub IntrinsicId.Attr.Packed: IntrinsicId := "lite.attr.packed";
+/** Overlapping C-union-style record layout attribute (`#overlap`). */
 pub IntrinsicId.Attr.Overlap: IntrinsicId := "lite.attr.overlap";
+/** Explicit minimum byte alignment layout attribute (`#align(bytes)`). */
 pub IntrinsicId.Attr.Align: IntrinsicId := "lite.attr.align";
+/** Foreign function / host FFI import attribute (`#extern(...)`). */
 pub IntrinsicId.Attr.Extern: IntrinsicId := "lite.attr.extern";
+/** C/WASM ABI symbol export attribute (`#export(...)`). */
 pub IntrinsicId.Attr.Export: IntrinsicId := "lite.attr.export";
+/** Closed interface implementation restriction attribute (`#sealed`). */
 pub IntrinsicId.Attr.Sealed: IntrinsicId := "lite.attr.sealed";
+/** Niche-optimization opt-out layout attribute (`#no_niche`). */
 pub IntrinsicId.Attr.NoNiche: IntrinsicId := "lite.attr.no_niche";
+/** Referential-transparency purity annotation attribute (`#pure`). */
 pub IntrinsicId.Attr.Pure: IntrinsicId := "lite.attr.pure";
 
 /* --- 8. Syntax-sugar contracts (value & type position) --- */
+/** Namespace for syntax-sugar operator, indexing, iteration, coroutine, and type-syntax contracts. */
 pub IntrinsicId.Sugar := record {};
+/** Addition operator contract (`+`, `+=`, `Plus`). */
 pub IntrinsicId.Sugar.Plus: IntrinsicId := "lite.sugar.plus";
+/** Subtraction operator contract (`-`, `-=`, `Minus`). */
 pub IntrinsicId.Sugar.Minus: IntrinsicId := "lite.sugar.minus";
+/** Multiplication operator contract (`*`, `*=`, `Mul`). */
 pub IntrinsicId.Sugar.Mul: IntrinsicId := "lite.sugar.mul";
+/** Division operator contract (`/`, `/=`, `Div`). */
 pub IntrinsicId.Sugar.Div: IntrinsicId := "lite.sugar.div";
+/** Floor-division operator contract (`:/`, `:/=`, `FloorDiv`). */
 pub IntrinsicId.Sugar.FloorDiv: IntrinsicId := "lite.sugar.floor_div";
+/** Remainder operator contract (`%`, `%=`, `Rem`). */
 pub IntrinsicId.Sugar.Rem: IntrinsicId := "lite.sugar.rem";
+/** Floor-remainder operator contract (`:%`, `:%=`, `FloorRem`). */
 pub IntrinsicId.Sugar.FloorRem: IntrinsicId := "lite.sugar.floor_rem";
+/** Exponentiation operator contract (`**`, `**=`, `Pow`). */
 pub IntrinsicId.Sugar.Pow: IntrinsicId := "lite.sugar.pow";
+/** Unary negation operator contract (`-x`, `Neg`). */
 pub IntrinsicId.Sugar.Neg: IntrinsicId := "lite.sugar.neg";
+/** Equality comparison operator contract (`==`, `=!=`, `Equatable`). */
 pub IntrinsicId.Sugar.Equatable: IntrinsicId := "lite.sugar.equatable";
+/** Ordering comparison operator contract (`<`, `<=`, `>`, `>=`, `Comparable`). */
 pub IntrinsicId.Sugar.Comparable: IntrinsicId := "lite.sugar.comparable";
+/** Low-level 4-state raw comparison contract (`RawComparable`). */
 pub IntrinsicId.Sugar.RawComparable: IntrinsicId := "lite.sugar.raw_comparable";
+/** Read indexing operator contract (`x[k]`, `IndexGet`). */
 pub IntrinsicId.Sugar.IndexGet: IntrinsicId := "lite.sugar.index_get";
+/** Write indexing operator contract (`x[k] = v`, `IndexSet`). */
 pub IntrinsicId.Sugar.IndexSet: IntrinsicId := "lite.sugar.index_set";
+/** In-place compound indexing operator contract (`x[k] += v`, `IndexModify`). */
 pub IntrinsicId.Sugar.IndexModify: IntrinsicId := "lite.sugar.index_modify";
+/** Stateful pull-based iterator contract (`Iterator`). */
 pub IntrinsicId.Sugar.Iterator: IntrinsicId := "lite.sugar.iterator";
+/** Low-level raw iterator contract (`RawIterator`). */
 pub IntrinsicId.Sugar.RawIterator: IntrinsicId := "lite.sugar.raw_iterator";
+/** `loop x as item` iterable producer contract (`Iterable`). */
 pub IntrinsicId.Sugar.Iterable: IntrinsicId := "lite.sugar.iterable";
+/** High-level resumable coroutine contract (`Resumable`). */
 pub IntrinsicId.Sugar.Resumable: IntrinsicId := "lite.sugar.resumable";
+/** `Resumable.resume` method identity. */
 pub IntrinsicId.Sugar.ResumableFn: IntrinsicId := "lite.sugar.resumable_fn";
+/** Low-level raw coroutine resume contract (`RawResumable`). */
 pub IntrinsicId.Sugar.RawResumable: IntrinsicId := "lite.sugar.raw_resumable";
+/** `RawResumable.rawResume` method identity. */
 pub IntrinsicId.Sugar.RawResumableFn: IntrinsicId := "lite.sugar.raw_resumable_fn";
+/** `.await` / `sync` awaitable value contract (`Awaitable`). */
 pub IntrinsicId.Sugar.Awaitable: IntrinsicId := "lite.sugar.awaitable";
+/** `Awaitable.intoAwait` conversion method identity. */
 pub IntrinsicId.Sugar.AwaitableFn: IntrinsicId := "lite.sugar.awaitable_fn";
+/** `.yieldAll` yieldable stream contract (`Yieldable`). */
 pub IntrinsicId.Sugar.Yieldable: IntrinsicId := "lite.sugar.yieldable";
+/** `Yieldable.intoYield` conversion method identity. */
 pub IntrinsicId.Sugar.YieldableFn: IntrinsicId := "lite.sugar.yieldable_fn";
+/** Display formatting & string-interpolation contract (`Formattable`). */
 pub IntrinsicId.Sugar.Formattable: IntrinsicId := "lite.sugar.formattable";
+/** Error conversion contract for `!` propagation (`ToError`). */
 pub IntrinsicId.Sugar.ToError: IntrinsicId := "lite.sugar.to_error";
+/** `ToError.toError` conversion method identity. */
 pub IntrinsicId.Sugar.ToErrorFn: IntrinsicId := "lite.sugar.to_error_fn";
+/** Fixed-size array type-syntax sugar contract (`[T; N]`, `ArraySugar`). */
 pub IntrinsicId.Sugar.ArrayType: IntrinsicId := "lite.sugar.array_type";
+/** Borrowed slice type-syntax sugar contract (`SliceSugar`). */
 pub IntrinsicId.Sugar.SliceType: IntrinsicId := "lite.sugar.slice_type";
+/** Optional type-syntax sugar contract (`T?`, `OptionSugar`). */
 pub IntrinsicId.Sugar.OptionType: IntrinsicId := "lite.sugar.option_type";
+/** Low-level raw optional carrier protocol (`RawOption`). */
 pub IntrinsicId.Sugar.OptionRaw: IntrinsicId := "lite.sugar.option_raw";
+/** `RawOption.some` constructor hook identity. */
 pub IntrinsicId.Sugar.OptionRawSomeFn: IntrinsicId := "lite.sugar.option_raw_some_fn";
+/** `RawOption.none` constructor hook identity. */
 pub IntrinsicId.Sugar.OptionRawNoneFn: IntrinsicId := "lite.sugar.option_raw_none_fn";
+/** `RawOption.isSome` predicate hook identity. */
 pub IntrinsicId.Sugar.OptionRawIsSomeFn: IntrinsicId := "lite.sugar.option_raw_is_some_fn";
+/** `RawOption.unwrap` extraction hook identity. */
 pub IntrinsicId.Sugar.OptionRawUnwrapFn: IntrinsicId := "lite.sugar.option_raw_unwrap_fn";
+/** Result type-syntax sugar contract (`T ! E`, `ResultSugar`). */
 pub IntrinsicId.Sugar.ResultType: IntrinsicId := "lite.sugar.result_type";
+/** Low-level raw result carrier protocol (`RawResult`). */
 pub IntrinsicId.Sugar.ResultRaw: IntrinsicId := "lite.sugar.result_raw";
+/** `RawResult.ok` constructor hook identity. */
 pub IntrinsicId.Sugar.ResultRawOkFn: IntrinsicId := "lite.sugar.result_raw_ok_fn";
+/** `RawResult.err` constructor hook identity. */
 pub IntrinsicId.Sugar.ResultRawErrFn: IntrinsicId := "lite.sugar.result_raw_err_fn";
+/** `RawResult.isOk` predicate hook identity. */
 pub IntrinsicId.Sugar.ResultRawIsOkFn: IntrinsicId := "lite.sugar.result_raw_is_ok_fn";
+/** `RawResult.unwrapOk` extraction hook identity. */
 pub IntrinsicId.Sugar.ResultRawUnwrapOkFn: IntrinsicId := "lite.sugar.result_raw_unwrap_ok_fn";
+/** `RawResult.unwrapErr` extraction hook identity. */
 pub IntrinsicId.Sugar.ResultRawUnwrapErrFn: IntrinsicId := "lite.sugar.result_raw_unwrap_err_fn";
+/** Panic payload type-syntax sugar contract (`PanicSugar`). */
 pub IntrinsicId.Sugar.PanicType: IntrinsicId := "lite.sugar.panic_type";
+/** `PanicSugar.fromMessage` constructor hook identity. */
 pub IntrinsicId.Sugar.PanicFromMsgFn: IntrinsicId := "lite.sugar.panic_from_msg_fn";
+/** Generator prefix-sugar contract (`gen fn` / `gen { ... }`, `GenSugar`). */
 pub IntrinsicId.Sugar.GenType: IntrinsicId := "lite.sugar.gen_type";
+/** Async task prefix-sugar contract (`async fn` / `async { ... }`, `TaskSugar`). */
 pub IntrinsicId.Sugar.TaskType: IntrinsicId := "lite.sugar.task_type";
+/** Async stream prefix-sugar contract (`flow fn` / `flow { ... }`, `FlowSugar`). */
 pub IntrinsicId.Sugar.FlowType: IntrinsicId := "lite.sugar.flow_type";
 
 /* --- 9. Raw literal construction protocols --- */
+/** Namespace for compiler raw-literal construction protocols and hook methods. */
 pub IntrinsicId.Lit := record {};
+/** Boolean literal construction contract (`true` / `false`, `BoolLiteral`). */
 pub IntrinsicId.Lit.FromRawBool: IntrinsicId := "lite.lit.from_raw_bool";
+/** `BoolLiteral.fromRawBool` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawBoolFn: IntrinsicId := "lite.lit.from_raw_bool_fn";
+/** Integer literal construction contract (`IntegerLiteral`). */
 pub IntrinsicId.Lit.FromRawInt: IntrinsicId := "lite.lit.from_raw_int";
+/** `IntegerLiteral.fromRawInt` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawIntFn: IntrinsicId := "lite.lit.from_raw_int_fn";
+/** Floating-point literal construction contract (`FloatingLiteral`). */
 pub IntrinsicId.Lit.FromRawFloat: IntrinsicId := "lite.lit.from_raw_float";
+/** `FloatingLiteral.fromRawFloat` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawFloatFn: IntrinsicId := "lite.lit.from_raw_float_fn";
+/** String literal construction contract (`StringLiteral`). */
 pub IntrinsicId.Lit.FromRawString: IntrinsicId := "lite.lit.from_raw_string";
+/** `StringLiteral.fromRawString` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawStringFn: IntrinsicId := "lite.lit.from_raw_string_fn";
+/** Fixed-array literal construction contract (`ArrayLiteral`). */
 pub IntrinsicId.Lit.FromRawArray: IntrinsicId := "lite.lit.from_raw_array";
+/** `ArrayLiteral.fromRawArray` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawArrayFn: IntrinsicId := "lite.lit.from_raw_array_fn";
+/** Dynamic list literal construction contract (`ListLiteral`). */
 pub IntrinsicId.Lit.FromRawList: IntrinsicId := "lite.lit.from_raw_list";
+/** `ListLiteral.fromRawList` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawListFn: IntrinsicId := "lite.lit.from_raw_list_fn";
+/** Map literal construction contract (`MapLiteral`). */
 pub IntrinsicId.Lit.FromRawMap: IntrinsicId := "lite.lit.from_raw_map";
+/** `MapLiteral.fromRawMap` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawMapFn: IntrinsicId := "lite.lit.from_raw_map_fn";
+/** Half-open range literal construction contract (`a..b`, `RangeLiteral`). */
 pub IntrinsicId.Lit.FromRawRange: IntrinsicId := "lite.lit.from_raw_range";
+/** `RangeLiteral.fromRawRange` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawRangeFn: IntrinsicId := "lite.lit.from_raw_range_fn";
+/** Inclusive range literal construction contract (`a..=b`, `InclusiveRangeLiteral`). */
 pub IntrinsicId.Lit.FromRawInclusiveRange: IntrinsicId := "lite.lit.from_raw_inclusive_range";
+/** `InclusiveRangeLiteral.fromRawInclusiveRange` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawInclusiveRangeFn: IntrinsicId := "lite.lit.from_raw_inclusive_range_fn";
+/** Lower-bounded open-end range literal construction contract (`a..`, `RangeFromLiteral`). */
 pub IntrinsicId.Lit.FromRawRangeFrom: IntrinsicId := "lite.lit.from_raw_range_from";
+/** `RangeFromLiteral.fromRawRangeFrom` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawRangeFromFn: IntrinsicId := "lite.lit.from_raw_range_from_fn";
+/** Upper-bounded exclusive range literal construction contract (`..b`, `RangeToLiteral`). */
 pub IntrinsicId.Lit.FromRawRangeTo: IntrinsicId := "lite.lit.from_raw_range_to";
+/** `RangeToLiteral.fromRawRangeTo` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawRangeToFn: IntrinsicId := "lite.lit.from_raw_range_to_fn";
+/** Upper-bounded inclusive range literal construction contract (`..=b`, `RangeToInclusiveLiteral`). */
 pub IntrinsicId.Lit.FromRawRangeToInclusive: IntrinsicId := "lite.lit.from_raw_range_to_inclusive";
+/** `RangeToInclusiveLiteral.fromRawRangeToInclusive` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawRangeToInclusiveFn: IntrinsicId := "lite.lit.from_raw_range_to_inclusive_fn";
+/** Unbounded full-range literal construction contract (`..`, `RangeFullLiteral`). */
 pub IntrinsicId.Lit.FromRawRangeFull: IntrinsicId := "lite.lit.from_raw_range_full";
+/** `RangeFullLiteral.fromRawRangeFull` constructor hook identity. */
 pub IntrinsicId.Lit.FromRawRangeFullFn: IntrinsicId := "lite.lit.from_raw_range_full_fn";

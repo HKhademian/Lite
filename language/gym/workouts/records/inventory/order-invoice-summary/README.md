@@ -2,7 +2,7 @@
 
 Read an item count `n`, followed by `n` triples (`qty`, `unitPrice`, `discountPct`) from stdin.
 
-For each entry, construct a `LineItem := record { qty: Int; unitPrice: Int; discountPct: Int = 0; };` (using the default `0` when `discountPct <= 0`), destructure its fields via `{ = qty, price = unitPrice, disc = discountPct } := item;`, and compute the line net as:
+For each entry, construct a `LineItem := record { qty: Int; unitPrice: Int; discountPct: Int = 0; };` (using the default `0` when `discountPct <= 0`), destructure its fields via `{ qty, unitPrice as price, discountPct as disc } := item;`, and compute the line net as:
 
 `gross := qty * price; net := gross - ((gross * disc) / 100)`
 
