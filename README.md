@@ -27,7 +27,7 @@ Lite is **one language** with three progressive mastery tiers—no separate "beg
 | **Native C11 (Hosted)** | `./bin/lite run` / `./bin/lite build` / `--target c` | Fast standalone native binaries (`-std=c11 -O3 -Wall -Wextra -Werror`) and C library/FFI integration |
 | **Direct `.wasm` & Browser** | `./bin/lite compile --target wasm` / `./bin/lite build --platform web` | Interactive browser apps, 2D/3D canvas/WebGL demos, WIT/`wasm-bindgen` modules, and the zero-install Playground |
 | **Standalone WASI** | `./bin/lite build --platform wasi` | Portable `wasm32-wasi` CLI and server workloads with zero custom host imports |
-| **Portable LiteVM (`.ltbc`)** | `./bin/lite run --target lvm` / `--target lvm` | Sandboxed, gas-metered bytecode scripting & C11 host embedding (`liblitevm.h`, ~187 KB native VM) |
+| **Portable LiteVM (`.ltbc`)** | `./bin/lite run --target lvm` / `./bin/lite compile --target lvm` | Sandboxed, gas-metered bytecode scripting & C11 host embedding (`liblitevm.h`, ~187 KB native VM) |
 | **Freestanding C11 / WASM** | `--freestanding` | Zero `libc` / `libm` builds with deterministic arena memory and custom host hooks |
 
 ### Domains: Shipped Today vs. Planned Roadmap
