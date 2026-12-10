@@ -84,3 +84,22 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
   - `parser.lt`: `22` reserved + `31` contextual keywords
   - `lib/type/attrs.lt`: `29` attributes
   - `lib/lite/intrinsic/`: `251` leaf / `260` 100%-documented `pub IntrinsicId.*` entries (`IntrinsicId` increase-alarm ratchet active)
+
+### Wave 16.75 — Topic 026 Track 2 + ICF Latency Recovery + `INC-20261209-02` Part 1 (`592c095e`, Manager, Verifications, Telemetry & DX Curator APPROVED)
+- **Unplanned Public Surface Delta:** **`+0`** (`lib/$preload.lt`, `parser.lt` keywords, `lib/type/attrs.lt`, and `IntrinsicId` ratchet `251` / `260` untouched).
+- **Approved Public OptConfig Surface (`lib/lite/manifest.lt` + `lib/lite/project.lt`):**
+  - `InlineLevel`, `GenericStrategy`, `CFormatMode`, `OptConfig`, presets (`Odev`, `O0`..`O3`, `Os`, `Oz`, `Oc`), resolvers, and matching CLI flags (backed internally by `lib/lite/internal/opt-config.lt`).
+- **Internal Compiler & Perf Optimizations (`+0` Public Surface):**
+  - `lib/type/{iterable,literal,string}.lt` internal optimizations only; `WasmFnReloc` single-encode ICF relocation patching (`emit-wasm.lt:1856-1860`); `driver.lt:517` `--timings-only` fix; `OptConfig.icf` gating & runtime polymorphic erasure (`-Oz` `8.23 MB` C / `2.22 MB` WASM).
+
+### DX Worker 001 Linear Batch — Track A Truth & Onboarding + Track C Micro-Examples + Batch 3 Handbook (`592c095e..4b2e9f0c`, DX Curator & Verifications APPROVED)
+- **Public Surface Delta:** **`+0`** (`0` edits to `lib/`, `tools/`, `bootstrap/`).
+- **Landed Content (`4b2e9f0c`):** 24 onboarding/truth doc updates (`README.md:30` fix included), 4 polished + 9 new 3-backend verified Track C micro-examples (`58/58` examples passing `verify --coverage` incl. `opt-presets-and-generics.lts`), and 3 churn-free Handbook chapters (`inline-parameterized-and-comptime-modules.md`, `resumables-async-and-flows.md`, `standard-abstract-io-and-contexts.md`).
+
+---
+
+## `Sugar.*` Density Health Gauge (Standing Governance Metric)
+
+Tracked alongside the Section 17 `IntrinsicId` ratchet (`251` leaf / `260` entries as of Wave 16.6–16.75):
+- Tracks sugar interfaces/defaults against concrete stdlib helpers and monitors pre-Wave-18 vs. Wave `17A`–`20C` planned `IntrinsicId` budget (`+14` pre-Wave-18 [`17D +10`, `17E +3`, `17F +1`] / `+26` post-Wave-18 [`19A +11`, `19B +8`, `19C +2`, `20A +1`, `20B +3`, `20C +1`] = `+40` total after `-8` Owner-ratified trims).
+- Enforced alongside the **3-Set `IntrinsicId` Triage Gate** and **1-Method Intrinsic Interface Rule** in [decisions.md](file:///Users/ho/Projects/LiteScript/.agents/ledger/decisions.md).
