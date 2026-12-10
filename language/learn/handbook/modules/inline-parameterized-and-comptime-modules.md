@@ -55,7 +55,7 @@ io := import "core/io";
 
 A `.lt` file can also declare itself a brace-free parameterized module with `module<T: Type, Scale: Int>;` as its first (or last) declaration, then specialize directly at the import site:
 
-```lite
+```text
 box3 := alias import "./helpers/scaled-box"<Int, 3>;
 ```
 
