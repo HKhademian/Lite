@@ -583,9 +583,9 @@ Then teach LP-0016 recapture as a legal boundary supporting code evolution, foll
 
 ## Optimization presets and toolchain distribution defaults
 
-The CLI (`lite build`, `lite run`, `lite test`, `lite compiler`) and Browser Playground expose the pure-Lite `OptConfig` preset ladder (`-Odev`, `-O0`, `-O1`, `-O2`, `-Os`, `-Oz`, `-O <name>` / `--opt=<name>`) and individual knob overrides (`--generics=mono|abi-share|stack-erased|boxed-erased`, `--inline=`, `--icf=on|off`, `--compact-c=`, `--wasm-coalesce=`):
+The CLI (`lite build`, `lite run`, `lite test`, `lite compile`) and Browser Playground expose the pure-Lite `OptConfig` preset ladder (`-Odev`, `-O0`, `-O1`, `-O2`, `-Os`, `-Oz`, `-O <name>` / `--opt=<name>`) and individual knob overrides (`--generics=mono|abi-share|stack-erased|boxed-erased`, `--inline=`, `--icf=on|off`, `--compact-c=`, `--wasm-coalesce=`):
 
 - **Dev & `lite test`:** defaults to `-Odev` (fast compile loop, `#inline(.Required)` only, ICF off, source names preserved).
 - **Browser Playground:** defaults to `-O1` with `-Odev`, `-O0`, `-O1`, `-O2`, `-Os`, and `-Oz` selectable directly in the UI.
-- **Installed native toolchain (`lite ignite` / native `litec`):** emits native tools at `-Os` (`.AbiShare`) and compiles C11 with `-O2` for fast native throughput.
+- **Installed native toolchain (`./bin/lite` / `./bin/lite-compile`):** emits native CLI tools at `-Os` (`.AbiShare`) and compiles C11 with `-O2` for fast native throughput.
 - **Distributed bootstrap seeds (`bootstrap/compiler.c`, `bootstrap/compiler.wasm`):** promoted via 3-generation self-hosting at `-Oz` (`.StackErased`, `.Terse` C11, WASM local coalescing, two-layer exact ICF) for minimal tracked seed footprint. See [Memory and performance](lite://doc/memory-and-performance) and [opt-presets-and-generics.lts](lite://repo/language/examples/opt-presets-and-generics.lts).

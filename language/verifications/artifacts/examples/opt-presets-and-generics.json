@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../examples/opt-presets-and-generics.lts",
-    "hash": "sha256:2354d4b1ee19245fd41d5c5d8e9702e26acffce9c47d1afa236bc9ef08a69e2b"
+    "hash": "sha256:f667d0ede4745fb00272603d71875d85340afc7ee90bc6ed1b35187f675b5bca"
   },
   "features": [
     "feature.io.reporting.report-values"

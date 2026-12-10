@@ -8,10 +8,7 @@ impl Point as Describable {
     describe := fn(self: Self): String { "(" + self.x.toText() + "," + self.y.toText() + ")" };
 };
 
-pickSecond := fn<T: Type>(first: T, second: T): T {
-    _ := first;
-    second
-};
+pickSecond := fn<T: Type>(_first: T, second: T): T { second };
 
 describeItem := fn<T: Type<Describable>>(item: T): String {
     item.describe() + " [" + Type<T>.name + ":" + Type<T>.byteSize.toText() + "B]"

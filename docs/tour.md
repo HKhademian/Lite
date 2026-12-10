@@ -140,6 +140,12 @@ See [Unions, Fallibles & Errors](lite://handbook/unions-fallibles-and-errors), [
   direct inline `[T; N]` arrays in
   [inline-and-switch-optimization.lts](lite://repo/language/examples/inline-and-switch-optimization.lts);
   continue with [memory and performance](lite://doc/memory-and-performance).
+- Optimization presets & polymorphic generic erasure: compile generic functions,
+  bounded interfaces, `Type<T>` metadata, and `List<T>` bit-identically across
+  `-Odev`/`-O0`..`-O2` (`.Mono`), `-Os` (`.AbiShare`), `-Oz` (`.StackErased`),
+  and `--generics=boxed-erased` (`.BoxedErased`) in
+  [opt-presets-and-generics.lts](lite://repo/language/examples/opt-presets-and-generics.lts);
+  continue with [optimization presets and toolchain defaults](lite://doc/tooling-and-learning#optimization-presets-and-toolchain-distribution-defaults).
 
 Each example has a corresponding manifest under
 [artifact verifications](lite://repo/language/verifications/artifacts/examples). Cases preserve
