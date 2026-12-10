@@ -3297,7 +3297,7 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             }
             mut paramNames.pushBack(prm.name);
             mut paramTys.pushBack(pTy);
-            mut paramMuts.pushBack(prm.isMut);
+            mut paramMuts.pushBack(check.isParamContractMut(sess, m, modPath, prm));
         }
         pi += 1;
     }

@@ -3147,8 +3147,9 @@ pub lowerResumableFnDecl := fn(
             pNm := if prm.name =!= "" { prm.name } else { "$p" + pi.toText() };
             mut ctorParamNames.pushBack(pNm);
             mut ctorParamTys.pushBack(pStore);
-            mut ctorParamMuts.pushBack(prm.isMut);
-            if prm.isMut and pStore =!= 0 and not lowerTypes.isUnionType(mod, pStore) and not ctx.ifaceDeclIdByName.has(mod.types[pStore].name) {
+            pIsMutC := check.isParamContractMut(sess, m, modPath, prm);
+            mut ctorParamMuts.pushBack(pIsMutC);
+            if pIsMutC and pStore =!= 0 and not lowerTypes.isUnionType(mod, pStore) and not ctx.ifaceDeclIdByName.has(mod.types[pStore].name) {
                 pPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pStore);
                 fIdxM := cb.fields.length;
                 mut cb.fields.pushBack(FrameFieldSpec {
@@ -3161,7 +3162,7 @@ pub lowerResumableFnDecl := fn(
                 _pf := cbAddField(mut cb, mod, ctx, pNm, pStore, true, 0);
             }
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = pNm, typeId = pStore, isMut = prm.isMut,
+                name = pNm, typeId = pStore, isMut = pIsMutC,
                 hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
             });
         }

@@ -16,7 +16,8 @@ pub default RangeToInclusive as RangeToInclusiveLiteral<Int>;
 pub default RangeFull as RangeFullLiteral;
 
 pub default Array<T, N> as ArraySugar<T, N>;
-pub default Slice<T> as SliceSugar<T>;
+pub default SliceView<T> as SliceViewSugar<T>;
+pub default SliceMut<T> as SliceMutSugar<T>;
 pub default Option<T> as OptionSugar<T>;
 pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
 pub default Panic as PanicSugar<String>;
@@ -50,7 +51,7 @@ _ := import "type/iterable";
 { Map } := import "type/map";
 { Option } := import "type/option";
 { Flow, Gen, Task } := import "type/resumable";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { String } := import "type/string";
 {
     ArraySugar,
@@ -59,7 +60,8 @@ _ := import "type/iterable";
     OptionSugar,
     PanicSugar,
     ResultSugar,
-    SliceSugar,
+    SliceMutSugar,
+    SliceViewSugar,
     TaskSugar
 } := import "type/sugar";
 _ := import "type/syncable";

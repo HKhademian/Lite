@@ -132,7 +132,7 @@ pub readEntry := fn(
     id: Int,
     np: String,
     pos: Int,
-    dst: mut Slice<Byte>,
+    dst: mut SliceMut<Byte>,
 ): Int ! Error {
     if id < 0 or id >= stores.length {
         return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
@@ -157,7 +157,7 @@ pub writeEntry := fn(
     np: String,
     pos: Int,
     append: Bool,
-    data: Slice<Byte>,
+    data: SliceView<Byte>,
 ): (written: Int, newPos: Int) ! Error {
     if id < 0 or id >= stores.length {
         return .err(stream.ioError(.InvalidInput, "invalid memory fs"));
@@ -303,7 +303,7 @@ stream := import "core/stream";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

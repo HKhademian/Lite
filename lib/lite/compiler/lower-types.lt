@@ -4051,7 +4051,7 @@ pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut Lowe
             var tdC := mod.types[rId];
             tdC.hasCopy = true;
             mut mod.types.setAt(rId, tdC);
-        } else if canonK == intrinsics.KEY_SUGAR_SLICE_TYPE {
+        } else if canonK == intrinsics.KEY_SUGAR_SLICE_VIEW_TYPE or canonK == intrinsics.KEY_SUGAR_SLICE_MUT_TYPE {
             mut ctx.sliceSugarTypeIds.add(rId);
         } else if canonK == intrinsics.KEY_LIT_FROM_RAW_LIST {
             mut ctx.listLitTypeIds.add(rId);
@@ -5042,10 +5042,6 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             if bIdxSl >= 0 {
                 return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSl, [elemSl], [-1]);
             }
-            bIdxSlOld := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
-            if bIdxSlOld >= 0 {
-                return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSlOld, [elemSl], [-1]);
-            }
             return ensureStdSliceRecordTy(mut mod, mut ctx, sess, elemSl);
         }
         .SliceMut {
@@ -5053,10 +5049,6 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             bIdxSm := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_MUT_TYPE);
             if bIdxSm >= 0 {
                 return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSm, [elemSm], [-1]);
-            }
-            bIdxSmOld := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
-            if bIdxSmOld >= 0 {
-                return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSmOld, [elemSm], [-1]);
             }
             return ensureStdSliceRecordTy(mut mod, mut ctx, sess, elemSm);
         }
@@ -5121,7 +5113,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     var pTy := if prm.typeId >= 0 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 2 };
                     if prm.isOptional { pTy = lowerSugarOptionType(mut mod, mut ctx, sess, modPath, pTy); }
                     mut pTys.pushBack(pTy);
-                    if prm.isMut { mutMask = mutMask + mutBit; }
+                    if check.isParamContractMut(sess, m, modPath, prm) { mutMask = mutMask + mutBit; }
                     mutBit = mutBit * 2;
                 }
                 pi += 1;
@@ -6419,23 +6411,23 @@ pub ensureStdListRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, ses
 
 pub ensureStdSliceRecordTy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, elemTy: Int): Int {
     el := if elemTy >= 0 and elemTy < mod.types.length { elemTy } else { 2 };
-    k := findCanonicalGenTypeKey(ctx, sess, intrinsics.KEY_SUGAR_SLICE_TYPE);
+    k := findCanonicalGenTypeKey(ctx, sess, intrinsics.KEY_SUGAR_SLICE_VIEW_TYPE);
     if k =!= "" {
         return instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, k, [false], [el]);
     }
     6
 };
 
-/** True when `typeId` is an owning list-literal + slice-sugar + Drop sequence container. */
+/** True when `typeId` is an owning contiguous list-literal + Drop sequence container. */
 pub isOwnedListLmirTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): Bool {
     if typeId < 0 or typeId >= mod.types.length or mod.types[typeId].kind =!= .Record { return false; }
-    ctx.listLitTypeIds.has(typeId) and ctx.sliceSugarTypeIds.has(typeId) and (mod.types[typeId].hasDrop or ctx.dropFnByTypeId.has(typeId))
+    ctx.listLitTypeIds.has(typeId) and not ctx.sliceSugarTypeIds.has(typeId) and (mod.types[typeId].hasDrop or ctx.dropFnByTypeId.has(typeId)) and findFieldTypeAndIdx(mod, typeId, "data").found
 };
 
-/** True when `typeId` is a non-owning borrowed slice view (`SliceSugar` without `Drop`). */
+/** True when `typeId` is a non-owning borrowed slice (`SliceViewSugar` or `SliceMutSugar`). */
 pub isBorrowedSliceLmirTy := fn(mod: lmir.LmirModule, ctx: LowerCtx, typeId: Int): Bool {
     if typeId < 0 or typeId >= mod.types.length or mod.types[typeId].kind =!= .Record { return false; }
-    ctx.sliceSugarTypeIds.has(typeId) and not (mod.types[typeId].hasDrop or ctx.dropFnByTypeId.has(typeId))
+    ctx.sliceSugarTypeIds.has(typeId)
 };
 
 pub isUnionType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
@@ -8477,7 +8469,7 @@ pub abiBodyUsageScan := fn(gm: ast.ModuleAst, gd: ast.DeclNode, fnE: ast.ExprNod
             sm := gm.tokens[ti + 2].text;
             if sm =!= "create" { hasSubCalls = true; }
         }
-        if ti + 1 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and txt =!= "Type" and txt =!= "RawPtr" and txt =!= "ptrNull" and txt =!= "ptrCast" and txt =!= "ptrOffset" and txt =!= "dropInPlace" and txt =!= "cast" and txt =!= "IntegerBits" and txt =!= "List" and txt =!= "Map" and txt =!= "Set" and txt =!= "Slice" {
+        if ti + 1 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and txt =!= "Type" and txt =!= "RawPtr" and txt =!= "ptrNull" and txt =!= "ptrCast" and txt =!= "ptrOffset" and txt =!= "dropInPlace" and txt =!= "cast" and txt =!= "IntegerBits" and txt =!= "List" and txt =!= "Map" and txt =!= "Set" and txt =!= "SliceView" and txt =!= "SliceMut" {
             var gk := ti + 2;
             var ga := 1;
             loop gk <= gd.endTokenId and ga > 0 {

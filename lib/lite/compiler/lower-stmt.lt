@@ -118,7 +118,7 @@ lowerDestrEntriesRec := fn(
             mut outStmts.pushBack(dsSub);
             mut subRef := lmir.makeExpr(.LocalGet, fldTy); subRef.strVal = subTmpNm;
             subRefId := lmir.pushExpr(mut mod, subRef);
-            lowerDestrEntriesRec(mut mod, mut ctx, sess, m, modPath, ent.childStart, ent.childCount, "{", isMutOrVar, subRefId, fldTy, mut outStmts, depth);
+            lowerDestrEntriesRec(mut mod, mut ctx, sess, m, modPath, ent.childStart, ent.childCount, "{", isMutOrVar or ent.isMut or ent.isVar, subRefId, fldTy, mut outStmts, depth);
         } else {
             localNm := if ent.kind == .Rename { ent.localName } else { ent.fieldName };
             dNeedDrop := localNm =!= "_" and lowerTypes.typeHasDrop(mod, ctx, fldTy, 0);
@@ -127,7 +127,7 @@ lowerDestrEntriesRec := fn(
             }
             rawLocalNm := if localNm == "_" { "$_w_" + ctx.tmpCounter.toText() } else { localNm };
             if localNm == "_" { ctx.tmpCounter += 1; }
-            actualLocalNm := lowerTypes.declareScopedLocal(mut ctx, rawLocalNm, fldTy, isMutOrVar, false, dNeedDrop, true, depth);
+            actualLocalNm := lowerTypes.declareScopedLocal(mut ctx, rawLocalNm, fldTy, isMutOrVar or ent.isMut or ent.isVar, false, dNeedDrop, true, depth);
             mut ds := lmir.makeStmt(.LocalDecl);
             ds.strVal = actualLocalNm;
             ds.exprId = fgId;

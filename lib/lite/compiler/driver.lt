@@ -46,7 +46,7 @@ writeBytesOutput := fn(outFile: String, bytes: List<Int>, flagDesc: String): Uni
     }
     mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
     loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
-    fs.writeBytes(outFile, Slice<Byte>.fromListRange(raw, 0, raw.length)) else(e) {
+    fs.writeBytes(outFile, SliceView<Byte>.fromListRange(raw, 0, raw.length)) else(e) {
         io.errorLine("lite: cannot write " + outFile + ": " + e.format());
         io.exit(1);
     };
@@ -950,7 +950,7 @@ time := import "core/time";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

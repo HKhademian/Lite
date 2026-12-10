@@ -1,0 +1,303 @@
+/** Wave 17A Stage 17A.4a verification:
+    1. Symmetric zero-magic `SliceView<T>` (`[T]`) & `SliceMut<T>` (`[mut T]`) + `SoA.{columnMut,columnsMut}`
+    2. Contract-only access-qualified transparent `alias mut T` (params OK; var defs & duplicate `mut` rejected)
+    3. `Topic 043` `43C-2B` universal LHS `[var] [mut]` law on place aliases & destructuring + formatter roundtrip
+    4. `P0-A12` + `Topic 036 #2` (`P0-C04`) `read`+`mut` exclusivity + `P0-W165-5` `0o` octal index exclusivity
+    5. `#NoEscape` / `#Escaping` escape checker (`5A-2`, `5B-2`, `Topic 041` `41C`, all 6 `P0-A13` bypasses)
+    6. Move-only safety (`P0-A14`: loop move & multi-closure capture rejections)
+    Verified across C11 (`-Werror` + ASan/UBSan), Direct `.wasm`, and LiteVM. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17a-4a-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+checkReject := fn(label: String, src: String, wantSub: String): Unit {
+    var mut sess := check.newCheckSession(root);
+    virt := path.join(wsDir, "__w17a4a_neg_" + label + ".lts");
+    check.setVirtualFile(mut sess, virt, src);
+    res := check.checkProject(mut sess, virt, .ActiveAll);
+    test.check(label + " must fail (got ok)", not res.ok);
+    if wantSub =!= "" {
+        test.check(label + " err contains '" + wantSub + "' (got: " + res.error + ")", res.error.contains(wantSub));
+    }
+};
+
+runAll3 := fn(label: String, src: String, expOut: String): Unit {
+    virt := path.join(root, "__w17a4a_ok_" + label + ".lts");
+
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProject(mut sessC, virt, lower.native64Profile(), true);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccRes := proc.run(ccBin, ["-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt(label + " C ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    if ccRes.status == 0 {
+        cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt(label + " C run ok: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " C stdout", expOut, cRun.stdout);
+    }
+
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProject(mut sessW, virt, lower.wasm32Profile(), true);
+    test.check(label + " Wasm lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(label + " Wasm run ok: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " Wasm stdout", expOut, wRun.stdout);
+
+    progV := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LiteVM compile ok: " + progV.error, progV.ok);
+    vmRun := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 5000000, []);
+    test.check(label + " LiteVM run ok: " + vmRun.error, vmRun.ok);
+    test.checkText(label + " LiteVM stdout", expOut, vmRun.stdout);
+};
+
+/* ============================================================================
+ * 1. Positive 3-Backend Parity: SliceView/SliceMut, Contract alias mut,
+ *    Topic 043 LHS [var] [mut], #NoEscape/#Escaping, Topic 041 41C Views
+ * ============================================================================ */
+paritySrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Option } := import \"type/option\";",
+    "{ SliceView, SliceMut } := import \"type/slice\";",
+    "{ Escaping } := import \"type/attrs\";",
+    "",
+    "/* Contract-only alias mut T in parameter position */",
+    "Counter := record { pub n: Int; };",
+    "CounterMut := alias mut Counter;",
+    "CounterMut2 := alias CounterMut;",
+    "bumpCounter := fn(c: CounterMut2, d: Int): Unit { c.n += d; };",
+    "",
+    "/* [T] & [mut T] sugar parameters */",
+    "sumView := fn(xs: [Int]): Int {",
+    "    var acc := 0;",
+    "    loop xs as v { acc += v; }",
+    "    acc",
+    "};",
+    "addMutSlice := fn(xs: [mut Int], d: Int): Unit {",
+    "    loop 0..xs.length as i { xs[i] = xs[i] + d; }",
+    "};",
+    "",
+    "/* Topic 041 41C: inline aggregate holding SliceView<T> automatically inherits #NoEscape */",
+    "ViewPair := record { a: SliceView<Int>; b: SliceView<Int>; };",
+    "sumPair := fn(vp: ViewPair): Int { sumView(vp.a) + sumView(vp.b) };",
+    "optHead := fn(os: Option<SliceView<Int>>): Int {",
+    "    match os { .Some(s) { s[0] } .None { -1 } }",
+    "};",
+    "",
+    "/* 5A-2 / 5B-2: #NoEscape HOF default accepts implicit var capture AND #Escaping fn */",
+    "applyTwice := fn(f: fn(Int): Int, x: Int): Int { f(f(x)) };",
+    "storeAndCall := fn(f: #Escaping fn(Int): Int, x: Int): Int {",
+    "    h := f;",
+    "    h(x)",
+    "};",
+    "",
+    "/* Topic 043 43C-2B: universal LHS [var] [mut] place alias & renamed destructuring */",
+    "User := record { pub name: String; pub age: Int; pub scores: List<Int>; };",
+    "",
+    "main := fn(): Unit {",
+    "    mut c := Counter { n = 10 };",
+    "    bumpCounter(mut c, 5);",
+    "",
+    "    mut nums: List<Int> = [1, 2, 3, 4, 5, 6];",
+    "    do {",
+    "        mut ms := mut nums[0..6];",
+    "        (mut l, mut r) := mut ms.splitAtMut(3);",
+    "        addMutSlice(mut l, 10);",
+    "        addMutSlice(mut r, 100);",
+    "    }",
+    "    vp := ViewPair { a = nums[0..3], b = nums[3..6] };",
+    "    oh := optHead(.Some(nums[2..5]));",
+    "",
+    "    var acc := 0;",
+    "    r1 := applyTwice(fn(v: Int): Int { acc += v; v + 1 }, 5);",
+    "    escFn := fn(v: Int): Int { v * 3 };",
+    "    r2 := storeAndCall(escFn, 7);",
+    "    r3 := applyTwice(escFn, 2);",
+    "",
+    "    mut users: List<User> = [User { name = \"Ada\", age = 30, scores = [1, 2] }];",
+    "    { name, var age as years, mut scores } := alias users[0];",
+    "    years += 5;",
+    "    mut scores.pushBack(9);",
+    "    roAlias := alias users[0];",
+    "    io.outputLine(c.n, sumPair(vp), oh, acc, r1, r2, r3, name, users[0].age, users[0].scores.length, roAlias.age);",
+    "};",
+    "main();",
+    ""
+].join("\n");
+
+runAll3("stage4a_parity", paritySrc, "15 351 13 11 7 21 18 Ada 35 3 35\n");
+
+/* ============================================================================
+ * 2. Formatter Roundtrip Test for `{ var age as years } := alias users[0];`
+ * ============================================================================ */
+{
+    fmtSrc := "User := record { age: Int; };\nmut users: List<User> = [User { age = 1 }];\n{ var age as years } := alias users[0];\nyears += 1;\n";
+    f1 := fmt.formatLite(fmtSrc);
+    test.check("fmt preserves var age as years: " + f1, f1.contains("{ var age as years } := alias users[0];"));
+    f2 := fmt.formatLite(f1);
+    test.check("fmt roundtrip 2 idempotent", f2 == f1);
+}
+
+/* ============================================================================
+ * 3. Negative Checker Suite — Every Stage 17A.4a Invariant
+ * ============================================================================ */
+/* 3a. Symmetric SliceView / SliceMut */
+checkReject("mutate_slice_view",
+    "{ List } := import \"type/list\";\nxs: List<Int> = [1, 2, 3];\ns := xs[0..2];\ns[0] = 9;\n",
+    "cannot mutate immutable collection s");
+checkReject("mutate_mut_slice_view",
+    "{ List } := import \"type/list\";\nxs: List<Int> = [1, 2, 3];\nmut s := xs[0..2];\ns[0] = 9;\n",
+    "IndexSet");
+checkReject("copy_slice_mut_twice",
+    "{ List } := import \"type/list\";\n{ SliceMut } := import \"type/slice\";\nf := fn(a: SliceMut<Int>, b: SliceMut<Int>): Int { a.length + b.length };\ng := fn(): Int { mut xs: List<Int> = [1, 2, 3]; mut s := mut xs[0..2]; f(s, s) };\n",
+    "use of moved value");
+checkReject("return_slice_view",
+    "{ List } := import \"type/list\";\n{ SliceView } := import \"type/slice\";\nbad := fn(xs: List<Int>): SliceView<Int> { xs[0..1] };\n",
+    "cannot escape");
+checkReject("return_slice_mut",
+    "{ List } := import \"type/list\";\n{ SliceMut } := import \"type/slice\";\nbad := fn(xs: mut List<Int>): SliceMut<Int> { mut xs[0..1] };\n",
+    "cannot escape");
+
+/* 3b. Contract-only alias mut T */
+checkReject("var_def_mut_alias",
+    "C := record { x: Int; };\nCMut := alias mut C;\nc: CMut = C { x = 1 };\n",
+    "mut");
+checkReject("var_def_slice_mut_sugar",
+    "{ List } := import \"type/list\";\nmut xs: List<Int> = [1, 2];\ns: [mut Int] = mut xs[0..1];\n",
+    "mut");
+checkReject("dup_mut_alias",
+    "C := record { x: Int; };\nCMut := alias mut C;\nf := fn(c: mut CMut): Unit { c.x = 1; };\n",
+    "duplicate 'mut'");
+checkReject("dup_mut_slice_sugar",
+    "f := fn(s: mut [mut Int]): Unit { s[0] = 1; };\n",
+    "duplicate 'mut'");
+
+/* 3c. Topic 043 43C-2B universal LHS [var] [mut] place aliases */
+checkReject("ro_place_alias_default_write",
+    "U := record { age: Int; };\nmut u := U { age = 1 };\nr := alias u;\nr.age = 2;\n",
+    "immutable");
+checkReject("ro_destr_place_alias_write",
+    "U := record { age: Int; };\nmut u := U { age = 1 };\n{ age } := alias u;\nage = 2;\n",
+    "immutable");
+checkReject("upgrade_imm_place_alias",
+    "U := record { age: Int; };\nu := U { age = 1 };\nmut r := alias u;\n",
+    "upgrade");
+checkReject("rhs_alias_mut_place",
+    "U := record { age: Int; };\nmut u := U { age = 1 };\nr := alias mut u;\n",
+    "alias mut");
+checkReject("dup_mut_destr",
+    "U := record { age: Int; };\nmut u := U { age = 1 };\nmut { mut age } := alias u;\n",
+    "duplicate");
+checkReject("mut_on_type_alias",
+    "mut MyInt := alias Int;\n",
+    "type/module");
+checkReject("move_only_through_ro_alias",
+    "{ Drop } := import \"type/ops\";\nRes := record { id: Int; };\nimpl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\nconsume := fn(r: Res): Int { r.id };\nf := fn(): Int { mut r := Res { id = 1 }; al := alias r; consume(al) };\n",
+    "read-only place alias");
+
+/* 3d. P0-A12 + Topic 036 #2 (P0-C04) + P0-W165-5 octal */
+checkReject("imm_field_assign",
+    "P := record { x: Int; };\np := P { x = 1 };\np.x = 2;\n",
+    "immutable");
+checkReject("imm_nonexistent_field_assign",
+    "P := record { x: Int; };\np := P { x = 1 };\np.nope = 2;\n",
+    "immutable");
+checkReject("var_grant_on_imm",
+    "bump := fn(x: var Int): Unit { x = 2; };\na := 1;\nbump(var a);\n",
+    "var");
+checkReject("closure_var_mut_upgrade",
+    "f := fn(): Unit { x := 1; g := fn [mut x](): Unit { _ := x; }; g(); };\n",
+    "non-mut");
+checkReject("read_mut_exclusivity",
+    "P := record { x: Int; y: Int; z: Int; };\nf := fn(a: P, b: mut P): Int { b.x = 9; a.x };\nmut p := P { x = 1, y = 2, z = 3 };\n_ := f(p, mut p);\n",
+    "shared read and a mutable alias");
+checkReject("octal_index_exclusivity",
+    "{ List } := import \"type/list\";\nP := record { x: Int; };\nswap := fn(a: mut P, b: mut P): Unit { t := a.x; a.x = b.x; b.x = t; };\nmut xs: List<P> = [P { x = 1 }, P { x = 2 }];\nswap(mut xs[1], mut xs[0o1]);\n",
+    "overlapping mutable aliases");
+
+/* 3e. #NoEscape / #Escaping & all 6 P0-A13 bypasses + Topic 041 41C */
+checkReject("noescape_into_escaping_param",
+    "{ Escaping } := import \"type/attrs\";\nkeep := fn(f: #Escaping fn(): Int): Int { f() };\nf := fn(): Int { var x := 1; keep(fn(): Int { x += 1; x }) };\n",
+    "mismatch");
+checkReject("noescape_in_list_41c",
+    "{ List } := import \"type/list\";\n{ SliceView } := import \"type/slice\";\nbad: List<SliceView<Int>> = [];\n",
+    "cannot be stored");
+checkReject("noescape_wrapper_in_list_41c",
+    "{ List } := import \"type/list\";\n{ SliceView } := import \"type/slice\";\nHolder := record { s: SliceView<Int>; };\nbad: List<Holder> = [];\n",
+    "cannot be stored");
+checkReject("p0_a13_return_implicit_var_closure",
+    "bad := fn(): fn(): Int { var x := 1; fn(): Int { x += 1; x } };\n",
+    "");
+checkReject("p0_a13_nested_capture_escape",
+    "{ Escaping } := import \"type/attrs\";\nbad := fn(): #Escaping fn(): Int { var x := 1; g := fn(): Int { x += 1; x }; fn [g](): Int { g() } };\n",
+    "");
+checkReject("p0_a13_if_branch_escape",
+    "{ Escaping } := import \"type/attrs\";\nbad := fn(b: Bool): #Escaping fn(): Int { var x := 1; if b { fn(): Int { x += 1; x } } else { fn(): Int { 0 } } };\n",
+    "");
+checkReject("p0_a13_outer_var_reassign_escape",
+    "bad := fn(): Int {\n    var f: fn(): Int = fn(): Int { 0 };\n    do {\n        var x := 1;\n        f = fn(): Int { x += 1; x };\n    }\n    f()\n};\n",
+    "");
+checkReject("p0_a13_yield_noescape",
+    "bad := fn(): Gen<fn(): Int> { var x := 1; yield fn(): Int { x += 1; x }; };\n",
+    "");
+checkReject("p0_a13_enum_wrap_escape",
+    "{ Option } := import \"type/option\";\n{ Escaping } := import \"type/attrs\";\nbad := fn(): Option<#Escaping fn(): Int> { var x := 1; .Some(fn(): Int { x += 1; x }) };\n",
+    "");
+
+/* 3f. P0-A14 move-only safety */
+checkReject("p0_a14_move_outer_in_loop",
+    "{ Drop } := import \"type/ops\";\nRes := record { id: Int; };\nimpl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\ntake := fn(r: Res): Int { r.id };\nf := fn(): Unit { r := Res { id = 1 }; loop 0..2 as _i { _ := take(r); } };\n",
+    "loop body");
+checkReject("p0_a14_multi_closure_value_capture",
+    "{ Drop } := import \"type/ops\";\nRes := record { id: Int; };\nimpl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\nf := fn(): Int { r := Res { id = 1 }; a := fn [r](): Int { r.id }; b := fn [r](): Int { r.id }; a() + b() };\n",
+    "after move");
+checkReject("p0_a14_move_outer_inside_closure",
+    "{ Drop } := import \"type/ops\";\nRes := record { id: Int; };\nimpl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\ntake := fn(r: Res): Int { r.id };\nf := fn(): Int { r := Res { id = 1 }; g := fn(): Int { take(r) }; g() };\n",
+    "closure body");
+
+_rm := fs.remove(wsDir);
+test.done("wave17a-stage4a-slices-mut-escape");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+fmt := import "lite/formatter";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

@@ -11,18 +11,18 @@ Particle := record {
 STEPS := comptime { 4 };
 
 integrateSimd := fn(
-    x: mut Slice<Float32>,
-    y: mut Slice<Float32>,
-    vx: Slice<Float32>,
-    vy: Slice<Float32>,
+    x: mut SliceMut<Float32>,
+    y: mut SliceMut<Float32>,
+    vx: SliceView<Float32>,
+    vy: SliceView<Float32>,
     dt: Float32,
 ): Unit {
     n := x.length;
     dtv := simd.Float32x4.splat(dt);
     var i := 0;
     loop i + 4 <= n {
-        px := simd.Float32x4.load(x, i);
-        py := simd.Float32x4.load(y, i);
+        px := simd.Float32x4.load(x.asView(), i);
+        py := simd.Float32x4.load(y.asView(), i);
         pvx := simd.Float32x4.load(vx, i);
         pvy := simd.Float32x4.load(vy, i);
         pvx.fma(dtv, px).store(mut x, i);
@@ -36,7 +36,7 @@ integrateSimd := fn(
     }
 };
 
-boostEnergy := fn(s: mut Slice<Int>, delta: Int): Unit {
+boostEnergy := fn(s: mut SliceMut<Int>, delta: Int): Unit {
     loop mut s { .item += delta; }
 };
 
@@ -53,14 +53,14 @@ loop 0..8 as i {
 
 var step := 0;
 loop step < STEPS {
-    mut cols := mut swarm.columns();
-    integrateSimd(mut cols.x, mut cols.y, cols.vx, cols.vy, cast<Float32>(0.5));
+    mut cols := mut swarm.columnsMut();
+    integrateSimd(mut cols.x, mut cols.y, cols.vx.asView(), cols.vy.asView(), cast<Float32>(0.5));
     step += 1;
 }
 
 do {
-    mut es := mut swarm.column(.energy);
-    (left, right) := mut es.splitAt(4);
+    mut es := mut swarm.columnMut(.energy);
+    (mut left, mut right) := mut es.splitAtMut(4);
     boostEnergy(mut left, 5);
     boostEnergy(mut right, 20);
 }

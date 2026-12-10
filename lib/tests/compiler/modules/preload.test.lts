@@ -23,10 +23,10 @@ runParity := fn(label: String, src: String, fileName: String, expectedOut: Strin
     test.checkText(label + " C stdout", expectedOut, cRes.stdout);
 };
 
-/* 1. Default lib/$preload.lt exposes Option<T> and Slice<T> without explicit import */
+/* 1. Default lib/$preload.lt exposes Option<T> and SliceView<T> without explicit import */
 defaultPreloadSrc := [
     "io := import \"core/io\";",
-    "sumSlice := fn(s: Slice<Int>): Int {",
+    "sumSlice := fn(s: SliceView<Int>): Int {",
     "    var total := 0;",
     "    loop s as v { total += v; }",
     "    total",

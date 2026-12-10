@@ -286,9 +286,9 @@ impl<T: Type> Set<T> as FromRawListLiteral<T> {
     };
 };
 
-impl<T: Type> Slice<T> as FromRawListLiteral<T> {
+impl<T: Type> SliceView<T> as FromRawListLiteral<T> {
     fromRawList := fn(ptr: RawPtr<T>, len: RawInt): Self {
-        Slice<T>.fromRaw(ptr, cast<Int>(len))
+        SliceView<T>.fromRaw(ptr, cast<Int>(len))
     };
 };
 
@@ -380,6 +380,6 @@ mem := import "core/internal/mem";
 { List } := import "./list";
 { Map } := import "./map";
 { Set } := import "./set";
-{ Slice } := import "./slice";
+{ SliceView } := import "./slice";
 { String } := import "./string";
 { UnsignedInteger } := import "./uint";

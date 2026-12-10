@@ -75,11 +75,10 @@ pub decodeStrictBytes := fn(bytes: List<Byte>): (ok: Bool, text: String, error: 
     decodeStrictPtr(bytes.rawDataPtr(), bytes.length)
 };
 
-/** Strictly validates and decodes `Slice<Byte>` into a `String` without intermediate lists. */
-pub decodeStrictSlice := fn(bytes: Slice<Byte>): (ok: Bool, text: String, error: String) {
+/** Strictly validates and decodes `SliceView<Byte>` into a `String` without intermediate lists. */
+pub decodeStrictSlice := fn(bytes: SliceView<Byte>): (ok: Bool, text: String, error: String) {
     if bytes.length <= 0 { return (ok = true, text = "", error = ""); }
-    var mut s := bytes;
-    decodeStrictPtr(mem.addrOf<Byte>(mut s[0]), bytes.length)
+    decodeStrictPtr(bytes.rawDataPtr(), bytes.length)
 };
 
 /** Decodes `len` UTF-8 bytes at `ptr`, fast-pathing valid UTF-8 with zero extra lists. */
@@ -103,6 +102,6 @@ cont := import "lite/intrinsic/containers";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";

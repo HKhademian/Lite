@@ -188,7 +188,7 @@ appSrc := [
     "e: Email = \"alice@lite.dev\";",
     "st: Set<Int> = [1, 2, 3];",
     "ar: Array<Int, 3> = [1, 2, 3];",
-    "sl: Slice<Int> = [1, 2, 3];",
+    "sl: SliceView<Int> = [1, 2, 3];",
     "ls: List<Int> = [1, 2, 3];",
     "io.outputLine(cast<Int>(b), cast<String>(sid), e.local, e.domain, e.tld, st.size, ar[2], sl.length, ls.length);",
     ""

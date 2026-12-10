@@ -122,7 +122,7 @@ pub statCodeToFileKind := fn(code: Int): FileKind {
     .Missing
 };
 
-fileReadSyncImpl := fn(self: mut File, dst: mut Slice<Byte>): Int ! Error {
+fileReadSyncImpl := fn(self: mut File, dst: mut SliceMut<Byte>): Int ! Error {
     if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
     if not self.canRead {
         return .err(stream.ioError(.PermissionDenied, "file not open for reading"));
@@ -135,7 +135,7 @@ fileReadSyncImpl := fn(self: mut File, dst: mut Slice<Byte>): Int ! Error {
     hio.fdReadSlice(self.fd, mut dst)
 };
 
-fileWriteSyncImpl := fn(self: mut File, data: Slice<Byte>): Int ! Error {
+fileWriteSyncImpl := fn(self: mut File, data: SliceView<Byte>): Int ! Error {
     if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
     if not self.canWrite {
         return .err(stream.ioError(.PermissionDenied, "file not open for writing"));
@@ -165,13 +165,13 @@ fileSeekImpl := fn(self: mut File, pos: stream.SeekFrom): Int ! Error {
 };
 
 pub impl File as stream.SyncReader {
-    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readSync := fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         fileReadSyncImpl(mut self, mut dst)
     };
 };
 
 pub impl File as stream.SyncWriter {
-    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeSync := fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         fileWriteSyncImpl(mut self, data)
     };
 };
@@ -185,7 +185,7 @@ pub impl File as stream.SyncFlusher {
 };
 
 pub impl File as stream.AsyncReader {
-    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readAsync := async fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
         if not self.canRead {
             return .err(stream.ioError(.PermissionDenied, "file not open for reading"));
@@ -200,7 +200,7 @@ pub impl File as stream.AsyncReader {
 };
 
 pub impl File as stream.AsyncWriter {
-    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeAsync := async fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         if self.closed { return .err(stream.ioError(.InvalidInput, "file is closed")); }
         if not self.canWrite {
             return .err(stream.ioError(.PermissionDenied, "file not open for writing"));
@@ -246,7 +246,7 @@ stream := import "core/stream";
 { Bool } := import "type/bool";
 { Error } := import "type/error";
 { Int } := import "type/int";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

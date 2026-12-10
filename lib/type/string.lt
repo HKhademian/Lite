@@ -274,7 +274,7 @@ pub String.slice := fn(text: Self, start: Int, end: Int): Self {
     cast<Self>(c.strSubView(cast<c.RawString>(text), cast<c.RawInt>(b0), cast<c.RawInt>(b1)))
 };
 
-decodeUtf8ScalarAt := fn(bs: sliceLib.Slice<Byte>, i: Int): (cp: Int, width: Int) {
+decodeUtf8ScalarAt := fn(bs: sliceLib.SliceView<Byte>, i: Int): (cp: Int, width: Int) {
     n := bs.length;
     if i < 0 or i >= n { return (cp = -1, width = 0); }
     b0 := cast<Int>(bs.uncheckedGet(i));
@@ -353,8 +353,8 @@ pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error
 };
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
-pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(.Required) {
-    sliceLib.Slice<Byte>.fromRaw(
+pub String.bytes := fn(text: Self): sliceLib.SliceView<Byte> #inline(.Required) {
+    sliceLib.SliceView<Byte>.fromRaw(
         cast<prim.RawPtr<Byte>>(c.strBytesPtr(cast<c.RawString>(text))),
         cast<Int>(c.strByteLen(cast<c.RawString>(text))),
     )
@@ -395,7 +395,7 @@ pub String.codePointAt := fn(text: Self, position: Int): Int {
     ptr := c.strBytesPtr(cast<c.RawString>(text));
     bi := utf8CpToBytePtr(ptr, bLen, position);
     if bi < 0 or bi >= bLen { return -1; }
-    bs := sliceLib.Slice<Byte>.fromRaw(cast<prim.RawPtr<Byte>>(ptr), bLen);
+    bs := sliceLib.SliceView<Byte>.fromRaw(cast<prim.RawPtr<Byte>>(ptr), bLen);
     decodeUtf8ScalarAt(bs, bi).cp
 };
 
@@ -889,7 +889,7 @@ pub String.skipName := fn(source: Self, start: Int): Int {
     sPtr := c.strBytesPtr(cast<c.RawString>(source));
     bi0 := utf8CpToBytePtr(sPtr, bLen, st);
     if bi0 < 0 or bi0 >= bLen { return source.length; }
-    sb := sliceLib.Slice<Byte>.fromRaw(cast<prim.RawPtr<Byte>>(sPtr), bLen);
+    sb := sliceLib.SliceView<Byte>.fromRaw(cast<prim.RawPtr<Byte>>(sPtr), bLen);
     var bi := bi0;
     var cp := st;
     loop bi < bLen {

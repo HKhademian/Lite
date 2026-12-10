@@ -467,7 +467,7 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
                 if not prm.isTypeParam {
                     if valIdxD > 0 {
                         mut mParamTys.pushBack(if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, fM, fMod, prm.typeId) } else { 2 });
-                        if prm.isMut { mMutMask = mMutMask + mutBitD; }
+                        if check.isParamContractMut(sess, fM, fMod, prm) { mMutMask = mMutMask + mutBitD; }
                         mutBitD = mutBitD * 2;
                     }
                     valIdxD += 1;
@@ -1314,15 +1314,16 @@ collectLowerFnParams := fn(
         } else {
             2
         };
+        pIsMutE := check.isParamContractMut(sess, m, modPath, prm);
         if prm.name =!= "" and idxByName.has(prm.name) {
             idx := idxByName[prm.name];
             mut outTys.setAt(idx, pTy);
-            mut outIsMuts.setAt(idx, prm.isMut);
+            mut outIsMuts.setAt(idx, pIsMutE);
         } else {
             if prm.name =!= "" { mut idxByName.set(prm.name, outNames.length); }
             mut outNames.pushBack(prm.name);
             mut outTys.pushBack(pTy);
-            mut outIsMuts.pushBack(prm.isMut);
+            mut outIsMuts.pushBack(pIsMutE);
         }
         pi += 1;
     }
@@ -1367,6 +1368,7 @@ registerLowerFnParamLocals := fn(
         return;
     }
     var pi := 0;
+    mut pendingAliveParams: List<String> = [];
     loop pi < d.paramCount {
         prm := m.params[d.paramStart + pi];
         if not prm.isTypeParam {
@@ -1386,24 +1388,28 @@ registerLowerFnParamLocals := fn(
                 2
             };
             mut paramIds.pushBack(pTy);
+            pIsMutL := check.isParamContractMut(sess, m, modPath, prm);
             isBorrowedRecvP := d.ownerType =!= "" and paramIds.length == 1 and ctx.curSelfLmirTy >= 0 and pTy == ctx.curSelfLmirTy;
-            isOwnedMoveParam := not prm.isMut and not isBorrowedRecvP and lowerTypes.isLmirTypeMoveOnly(mod, ctx, pTy, 0);
+            isOwnedMoveParam := not pIsMutL and not isBorrowedRecvP and lowerTypes.isLmirTypeMoveOnly(mod, ctx, pTy, 0);
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pTy, isMut = prm.isMut,
+                name = prm.name, typeId = pTy, isMut = pIsMutL,
                 hasInitGuard = false, needsDrop = isOwnedMoveParam, defInit = true, scopeDepth = 0
             });
             if isOwnedMoveParam {
-                alivePNm := "$alive_" + prm.name;
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = alivePNm, typeId = 1, isMut = true,
-                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-                });
-                mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
-                    scopeDepth = 0, isLoopBoundary = false, isDrop = true, targetName = prm.name, exprId = -1, astBlockId = -1
-                });
+                mut pendingAliveParams.pushBack(prm.name);
             }
         }
         pi = pi + 1;
+    }
+    loop pendingAliveParams as aliveTargetNm {
+        alivePNm := "$alive_" + aliveTargetNm;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = alivePNm, typeId = 1, isMut = true,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
+        });
+        mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
+            scopeDepth = 0, isLoopBoundary = false, isDrop = true, targetName = aliveTargetNm, exprId = -1, astBlockId = -1
+        });
     }
 };
 
@@ -2141,7 +2147,7 @@ lowerImplMethodBody := fn(
             if paramIds.length > 0 { mut extraParamTys.pushBack(pTy); }
             mut paramIds.pushBack(pTy);
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pTy, isMut = prm.isMut,
+                name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, srcMod, srcModPath, prm),
                 hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
             });
         }
@@ -2295,7 +2301,7 @@ emitViaDelegationMethod := fn(
             fp := iFldM.params[fnTn.paramStart + fpi];
             if not fp.isTypeParam {
                 if valIdx == 0 {
-                    selfIsMut = fp.isMut;
+                    selfIsMut = check.isParamContractMut(sess, iFldM, iFldMod, fp);
                 } else {
                     rawPT := if fp.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, iFldM, iFldMod, fp.typeId) } else { 2 };
                     mut extraParamTys.pushBack(if rawPT == 0 { 2 } else { rawPT });
@@ -3477,7 +3483,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
             }
             mut gParamIds.pushBack(pTy);
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pTy, isMut = prm.isMut,
+                name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, gm, rawGfMod, prm),
                 hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
             });
             argPos2 += 1;
@@ -4058,7 +4064,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
                 mut ctx.fnParamTypesPool.pushBack(pTy);
                 pCnt += 1;
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = prm.name, typeId = pTy, isMut = prm.isMut,
+                    name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, curOm, curOwnerModPath, prm),
                     hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
                 });
             }
@@ -5254,7 +5260,7 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
                 mut ctx.fnParamTypesPool.pushBack(pTy);
                 pCnt += 1;
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = prm.name, typeId = pTy, isMut = prm.isMut,
+                    name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, im, hit.ifaceMod, prm),
                     hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
                 });
             }
@@ -6637,7 +6643,8 @@ extractImplTargetBaseName := fn(m: ast.ModuleAst, typeId: Int): String {
     if tn.kind == .Generic and tn.targetId >= 0 and tn.targetId < m.types.length {
         return extractImplTargetBaseName(m, tn.targetId);
     }
-    if tn.kind == .Slice { return "Slice"; }
+    if tn.kind == .Slice { return "SliceView"; }
+    if tn.kind == .SliceMut { return "SliceMut"; }
     if tn.kind == .SliceMut { return "SliceMut"; }
     if tn.kind == .Array { return "Array"; }
     ""
@@ -7410,7 +7417,7 @@ preRegisterModuleFnOrTmDecl := fn(
                     else if defK == .FloatLit { pTy = 3; }
                 }
                 mut ctx.fnParamTypesPool.pushBack(pTy);
-                if prm.isMut { mutMask = mutMask + mutPow; }
+                if check.isParamContractMut(sess, m, mp, prm) { mutMask = mutMask + mutPow; }
                 mutPow = mutPow * 2;
                 pCnt += 1;
             }
@@ -8172,7 +8179,7 @@ lowerModIfaceDefaults := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
                 pTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, ifM, ent.ifaceModPath, prm.typeId) } else { 2 };
                 mut paramIds.pushBack(pTy);
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = prm.name, typeId = pTy, isMut = prm.isMut,
+                    name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, ifM, ent.ifaceModPath, prm),
                     hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
                 });
             }

@@ -120,7 +120,7 @@ expectAccept("scoped do guard header (named & anonymous _) and Slice strictly be
     "scopedWork := fn(xs: List<Int>): Gen<Int> {",
     "    sem := sync.Semaphore.create(1);",
     "    do _ := sem.tryAcquire() {",
-    "        s: Slice<Int> = xs;",
+    "        s: SliceView<Int> = xs;",
     "        _n := s.length;",
     "    }",
     "    yield 1;",
@@ -193,7 +193,7 @@ expectReject("move-only Gen frame cannot be copied twice", "use of moved value",
 
 expectReject("Slice live across yield rejected (no Pin)", "cannot remain live across a suspension point", [
     "bad := fn(xs: List<Int>): Gen<Int> {",
-    "    s: Slice<Int> = xs;",
+    "    s: SliceView<Int> = xs;",
     "    yield 1;",
     "    _n := s.length;",
     "};"
@@ -244,7 +244,7 @@ expectReject("async block mutating outer stack local rejected", "resumable block
 
 expectReject("async block capturing outer Slice rejected", "resumable block cannot capture non-escaping borrow/slice", [
     "bad := fn(xs: List<Int>): Task<Int> {",
-    "    s: Slice<Int> = xs;",
+    "    s: SliceView<Int> = xs;",
     "    t := async { s.length };",
     "    t.await",
     "};"

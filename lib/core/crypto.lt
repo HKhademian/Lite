@@ -205,7 +205,7 @@ pub sha256Reader := fn(reader: mut stream.SyncReader): String ! Error {
         bi += 1;
     }
     loop true {
-        mut s := Slice<Byte>.fromMutListRange(mut rawBuf, 0, 16384);
+        mut s := SliceMut<Byte>.fromMutListRange(mut rawBuf, 0, 16384);
         chunkLen := mut reader.readSync(mut s)!;
         if chunkLen <= 0 { break; }
         mut chunk: List<Int> = List<Int>.withCapacity(chunkLen);
@@ -549,7 +549,7 @@ stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceMut } := import "type/slice";
 { String } := import "type/string";
 { Byte, UnsignedInt32, UnsignedInt64 } := import "type/uint";
 { Unit } := import "type/unit";

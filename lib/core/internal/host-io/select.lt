@@ -17,7 +17,7 @@ pub backend: Module<c.HostIoBackend> = alias comptime if target.OS == "wasi" {
 };
 
 /** Reads up to `dst.length` bytes synchronously from `fd`, retrying `EINTR`. */
-pub fdReadSlice := fn(fd: Int, dst: mut Slice<Byte>): Int ! Error {
+pub fdReadSlice := fn(fd: Int, dst: mut SliceMut<Byte>): Int ! Error {
     if dst.length == 0 { return 0; }
     ptr := c.sliceMutPtr(mut dst);
     loop {
@@ -28,7 +28,7 @@ pub fdReadSlice := fn(fd: Int, dst: mut Slice<Byte>): Int ! Error {
 };
 
 /** Writes up to `data.length` bytes synchronously to `fd`, retrying `EINTR`. */
-pub fdWriteSlice := fn(fd: Int, data: Slice<Byte>): Int ! Error {
+pub fdWriteSlice := fn(fd: Int, data: SliceView<Byte>): Int ! Error {
     if data.length == 0 { return 0; }
     ptr := c.slicePtr(data);
     loop {
@@ -39,7 +39,7 @@ pub fdWriteSlice := fn(fd: Int, data: Slice<Byte>): Int ! Error {
 };
 
 /** Reads up to `dst.length` bytes asynchronously from `fd`, yielding on `WouldBlock`. */
-pub fdReadSliceAsync := async fn(fd: Int, dst: mut Slice<Byte>): Int ! Error {
+pub fdReadSliceAsync := async fn(fd: Int, dst: mut SliceMut<Byte>): Int ! Error {
     if dst.length == 0 { return 0; }
     ptr := c.sliceMutPtr(mut dst);
     loop {
@@ -55,7 +55,7 @@ pub fdReadSliceAsync := async fn(fd: Int, dst: mut Slice<Byte>): Int ! Error {
 };
 
 /** Writes up to `data.length` bytes asynchronously to `fd`, yielding on `WouldBlock`. */
-pub fdWriteSliceAsync := async fn(fd: Int, data: Slice<Byte>): Int ! Error {
+pub fdWriteSliceAsync := async fn(fd: Int, data: SliceView<Byte>): Int ! Error {
     if data.length == 0 { return 0; }
     ptr := c.slicePtr(data);
     loop {
@@ -96,7 +96,7 @@ target := import "core/target";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { TaskWait } := import "type/resumable";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
 c := import "./contract";

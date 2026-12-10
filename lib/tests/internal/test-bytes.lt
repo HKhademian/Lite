@@ -1,4 +1,4 @@
-/** Internal test helper bridging `List<Int>` byte lists (e.g. `.wasm` emitters) to `core/file`'s `List<Byte>`/`Slice<Byte>`. */
+/** Internal test helper bridging `List<Int>` byte lists (e.g. `.wasm` emitters) to `core/file`'s `List<Byte>`/`SliceView<Byte>`. */
 
 /** Converts `List<Byte>` to `0..255` integer list. */
 pub bytesToInts := fn(raw: List<Byte>): List<Int> {
@@ -25,7 +25,7 @@ pub intsToBytes := fn(raw: List<Int>): List<Byte> {
 /** Writes `0..255` integer bytes to `filePath`. */
 pub writeIntBytes := fn(filePath: String, data: List<Int>): Unit ! Error {
     raw := intsToBytes(data);
-    fs.writeBytes(filePath, raw.slice(0, raw.length))
+    fs.writeBytes(filePath, raw[0..raw.length])
 };
 
 /** Writes `0..255` integer bytes to `filePath`, returning `true` on success. */

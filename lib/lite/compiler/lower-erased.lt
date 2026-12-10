@@ -387,7 +387,7 @@ canStackEraseSingleTp := fn(
             }
         }
         /* Reject un-erased generic calls mentioning `tp` other than known mem/container ops. */
-        if ti + 1 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and txt =!= "fn" and txt =!= "Type" and txt =!= "RawPtr" and txt =!= "ptrNull" and txt =!= "ptrCast" and txt =!= "ptrOffset" and txt =!= "ptrAdd" and txt =!= "ptrLoad" and txt =!= "ptrStore" and txt =!= "copyValue" and txt =!= "dropInPlace" and txt =!= "cast" and txt =!= "IntegerBits" and txt =!= "List" and txt =!= "Map" and txt =!= "Set" and txt =!= "Slice" and txt =!= "mapReleaseHeader" and txt =!= "mapRehashCompact" and txt =!= "mapDetachHeader" {
+        if ti + 1 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and txt =!= "fn" and txt =!= "Type" and txt =!= "RawPtr" and txt =!= "ptrNull" and txt =!= "ptrCast" and txt =!= "ptrOffset" and txt =!= "ptrAdd" and txt =!= "ptrLoad" and txt =!= "ptrStore" and txt =!= "copyValue" and txt =!= "dropInPlace" and txt =!= "cast" and txt =!= "IntegerBits" and txt =!= "List" and txt =!= "Map" and txt =!= "Set" and txt =!= "SliceView" and txt =!= "SliceMut" and txt =!= "mapReleaseHeader" and txt =!= "mapRehashCompact" and txt =!= "mapDetachHeader" {
             var gk := ti + 2; var ga := 1; var sawTpInGen := false; var isGenArgs := true;
             loop gk <= gd.endTokenId and ga > 0 {
                 gkt := gm.tokens[gk].text;

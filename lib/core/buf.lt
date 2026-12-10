@@ -50,7 +50,7 @@ SyncBufReader<R>.fillBuf := fn(self: mut Self): Int ! Error {
     if self.eof { return 0; }
     self.pos = 0;
     self.filled = 0;
-    mut sl := Slice<Byte>.fromMutListRange(mut self.buf, 0, self.buf.length);
+    mut sl := SliceMut<Byte>.fromMutListRange(mut self.buf, 0, self.buf.length);
     n := mut self.inner.readSync(mut sl)!;
     if n <= 0 {
         self.eof = true;
@@ -61,7 +61,7 @@ SyncBufReader<R>.fillBuf := fn(self: mut Self): Int ! Error {
 };
 
 pub impl<R: Type<SyncReader>> SyncBufReader<R> as SyncReader {
-    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readSync := fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         if dst.length <= 0 { return 0; }
         avail := mut self.fillBuf()!;
         if avail <= 0 { return 0; }
@@ -139,7 +139,7 @@ AsyncBufReader<R>.fillBufAsync := async fn(self: mut Self): Int ! Error {
     if self.eof { return 0; }
     self.pos = 0;
     self.filled = 0;
-    mut sl := Slice<Byte>.fromMutListRange(mut self.buf, 0, self.buf.length);
+    mut sl := SliceMut<Byte>.fromMutListRange(mut self.buf, 0, self.buf.length);
     n := (mut self.inner.readAsync(mut sl)).await!;
     if n <= 0 {
         self.eof = true;
@@ -150,7 +150,7 @@ AsyncBufReader<R>.fillBufAsync := async fn(self: mut Self): Int ! Error {
 };
 
 pub impl<R: Type<AsyncReader>> AsyncBufReader<R> as AsyncReader {
-    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readAsync := async fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         if dst.length <= 0 { return 0; }
         avail := (mut self.fillBufAsync()).await!;
         if avail <= 0 { return 0; }
@@ -219,7 +219,7 @@ SyncBufWriter<W>.flushBuf := fn(self: mut Self): Unit ! Error {
     if n == 0 { return .ok; }
     var off := 0;
     loop off < n {
-        step := mut self.inner.writeSync(Slice<Byte>.fromListRange(self.buf, off, n))!;
+        step := mut self.inner.writeSync(SliceView<Byte>.fromListRange(self.buf, off, n))!;
         if step <= 0 {
             return .err(stream.ioError(.BrokenPipe, "buffered writer made zero progress"));
         }
@@ -230,7 +230,7 @@ SyncBufWriter<W>.flushBuf := fn(self: mut Self): Unit ! Error {
 };
 
 pub impl<W: Type<SyncWriter>> SyncBufWriter<W> as SyncWriter {
-    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeSync := fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         if self.closed {
             return .err(stream.ioError(.InvalidInput, "cannot write to closed SyncBufWriter"));
         }
@@ -300,7 +300,7 @@ AsyncBufWriter<W>.flushBufAsync := async fn(self: mut Self): Unit ! Error {
     if n == 0 { return .ok; }
     var off := 0;
     loop off < n {
-        step := (mut self.inner.writeAsync(Slice<Byte>.fromListRange(self.buf, off, n))).await!;
+        step := (mut self.inner.writeAsync(SliceView<Byte>.fromListRange(self.buf, off, n))).await!;
         if step <= 0 {
             return .err(stream.ioError(.BrokenPipe, "async buffered writer made zero progress"));
         }
@@ -311,7 +311,7 @@ AsyncBufWriter<W>.flushBufAsync := async fn(self: mut Self): Unit ! Error {
 };
 
 pub impl<W: Type<AsyncWriter>> AsyncBufWriter<W> as AsyncWriter {
-    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeAsync := async fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         if self.closed {
             return .err(stream.ioError(.InvalidInput, "cannot write to closed AsyncBufWriter"));
         }
@@ -366,7 +366,7 @@ stream := import "core/stream";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Option } := import "type/option";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

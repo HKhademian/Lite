@@ -2,9 +2,9 @@
 
 pub impl<T, N: Int> Array<T, N> as ArraySugar<T, N>;
 
-pub impl<T: Type> Slice<T> as SliceSugar<T>;
+pub impl<T: Type> SliceView<T> as SliceViewSugar<T>;
 
-pub impl<T: Type> List<T> as SliceSugar<T>;
+pub impl<T: Type> SliceMut<T> as SliceMutSugar<T>;
 
 pub impl<T: Type> Option<T> as OptionSugar<T>;
 
@@ -25,14 +25,12 @@ pub {
     PanicSugar,
     ResultSugar,
     SliceMutSugar,
-    SliceSugar,
     SliceViewSugar,
     TaskSugar
 } := import "lite/intrinsic/sugar";
 { Array } := import "./array";
 { Result } := import "./error";
 { Int } := import "./int";
-{ List } := import "./list";
 { Option } := import "./option";
 { Flow, Gen, Task } := import "./resumable";
-{ Slice } := import "./slice";
+{ SliceMut, SliceView } := import "./slice";

@@ -41,7 +41,7 @@ pub TextBuilder.clear := fn(b: mut Self): Unit {
     mut b.chunks.clear();
 };
 
-writeTextBuilderBytes := fn(self: mut TextBuilder, data: Slice<Byte>): Int ! Error {
+writeTextBuilderBytes := fn(self: mut TextBuilder, data: SliceView<Byte>): Int ! Error {
     n := data.length;
     if n == 0 { return 0; }
     decoded := utf8.decodeStrictSlice(data);
@@ -53,7 +53,7 @@ writeTextBuilderBytes := fn(self: mut TextBuilder, data: Slice<Byte>): Int ! Err
 };
 
 pub impl TextBuilder as stream.SyncWriter {
-    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeSync := fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         writeTextBuilderBytes(mut self, data)
     };
 };
@@ -67,7 +67,7 @@ pub impl TextBuilder as stream.SyncFlusher {
 pub impl TextBuilder as stream.AsyncWriter {
     writeAsync := async fn(
         self: mut Self,
-        data: Slice<Byte>,
+        data: SliceView<Byte>,
     ): Int ! Error #inline(.Always) {
         writeTextBuilderBytes(mut self, data)
     };
@@ -84,7 +84,7 @@ stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

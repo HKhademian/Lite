@@ -165,7 +165,8 @@ custPreloadSrc := [
     "pub default Map<K, V> as MapLiteral<K, V>;",
     "pub default Range as RangeLiteral<Int>;",
     "pub default MySpecialArray<N, T, ArenaAllocator> as ArraySugar<T, N>;",
-    "pub default Slice<T> as SliceSugar<T>;",
+    "pub default SliceView<T> as SliceViewSugar<T>;",
+    "pub default SliceMut<T> as SliceMutSugar<T>;",
     "pub default Option<T> as OptionSugar<T>;",
     "pub default<T, E = AppError> Result<T, E> as ResultSugar<T, E>;",
     "pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;",
@@ -193,10 +194,10 @@ custMainPath := path.join(custDir, "main.lts");
 test.check("write custom main.lts", (match fs.writeText(custMainPath, custMainSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("custom_preload_curried", custDir, custMainPath, custPreloadPath, "37 55 404:missing\n");
 
-/* 3. SliceSugar<T> overridable to List<T> via module-local default */
+/* 3. SliceViewSugar<T> overridable to List<T> via module-local default */
 listSliceSrc := [
     "io := import \"core/io\";",
-    "default List<T> as SliceSugar<T>;",
+    "default List<T> as SliceViewSugar<T>;",
     "sumList := fn(items: [Int]): Int {",
     "    var total := 0;",
     "    loop items as x { total += x; }",
@@ -255,7 +256,7 @@ test.check("mkdir no_preload_pkg", (match fs.makeDir(noPreDir) { .ok(_) { true }
 expectCheckFail("no_pre_str", noPreDir, "x := \"hello\";\n", "", "unconstrained string literal");
 expectCheckFail("no_pre_int", noPreDir, "n := 42;\n", "", "unconstrained integer literal");
 expectCheckFail("no_pre_list", noPreDir, "xs := [1, 2, 3];\n", "", "unconstrained");
-expectCheckFail("no_pre_slice", noPreDir, "{ Int } := import \"type/int\";\nf := fn(x: [Int]): Int { 0 };\n", "", "SliceSugar");
+expectCheckFail("no_pre_slice", noPreDir, "{ Int } := import \"type/int\";\nf := fn(x: [Int]): Int { 0 };\n", "", "SliceViewSugar");
 expectCheckFail("no_pre_fallible", noPreDir, "{ Int } := import \"type/int\";\nf := fn(): Int! { 0 };\n", "", "ResultSugar");
 
 noPreOkSrc := [
@@ -280,7 +281,7 @@ runAll3("no_preload_annotated_custom", noPreDir, noPreOkPath, "", "custom:hello\
 /* 6. Compile-time rejection of invalid default bindings */
 expectCheckFail("bad_default_conformance", wsDir, "default Int as StringLiteral;\n", stdPreload, "does not implement");
 expectCheckFail("bad_default_sugar_rec", wsDir, "BadRec := record<T: Type, N: Int> { x: Int; };\ndefault BadRec<T, N> as ArraySugar<T, N>;\n", stdPreload, "does not implement");
-expectCheckFail("bad_default_unbound_param", wsDir, "default<T, Extra> List<T> as SliceSugar<T>;\n", stdPreload, "does not appear in target interface");
+expectCheckFail("bad_default_unbound_param", wsDir, "default<T, Extra> List<T> as SliceViewSugar<T>;\n", stdPreload, "does not appear in target interface");
 expectCheckFail("bad_default_non_sugar_iface", wsDir, "MyIface := interface {};\nMyRec := record { x: Int; };\nimpl MyRec as MyIface {};\ndefault MyRec as MyIface;\n", stdPreload, "canonical literal or type-sugar interface");
 
 _rm := fs.remove(wsDir);

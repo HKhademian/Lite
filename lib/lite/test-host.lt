@@ -26,7 +26,7 @@ mustTempDir := fn(label: String, prefix: String): String {
 writeIntBytesFile := fn(p: String, bytes: List<Int>): Unit ! Error {
     mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
     loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
-    fs.writeBytes(p, Slice<Byte>.fromListRange(raw, 0, raw.length))
+    fs.writeBytes(p, SliceView<Byte>.fromListRange(raw, 0, raw.length))
 };
 
 /** Locates the active Lite workspace/repository root via `lite/toolchain`. */
@@ -329,7 +329,7 @@ pub runPreparedBinWithBytes := fn(prep: PreparedBin, stdinBytes: List<Int>, extr
     runErr := path.join(prep.workDir, "run.stderr");
     mut raw: List<Byte> = List<Byte>.withCapacity(stdinBytes.length);
     loop stdinBytes as b { mut raw.pushBack(cast<Byte>(b)); }
-    ran := proc.runBytes(prep.exePath, extraArgs, prep.workDir, emptyEnv(), 10000, Slice<Byte>.fromListRange(raw, 0, raw.length), runOut, runErr);
+    ran := proc.runBytes(prep.exePath, extraArgs, prep.workDir, emptyEnv(), 10000, SliceView<Byte>.fromListRange(raw, 0, raw.length), runOut, runErr);
     test.check("runPreparedBin error: " + ran.error, ran.error == "");
     RunOutput { status = ran.status, stdout = readTextOrEmpty(runOut), stderr = readTextOrEmpty(runErr) }
 };
@@ -609,7 +609,7 @@ json := import "data/json";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

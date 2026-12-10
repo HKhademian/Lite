@@ -455,8 +455,6 @@ pub IntrinsicId.Sugar.ToError: IntrinsicId := "lite.sugar.to_error";
 pub IntrinsicId.Sugar.ToErrorFn: IntrinsicId := "lite.sugar.to_error_fn";
 /** Fixed-size array type-syntax sugar contract (`[T; N]`, `ArraySugar`). */
 pub IntrinsicId.Sugar.ArrayType: IntrinsicId := "lite.sugar.array_type";
-/** Borrowed slice type-syntax sugar contract (`SliceSugar`, retired in Stage 17A.4a). */
-pub IntrinsicId.Sugar.SliceType: IntrinsicId := "lite.sugar.slice_type";
 /** Read-only borrowed slice view type-syntax sugar contract (`[T]`, `SliceViewSugar`). */
 pub IntrinsicId.Sugar.SliceViewType: IntrinsicId := "lite.sugar.slice_view_type";
 /** Mutable unique borrowed slice type-syntax sugar contract (`[mut T]`, `SliceMutSugar`). */

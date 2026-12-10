@@ -115,7 +115,7 @@ pub UdpSocket.localPort := fn(self: Self): Int ! Error {
     hio.checkCode(hio.backend.netLocalPort(self.fd), "localPort")
 };
 
-tcpReadSyncImpl := fn(self: mut TcpStream, dst: mut Slice<Byte>): Int ! Error {
+tcpReadSyncImpl := fn(self: mut TcpStream, dst: mut SliceMut<Byte>): Int ! Error {
     if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
     if self.lbNetId >= 0 {
         rc := lb.readConn(self.lbNetId, self.lbConnId, self.lbSide, mut dst);
@@ -124,7 +124,7 @@ tcpReadSyncImpl := fn(self: mut TcpStream, dst: mut Slice<Byte>): Int ! Error {
     hio.fdReadSlice(self.fd, mut dst)
 };
 
-tcpWriteSyncImpl := fn(self: mut TcpStream, data: Slice<Byte>): Int ! Error {
+tcpWriteSyncImpl := fn(self: mut TcpStream, data: SliceView<Byte>): Int ! Error {
     if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
     if self.lbNetId >= 0 {
         rc := lb.writeConn(self.lbNetId, self.lbConnId, self.lbSide, data);
@@ -133,7 +133,7 @@ tcpWriteSyncImpl := fn(self: mut TcpStream, data: Slice<Byte>): Int ! Error {
     hio.fdWriteSlice(self.fd, data)
 };
 
-tcpReadAsyncImpl := async fn(self: mut TcpStream, dst: mut Slice<Byte>): Int ! Error {
+tcpReadAsyncImpl := async fn(self: mut TcpStream, dst: mut SliceMut<Byte>): Int ! Error {
     if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
     if self.lbNetId >= 0 {
         loop {
@@ -149,7 +149,7 @@ tcpReadAsyncImpl := async fn(self: mut TcpStream, dst: mut Slice<Byte>): Int ! E
     hio.fdReadSliceAsync(self.fd, mut dst).await
 };
 
-tcpWriteAsyncImpl := async fn(self: mut TcpStream, data: Slice<Byte>): Int ! Error {
+tcpWriteAsyncImpl := async fn(self: mut TcpStream, data: SliceView<Byte>): Int ! Error {
     if self.closed { return .err(stream.ioError(.InvalidInput, "tcp stream is closed")); }
     if self.lbNetId >= 0 {
         rc := lb.writeConn(self.lbNetId, self.lbConnId, self.lbSide, data);
@@ -160,13 +160,13 @@ tcpWriteAsyncImpl := async fn(self: mut TcpStream, data: Slice<Byte>): Int ! Err
 };
 
 pub impl TcpStream as stream.SyncReader {
-    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readSync := fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         tcpReadSyncImpl(mut self, mut dst)
     };
 };
 
 pub impl TcpStream as stream.SyncWriter {
-    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeSync := fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         tcpWriteSyncImpl(mut self, data)
     };
 };
@@ -179,22 +179,22 @@ pub impl TcpStream as stream.SyncFlusher {
 };
 
 pub impl TcpStream as stream.SyncReadWriter {
-    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readSync := fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         tcpReadSyncImpl(mut self, mut dst)
     };
-    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeSync := fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         tcpWriteSyncImpl(mut self, data)
     };
 };
 
 pub impl TcpStream as stream.AsyncReader {
-    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readAsync := async fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         tcpReadAsyncImpl(mut self, mut dst).await
     };
 };
 
 pub impl TcpStream as stream.AsyncWriter {
-    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeAsync := async fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         tcpWriteAsyncImpl(mut self, data).await
     };
 };
@@ -207,10 +207,10 @@ pub impl TcpStream as stream.AsyncFlusher {
 };
 
 pub impl TcpStream as stream.AsyncReadWriter {
-    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readAsync := async fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         tcpReadAsyncImpl(mut self, mut dst).await
     };
-    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeAsync := async fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         tcpWriteAsyncImpl(mut self, data).await
     };
 };
@@ -244,21 +244,21 @@ pub impl TcpListener as closer.Closer {
 };
 
 pub impl UdpSocket as stream.SyncReader {
-    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readSync := fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         if self.closed { return .err(stream.ioError(.InvalidInput, "udp socket is closed")); }
         hio.fdReadSlice(self.fd, mut dst)
     };
 };
 
 pub impl UdpSocket as stream.SyncWriter {
-    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeSync := fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         if self.closed { return .err(stream.ioError(.InvalidInput, "udp socket is closed")); }
         hio.fdWriteSlice(self.fd, data)
     };
 };
 
 pub impl UdpSocket as stream.AsyncReader {
-    readAsync := async fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readAsync := async fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         if self.closed { return .err(stream.ioError(.InvalidInput, "udp socket is closed")); }
         _ := hio.backend.fdSetNonblock(self.fd, 1);
         hio.fdReadSliceAsync(self.fd, mut dst).await
@@ -266,7 +266,7 @@ pub impl UdpSocket as stream.AsyncReader {
 };
 
 pub impl UdpSocket as stream.AsyncWriter {
-    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeAsync := async fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         if self.closed { return .err(stream.ioError(.InvalidInput, "udp socket is closed")); }
         _ := hio.backend.fdSetNonblock(self.fd, 1);
         hio.fdWriteSliceAsync(self.fd, data).await
@@ -339,7 +339,7 @@ stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { TaskWait } := import "type/resumable";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

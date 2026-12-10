@@ -535,7 +535,7 @@ pub saveArtifactBytes := fn(cacheDir: String, artifactKey: ContentHash, ext: Str
     p := path.join(artDir, artifactKey + "." + ext);
     mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
     loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
-    fs.writeBytes(p, Slice<Byte>.fromListRange(raw, 0, raw.length)) else(e) { return (ok = false, outPath = "", error = e.format()); };
+    fs.writeBytes(p, SliceView<Byte>.fromListRange(raw, 0, raw.length)) else(e) { return (ok = false, outPath = "", error = e.format()); };
     (ok = true, outPath = p, error = "")
 };
 
@@ -564,7 +564,7 @@ json := import "data/json";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

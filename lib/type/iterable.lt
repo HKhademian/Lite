@@ -152,13 +152,19 @@ pub impl<T: Type> List<T> as Iterable<T, ListIter<T>> {
     };
 };
 
-/* --- Slice<T> iterator --- */
+/* --- SliceView<T> and SliceMut<T> iterators --- */
 
 pub impl<T: Type> SliceIter<T> as Iterator<T> {
     next := fn(self: mut Self): Option<T> #inline(.Hint) { mut self.next() };
 };
 
-pub impl<T: Type> Slice<T> as Iterable<T, SliceIter<T>> {
+pub impl<T: Type> SliceView<T> as Iterable<T, SliceIter<T>> {
+    iter := fn(self: Self): SliceIter<T> #inline(.Hint) {
+        self.iter()
+    };
+};
+
+pub impl<T: Type> SliceMut<T> as Iterable<T, SliceIter<T>> {
     iter := fn(self: Self): SliceIter<T> #inline(.Hint) {
         self.iter()
     };
@@ -244,4 +250,4 @@ pub { MapEntry, MapIter } := import "./map";
 { Option } := import "./option";
 { Set, SetIter } := import "./set";
 pub { SliceIter } := import "./slice";
-{ Slice } := import "./slice";
+{ SliceMut, SliceView } := import "./slice";

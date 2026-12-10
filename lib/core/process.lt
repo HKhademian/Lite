@@ -64,7 +64,7 @@ pub runBytes := fn(
     cwd: String,
     envOverrides: List<String>,
     timeoutMs: Int,
-    stdinBytes: Slice<Byte>,
+    stdinBytes: SliceView<Byte>,
     stdoutPath: String,
     stderrPath: String,
 ): (status: Int, error: String) {
@@ -108,7 +108,7 @@ pub runStreams := fn(
     stderrWriter: mut stream.SyncWriter,
 ): Int ! Error {
     stdinList := readAllSync(mut stdinReader)!;
-    stdinSlice := Slice<Byte>.fromListRange(stdinList, 0, stdinList.length);
+    stdinSlice := SliceView<Byte>.fromListRange(stdinList, 0, stdinList.length);
     tmpDir := file.makeTempDir("lite-proc-streams-")!;
     outPath := tmpDir + "/stdout.bin";
     errPath := tmpDir + "/stderr.bin";
@@ -147,7 +147,7 @@ tgt := import "lite/intrinsic/target";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

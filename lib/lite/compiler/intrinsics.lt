@@ -153,7 +153,6 @@ pub KEY_SUGAR_INDEX_GET: String := idKey(id.IntrinsicId.Sugar.IndexGet);
 pub KEY_SUGAR_INDEX_SET: String := idKey(id.IntrinsicId.Sugar.IndexSet);
 pub KEY_SUGAR_INDEX_MODIFY: String := idKey(id.IntrinsicId.Sugar.IndexModify);
 pub KEY_SUGAR_ARRAY_TYPE: String := idKey(id.IntrinsicId.Sugar.ArrayType);
-pub KEY_SUGAR_SLICE_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceType);
 pub KEY_SUGAR_SLICE_VIEW_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceViewType);
 pub KEY_SUGAR_SLICE_MUT_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceMutType);
 pub KEY_SUGAR_OPTION_TYPE: String := idKey(id.IntrinsicId.Sugar.OptionType);
@@ -431,7 +430,6 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Sugar.ToError,
         id.IntrinsicId.Sugar.ToErrorFn,
         id.IntrinsicId.Sugar.ArrayType,
-        id.IntrinsicId.Sugar.SliceType,
         id.IntrinsicId.Sugar.SliceViewType,
         id.IntrinsicId.Sugar.SliceMutType,
         id.IntrinsicId.Sugar.OptionType,
@@ -572,7 +570,6 @@ buildDefaultableKeys := fn(): Set<String> {
         id.IntrinsicId.Lit.FromRawRangeToInclusive,
         id.IntrinsicId.Lit.FromRawRangeFull,
         id.IntrinsicId.Sugar.ArrayType,
-        id.IntrinsicId.Sugar.SliceType,
         id.IntrinsicId.Sugar.SliceViewType,
         id.IntrinsicId.Sugar.SliceMutType,
         id.IntrinsicId.Sugar.OptionType,

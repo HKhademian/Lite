@@ -175,8 +175,8 @@ placeAliasSrc := [
     "mut accounts: List<Account> = [",
     "    Account { name = \"Ada\", balance = 100, secret = \"s3cr3t\", tags = [\"vip\"] }",
     "];",
-    "/* Indexed place alias + selective rename + `secret as _` exclusion */",
-    "{ name, balance as bal, secret as _, tags, doubleBal, deposit } := alias accounts[0];",
+    "/* Indexed place alias + selective rename + `secret as _` exclusion + Topic 043 explicit LHS var/mut */",
+    "{ name, var balance as bal, secret as _, mut tags, var doubleBal, mut deposit } := alias accounts[0];",
     "/* Reallocate `accounts` via pushBack — live place aliases stay valid! */",
     "var i := 0;",
     "loop i < 16 {",
@@ -195,7 +195,7 @@ placeAliasSrc := [
     "swapCells := fn(a: mut Cell, b: mut Cell): Unit { tmp := a.v; a.v = b.v; b.v = tmp; };",
     "Pair := record { a: Cell; b: Cell; };",
     "mut pr := Pair { a = Cell { v = 3 }, b = Cell { v = 9 } };",
-    "{ a as pa, b as pb } := alias pr;",
+    "{ mut a as pa, mut b as pb } := alias pr;",
     "swapCells(mut pa, mut pb);",
     "readAndBump := fn(snap: Int, p: mut Pair): Int { p.a.v += 100; snap + p.a.v };",
     "rSum := readAndBump(pa.v, mut pr);",
@@ -217,7 +217,7 @@ coroPlaceSrc := [
     "Item := record { score: Int; unused: String; };",
     "makeGen := fn(): Gen<Int> {",
     "    mut it := Item { score = 10, unused = \"never-captured\" };",
-    "    { score as sc, unused as un } := alias it;",
+    "    { var score as sc, unused as un } := alias it;",
     "    gen {",
     "        yield sc;",
     "        sc = sc + 5;",
@@ -236,7 +236,7 @@ coroPlaceSrc := [
     "}",
     "aRes := sync async {",
     "    mut box := Item { score = 7, unused = \"skip\" };",
-    "    s := alias box.score;",
+    "    var s := alias box.score;",
     "    delta := (async { 10 }).await;",
     "    s = s + delta;",
     "    s",
@@ -312,7 +312,7 @@ expectReject("mut_overlap_parent_child", "mut_ov1.lts",
         "U := record { c: Cell; };\n" +
         "bump := fn(a: mut Cell, u: mut U): Unit { a.v = 1; u.c.v = 2; };\n" +
         "mut u := U { c = Cell { v = 0 } };\n" +
-        "n := alias u.c;\n" +
+        "mut n := alias u.c;\n" +
         "bump(mut n, mut u);\n",
     "overlap");
 expectReject("mut_overlap_same_alias", "mut_ov2.lts",
@@ -320,7 +320,7 @@ expectReject("mut_overlap_same_alias", "mut_ov2.lts",
         "U := record { c: Cell; };\n" +
         "swap := fn(a: mut Cell, b: mut Cell): Unit { t := a.v; a.v = b.v; b.v = t; };\n" +
         "mut u := U { c = Cell { v = 1 } };\n" +
-        "a := alias u.c;\n" +
+        "mut a := alias u.c;\n" +
         "swap(mut a, mut a);\n",
     "overlap");
 expectReject("mut_overlap_indexed_same_container", "mut_ov3.lts",
@@ -328,7 +328,7 @@ expectReject("mut_overlap_indexed_same_container", "mut_ov3.lts",
         "swap := fn(a: mut Cell, b: mut Cell): Unit { t := a.v; a.v = b.v; b.v = t; };\n" +
         "mut xs: List<Cell> = [Cell { v = 1 }, Cell { v = 2 }];\n" +
         "i := 0; j := 1;\n" +
-        "a := alias xs[i]; b := alias xs[j];\n" +
+        "mut a := alias xs[i]; mut b := alias xs[j];\n" +
         "swap(mut a, mut b);\n",
     "overlap");
 

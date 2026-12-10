@@ -13,7 +13,7 @@ pub FILE_KIND_DIR := "dir";
 /** File kind string constant for other filesystem entries. */
 pub FILE_KIND_OTHER := "other";
 
-ByteSlice := alias Slice<Byte>;
+ByteSlice := alias SliceView<Byte>;
 
 /** Abstract filesystem capability contract (`HostFileSystem`, `MemoryFileSystem`, or custom sandbox). */
 pub FileSystem := interface {
@@ -90,7 +90,7 @@ pub impl HostFileSystem as FileSystem {
         _ := self.tag;
         fh.hostReadText(path)
     };
-    writeBytes := fn(self: mut Self, path: String, data: Slice<Byte>): Unit ! Error {
+    writeBytes := fn(self: mut Self, path: String, data: SliceView<Byte>): Unit ! Error {
         _ := self.tag;
         fh.hostWriteBytes(path, data)
     };
@@ -166,7 +166,7 @@ pub impl MemoryFileSystem as FileSystem {
         mut f.close()!;
         out
     };
-    writeBytes := fn(self: mut Self, path: String, data: Slice<Byte>): Unit ! Error {
+    writeBytes := fn(self: mut Self, path: String, data: SliceView<Byte>): Unit ! Error {
         mut f := mut self.openWrite(path)!;
         stream.writeAllSync(mut f, data)!;
         mut f.close()
@@ -321,7 +321,7 @@ stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

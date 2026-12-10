@@ -347,11 +347,11 @@ pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit {
     }
 };
 
-/** Returns a zero-copy borrowed `Slice` over the contiguous column selected by comptime `field: FieldOf<R>`. */
+/** Returns a zero-copy read-only borrowed `SliceView` over the contiguous column selected by comptime `field: FieldOf<R>`. */
 pub SoA<R>.column := fn(
     values: Self,
     comptime field: FieldOf<R>,
-): Slice<FieldType<R, field>> #inline(.Hint) {
+): SliceView<FieldType<R, field>> #inline(.Hint) {
     var off := 0;
     var targetOff := 0;
     loop FieldOf<R> as f {
@@ -373,13 +373,42 @@ pub SoA<R>.column := fn(
     } else {
         mem.ptrNull<FieldType<R, field>>()
     };
-    Slice<FieldType<R, field>>.fromRaw(colPtr, values.len)
+    SliceView<FieldType<R, field>>.fromRaw(colPtr, values.len)
 };
 
-/** Returns a bounds-checked zero-copy borrowed `Slice<T>` for column `axis` (`0 <= axis < N`) of `SoA<[T; N]>`. */
-pub SoA<[T; N]>.column := fn(values: Self, axis: Int): Slice<T> {
+/** Returns a zero-copy unique mutable `SliceMut` over the contiguous column selected by comptime `field: FieldOf<R>`. */
+pub SoA<R>.columnMut := fn(
+    values: mut Self,
+    comptime field: FieldOf<R>,
+): SliceMut<FieldType<R, field>> #inline(.Hint) {
+    var off := 0;
+    var targetOff := 0;
+    loop FieldOf<R> as f {
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+        }
+        if f.value == field.value {
+            targetOff = off;
+        }
+        if elemSize > 0 {
+            off += values.cap * elemSize;
+        }
+    }
+    colPtr := if Type<FieldType<R, field>>.byteSize > 0 and values.cap > 0 {
+        base := mem.ptrOffset<Byte>(values.data, targetOff);
+        mem.ptrCast<Byte, FieldType<R, field>>(base)
+    } else {
+        mem.ptrNull<FieldType<R, field>>()
+    };
+    SliceMut<FieldType<R, field>>.fromRaw(colPtr, values.len)
+};
+
+/** Returns a bounds-checked zero-copy read-only `SliceView<T>` for column `axis` (`0 <= axis < N`) of `SoA<[T; N]>`. */
+pub SoA<[T; N]>.column := fn(values: Self, axis: Int): SliceView<T> {
     if axis < 0 or axis >= N {
-        soaTrap<Slice<T>>("BoundPanic: SoA array column axis outside [0, N)");
+        soaTrap<SliceView<T>>("BoundPanic: SoA array column axis outside [0, N)");
     }
     elemSize := Type<T>.byteSize;
     elemAlign := Type<T>.byteAlign;
@@ -390,12 +419,29 @@ pub SoA<[T; N]>.column := fn(values: Self, axis: Int): Slice<T> {
     } else {
         mem.ptrNull<T>()
     };
-    Slice<T>.fromRaw(colPtr, values.len)
+    SliceView<T>.fromRaw(colPtr, values.len)
 };
 
-/** Returns a mapped view (`MapFields<R, Slice>`) of all columns for disjoint multi-column borrows. */
-pub SoA<R>.columns := fn(values: Self): MapFields<R, Slice> {
-    var mut out: MapFields<R, Slice> = zeroInit<MapFields<R, Slice>>();
+/** Returns a bounds-checked zero-copy mutable `SliceMut<T>` for column `axis` (`0 <= axis < N`) of `SoA<[T; N]>`. */
+pub SoA<[T; N]>.columnMut := fn(values: mut Self, axis: Int): SliceMut<T> {
+    if axis < 0 or axis >= N {
+        soaTrap<SliceMut<T>>("BoundPanic: SoA array column axis outside [0, N)");
+    }
+    elemSize := Type<T>.byteSize;
+    elemAlign := Type<T>.byteAlign;
+    colPtr := if elemSize > 0 and values.cap > 0 {
+        colStride := soaAlignUp(values.cap * elemSize, elemAlign);
+        base := mem.ptrOffset<Byte>(values.data, axis * colStride);
+        mem.ptrCast<Byte, T>(base)
+    } else {
+        mem.ptrNull<T>()
+    };
+    SliceMut<T>.fromRaw(colPtr, values.len)
+};
+
+/** Returns a mapped read-only view (`MapFields<R, SliceView>`) of all columns. */
+pub SoA<R>.columns := fn(values: Self): MapFields<R, SliceView> {
+    var mut out: MapFields<R, SliceView> = zeroInit<MapFields<R, SliceView>>();
     var off := 0;
     loop FieldOf<R> as f {
         elemSize := Type<FieldType<R, f>>.byteSize;
@@ -408,13 +454,40 @@ pub SoA<R>.columns := fn(values: Self): MapFields<R, Slice> {
             } else {
                 mem.ptrNull<FieldType<R, f>>()
             };
-            sl := Slice<FieldType<R, f>>.fromRaw(colPtr, values.len);
-            fieldSet<MapFields<R, Slice>, f>(mut out, sl);
+            sl := SliceView<FieldType<R, f>>.fromRaw(colPtr, values.len);
+            fieldSet<MapFields<R, SliceView>, f>(mut out, sl);
             off += values.cap * elemSize;
         } else {
             emptyPtr := mem.ptrNull<FieldType<R, f>>();
-            sl := Slice<FieldType<R, f>>.fromRaw(emptyPtr, values.len);
-            fieldSet<MapFields<R, Slice>, f>(mut out, sl);
+            sl := SliceView<FieldType<R, f>>.fromRaw(emptyPtr, values.len);
+            fieldSet<MapFields<R, SliceView>, f>(mut out, sl);
+        }
+    }
+    out
+};
+
+/** Returns a mapped mutable view (`MapFields<R, SliceMut>`) of all columns for disjoint multi-column mutation. */
+pub SoA<R>.columnsMut := fn(values: mut Self): MapFields<R, SliceMut> {
+    var mut out: MapFields<R, SliceMut> = zeroInit<MapFields<R, SliceMut>>();
+    var off := 0;
+    loop FieldOf<R> as f {
+        elemSize := Type<FieldType<R, f>>.byteSize;
+        elemAlign := Type<FieldType<R, f>>.byteAlign;
+        if elemSize > 0 {
+            off = soaAlignUp(off, elemAlign);
+            colPtr := if values.cap > 0 {
+                base := mem.ptrOffset<Byte>(values.data, off);
+                mem.ptrCast<Byte, FieldType<R, f>>(base)
+            } else {
+                mem.ptrNull<FieldType<R, f>>()
+            };
+            sl := SliceMut<FieldType<R, f>>.fromRaw(colPtr, values.len);
+            fieldSet<MapFields<R, SliceMut>, f>(mut out, sl);
+            off += values.cap * elemSize;
+        } else {
+            emptyPtr := mem.ptrNull<FieldType<R, f>>();
+            sl := SliceMut<FieldType<R, f>>.fromRaw(emptyPtr, values.len);
+            fieldSet<MapFields<R, SliceMut>, f>(mut out, sl);
         }
     }
     out
@@ -508,7 +581,7 @@ prim := import "lite/intrinsic/primitives";
 } := import "./meta";
 { Copy, Drop, IndexGet, IndexSet } := import "./ops";
 { Option } := import "./option";
-{ Slice } := import "./slice";
+{ SliceMut, SliceView } := import "./slice";
 { String } := import "./string";
 { Byte } := import "./uint";
 { Never, Unit } := import "./unit";

@@ -1,4 +1,4 @@
-/* Packed Nibble Codec — bit-packed Slice<Int4> & Slice<Bool>, Byte/Int4 bitops, #packed header, Option<T>, and Rc<T>. */
+/* Packed Nibble Codec — bit-packed SliceMut<Int4> & SliceMut<Bool>, Byte/Int4 bitops, #Packed header, Option<T>, and Rc<T>. */
 
 PacketMeta := record #Packed {
     version: Nibble;
@@ -15,14 +15,14 @@ mut flags: [Bool; 6] = [true, false, true, true, false, false];
 
 do {
     mut nibView := mut nibbles[0..6];
-    (left, right) := mut nibView.splitAt(3);
+    (mut left, mut right) := mut nibView.splitAtMut(3);
     loop mut left { .item = .item.wrappingAdd(1); }
     loop mut right { .item = .item.wrappingSub(1); }
 }
 
 do {
     mut flagView := mut flags[0..6];
-    (fa, fb) := mut flagView.splitAt(3);
+    (mut fa, mut fb) := mut flagView.splitAtMut(3);
     loop mut fa { .item = not .item; }
     loop mut fb { .item = true; }
 }

@@ -127,7 +127,7 @@ pub CsvTable.cellOpt := fn(t: Self, row: Int, col: Int): Option<String> {
 };
 
 /** Formats one borrowed slice of fields separated by `delimiter` (`","` when empty). */
-pub CsvTable.encodeRowSlice := fn(fields: Slice<String>, delimiter: String): String {
+pub CsvTable.encodeRowSlice := fn(fields: SliceView<String>, delimiter: String): String {
     delim := effectiveDelim(delimiter);
     mut out: TextBuilder;
     n := fields.length;
@@ -196,6 +196,6 @@ pub CsvTable.encode := fn(table: Self, delimiter: String): String {
 { Int } := import "type/int";
 { List } := import "type/list";
 { Option } := import "type/option";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 text := import "type/string";
 { String } := import "type/string";

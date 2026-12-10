@@ -131,7 +131,7 @@ mainSrc := [
     "        ar.state += 100;",
     "    }",
     "    if true {",
-    "        mut slRng: Slice<m.Rng> = mut arrRng[0..2];",
+    "        mut slRng: SliceMut<m.Rng> = mut arrRng[0..2];",
     "        loop mut slRng {",
     "            _sli := mut .item.nextInt();",
     "        }",

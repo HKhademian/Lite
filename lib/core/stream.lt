@@ -74,14 +74,14 @@ pub Seeker := interface {
     pub seek: fn(self: mut Self, pos: SeekFrom): Int ! Error;
 };
 
-/** Synchronous byte-stream reading contract into a caller-supplied borrowed `mut Slice<Byte>`. */
+/** Synchronous byte-stream reading contract into a caller-supplied borrowed `mut SliceMut<Byte>`. */
 pub SyncReader := interface {
-    pub readSync: fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error;
+    pub readSync: fn(self: mut Self, buf: mut SliceMut<Byte>): Int ! Error;
 };
 
-/** Synchronous byte-stream writing contract from a borrowed `Slice<Byte>`. */
+/** Synchronous byte-stream writing contract from a borrowed `SliceView<Byte>`. */
 pub SyncWriter := interface {
-    pub writeSync: fn(self: mut Self, data: Slice<Byte>): Int ! Error;
+    pub writeSync: fn(self: mut Self, data: SliceView<Byte>): Int ! Error;
 };
 
 /** Synchronous buffered output flushing contract. */
@@ -100,19 +100,19 @@ pub SyncReadWriter := interface {
     ...SyncWriter;
 };
 
-/** Asynchronous byte-stream reading contract into a caller-supplied borrowed `mut Slice<Byte>`. */
+/** Asynchronous byte-stream reading contract into a caller-supplied borrowed `mut SliceMut<Byte>`. */
 pub AsyncReader := interface {
     pub readAsync: fn(
         self: mut Self,
-        buf: mut Slice<Byte>,
+        buf: mut SliceMut<Byte>,
     ): Task<Int ! Error>;
 };
 
-/** Asynchronous byte-stream writing contract from a borrowed `Slice<Byte>`. */
+/** Asynchronous byte-stream writing contract from a borrowed `SliceView<Byte>`. */
 pub AsyncWriter := interface {
     pub writeAsync: fn(
         self: mut Self,
-        data: Slice<Byte>,
+        data: SliceView<Byte>,
     ): Task<Int ! Error>;
 };
 
@@ -143,7 +143,7 @@ pub BlockingReader<R>.wrap := fn(inner: R): Self {
 };
 
 pub impl<R: Type<SyncReader>> BlockingReader<R> as AsyncReader {
-    readAsync := async fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error {
+    readAsync := async fn(self: mut Self, buf: mut SliceMut<Byte>): Int ! Error {
         mut self.inner.readSync(mut buf)
     };
 };
@@ -159,7 +159,7 @@ pub BlockingWriter<W>.wrap := fn(inner: W): Self {
 };
 
 pub impl<W: Type<SyncWriter>> BlockingWriter<W> as AsyncWriter {
-    writeAsync := async fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeAsync := async fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         mut self.inner.writeSync(data)
     };
 };
@@ -174,7 +174,7 @@ decodeUtf8Strict := fn(bytes: List<Byte>): String ! Error {
 };
 
 /** Writes all bytes from `data` synchronously to `w`, failing on short/zero progress. */
-pub writeAllSync := fn(w: mut SyncWriter, data: Slice<Byte>): Unit ! Error {
+pub writeAllSync := fn(w: mut SyncWriter, data: SliceView<Byte>): Unit ! Error {
     total := data.length;
     var written := 0;
     loop written < total {
@@ -189,7 +189,7 @@ pub writeAllSync := fn(w: mut SyncWriter, data: Slice<Byte>): Unit ! Error {
 };
 
 /** Writes all bytes from `data` asynchronously to `w`, failing on short/zero progress. */
-pub writeAllAsync := async fn(w: mut AsyncWriter, data: Slice<Byte>): Unit ! Error {
+pub writeAllAsync := async fn(w: mut AsyncWriter, data: SliceView<Byte>): Unit ! Error {
     total := data.length;
     var written := 0;
     loop written < total {
@@ -216,9 +216,10 @@ pub writeTextAsync := async fn(w: mut AsyncWriter, text: String): Unit ! Error {
 /** Reads all remaining bytes synchronously from `r` until EOF. */
 pub readAllSync := fn(r: mut SyncReader): List<Byte> ! Error {
     mut out: List<Byte> = [];
-    mut scratch: [Byte; 4096];
+    mut scratch: List<Byte> = List<Byte>.zeroed(4096);
     loop true {
-        n := mut r.readSync(mut scratch[0..4096])!;
+        mut chunk := SliceMut<Byte>.fromMutListRange(mut scratch, 0, 4096);
+        n := mut r.readSync(mut chunk)!;
         if n <= 0 { break; }
         loop 0..n as i {
             mut out.pushBack(scratch[i]);
@@ -237,7 +238,7 @@ pub readAllAsync := async fn(r: mut AsyncReader): List<Byte> ! Error {
         si += 1;
     }
     loop true {
-        mut chunk := Slice<Byte>.fromMutListRange(mut scratch, 0, 4096);
+        mut chunk := SliceMut<Byte>.fromMutListRange(mut scratch, 0, 4096);
         n := (mut r.readAsync(mut chunk)).await!;
         if n <= 0 { break; }
         loop 0..n as i {
@@ -282,10 +283,10 @@ pub copyAsync := async fn(dst: mut AsyncWriter, src: mut AsyncReader): Int ! Err
         si += 1;
     }
     loop true {
-        mut chunk := Slice<Byte>.fromMutListRange(mut scratch, 0, 4096);
+        mut chunk := SliceMut<Byte>.fromMutListRange(mut scratch, 0, 4096);
         n := (mut src.readAsync(mut chunk)).await!;
         if n <= 0 { break; }
-        writeAllAsync(mut dst, Slice<Byte>.fromListRange(scratch, 0, n)).await!;
+        writeAllAsync(mut dst, SliceView<Byte>.fromListRange(scratch, 0, n)).await!;
         total += n;
     }
     total
@@ -367,7 +368,7 @@ utf8 := import "core/internal/utf8";
 { Option } := import "type/option";
 { Parsable } := import "type/parsable";
 { Task } := import "type/resumable";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

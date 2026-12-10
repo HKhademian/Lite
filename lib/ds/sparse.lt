@@ -85,7 +85,7 @@ pub SparseSet.at := fn(s: Self, index: Int): Option<Int> {
 };
 
 /** Inserts all IDs in `values` into `s`, returning the number of newly inserted IDs. */
-pub SparseSet.insertAll := fn(s: mut Self, values: Slice<Int>): Int {
+pub SparseSet.insertAll := fn(s: mut Self, values: SliceView<Int>): Int {
     var added := 0;
     loop values as v {
         if mut s.insert(v) { added += 1; }
@@ -94,7 +94,7 @@ pub SparseSet.insertAll := fn(s: mut Self, values: Slice<Int>): Int {
 };
 
 /** True when any ID in `values` is currently present in `s`. */
-pub SparseSet.hasAny := fn(s: Self, values: Slice<Int>): Bool {
+pub SparseSet.hasAny := fn(s: Self, values: SliceView<Int>): Bool {
     loop values as v {
         if s.has(v) { return true; }
     }
@@ -112,5 +112,5 @@ pub SparseSet.clear := fn(s: mut Self): Unit {
 { Int } := import "type/int";
 { List } := import "type/list";
 { Option } := import "type/option";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { Unit } := import "type/unit";

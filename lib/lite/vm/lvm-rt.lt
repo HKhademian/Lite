@@ -1200,7 +1200,7 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
 /** True when an LVM `.Record` value represents a plain value-record (not a list/slice/internal handle). */
 isLvmPlainRecordName := fn(nm: String): Bool {
     if nm == "" or nm == "list" or nm == "map" or nm == "set" or nm == "simd" { return false; }
-    if nm.startsWith("$") or nm.startsWith("Slice$") or nm.startsWith("Slice<") or nm.startsWith("CoroFrame$") or nm.startsWith("CoroBlock$") { return false; }
+    if nm.startsWith("$") or nm.startsWith("SliceView$") or nm.startsWith("SliceView<") or nm.startsWith("SliceMut$") or nm.startsWith("SliceMut<") or nm.startsWith("CoroFrame$") or nm.startsWith("CoroBlock$") { return false; }
     true
 };
 

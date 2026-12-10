@@ -73,7 +73,7 @@ witIdent := fn(raw: String): String {
 witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
     if typeId < 0 or typeId >= m.types.length { return "s64"; }
     td := m.types[typeId];
-    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$") or td.name.startsWith("Slice<") or td.name.startsWith("Slice$") or td.name.contains("$Slice$")) and td.elemTypeId >= 0 {
+    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$") or td.name.startsWith("SliceView<") or td.name.startsWith("SliceView$") or td.name.contains("$SliceView$") or td.name.startsWith("SliceMut<") or td.name.startsWith("SliceMut$") or td.name.contains("$SliceMut$")) and td.elemTypeId >= 0 {
         el := witTypeName(m, td.elemTypeId);
         return "list<" + (if el == "_" { "u8" } else { el }) + ">";
     }
@@ -391,7 +391,7 @@ emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
     if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$")) and td.elemTypeId >= 0 {
         return "{\"k\":\"list\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
-    if (td.name.startsWith("Slice<") or td.name.startsWith("Slice$") or td.name.contains("$Slice$")) and td.elemTypeId >= 0 {
+    if (td.name.startsWith("SliceView<") or td.name.startsWith("SliceView$") or td.name.contains("$SliceView$") or td.name.startsWith("SliceMut<") or td.name.startsWith("SliceMut$") or td.name.contains("$SliceMut$")) and td.elemTypeId >= 0 {
         return "{\"k\":\"slice\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
     if td.kind == .Record and td.fieldCount >= 2 and m.fields[td.fieldStart].name == "__tag" and td.elemTypeId >= 0 and td.keyTypeId >= 0 {
@@ -464,7 +464,7 @@ makeErrPkg := fn(msg: String): PkgBuildResult {
 writeIntBytesPkg := fn(p: String, bytes: List<Int>): Unit ! Error {
     mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
     loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
-    fs.writeBytes(p, Slice<Byte>.fromListRange(raw, 0, raw.length))
+    fs.writeBytes(p, SliceView<Byte>.fromListRange(raw, 0, raw.length))
 };
 
 /** Mode 1 distribution: writes `.lmir` + `.lti` + `.h` + `.wit` into `outDir`. */
@@ -636,7 +636,7 @@ tb := import "core/text-builder";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

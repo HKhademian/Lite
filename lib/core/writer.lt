@@ -54,7 +54,7 @@ pub ByteWriter.clear := fn(w: mut Self): Unit {
     mut w.data.clear();
 };
 
-writeByteWriterChunk := fn(self: mut ByteWriter, data: Slice<Byte>): Int ! Error {
+writeByteWriterChunk := fn(self: mut ByteWriter, data: SliceView<Byte>): Int ! Error {
     if self.closed {
         return .err(stream.ioError(.InvalidInput, "cannot write to closed ByteWriter"));
     }
@@ -73,7 +73,7 @@ flushByteWriter := fn(self: mut ByteWriter): Unit ! Error {
 };
 
 pub impl ByteWriter as SyncWriter {
-    writeSync := fn(self: mut Self, data: Slice<Byte>): Int ! Error {
+    writeSync := fn(self: mut Self, data: SliceView<Byte>): Int ! Error {
         writeByteWriterChunk(mut self, data)
     };
 };
@@ -87,7 +87,7 @@ pub impl ByteWriter as SyncFlusher {
 pub impl ByteWriter as AsyncWriter {
     writeAsync := async fn(
         self: mut Self,
-        data: Slice<Byte>,
+        data: SliceView<Byte>,
     ): Int ! Error #inline(.Always) {
         writeByteWriterChunk(mut self, data)
     };
@@ -113,7 +113,7 @@ stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

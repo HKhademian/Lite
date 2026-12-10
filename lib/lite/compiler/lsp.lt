@@ -3213,7 +3213,7 @@ pub runStdioServerWithSessionOpts := fn(sess: mut checker.CheckSession, rootDir:
         }
         var rem := contentLen;
         loop rem > 0 {
-            mut s := Slice<Byte>.fromMutListRange(mut chunkBuf, 0, rem);
+            mut s := SliceMut<Byte>.fromMutListRange(mut chunkBuf, 0, rem);
             n := mut reader.readSync(mut s) else { break; };
             if n <= 0 { break; }
             var ci := 0;
@@ -3257,7 +3257,7 @@ json := import "data/json";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-{ Slice } := import "type/slice";
+{ SliceMut } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

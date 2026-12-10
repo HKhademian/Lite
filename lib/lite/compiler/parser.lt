@@ -285,7 +285,10 @@ Parser.looksLikeDefaultStart := fn(p: Self, idx: Int, isTopLevel: Bool): Bool {
     if not tok.isName("default") { return false; }
     if idx + 1 >= p.m.tokens.length { return false; }
     nxt := p.m.tokens[idx + 1];
-    if nxt.isSym(":=") or nxt.isSym(":") or nxt.isSym("=") or nxt.isSym(".") or nxt.isSym("(") or nxt.isSym(";") { return false; }
+    if nxt.isSym("(") {
+        return idx + 2 < p.m.tokens.length and p.m.tokens[idx + 2].isKw("alias");
+    }
+    if nxt.isSym(":=") or nxt.isSym(":") or nxt.isSym("=") or nxt.isSym(".") or nxt.isSym(";") { return false; }
     true
 };
 
@@ -812,6 +815,12 @@ Parser.attachTrailingTypeAttrs := fn(p: mut Self, tyId: Int): Unit {
 /** Parses a parenthesized tuple type `(a: Int, String)` or grouped single type `(T)`. */
 Parser.parseTupleType := fn(p: mut Self, tokenId: Int): Int {
     _lp := mut p.advance();
+    if p.peek().isKw("alias") {
+        _al := mut p.advance();
+        innerAl := mut p.parseTypeExpr();
+        _rpAl := mut p.expectSym(")");
+        return innerAl;
+    }
     mut fields: List<ast.FieldNode> = [];
     var hadLeadingColon := false;
     var hadComma := false;

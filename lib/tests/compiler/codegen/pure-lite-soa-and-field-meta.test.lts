@@ -36,7 +36,7 @@ recMetaSrc := [
     "io := import \"core/io\";",
     "soa := import \"type/soa\";",
     "Particle := record { pub x: Float32; pub y: Float32; pub vx: Float32; pub vy: Float32; };",
-    "step := fn(xs: mut Slice<Float32>, ys: mut Slice<Float32>, vxs: Slice<Float32>, vys: Slice<Float32>): Unit {",
+    "step := fn(xs: mut SliceMut<Float32>, ys: mut SliceMut<Float32>, vxs: SliceView<Float32>, vys: SliceView<Float32>): Unit {",
     "    var i := 0;",
     "    loop i < xs.length {",
     "        xs[i] = xs[i] + vxs[i];",
@@ -48,8 +48,8 @@ recMetaSrc := [
     "mut swarm.pushBack(Particle { x = cast<Float32>(1.0), y = cast<Float32>(2.0), vx = cast<Float32>(0.5), vy = cast<Float32>(-1.0) });",
     "mut swarm.pushBack(Particle { x = cast<Float32>(3.0), y = cast<Float32>(4.0), vx = cast<Float32>(1.5), vy = cast<Float32>(2.0) });",
     "{",
-    "    mut cols := mut swarm.columns();",
-    "    step(mut cols.x, mut cols.y, cols.vx, cols.vy);",
+    "    mut cols := mut swarm.columnsMut();",
+    "    step(mut cols.x, mut cols.y, cols.vx.asView(), cols.vy.asView());",
     "}",
     "xs := swarm.column(.x);",
     "patch := MapFields<Particle, Option> { x = .Some(cast<Float32>(9.0)), y = .None, vx = .None, vy = .Some(cast<Float32>(7.0)) };",
@@ -75,7 +75,7 @@ tupleSoaSrc := [
     "mut scores.pushBack((id = 7, score = cast<Float32>(9.5), true));",
     "mut scores.pushBack((id = 8, score = cast<Float32>(4.5), false));",
     "{",
-    "    mut ids := mut scores.column(.id);",
+    "    mut ids := mut scores.columnMut(.id);",
     "    ids[1] = 88;",
     "}",
     "idsByPos := scores.column(.0);",
@@ -98,7 +98,7 @@ runAllBackends("tuple_soa_all_shapes", tupleSoaSrc, "20 1.5 7 88 true false 99\n
 arraySoaSrc := [
     "io := import \"core/io\";",
     "soa := import \"type/soa\";",
-    "scaleCol := fn(col: mut Slice<Float32>, factor: Float32): Unit {",
+    "scaleCol := fn(col: mut SliceMut<Float32>, factor: Float32): Unit {",
     "    var i := 0;",
     "    loop i < col.length {",
     "        col[i] = col[i] * factor;",
@@ -109,7 +109,7 @@ arraySoaSrc := [
     "mut verts.pushBack([cast<Float32>(1.0), cast<Float32>(2.0), cast<Float32>(3.0)]);",
     "mut verts.pushBack([cast<Float32>(4.0), cast<Float32>(5.0), cast<Float32>(6.0)]);",
     "loop 0..3 as axis {",
-    "    mut col := mut verts.column(axis);",
+    "    mut col := mut verts.columnMut(axis);",
     "    scaleCol(mut col, cast<Float32>(axis + 1));",
     "}",
     "c0 := verts.column(0);",
@@ -241,27 +241,27 @@ host.assertCompileErrorContains(
 host.assertCompileErrorContains(
     root,
     cComp,
-    "reject Slice in record field",
-    "Bad := record { s: Slice<Int>; };\nx: Bad;",
+    "reject SliceView in List (41C)",
+    "Bad := record { s: SliceView<Int>; };\nx: List<Bad>;",
+    "cannot be stored",
+);
+
+host.assertCompileErrorContains(
+    root,
+    cComp,
+    "reject SliceView in tuple row of SoA",
+    "soa := import \"type/soa\";\nx: soa.SoA<(SliceView<Int>, Int)>;",
     "borrowed Slice<T> cannot be stored in owning container or type definition",
 );
 
 host.assertCompileErrorContains(
     root,
     cComp,
-    "reject Slice in tuple row of SoA",
-    "soa := import \"type/soa\";\nx: soa.SoA<(Slice<Int>, Int)>;",
-    "borrowed Slice<T> cannot be stored in owning container or type definition",
-);
-
-host.assertCompileErrorContains(
-    root,
-    cComp,
-    "reject escaping MapFields<P, Slice> return",
+    "reject escaping MapFields<P, SliceView> return",
     [
         "soa := import \"type/soa\";",
         "P := record { pub x: Float32; };",
-        "bad := fn(p: soa.SoA<P>): MapFields<P, Slice> { p.columns() };",
+        "bad := fn(p: soa.SoA<P>): MapFields<P, SliceView> { p.columns() };",
     ].join("\n"),
     "borrowed Slice<T> cannot escape via function return type",
 );

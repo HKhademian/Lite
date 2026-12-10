@@ -83,7 +83,7 @@ pub TraceEntry := record<S: Type, Ev: Type, Eff: Type> {
    deterministically on scope exit across C11, Direct `.wasm`, and LiteVM. */
 ExitSlot := record {
     armed: Bool;
-    onDrop: fn(): Unit;
+    onDrop: #Escaping fn(): Unit;
 };
 
 var mut exitSlots: List<ExitSlot> = [];
@@ -98,7 +98,7 @@ ensureExitSlots := fn(): Unit {
     }
 };
 
-registerExitSlot := fn(cb: fn(): Unit): Int {
+registerExitSlot := fn(cb: #Escaping fn(): Unit): Int {
     ensureExitSlots();
     id := exitSlots.length;
     mut exitSlots.pushBack(ExitSlot { armed = true, onDrop = cb });
@@ -142,9 +142,9 @@ pub MachineRunner := record<S: Type, Ctx: Type, Ev: Type, Eff: Type, Err: Type> 
     pub state: S;
     pub ctx: Ctx;
     pub active: Bool;
-    stepFn: fn(S, Ctx, Ev): StepOutput<S, Ctx, Eff> ! Err;
-    onEnterFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>);
-    onExitFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>);
+    stepFn: #Escaping fn(S, Ctx, Ev): StepOutput<S, Ctx, Eff> ! Err;
+    onEnterFn: #Escaping fn(S, Ctx): (ctx: Ctx, effects: List<Eff>);
+    onExitFn: #Escaping fn(S, Ctx): (ctx: Ctx, effects: List<Eff>);
     queue: deque.Deque<Ev>;
     recordTrace: Bool;
     pub traces: List<TraceEntry<S, Ev, Eff>>;
@@ -159,10 +159,10 @@ pub MachineRunner<S, Ctx, Ev, Eff, Err>.create := fn(
     initialState: S,
     initialCtx: Ctx,
     queueCapacity: Int,
-    stepFn: fn(S, Ctx, Ev): StepOutput<S, Ctx, Eff> ! Err,
-    onEnterFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>),
-    onExitFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>),
-    onDropCb: fn(): Unit,
+    stepFn: #Escaping fn(S, Ctx, Ev): StepOutput<S, Ctx, Eff> ! Err,
+    onEnterFn: #Escaping fn(S, Ctx): (ctx: Ctx, effects: List<Eff>),
+    onExitFn: #Escaping fn(S, Ctx): (ctx: Ctx, effects: List<Eff>),
+    onDropCb: #Escaping fn(): Unit,
     recordTrace: Bool
 ): (runner: Self, initEffects: List<Eff>) {
     entered := onEnterFn(initialState, initialCtx);
@@ -281,6 +281,7 @@ pub MachineRunner<S, Ctx, Ev, Eff, Err>.stop := fn(r: mut Self): List<Eff> {
 };
 
 deque := import "ds/deque";
+{ Escaping } := import "type/attrs";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

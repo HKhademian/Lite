@@ -47,7 +47,7 @@ abiProg := [
     "    sum := hostAdd(cast<Int32>(10), cast<Int32>(32));",
     "    prefix + \":\" + sum.toText()",
     "};",
-    "pub sumSlice := fn(xs: Slice<Int32>): Int32 #export() {",
+    "pub sumSlice := fn(xs: SliceView<Int32>): Int32 #export() {",
     "    var acc: Int32 = 0;",
     "    var i := 0;",
     "    loop i < xs.length { acc = acc + xs[i]; i = i + 1; }",

@@ -1459,7 +1459,7 @@ lowerCallArgsWithSlots := fn(
                     if not dp.isTypeParam {
                         mut defAstByVp.pushBack(dp.defaultExprId);
                         mut defModByVp.pushBack(fnModPath);
-                        mut isMutByVp.pushBack(dp.isMut);
+                        mut isMutByVp.pushBack(check.isParamContractMut(sess, fnM, fnModPath, dp));
                     }
                     dvi += 1;
                 }
@@ -1850,7 +1850,7 @@ resolveCalleeOverloadAndCoerceArgs := fn(
                 if lowerTypes.isBorrowedSliceLmirTy(mod, ctx, expPTy) and lowerTypes.isOwnedListLmirTy(mod, ctx, gotATy) {
                     lenFnSl := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, gotATy, "length");
                     isSlArgPl := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and (mod.exprs[argIds[pai]].kind == .LocalGet or mod.exprs[argIds[pai]].kind == .GlobalGet or mod.exprs[argIds[pai]].kind == .FieldGet);
-                    slArgIsMut := pai < argMutFlags.length and argMutFlags[pai] and isSlArgPl;
+                    slArgIsMut := (pai < argMutFlags.length and argMutFlags[pai] and isSlArgPl) or mod.types[expPTy].hasDrop;
                     fromFnSl := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, expPTy, if slArgIsMut { "fromMutListRange" } else { "fromListRange" });
                     useSlList := if isSlArgPl { argIds[pai] } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, argIds[pai], mut outStmts, depth) };
                     lSpSl := lmir.pushChildren(mut mod, [useSlList]);

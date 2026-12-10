@@ -168,7 +168,7 @@ pub readIntBytes := fn(filePath: String): List<Int> {
 /** Writes `0..255` integer bytes to `filePath`. */
 pub writeIntBytes := fn(filePath: String, data: List<Int>): Unit ! Error {
     raw := intsToBytes(data);
-    fs.writeBytes(filePath, raw.slice(0, raw.length))
+    fs.writeBytes(filePath, raw[0..raw.length])
 };
 
 /** Runs `command` with `0..255` integer stdin bytes, returning `(status, error)`. */
@@ -183,7 +183,7 @@ pub runIntBytes := fn(
     stderrPath: String,
 ): (status: Int, error: String) {
     raw := intsToBytes(stdinData);
-    proc.runBytes(command, args, cwd, envPairs, timeoutMs, raw.slice(0, raw.length), stdoutPath, stderrPath)
+    proc.runBytes(command, args, cwd, envPairs, timeoutMs, raw[0..raw.length], stdoutPath, stderrPath)
 };
 
 /** Reads the raw `0..255` byte list of a validated stream descriptor at `streamPos`. */

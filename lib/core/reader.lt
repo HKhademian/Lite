@@ -33,7 +33,7 @@ pub ByteReader.fromBytes := fn(bytes: List<Byte>): Self {
 };
 
 /** Constructs a `ByteReader` copying the borrowed byte slice `bytes`. */
-pub ByteReader.fromSlice := fn(bytes: Slice<Byte>): Self {
+pub ByteReader.fromSlice := fn(bytes: SliceView<Byte>): Self {
     Self { data = bytes.toList(), pos = 0, closed = false }
 };
 
@@ -52,7 +52,7 @@ pub ByteReader.position := fn(r: Self): Int {
     r.pos
 };
 
-readByteReaderChunk := fn(self: mut ByteReader, buf: mut Slice<Byte>): Int ! Error {
+readByteReaderChunk := fn(self: mut ByteReader, buf: mut SliceMut<Byte>): Int ! Error {
     if self.closed {
         return .err(stream.ioError(.InvalidInput, "cannot read from closed ByteReader"));
     }
@@ -96,7 +96,7 @@ readByteReaderLine := fn(self: mut ByteReader): Option<String> ! Error {
 };
 
 pub impl ByteReader as SyncReader {
-    readSync := fn(self: mut Self, buf: mut Slice<Byte>): Int ! Error {
+    readSync := fn(self: mut Self, buf: mut SliceMut<Byte>): Int ! Error {
         readByteReaderChunk(mut self, mut buf)
     };
 };
@@ -110,7 +110,7 @@ pub impl ByteReader as SyncBufferedReader {
 pub impl ByteReader as AsyncReader {
     readAsync := async fn(
         self: mut Self,
-        buf: mut Slice<Byte>,
+        buf: mut SliceMut<Byte>,
     ): Int ! Error #inline(.Always) {
         readByteReaderChunk(mut self, mut buf)
     };
@@ -155,7 +155,7 @@ stream := import "core/stream";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Option } := import "type/option";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

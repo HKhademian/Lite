@@ -3,9 +3,6 @@
 /** Compiler-recognized type sugar contract backing `[T; N]`. */
 pub ArraySugar := interface<T: Type, N: RawInt> #intrinsic(.Sugar.ArrayType) {};
 
-/** Compiler-recognized type sugar contract backing `[T]` (transitional; retired in favor of `SliceViewSugar`). */
-pub SliceSugar := interface<T: Type> #intrinsic(.Sugar.SliceType) {};
-
 /** Compiler-recognized type sugar contract backing read-only slice `[T]`. */
 pub SliceViewSugar := interface<T: Type> #intrinsic(.Sugar.SliceViewType) {};
 

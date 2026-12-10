@@ -97,7 +97,7 @@ pub hostReadText := fn(path: String): String ! Error {
 };
 
 /** Writes `data` to host file `path`, creating or truncating it. */
-pub hostWriteBytes := fn(path: String, data: Slice<Byte>): Unit ! Error {
+pub hostWriteBytes := fn(path: String, data: SliceView<Byte>): Unit ! Error {
     mut f := hostOpen(path, ft.OpenOptions.writeTruncate())!;
     stream.writeAllSync(mut f, data)!;
     mut f.close()
@@ -225,7 +225,7 @@ stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

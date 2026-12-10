@@ -126,7 +126,7 @@ pub readConn := fn(
     netId: Int,
     connId: Int,
     side: Int,
-    dst: mut Slice<Byte>,
+    dst: mut SliceMut<Byte>,
 ): Int {
     if netId < 0 or netId >= netStates.length { return -6; }
     var mut st := netStates[netId];
@@ -166,7 +166,7 @@ pub writeConn := fn(
     netId: Int,
     connId: Int,
     side: Int,
-    data: Slice<Byte>,
+    data: SliceView<Byte>,
 ): Int {
     if netId < 0 or netId >= netStates.length { return -6; }
     var mut st := netStates[netId];
@@ -208,6 +208,6 @@ stream := import "core/stream";
 { Error } := import "type/error";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceMut, SliceView } := import "type/slice";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

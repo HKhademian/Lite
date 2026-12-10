@@ -76,7 +76,7 @@ SyncOnlyReader := record {
     pos: Int;
 };
 impl SyncOnlyReader as stream.SyncReader {
-    readSync := fn(self: mut Self, dst: mut Slice<Byte>): Int ! Error {
+    readSync := fn(self: mut Self, dst: mut SliceMut<Byte>): Int ! Error {
         avail := self.data.length - self.pos;
         if avail <= 0 or dst.length <= 0 { return 0; }
         n := if avail < dst.length { avail } else { dst.length };
@@ -131,7 +131,7 @@ tb := import "core/text-builder";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Option } := import "type/option";
-{ Slice } := import "type/slice";
+{ SliceMut } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";

@@ -3,7 +3,7 @@
 /** Stateful byte-stream hasher contract. */
 pub Hasher := interface {
     pub writeByte: fn(self: mut Self, byte: Byte): Unit;
-    pub writeBytes: fn(self: mut Self, bytes: Slice<Byte>): Unit;
+    pub writeBytes: fn(self: mut Self, bytes: SliceView<Byte>): Unit;
     pub finish: fn(self: Self): UnsignedInt64;
 };
 
@@ -35,7 +35,7 @@ pub impl FnvHasher as Hasher {
         xored := self.state.bitXor(cast<UnsignedInt64>(byte));
         self.state = xored.mulWide(FNV1A_64_PRIME).lo;
     };
-    writeBytes := fn(self: mut Self, bytes: Slice<Byte>): Unit {
+    writeBytes := fn(self: mut Self, bytes: SliceView<Byte>): Unit {
         var s := self.state;
         loop 0..bytes.length as i {
             xored := s.bitXor(cast<UnsignedInt64>(bytes[i]));
@@ -117,7 +117,7 @@ pub impl String as Hashable {
 { Bool } := import "./bool";
 { Floating, Float64 } := import "./float";
 { Int, SignedInteger } := import "./int";
-{ Slice } := import "./slice";
+{ SliceView } := import "./slice";
 { String } := import "./string";
 { UnsignedInteger, UnsignedInt64, Byte } := import "./uint";
 { Unit } := import "./unit";

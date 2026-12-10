@@ -662,7 +662,7 @@ pub buildProjectWithOpt := fn(
         if not wComp.ok { return failBuild(2, wComp.error, ""); }
         mut rawB: List<Byte> = List<Byte>.withCapacity(wComp.bytes.length);
         loop wComp.bytes as wb { mut rawB.pushBack(cast<Byte>(wb)); }
-        fs.writeBytes(finalOut, Slice<Byte>.fromListRange(rawB, 0, rawB.length)) else(e) {
+        fs.writeBytes(finalOut, SliceView<Byte>.fromListRange(rawB, 0, rawB.length)) else(e) {
             return failBuild(1, "cannot write " + finalOut + ": " + e.format(), "");
         };
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
@@ -723,7 +723,7 @@ mdHtml := import "data/markdown-html";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Slice } := import "type/slice";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 compiler := import "./compiler";

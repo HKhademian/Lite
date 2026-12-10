@@ -360,11 +360,11 @@ pub yieldNow := fn(): PollOut<Unit> {
 
 /** Heap-boxed homogeneous task handle (`BoxedTask<R>`) for dynamic task collections. */
 pub BoxedTask := record<R: Type> {
-    stepFn: fn(hostIo.HostEvent): PollOut<R>;
+    stepFn: #Escaping fn(hostIo.HostEvent): PollOut<R>;
 };
 
 /** Boxes a poll closure into a `BoxedTask<R>`. */
-pub BoxedTask<R>.create := fn(stepFn: fn(hostIo.HostEvent): PollOut<R>): Self {
+pub BoxedTask<R>.create := fn(stepFn: #Escaping fn(hostIo.HostEvent): PollOut<R>): Self {
     Self { stepFn = stepFn }
 };
 
@@ -374,6 +374,7 @@ pub BoxedTask<R>.poll := fn(self: Self, ev: hostIo.HostEvent): PollOut<R> {
     f(ev)
 };
 
+{ Escaping } := import "type/attrs";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";

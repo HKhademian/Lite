@@ -34,13 +34,13 @@ simdSoaSrc := [
     "rc := import \"type/rc\";",
     "Particle := record { pub x: Float32; pub y: Float32; pub vx: Float32; pub vy: Float32; };",
     "Entity := record { pub name: String; pub tag: Option<Int>; pub hp: rc.Rc<Int>; pub nums: List<Int>; };",
-    "stepParticles := fn(x: mut Slice<Float32>, y: mut Slice<Float32>, vx: Slice<Float32>, vy: Slice<Float32>, dt: Float32): Unit {",
+    "stepParticles := fn(x: mut SliceMut<Float32>, y: mut SliceMut<Float32>, vx: SliceView<Float32>, vy: SliceView<Float32>, dt: Float32): Unit {",
     "    n := x.length;",
     "    dtv := simd.Float32x4.splat(dt);",
     "    var i := 0;",
     "    loop i + 4 <= n {",
-    "        px := simd.Float32x4.load(x, i);",
-    "        py := simd.Float32x4.load(y, i);",
+    "        px := simd.Float32x4.load(x.asView(), i);",
+    "        py := simd.Float32x4.load(y.asView(), i);",
     "        pvx := simd.Float32x4.load(vx, i);",
     "        pvy := simd.Float32x4.load(vy, i);",
     "        pvx.fma(dtv, px).store(mut x, i);",
@@ -70,8 +70,8 @@ simdSoaSrc := [
     "        mut particles.pushBack(Particle { x = cast<Float32>(idx), y = cast<Float32>(idx * 2), vx = cast<Float32>(1.0), vy = cast<Float32>(-0.5) });",
     "    }",
     "    {",
-    "        mut pCols := mut particles.columns();",
-    "        stepParticles(mut pCols.x, mut pCols.y, pCols.vx, pCols.vy, cast<Float32>(0.5));",
+    "        mut pCols := mut particles.columnsMut();",
+    "        stepParticles(mut pCols.x, mut pCols.y, pCols.vx.asView(), pCols.vy.asView(), cast<Float32>(0.5));",
     "    }",
     "    mut particles.reserve(16);",
     "    remP := mut particles.swapRemove(1);",
@@ -177,7 +177,7 @@ host.assertCompileErrorContains(
     root,
     cComp,
     "reject SoA with Slice field",
-    "soa := import \"type/soa\";\nBad := record { s: Slice<Int>; };\nx: soa.SoA<Bad>;",
+    "soa := import \"type/soa\";\nBad := record { s: SliceView<Int>; };\nx: soa.SoA<Bad>;",
     "borrowed Slice<T> cannot be stored in owning container or type definition",
 );
 
@@ -188,7 +188,7 @@ host.assertCompileErrorContains(
     [
         "soa := import \"type/soa\";",
         "P := record { pub x: Float32; pub y: Float32; };",
-        "f := fn(p: soa.SoA<P>): Unit { _xs := mut p.column(.x); };",
+        "f := fn(p: soa.SoA<P>): Unit { _xs := mut p.columnMut(.x); };",
     ].join("\n"),
     "cannot grant mut access to immutable binding p",
 );
@@ -200,7 +200,7 @@ host.assertCompileErrorContains(
     [
         "soa := import \"type/soa\";",
         "P := record { pub x: Float32; pub y: Float32; };",
-        "f := fn(p: soa.SoA<P>): Slice<Float32> { p.column(.x) };",
+        "f := fn(p: soa.SoA<P>): SliceView<Float32> { p.column(.x) };",
     ].join("\n"),
     "borrowed Slice<T> cannot escape via function return type",
 );
@@ -208,11 +208,11 @@ host.assertCompileErrorContains(
 host.assertCompileErrorContains(
     root,
     cComp,
-    "reject returning escaping columns() MapFields<P, Slice>",
+    "reject returning escaping columns() MapFields<P, SliceView>",
     [
         "soa := import \"type/soa\";",
         "P := record { pub x: Float32; pub y: Float32; };",
-        "f := fn(p: soa.SoA<P>): MapFields<P, Slice> { p.columns() };",
+        "f := fn(p: soa.SoA<P>): MapFields<P, SliceView> { p.columns() };",
     ].join("\n"),
     "borrowed Slice<T> cannot escape via function return type",
 );
