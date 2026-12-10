@@ -142,13 +142,13 @@ pub impl Stopwatch as Clock {
 
 /** Returns elapsed milliseconds since `sw` was started. */
 pub Stopwatch.elapsedMs := property: Float {
-    get := (self) { (time.monotonicNs() - self.startNs) / 1000000.0 };
+    get := (self) { cast<Float>(time.monotonicNs() - self.startNs) / 1000000.0 };
 };
 
 /** Records a lap and stores/returns milliseconds since the previous lap in `lastLapMs`. */
 pub Stopwatch.lap := fn(sw: mut Self): Float {
     now := time.monotonicNs();
-    lapMs := (now - sw.lastLapNs) / 1000000.0;
+    lapMs := cast<Float>(now - sw.lastLapNs) / 1000000.0;
     sw.lastLapNs = now;
     sw.lastLapMs = lapMs;
     lapMs

@@ -196,7 +196,7 @@ pub MachineRunner<S, Ctx, Ev, Eff, Err>.enqueue := fn(r: mut Self, event: Ev): B
 
 /** Number of queued events waiting for dispatch. */
 pub MachineRunner<S, Ctx, Ev, Eff, Err>.pendingCount := fn(r: Self): Int {
-    r.queue.length
+    r.queue.length()
 };
 
 /** Dispatches a single `event` immediately, running `onExit` -> state swap -> `onEnter` for `.Next`
@@ -251,7 +251,7 @@ pub MachineRunner<S, Ctx, Ev, Eff, Err>.dispatch := fn(r: mut Self, event: Ev): 
 /** Drains all queued FIFO events in order, accumulating emitted effects. */
 pub MachineRunner<S, Ctx, Ev, Eff, Err>.drainQueue := fn(r: mut Self): List<Eff> ! Err {
     mut allEffs: List<Eff> = [];
-    loop r.queue.length > 0 {
+    loop r.queue.length() > 0 {
         mut q := r.queue;
         nextEv := mut q.popFront();
         r.queue = q;

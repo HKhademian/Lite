@@ -118,7 +118,7 @@ pub Ring<T: Type<Number>>.sum := fn(r: Self): T {
 /** Computes the arithmetic mean of a `Float` ring buffer (`0.0` when empty). */
 pub Ring<Float>.avg := fn(r: Self): Float {
     if r.count <= 0 { return 0.0; }
-    r.sum() / (r.count * 1.0)
+    r.sum() / cast<Float>(r.count)
 };
 
 /** Returns `(found, min, max)` over all elements currently in a `Float` ring buffer. */

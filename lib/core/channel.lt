@@ -126,7 +126,7 @@ pub Channel<T>.create := fn(capacity: Int, policy: OverflowPolicy): Self {
 
 /** Current number of buffered items in `ch`. */
 pub Channel<T>.length := fn(ch: Self): Int {
-    ch.buf.length
+    ch.buf.length()
 };
 
 /** Fixed buffer capacity of `ch`. */
@@ -141,7 +141,7 @@ pub Channel<T>.isClosed := property: Bool {
 
 /** Registers a consumer `waker` to be woken when an item arrives or the channel closes. */
 pub Channel<T>.registerRecvWaker := fn(ch: Self, w: coro.Waker): Bool {
-    if ch.buf.length > 0 or ch.closed {
+    if ch.buf.length() > 0 or ch.closed {
         return w.wake();
     }
     pushRecvWaiter(ch.metaId, w)

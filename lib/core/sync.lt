@@ -123,7 +123,7 @@ pub Semaphore.capacity := property: Int {
 pub Semaphore.waiterCount := property: Int {
     get := (self) {
         if self.semId <= 0 or self.semId >= semSlots.length { return 0; }
-        semSlots[self.semId].waiters.length
+        semSlots[self.semId].waiters.length()
     };
 };
 
