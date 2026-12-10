@@ -216,7 +216,7 @@ function ensureBootstrapCompiler(rootDir: string, cc: string, seed: SeedInfo, fo
       if (
         prov.compilerCSha256 === seed.cArtifactSha256 &&
         prov.cc === cc &&
-        prov.ccOpt === '-O2' &&
+        prov.ccOpt === '-O2 -fno-strict-aliasing' &&
         typeof prov.artifactSha256 === 'string' &&
         sha256File(litecPath) === prov.artifactSha256
       ) {
@@ -229,7 +229,7 @@ function ensureBootstrapCompiler(rootDir: string, cc: string, seed: SeedInfo, fo
 
   const seedCPath = join(rootDir, 'bootstrap/compiler.c');
   const tmpBin = join(bootDir, `.litec.${process.pid}.tmp`);
-  const ccRes = spawnSync(cc, ['-std=c11', '-O2', seedCPath, '-o', tmpBin], {
+  const ccRes = spawnSync(cc, ['-std=c11', '-O2', '-fno-strict-aliasing', seedCPath, '-o', tmpBin], {
     cwd: rootDir,
     encoding: 'utf8',
   });
@@ -247,7 +247,7 @@ function ensureBootstrapCompiler(rootDir: string, cc: string, seed: SeedInfo, fo
   renameSync(tmpBin, litecPath);
   writeFileSync(
     provPath,
-    JSON.stringify({ compilerCSha256: seed.cArtifactSha256, cc, ccOpt: '-O2', artifactSha256: artSha }, null, 2) + '\n',
+    JSON.stringify({ compilerCSha256: seed.cArtifactSha256, cc, ccOpt: '-O2 -fno-strict-aliasing', artifactSha256: artSha }, null, 2) + '\n',
     'utf8',
   );
   return litecPath;
@@ -343,7 +343,7 @@ function igniteTool(
 
     const cSource = readFileSync(cPath, 'utf8');
     const tmpBin = join(distDir, `.${name}.${process.pid}.tmp`);
-    const ccArgs = ['-std=c11', '-O1', cPath, '-o', tmpBin];
+    const ccArgs = ['-std=c11', '-O1', '-fno-strict-aliasing', cPath, '-o', tmpBin];
     if (process.platform === 'darwin' && cSource.includes('LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics')) {
       ccArgs.push('-framework', 'Cocoa', '-framework', 'CoreGraphics');
     }
@@ -388,7 +388,7 @@ function igniteTool(
       tool: name,
       target: 'c',
       optPreset: 'Os',
-      ccOpt: '-O1',
+      ccOpt: '-O1 -fno-strict-aliasing',
       compilerArtifactSha256: seed.cArtifactSha256,
       compilerSourceSha256: seed.sourceSha256,
       artifactSha256: artSha,

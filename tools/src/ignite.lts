@@ -163,8 +163,9 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
         if (match provRead { .ok(_) { true } .err(_) { false } }) and json.validate((provRead else { "" })).ok {
             cShaF := json.readFieldString((provRead else { "" }), 0, "compilerCSha256");
             ccF := json.readFieldString((provRead else { "" }), 0, "cc");
+            ccOptF := json.readFieldString((provRead else { "" }), 0, "ccOpt");
             artF := json.readFieldString((provRead else { "" }), 0, "artifactSha256");
-            if cShaF.found and cShaF.value == expectedCSha and ccF.found and ccF.value == ccCmd and artF.found and artF.ok {
+            if cShaF.found and cShaF.value == expectedCSha and ccF.found and ccF.value == ccCmd and ccOptF.found and ccOptF.value == "-O2 -fno-strict-aliasing" and artF.found and artF.ok {
                 diskH := crypto.sha256File(binPath);
                 if (match diskH { .ok(_) { true } .err(_) { false } }) and (diskH else { "" }) == artF.value {
                     return (ok = true, path = binPath, error = "");
@@ -180,7 +181,7 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
     }
     tmpBin := path.join((tmpDir else { "" }), "litec");
     emptyEnv: List<String> = [];
-    ccArgs: List<String> = ["-std=c11", "-O2", seedCPath, "-o", tmpBin];
+    ccArgs: List<String> = ["-std=c11", "-O2", "-fno-strict-aliasing", seedCPath, "-o", tmpBin];
     ccRes := proc.run(ccCmd, ccArgs, rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove((tmpDir else { "" }));
@@ -200,7 +201,7 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
     provJson := "{\n"
     + "  \"compilerCSha256\": " + json.quoteString(expectedCSha) + ",\n"
     + "  \"cc\": " + json.quoteString(ccCmd) + ",\n"
-    + "  \"ccOpt\": \"-O2\",\n"
+    + "  \"ccOpt\": \"-O2 -fno-strict-aliasing\",\n"
     + "  \"artifactSha256\": " + json.quoteString((artHash else { "" })) + "\n"
     + "}\n";
     _wr := fs.writeText(provPath, provJson);
@@ -385,7 +386,7 @@ igniteSingleTool := fn(
 
     cRead := fs.readText(cOutPath);
     tmpBin := path.join((tmpDir else { "" }), name);
-    mut ccArgs: List<String> = ["-std=c11", "-O1", cOutPath, "-o", tmpBin];
+    mut ccArgs: List<String> = ["-std=c11", "-O1", "-fno-strict-aliasing", cOutPath, "-o", tmpBin];
     if proc.platform() == "darwin" and (match cRead { .ok(_) { true } .err(_) { false } }) and (cRead else { "" }).contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("Cocoa");
@@ -463,7 +464,7 @@ buildNativeIgniterC := fn(rootDir: String, cSha: String, wasmSha: String, ccCmd:
         return (ok = false, path = "", error = "ignite: failed to emit C11 igniter: " + detail);
     }
     tmpBin := path.join((tmpDir else { "" }), "igniter-c");
-    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cOut, "-o", tmpBin], rootDir, emptyEnv, true, "");
+    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", "-fno-strict-aliasing", cOut, "-o", tmpBin], rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove((tmpDir else { "" }));
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
