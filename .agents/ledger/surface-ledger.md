@@ -2,7 +2,7 @@
 
 Tracks ratified public-surface changes per completed wave alongside baseline amnesty items from Verifications' inaugural built-in/preloaded type surface audit (pairs with `docs/discussions/031-public-surface-anti-drift-and-type-amnesty.md`).
 
-## Baseline Audit Findings — Owner Amnesty Dispositions (Topic 031 @ `de23f050`, Scheduled in Wave 16.6)
+## Baseline Audit Findings — Owner Amnesty Dispositions (Topic 031 @ `de23f050`, Landed in Wave 16.6 @ `c2930c0a`)
 
 | # | Surface Item | Finding | Code References | Owner Disposition (2026-12-09) |
 |---|---|---|---|---|
@@ -72,3 +72,15 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
 - **Retired / Purged (Hard Purge):**
   - Hard-purged `DeclKind.ModuleSpread` (`...` module spread) and legacy `=` destructuring syntax
   - Removed legacy `namePool` splitting across tooling (`format`/`lint`/`docgen`/`lsp`/`vscode`)
+
+### Wave 16.6 — Topic 031 + Tier-1 P0 Soundness Hardening (`c2930c0a`, Manager & Verifications APPROVED — Zero Drift / Zero Watchpoints)
+- **Unplanned Public Surface Delta:** **`+0`** unplanned additions (strictly executes Owner-locked `Topic 031` dispositions + 4-file `/gym/` hint cleanup).
+- **Ratified:**
+  - `pub Never` (`KEY_TYPE_NEVER` / `IntrinsicId.Type_Never`, `lib/$preload.lt`, minimal 4-rule contract in `docs/never-and-unreachable-flow.md`)
+- **Retired / Hard-Purged Ghost Hardcoded Types:**
+  - Hard-purged all compiler-hardcoded ghost type fallbacks: `"Any"`, `"Unknown"`, `"CompilerInt"`, `"CompilerBool"`, `"RawString"`, `"UInt*"`, hardcoded `"Never"` branch, and hardcoded `"Type"` branch in `resolveAstNamedType` (`Layer-0` `Raw*` types strictly gated to explicit `import "lite/intrinsic/..."`).
+- **Installed Executable Public Surface CI Gate & `IntrinsicId` Ratchet (`Section 17a–d` in `zero-magic-audit.test.lts`):**
+  - `lib/$preload.lt`: `21` `pub default` / `185` transitive exported symbols
+  - `parser.lt`: `22` reserved + `31` contextual keywords
+  - `lib/type/attrs.lt`: `29` attributes
+  - `lib/lite/intrinsic/`: `251` leaf / `260` 100%-documented `pub IntrinsicId.*` entries (`IntrinsicId` increase-alarm ratchet active)
