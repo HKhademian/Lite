@@ -1,13 +1,13 @@
 # First initialization and definite initialization
 
-Status: **whole-value first initialization with = and path-sensitive checks selected, 2026-10-19; conditional `else { ? }` reservation and branch-correlated initialization selected 2026-10-25; Phase 14 definite initialization, immutable `Bool` predicate correlation, dynamic 1-byte C11 init/drop guards for owned values, and uninitialized-array slice rejection implemented on TS and C11**. A fixed binding declared with = ? or a partial conditional initializer may receive its first complete value once on each execution path. Later whole-value replacement requires var. Field/element construction and initialization through callees remain future work.
+Status: **whole-value first initialization with = and path-sensitive checks selected, 2026-10-19; conditional `else { ? }` reservation and branch-correlated initialization selected 2026-10-25; Phase 14 definite initialization, immutable `Bool` predicate correlation, dynamic 1-byte C11 init/drop guards for owned values, and uninitialized-array slice rejection implemented across C11, Direct `.wasm`, and LiteVM; Topic 037 (`Option 3: No out Keyword`) closed 2026-12-10**. A fixed binding declared with = ? or a partial conditional initializer may receive its first complete value once on each execution path. Later whole-value replacement requires var. Field/element partial construction remains future work; dedicated write-only `out` callee parameters are closed under Topic 037.
 
 Implementation note (Phase 14): the compiler tracks definite initialization across scalar, tuple, fixed-array, record, enum, list, map, set, and `Rc` locals:
 - Partial conditional initializers (`a := if flag { v };`, `else { ? }`, and `if flag { ? } else { v }`) leave the binding uninitialized on `{ ? }` / omitted `else` paths rather than synthesizing zero fallbacks; reading before every reaching path initializes the binding is rejected.
 - Immutable `Bool` predicates (`flag` / `not flag`, where `flag` lacks `var`) correlate across `if` / `else` branches, early-return / diverging guards, preserved intermediate statements, and exhaustive `match` joins so single-write first initialization on the uncovered branch (`if not flag { a = fallback; }`) proves full initialization.
 - On C11, a 1-byte `uint8_t lt_init_<rt>` init/drop guard is emitted **only** for dynamically maybe-initialized owned locals (never for ordinary definitely-initialized owned locals or scalar partial locals), preventing uninitialized drops and leaks across early returns and overwrites.
 - Slicing an uninitialized or partially initialized `[T; N]` array (`arr[a..b]`, `mut arr[a..b]`) is rejected unless all elements along that path are initialized; partial `Slice<T>` and `dyn Interface` conditional bindings are likewise rejected.
-- Field/element partial construction and callee write-only contracts remain unimplemented.
+- Field/element partial construction remains future work; dedicated write-only `out` parameter contracts are closed under **Topic 037 (`Option 3: No out Keyword`, 2026-12-10)** in favor of guaranteed in-place value returns (`fn(): T`, `(A, B)`, `T ! Err` via `sret`/NRVO), pure-Lite `#NoEscape` `Uninit<T>`/`SliceUninit<T>` for uninitialized buffers/partial fills, and `PtrMut<T>` for C FFI.
 
 The selected [union-local declaration rule](lite://doc/union-initialization-policy#bare-local-declarations) zero-initializes bare typed declarations, including unions. Explicitly reserved union storage (`= ?`) remains uninitialized and reuses the no-read-before-initialization rules below.
 
@@ -71,7 +71,7 @@ value = "ready";
 /* Reads are String; later replacements may still be String or Int. */
 ```
 
-For fixed value: String | Int = ?, the first valid assignment likewise establishes the current member, but another whole-value assignment is rejected without var. Reservation adds neither Unit nor an unknown member to the union. Read-flow narrowing does not erase definite-initialization, branch-coverage, or access obligations; storage declared String | Int still rejects a Bool write. Write-only callee access remains [future work](lite://doc/call-replacement-flow#future-write-only-access).
+For fixed value: String | Int = ?, the first valid assignment likewise establishes the current member, but another whole-value assignment is rejected without var. Reservation adds neither Unit nor an unknown member to the union. Read-flow narrowing does not erase definite-initialization, branch-coverage, or access obligations; storage declared String | Int still rejects a Bool write. Dedicated write-only `out` callee parameters are closed under Topic 037; see [write-only parameter decision](lite://doc/call-replacement-flow#future-write-only-access).
 
 ## One initialization per execution path
 
@@ -158,7 +158,7 @@ Initialization establishes a value; later replacement may need cleanup of an old
 
 ## Caller access and partial construction
 
-An ordinary parameter requiring User, mut User, or var User assumes a valid incoming value. It is not automatically an output-only initialization parameter merely because its current implementation writes first. Receiving reserved storage through a callee requires a separately declared contract; no out keyword is selected here. The user requests future single-write-only and multi-write-only parameter contracts, motivated by users: [User; 100000] = ?. Their syntax, read permissions after writes, per-element versus whole-destination write allowance, completion guarantees, and partial-failure behavior remain open; see [future write-only access](lite://doc/call-replacement-flow#future-write-only-access).
+An ordinary parameter requiring `User`, `mut User`, or `var User` assumes a valid incoming value. It is not an output-only initialization parameter merely because its body writes first. Under **Topic 037 (`Option 3: No out Keyword`, locked 2026-12-10)**, Lite adds no `out` parameter keyword: large/multi-output/fallible construction uses ordinary returns (`fn(): T`, `(A, B)`, `T ! Err` with guaranteed in-place `sret`/NRVO), uninitialized buffers and partial fills use pure-Lite `#NoEscape` `Uninit<T>`/`SliceUninit<T>`, and C FFI uses `PtrMut<T>`; see [the Topic 037 closure](lite://doc/call-replacement-flow#future-write-only-access).
 
 This decision covers whole-value initialization only. It does not select x.field = ... or indexed writes as construction operations on uninitialized subobjects. Large-array initialization is the main motivating next step: track which elements are valid while the array's storage already exists, without reading untouched elements or requiring a preliminary zero fill.
 
@@ -238,7 +238,7 @@ In that earlier sketch, `mut p` would require a special single-write initializat
 
 Selected on **2026-10-25**: a var local reserved with = ? may have its location selected by an earlier var argument and then receive its first whole value in a later argument before invocation. Selection does not read the payload. For use_int requiring var Int and Int, use_int(var value, ({ value = 42; 0 })) is valid after var value: Int = ?, because the caller initializes value before the callee receives it. The scalar temporary form makes the same order explicit; see [initialization during preparation](lite://doc/call-replacement-flow#initialization-during-argument-preparation-selected).
 
-Every path reaching invocation must establish initialization and input compatibility. No read before initialization is allowed. A plain call with the payload still uninitialized is rejected, and this does not let fixed storage supply ongoing var replacement authority. Construction performed by the receiving callee, partial field/element initialization, and future write-only parameters remain open; this case initializes the whole local in caller-side preparation.
+Every path reaching invocation must establish initialization and input compatibility. No read before initialization is allowed. A plain call with the payload still uninitialized is rejected, and this does not let fixed storage supply ongoing var replacement authority. Partial field/element initialization remains open, while dedicated write-only `out` parameters are closed under Topic 037 (in favor of in-place value returns and `Uninit<T>`/`SliceUninit<T>`); this case initializes the whole local in caller-side preparation.
 
 ## Reference comparison
 

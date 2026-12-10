@@ -1,6 +1,6 @@
 # Naming and versioning
 
-Status: **selected naming and version policy, 2026-10-25; distinct script/module suffixes selected 2026-10-30;  tool alias matrix extended 2026-10-31; name origin recorded 2026-11-01; independent release streams selected 2026-11-02; target-aware compiler routing selected 2026-11-11**. The compiler router is `./bin/lite-compile`; it selects `./bin/lite-compile-ts` or `./bin/lite-compile-c`. `./bin/lite compile` routes through the same compiler command. The runner, checker, docs and help are available through `./bin/lite` and their dedicated `bin/` entries. [Igniter release automation](lite://doc/release-automation) packages exact component snapshots. Package-registry spelling remains open.
+Status: **selected naming and version policy, 2026-10-25; distinct script/module suffixes selected 2026-10-30; tool alias matrix extended 2026-10-31; name origin recorded 2026-11-01; independent release streams selected 2026-11-02; target-aware compiler routing selected 2026-11-11; v2 self-hosted C11/Wasm/LiteVM backend routing active**. The compiler router is `./bin/lite-compile`; it selects `./bin/lite-compile-c`, `./bin/lite-compile-wasm`, or `./bin/lite-compile-lvm`. `./bin/lite compile` routes through the same compiler command. The runner, checker, formatter, docs, and help are available through `./bin/lite` and their dedicated `bin/` entries. [Release automation](lite://doc/release-automation) packages exact component snapshots. Package-registry spelling remains open.
 
 ## 1. Canonical names
 
@@ -21,18 +21,18 @@ Lightness, here, means three things at once.
 | Umbrella project | **Lite** | `lite` | The whole project; not a language name |
 | Language | **LiteLang** | `litelang` | The language and its reference |
 | Program | **LiteScript** | `litescript` | A script/program; module source is a distinct file kind |
-| Compiler | **Lite compiler** | `lite-compiler`; router `lite-compile`; targets `lite-compile-ts`, `lite-compile-c` | Compiles LiteLang programs; `lite compile` routes through `lite-compile` |
-| Igniter | **Lite igniter** | `lite-igniter`; release tags `igniter-v*` | Bootstraps the project from preserved sources and generated compiler seeds |
+| Compiler | **Lite compiler** | `lite-compiler`; router `lite-compile`; targets `lite-compile-c`, `lite-compile-wasm`, `lite-compile-lvm` | Compiles LiteLang programs; `lite compile` routes through `lite-compile` |
+| Bootstrap seeds | **Lite bootstrap seeds** | `bootstrap/compiler.c`, `bootstrap/compiler.wasm` | Tracked self-hosted C11 and Direct `.wasm` compiler seeds |
 | Linker | **Lite linker** | `lite-linker`; executable `ltl` | Links compiled outputs; CLI `lite link` (planned) |
 | Runner | **Lite runner** | `lite-runner` | Compile-and-execute adapter; CLI `lite run`, no separate binary or release stream |
-| Checker | **Lite checker** | `lite-checker` | Check-only source validation; CLI `lite check` |
+| Checker | **Lite checker** | `lite-checker` | Check-only source validation & LSP; CLI `lite check` |
 | Compiled runtime | **Lite runtime** | `lite-runtime`; binary `literun` | Executes compiled LiteScript programs (separate, planned) |
 | Command-line tool | **Lite CLI** | `lite` / `lite-cli` | Router for standalone operation commands; `lite compile`, `lite verify`, `lite doctor`, and sibling subcommands are aliases |
 | Script source | **LiteScript file** | `.lts` | Convenient standalone script body |
 | Module source | **LiteLang module file** | `.lt` | Package/module-owned declarations and explicit module access |
-| Formatter | **Lite formatter** | `lite-formatter` | CLI `lite fmt` (planned) |
-| Verifier | **Lite verifier** | `lite-verifier` | CLI `lite verify` (first slice implemented) |
-| Tester | **Lite tester** | `lite-tester` | CLI `lite test` (first slice implemented) |
+| Formatter | **Lite formatter** | `lite-formatter` | CLI `lite fmt` |
+| Verifier | **Lite verifier** | `lite-verifier` | CLI `lite verify` |
+| Tester | **Lite tester** | `lite-tester` | CLI `lite test` |
 | Documentation | **Lite docs** | `lite-docs` | CLI `lite docs` |
 | Help | **Lite help** | `lite-help` | CLI `lite help` |
 | Standard library | **Lite standard library** | `lite-stdlib` | Reserved default implementation name; replaceable standard providers are intended |
@@ -47,16 +47,16 @@ Lightness, here, means three things at once.
 - Do not call the language “LiteScript”; that names a program. Do not call the project “LiteLang”.
 - The project is `lite`. Do not say “write lite code”; code is written in LiteLang.
 - The compiler is the **Lite compiler**, package `lite-compiler`, routed by `./bin/lite-compile`.
-- The entity is the **Lite igniter**, named `lite-igniter`. Its responsibility is bootstrapping the project; “bootstrap” names the process, not a separate component.
+- The bootstrap process rebuilds the self-hosted compiler from tracked seeds (`bootstrap/compiler.c` and `bootstrap/compiler.wasm`); “bootstrap” names the process, not a separate component.
 - The runtime is the **Lite runtime**, package `lite-runtime`, executable `literun`.
 - The CLI is `./bin/lite`; it routes commands to standalone entries in `bin/`.
-- Compiler routing is layered: `./bin/lite compile` selects `./bin/lite-compile`, which selects a target command. `./bin/lite-compile-ts` is the maintained backend; `./bin/lite-compile-c` reserves the currently deferred C backend.
+- Compiler routing is layered: `./bin/lite compile` selects `./bin/lite-compile`, which selects a target command (`./bin/lite-compile-c` for native C11, `./bin/lite-compile-wasm` for Direct `.wasm`/WAT, or `./bin/lite-compile-lvm` for Portable LiteVM bytecode).
 - Linker entry points are reserved as component `lite-linker`, executable `./ltl`, and CLI `./bin/lite link`; no linker is implemented.
-- The runner is `./bin/lite run` (bin entry `lite-run`): it compiles one script to a temporary TS artifact, executes it with the Node entry, forwards arguments after an optional `--`, standard streams and exit status, and removes the temporary directory. It restores no interpreter and no T00 fallback; `./bin/lite check` remains the check-only command. The runner shares the Lite CLI component and adds no separate release stream.
-- The checker is `lite-checker` / `./bin/lite check`; it compiles with generated Lite and strictly checks the TS artifact without executing it.
+- The runner is `./bin/lite run` (bin entry `lite-run`): it compiles a script to native C11 by default (or runs via `--target lvm` on Portable LiteVM), executes it, forwards arguments after an optional `--`, preserves standard streams and exit status, and removes temporary build outputs. `./bin/lite check` remains the check-only command. The runner shares the Lite CLI component and adds no separate release stream.
+- The checker is `lite-checker` / `./bin/lite check`; it parses, typechecks, and lints source directly in the self-hosted Lite v2 compiler without executing it (and also serves LSP queries via `--lsp`).
 - Documentation is `lite-docs` / `./bin/lite docs`; help is `lite-help` / `./bin/lite help` (also `--help`/`-h`).
-- The verifier is `lite-verifier` / `./bin/lite verify`; its first slice covers 36 features and all 39 artifacts, with eight feature cases running through TS and C. Showcase transcripts remain open; GitHub Actions runs the test gates.
-- The tester is `lite-tester` / `./bin/lite test`, with `--fast` and `--full` lanes. The formatter is reserved as `lite-formatter`/`./bin/lite fmt` and is not implemented.
+- The verifier is `lite-verifier` / `./bin/lite verify`; it runs declarative feature and artifact verification suites across the shipped backends.
+- The tester is `lite-tester` / `./bin/lite test`, with `--fast` and `--full` lanes. The formatter is `lite-formatter` / `./bin/lite fmt` (with `--check` for CI).
 - The separate compiled-program runtime remains `lite-runtime` / `literun` and is not the same tool as `lite-runner`.
 - The former `ltc`, `litec`, and root launchers are retired; use the layered compiler commands above.
 - Binary names are lowercase and contain no spaces. Prose names may contain spaces.
@@ -92,30 +92,20 @@ Many existing pages say “LiteScript” when they mean the language. That usage
 
 ### Bootstrap source continuity
 
-Selected direction 2026-10-30: keep a downloadable, versioned TypeScript/Node igniter and
-compatible compiler source revisions sufficient to build forward to the current
-Lite-written compiler after active development becomes self-hosted. Preserve
-the bootstrap path when source language requirements change. Exact required
-revisions, stage dependencies, preservation/rebuild verification, and distribution
-procedure remain open under [INV-061.06](lite://repo/research/investigations/SUBTOPICS.md#inv-061-06).
-See [the owning self-hosting direction](lite://doc/tooling-and-learning#typescript-igniter-and-early-self-hosting).
-Clarified **2026-10-31**: preserve a permanent shippable readable TypeScript
-igniter while moving compiler development into Lite. Keep igniter and
-self-hosted work overlapping until sufficient confidence; retirement of active
-igniter development does not remove the seed or the maintained TS/web target.
-For generated compiler snapshots, preserve generating Lite sources, exact builder
-and source tags/commits, tool versions and commands. Verify reproducible emitted
-bytes and behavioral parity separately; readable source/tags alone do not prove
-the absence of hidden compiler behavior. C remains a maintained native/export
-path. See [the target/safety direction](lite://repo/research/investigations/INV-061-first-compiler-output.md).
+The self-hosted Lite v2 compiler (`lib/lite/compiler/`) bootstraps cleanly through
+tracked C11 (`bootstrap/compiler.c`) and Direct WebAssembly (`bootstrap/compiler.wasm`)
+seeds verified by fixed-point self-hosting (`./bin/lite bootstrap promote`). The
+earlier v1 bootstrap path is recorded for provenance in
+[the early self-hosting history](lite://doc/tooling-and-learning#typescript-igniter-and-early-self-hosting)
+and [generated seeds](lite://doc/compiler/bootstrap-readme).
 
-The preserved generated TypeScript igniter can rebuild its supported compiler
-source subset; native C self-hosting remains pending. The original handwritten
-reference is preserved alongside the generated igniter. See the
-[igniter guide](lite://repo/igniter/README.md) and [generated seeds](lite://doc/compiler/bootstrap-readme).
+For generated compiler snapshots, preserve generating Lite sources, exact builder
+and source tags/commits, tool versions, and commands. Verify reproducible emitted
+bytes and behavioral parity separately; readable source/tags alone do not prove
+the absence of hidden compiler behavior.
 
 Reaffirmed **2026-10-30**: version control and stable version tags are required
-for bootstrap continuity. Tag the igniter and compiler milestones needed by the
+for bootstrap continuity. Tag the compiler milestones needed by the
 build chain, each tied to an exact source commit. Once published or referenced
 by that chain, do not move/delete those tags or rewrite away their source
 history; corrections get a new version/tag. Routine investigation commits do
@@ -126,8 +116,7 @@ the source version/tag and exact commit it builds, and how to produce and check
 the next stage, including required host tools. Preserve this compatibility map
 alongside the sources so users do not have to guess which historic revisions
 work together. Tags identify sources; successful end-to-end rebuilds must still
-verify the route. The igniter tag stream is `igniter-vX.Y.Z[-prerelease]`;
-see [release history](lite://doc/releases). The [release automation](lite://doc/release-automation)
+verify the route; see [release history](lite://doc/releases). The [release automation](lite://doc/release-automation)
 preserves the component version combination, source/builder identities and
 rebuild instructions. The independent stream names below were selected by the
 owner on 2026-11-02. This policy does not itself create a tag.
@@ -141,11 +130,10 @@ These are independent version streams. A release manifest records the exact comb
 | Project release | `MAJOR.MINOR.PATCH` | `lite-vX.Y.Z` | `lite-v0.3.0` |
 | Language | `MAJOR.MINOR.PATCH` | `lang-vA.B.C` | `lang-v1.2.0` |
 | Scripting part | `MAJOR.MINOR.PATCH` | `script-vX.Y.Z` | `script-v0.2.0` |
-| Compiler | **Lite compiler** | `lite-compiler`; router `lite-compile`; targets `lite-compile-ts`, `lite-compile-c` | Compiles LiteLang programs; `lite compile` routes through `lite-compile` |
-| Igniter | `MAJOR.MINOR.PATCH` | `igniter-vX.Y.Z` | `igniter-v0.1.0-alpha.38` |
+| Compiler | `MAJOR.MINOR.PATCH` | `compiler-vX.Y.Z` | `compiler-v0.2.0` |
 | Runtime | `MAJOR.MINOR.PATCH` plus ABI integer | `runtime-vX.Y.Z` | `runtime-v0.3.0` |
 | CLI dispatcher | `MAJOR.MINOR.PATCH` | `cli-vX.Y.Z` | `cli-v0.5.0` |
-| Formatter | `MAJOR.MINOR.PATCH` | `formatter-vX.Y.Z` | reserved; implementation planned |
+| Formatter | `MAJOR.MINOR.PATCH` | `formatter-vX.Y.Z` | `formatter-v0.1.1` |
 | Standard library | `MAJOR.MINOR.PATCH` | `std-vX.Y.Z` | reserved |
 | Builtins | `MAJOR.MINOR.PATCH` | `builtins-vX.Y.Z` | temporary primitives version independently |
 | Source checker | `MAJOR.MINOR.PATCH` | `check-vX.Y.Z` | distinct from repository validation |
@@ -167,8 +155,7 @@ A release that changes several components records each changed version. A
 component version can remain unchanged while the source snapshot advances;
 exact source and builder hashes identify the shipped bytes.
 
-[`config/versions.json`](lite://repo/config/versions.json) records all streams except the igniter. The igniter keeps its
-version in `igniter/package.json`. Unassigned entries are `null`; a release tag
+[`config/versions.json`](lite://repo/config/versions.json) records the component version streams. Unassigned entries are `null`; a release tag
 must match the selected stream's recorded version. Versions do not imply that
 planned tools are implemented or that provisional libraries have a stable API.
 
@@ -249,7 +236,7 @@ Additional rules:
 - A runtime declares its ABI and supported language range.
 - Incompatible combinations are rejected with a clear diagnostic; do not guess or silently downgrade.
 - Diagnostic wording, formatting output, and internal metadata are not stable interfaces.
-- A release manifest is the authoritative combination of umbrella, language, scripting, igniter, compiler, runtime, CLI, formatter, ABI, and standard-library versions.
+- A release manifest is the authoritative combination of umbrella, language, scripting, compiler, runtime, CLI, formatter, ABI, and standard-library versions.
 
 ## 8. Proposal versioning
 
@@ -281,7 +268,7 @@ Rules:
 ## 9. Release and tagging
 
 - Use `lite-vX.Y.Z` for the project release manifest.
-- Use component tags: `lang-vA.B.C`, `script-vX.Y.Z`, `compiler-vX.Y.Z`, `igniter-vX.Y.Z`, `runtime-vX.Y.Z`, `cli-vX.Y.Z`, `formatter-vX.Y.Z`, and `std-vX.Y.Z`.
+- Use component tags: `lang-vA.B.C`, `script-vX.Y.Z`, `compiler-vX.Y.Z`, `runtime-vX.Y.Z`, `cli-vX.Y.Z`, `formatter-vX.Y.Z`, and `std-vX.Y.Z`.
 - A release manifest lists every component version and the ABI version.
 - Release notes list accepted proposal IDs and any compatibility break.
 - A single repository may contain all components; tags remain component-specific.

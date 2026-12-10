@@ -25,8 +25,8 @@ stable headings and links; provide a replacement link when a page moves.
 
 ## Truth and freshness
 
-Distinguish selected design, generated-TS support, historical T00 support,
-experimental proposals and deferred C/native work. Acceptance, case registration,
+Distinguish selected design, shipped compiler support (C11, Direct `.wasm`, and
+LiteVM), experimental proposals, and planned roadmap tracks. Acceptance, case registration,
 successful compilation, runtime conformance and self-hosting are separate claims.
 Attach measurable claims to named commands, scenarios and dated evidence.
 
@@ -91,11 +91,11 @@ contrast, and a responsive layout across `/learn/`, `/gym/`, `/docs/`, `/modules
 
 Run `./bin/lite doctor --docs` for local Markdown links/fragments, fences, public-doc
 `lite://`-only link enforcement, and editor version consistency. `./bin/lite doctor`
-also runs formatting checks, both strict TS configurations, `igniter --check`, and the
+also runs formatting checks, compiler/tooling integrity checks, and the
 tracked `bootstrap/compiler.wasm` vs. live stdlib compatibility smoke check
 (`node site/compile.ts --check-seed-compat`).
 Cross-document links across all public documentation directories (`brand/`, public
-`docs/`, `bootstrap/`, `language/`, `igniter/`, and repository guides `samples/README.md`,
+`docs/`, `bootstrap/`, `language/`, and repository guides `samples/README.md`,
 `lib/README.md`, `editors/vscode/README.md`, `CONTRIBUTING.md`) must use canonical
 `lite://` URIs (same-file `#fragment` anchors remain allowed), enforced identically by
 `./bin/lite docs --check`, `./bin/lite doctor --docs`, and `site/build.test.ts`, and

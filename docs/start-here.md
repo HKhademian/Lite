@@ -1,8 +1,8 @@
 # Start with LiteLang
 
-Lite is a small, statically typed language that compiles to TypeScript and
-standalone C11. Imports, output, and changes to bindings are visible in the
-source.
+Lite is a small, statically typed language with a self-hosted compiler targeting
+native C11, Direct `.wasm` (including WASI and browser execution), and Portable
+LiteVM. Imports, output, and changes to bindings are visible in the source.
 
 ## Run a first program
 
@@ -30,14 +30,13 @@ io.outputLine(total);
   [Imports, Visibility & Core I/O](lite://handbook/imports-visibility-and-io).
 
 You can also open [double-sum in the Playground](lite://play/double-sum) to edit
-it and inspect the generated TypeScript or C11. The
+it and inspect the generated C11, Direct `.wasm` / WAT, or LiteVM output. The
 [verification case](lite://repo/language/verifications/artifacts/examples/foundations/io/double-sum.json)
 records the program's input, output, and exit code.
 
 ## Prepare the checkout
 
-Use Git and the Node.js version in
-[igniter/.node-version](lite://repo/igniter/.node-version). Run these commands in a terminal.
+Use Git and a C11 compiler (`cc`/`clang`/`gcc`) on your path. Run these commands in a terminal.
 
 ```sh
 git clone https://github.com/HKhademian/Lite.git
@@ -45,38 +44,32 @@ cd Lite
 ./bin/lite run language/examples/foundations/io/double-sum.lts
 ```
 
-Enter `7`, press Enter, then enter `5` and press Enter again. Node runs
-the generated TypeScript by default. The checkout already contains the
-compiler needed for this step.
+Enter `7`, press Enter, then enter `5` and press Enter again. `./bin/lite run`
+compiles and executes the program via native C11 by default (or pass
+`--target lvm` to run on Portable LiteVM). The checkout already contains the
+tracked self-hosted bootstrap seeds needed for this step.
 
 To start editing your own script, copy the code above into `hello.lts` at the
 root of the checkout and run `./bin/lite run hello.lts`. If the shell cannot
-find `./bin/lite`, check that your terminal is in the repository root. If it
-cannot find `node`, check that `node --version` runs in the same terminal.
+find `./bin/lite`, check that your terminal is in the repository root.
 For syntax highlighting, see [VS Code support](lite://repo/editors/vscode/README.md).
 
 ## Compile, build natively, play, and check
 
-Run this command from the repository root to see the generated TypeScript.
+Check a script without executing it:
 
 ```sh
-./bin/lite compile --target ts hello.lts > hello.ts
-```
-
-Install the locked compiler dependencies to use the C11 target or
-[`check`](lite://tool/check).
-
-```sh
-npm --prefix igniter ci
 ./bin/lite check hello.lts
 ```
 
-`check` compiles and strictly checks the script without executing it.
-Use the C11 target to generate C source, run it, or build an executable.
+`check` parses and strictly typechecks the script without executing it.
+Compile to native C11, Direct WebAssembly, or LiteVM bytecode, or build an executable:
 
 ```sh
 ./bin/lite compile --target c hello.lts > hello.c
-./bin/lite run --target c hello.lts
+./bin/lite compile --target wasm hello.lts -o hello.wasm
+./bin/lite compile --target lvm hello.lts -o hello.ltbc
+./bin/lite run hello.lts
 ./bin/lite build hello.lts -o hello
 ./hello
 ```

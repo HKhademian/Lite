@@ -127,7 +127,7 @@ no blanket ban or effect-checking mechanism is selected.
 
 ### Compile-time-known initial definitions
 
-Selected 2026-11-14 for the **first compiler stage** (and implemented in Phase 16 via `compiler/src/comptime-eval.lt`): applicable top-level value definitions in `.lt` modules must have compile-time-known initial values. Bare top-level initializers are statically checked against direct/transitive host effects and mutable module globals before evaluation; effectful compile-time initialization uses an explicit `comptime { ... }` block, and supported scalar and owned compound results (`Record`, `List`, `[T; N]`, `Map`, `Set`, `Union`, `Result`, `Enum`, `Tuple`) materialize identically on TypeScript and C11. See [phase16-comptime-eval.test.lts](lite://repo/lib/tests/compiler/codegen/phase16-comptime-eval.test.lts).
+Selected 2026-11-14 for the **first compiler stage** (implemented in the v2 self-hosted compiler): applicable top-level value definitions in `.lt` modules must have compile-time-known initial values. Bare top-level initializers are statically checked against direct/transitive host effects and mutable module globals before evaluation; effectful compile-time initialization uses an explicit `comptime { ... }` block, and supported scalar and owned compound results (`Record`, `List`, `[T; N]`, `Map`, `Set`, `Union`, `Result`, `Enum`, `Tuple`) materialize identically across C11, Direct `.wasm`, and LiteVM. See [phase16-comptime-eval.test.lts](lite://repo/lib/tests/compiler/codegen/phase16-comptime-eval.test.lts).
 
 ```text
 /* Illustrative module fragments: imports and visibility omitted. */
@@ -262,47 +262,15 @@ directory. Lite appends `.lts` when the path does not already end in `.lts`.
 Same-directory files use the explicit `./` prefix; bare paths select library
 modules. Package manifests and version solving remain out of scope.
 
-At this historical checkpoint, generated TS supported namespace imports only. Each import has an immutable
-local alias; members stay qualified, including public functions, immutable
-scalar values, and public types usable in annotations. Receiverless imports
-are rejected so imports cannot implicitly add names to the current scope.
+At that early 2026-11-11 checkpoint, only namespace imports were supported, with each import bound to an immutable local alias and receiverless imports rejected so imports could not implicitly inject names into scope.
 
-As of **2026-11-12**, the compiler lexer and parser recognize `pub` and
-namespace imports such as `math := import "./math";` and
-`text := import "type/string";`. Relative,
-absolute, and library-root paths are normalized by one host resolver shared by
-compiler graph traversal and build-cache edge validation. Extensionless imports
-infer `.lts`; canonical paths drive source caching and dependency tracing. The
-generated TypeScript driver reads and parses imported units using the compiler's
-Lite-owned graph walk. It marks a unit visited before following imports and
-processed after its outgoing imports. Namespace aliases expose `pub` functions,
-immutable scalar values, and public types; private declarations remain hidden.
-Repeated imports of the same module share one module identity.
+In the self-hosted Lite v2 compiler (`lib/lite/compiler/`), relative, absolute, and library-root paths are resolved by one shared module-graph resolver across C11, Direct `.wasm`, and LiteVM. Extensionless imports resolve `.lt` / `.lts` cleanly, repeated imports share one canonical module identity, and private declarations remain hidden to importers. Duplicate aliases and exported names are rejected, and qualified public types work in annotations and function signatures.
 
-Duplicate aliases and exported names are rejected. Qualified public types work
-in annotations and function signatures. Retained source spans for runtime
-diagnostics and compiler-source adoption remain pending. Cycles terminate
-during graph traversal, but references to declarations in a not-yet-processed
-module are not resolved as mutual declarations. Parser-only
-Host compiler input without an explicit diagnostic name uses a synthetic source
-path in its working directory for relative import resolution, while keeping
-diagnostics unnamed. Direct generated-compiler invocations without a source
-provider path remain parser-only checks. Public TS compile/check/run use the Lite
-graph walk; C compilation and compiler-source assembly still use the host
-expander as a temporary bridge.
+The compiler keeps source units separate through parsing, demand-driven checking, and LiteMIR lowering, without splicing Lite text. Each canonical file is parsed once and emitted with module-qualified symbol identities that avoid name collisions. `visited` is set when a source is entered, before following imports; `processed` is set after its imports and local parse complete. A cycle edge to an already visited source does not reopen it.
 
-The target model keeps source units separate through parsing and resolution,
-without splicing Lite text. The current stage parses each canonical file once,
-then combines typed items into one emitted artifact; module-specific runtime
-identities avoid name collisions. `visited` is set when a source is entered,
-before following imports; `processed` is set after its imports and local parse
-complete. A cycle edge to an already visited source does not reopen it. Retained
-per-source runtime spans remain future work.
+### Core host I/O declarations
 
-### Provisional core host declarations
-
-`lib/core/io.lts` contains public bodyless declarations for the current output
-operations and error stream operation:
+`lib/core/io.lt` provides the standard output and error stream operations:
 
 ```lite
 pub output := fn(...values): Unit;
@@ -310,30 +278,14 @@ pub outputLine := fn(...values): Unit;
 pub errorLine := fn(text: String): Unit;
 ```
 
-The compiler binds these declarations by the resolved core module identity,
-member identity, and exact ABI. An ordinary same-named function is not a host
-override, and bodyless declarations outside the registered core contract are
-rejected. `...values` is the heterogeneous argument pack for these special
-output statements only; it does not make ordinary user functions variadic.
-Imported `io.output(...)` and `io.outputLine(...)` calls keep the same one-call
-argument evaluation, formatting, stream writes, and newline behavior as the
-previous global forms. `io.errorLine(String)` writes to stderr with one newline.
-The generated TS target supports errorLine; C preserves its current explicit
-rejection of error reporting, and its output forms retain the existing scalar
-subset. The global source-level forms have been removed; import `core/io` and
-call the operation through its module alias.
-
-This is a provisional importable runtime surface, not a general foreign
-function interface or filesystem API. The compiler's `readSource` operation
-remains an internal source-loader capability.
+Imported `io.output(...)` and `io.outputLine(...)` evaluate arguments once in source order and format them consistently across C11, Direct `.wasm`, and LiteVM; `io.errorLine(String)` writes to stderr with a trailing newline across all shipped backends. The historical global I/O forms are removed; import `core/io` and call operations through its module alias.
 
 Visibility is explicit. A file-block declaration is private by default;
 `pub` is the root file block's sole extra capability beyond an inner `{ ... }`
 block and exposes chosen symbols (`fn`, `type`, immutable values, and `var`/`mut`
 in the language model) through an importing module alias (authors may also keep
 mutable state private and expose `pub` getter/setter helpers when narrower
-encapsulation is wanted; the current generated TS compiler implements `pub`
-functions, immutable scalar values, and public types):
+encapsulation is wanted):
 
 ```lite
 // math.lts
@@ -405,7 +357,7 @@ Preload exports use the [import visibility rules](lite://doc/modules-and-package
 
 ### Implicit core preloading gap
 
-Resolved in Phase A: all built-in primitive and container types are declared in `lib/type/*` via `pub Name := distinct[<Params>] #host;` and exposed to user packages solely through `$preload.lt` ([packages and preload](lite://doc/packages-and-preload)) or explicit `import`s; the compiler no longer injects `$BuiltinFamily:` or resolves unimported built-in type names implicitly.
+Resolved: all compiler primitives are declared strictly inside [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic) via `#intrinsic(.X)`, wrapped publicly by `lib/type/*`, and exposed to user packages through `$preload.lt` ([packages and preload](lite://doc/packages-and-preload)) or explicit `import`s; the compiler no longer injects `$BuiltinFamily:` or resolves unimported built-in type names implicitly.
 
 ## Separately compiled libraries and runtime agreement
 

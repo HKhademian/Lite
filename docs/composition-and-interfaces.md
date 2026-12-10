@@ -8,7 +8,7 @@ type-attached operation syntax. Interface type parameters belong in the
 generic header. Implementations use the target-first form
 `impl Target as Interface`.
 
-**Compiler status.** TS and C11 support nominal `interface`, target-first
+**Compiler status.** C11, Direct `.wasm`, and LiteVM support nominal `interface`, target-first
 `impl Target as Interface`, default methods, interface bounds, associated types,
 generic-header interfaces with conformance argument inference (`Metric<V>`),
 owner-dependent `comptime` properties, per-`impl` `comptime` facts and
@@ -55,7 +55,7 @@ and remains implementation work.
 
 ### Interface member visibility (`pub` vs non-`pub`) and `#Sealed` interfaces
 
-Interface members follow the same uniform visibility rule as `record` fields (retiring legacy `#protected`):
+Interface members follow the same uniform visibility rule as `record` fields:
 
 - **`pub` interface members** (`pub add: fn(self: Self, rhs: Rhs): Out;`): any module that sees the interface can implement it **and** call the member directly.
 - **non-`pub` interface members** (`fromString: fn(comptime raw: String): Self;`, `drop: fn(self: mut Self): Unit`): any module that sees the interface can implement it, while **only the interface's defining module** (and the compiler when also bound via `#intrinsic(.X)`) may invoke the member directly.
@@ -281,7 +281,7 @@ and lifetime chosen for an escaping value and remain open.
 With bare interface types (`Stage` / `mut Stage`) serving as the single public
 API across compile-time-known, finite-choice, and open runtime-selected values,
 the compiler's internal implementation-table representation (`{ data_ptr, vtable_ptr }`
-in C11, `{ v, vt, _tk }` in TS) remains non-escaping and borrowed. The
+in C11 and equivalent fat-pointer handles on Direct `.wasm` / LiteVM) remains non-escaping and borrowed. The
 following boundaries stay explicitly enforced at compile time until an owning
 escaping-value or fixed-ABI contract is designed:
 
@@ -306,30 +306,26 @@ escaping-value or fixed-ABI contract is designed:
   boundaries (where call-site type arguments and implementers are not jointly
   visible in one build) remain an explicit open design decision.
 
-## Compiler-restricted attributes (`#intrinsic #protected`) and lifecycle interfaces
+## Compiler-restricted attributes (`#intrinsic`, `#Sealed`) and lifecycle interfaces
 
-Two orthogonal attributes control compiler-only hooks on any declaration (not hardcoded to specific names):
+Three orthogonal, zero-magic mechanisms govern compiler-owned hooks on any declaration (with zero hardcoded special-case names):
 
-- **`#intrinsic`**: marks a declaration as compiler-owned/provided. Strictly confined to [`lib/internal/`](lite://repo/lib/lite/intrinsic) and validated against `LiteCheck`'s explicit `isKnownIntrinsicDecl` registry (zero `#intrinsic` declarations exist in `lib/type/`, `lib/core/`, or user code).
-- **`#protected`**: restricts conformance or direct invocation to the owning boundary (no external `impl` on an `interface`; no external direct call on a method or function).
+- **`#intrinsic(.<Variant>)`**: marks a declaration as compiler-owned/provided using the open `IntrinsicId` key in [`lib/lite/intrinsic/id.lt`](lite://repo/lib/lite/intrinsic/id.lt). Strictly confined to [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic) (`0` external imports) and gated by manifest `Capability.IntrinsicDecl` / `Capability.IntrinsicImport` grants in [`lib/lite.lt`](lite://repo/lib/lite.lt).
+- **`#Sealed`**: restricts conformance to the interface's defining module (or the compiler for `#intrinsic` meta categories) while still allowing any module to use the interface as a generic constraint (`T: Type<I>`).
+- **Non-`pub` interface members**: any module that sees the interface may implement the member, while only the interface's defining module (and the compiler when bound via `#intrinsic(.X)`) may invoke it directly.
 
-Combined as **`#intrinsic #protected`**, the compiler enforces two general rules in `LiteCheck`:
+[`lib/lite/intrinsic/lifecycle.lt`](lite://repo/lib/lite/intrinsic/lifecycle.lt) defines the four standard lifecycle interfaces using these mechanisms, publicly wrapped and re-exported by [`lib/type/lifecycle.lt`](lite://repo/lib/type/lifecycle.lt), [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt), and [`lib/$preload.lt`](lite://repo/lib/$preload.lt):
 
-- On an **`interface #intrinsic #protected`**: user `impl T as I` is rejected; the compiler satisfies the interface directly, while `T: Type<I>` remains valid as a generic constraint.
-- On a **method or function `#intrinsic #protected`**: direct user calls (`x.m(...)` / `f(...)`) are rejected; only compiler lowering may invoke it.
-
-[`lib/internal/lifecycle.lt`](lite://repo/lib/lite/intrinsic/lifecycle.lt) defines four standard lifecycle interfaces using these attributes, publicly re-exported by [`lib/type/lifecycle.lt`](lite://repo/lib/type/lifecycle.lt), [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt), and [`lib/$preload.lt`](lite://repo/lib/$preload.lt):
-
-- `Init := interface #intrinsic #protected {};` — compiler-owned zero/default initialization (`T: Type<Init>`).
-- `Move := interface #intrinsic #protected {};` — compiler-owned bitwise relocation (`T: Type<Move>`).
-- `Copy := interface { copy: fn(self: Self): Self #intrinsic #protected; };` — user-implementable, compiler-invoked only (`T: Type<Copy>` rejects move-only `Drop` types).
-- `Drop := interface { drop: fn(self: mut Self): Unit #intrinsic #protected; };` — user-implementable, compiler-invoked only.
+- `Init := interface #Sealed #intrinsic(.Lifecycle.Init) {};` — compiler-owned zero/default initialization (`T: Type<Init>`).
+- `Move := interface #Sealed #intrinsic(.Lifecycle.Move) {};` — compiler-owned bitwise relocation (`T: Type<Move>`).
+- `Copy := interface #intrinsic(.Lifecycle.Copy) { copy: fn(self: Self): Self #intrinsic(.Lifecycle.CopyFn); };` — user-implementable, compiler-invoked only via non-`pub` (`T: Type<Copy>` rejects move-only `Drop` types).
+- `Drop := interface<U: Type = RawUnit> #intrinsic(.Lifecycle.Drop) { drop: fn(self: mut Self): U #intrinsic(.Lifecycle.DropFn); };` — user-implementable, compiler-invoked only via non-`pub`.
 
 Explicit user-callable copying and default construction stay on ordinary non-magic interfaces (`Cloneable.clone()` and `Defaultable.default()`).
 
 ## Acceptance cases
 
-These are design cases for both TS and C11. They describe expected compiler
+These are design cases across C11, Direct `.wasm`, and LiteVM. They describe expected compiler
 behavior for the new contract.
 
 - **Concrete calls.** Call one `runStage` declaration with a `FilterStage`

@@ -22,7 +22,7 @@ Completed plans (`wasm-mir-plan`, `lmir-hardening-and-quality-plan`, `freestandi
 | 10 | [Orphan Recovery, Encapsulation, `record #overlap`, Pure-Lite Containers & Language Completion Plan](lite://repo/docs/plans/orphan-recovery-and-language-completion-plan.md) | `Stages O0–O8` (`O0.1–O8.3`) | Completed (`O0–O7` shipped; `O8` closed; `O5`/`O3.5` cutover in `Plan 11`) |
 | 11 | [Compiler Correctness, Zero-Dark-Magic Lowering, Typed LMIR Effects & Mega-Function Modularization Plan](lite://repo/docs/plans/compiler-demagic-correctness-and-modularization-plan.md) | `Stages D0–D6` (`D0.1–D6.4`) | Completed (`D0–D6` + `D4.1e` Tier B properties shipped) |
 | 12 | [Unified Type & Value Spreads (`...`), Embedded Composition & Language Polish Plan](lite://repo/docs/plans/type-spreads-and-composition-plan.md) | `Stages S0–S5` (`S0.1–S5.3`) | Draft (Queued in Wave 5 after `Plans 11, 14, 15 & 13`) |
-| 13 | [Canonical `lib/lite/intrinsic/` Architecture, First-Class `IntrinsicId`, Capability Grants & Zero-Magic Sugar Protocols Plan](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) | `Stages K0–K7` (`K0.1–K7.3`) | Completed (`Wave 4`: `K0–K7` shipped; `lib/internal/` retired, `#protected` retired for non-`pub` + `#sealed`, `IntrinsicId`, `fn(comptime x: T)`, `From*Literal`, `default ... as ...`) |
+| 13 | [Canonical `lib/lite/intrinsic/` Architecture, First-Class `IntrinsicId`, Capability Grants & Zero-Magic Sugar Protocols Plan](lite://repo/docs/plans/canonical-intrinsic-architecture-plan.md) | `Stages K0–K7` (`K0.1–K7.3`) | Completed (`Wave 4`: `K0–K7` shipped; canonical `lib/lite/intrinsic/`, uniform non-`pub` + `#Sealed`, `IntrinsicId`, `fn(comptime x: T)`, `From*Literal`, `default ... as ...`) |
 | 14 | [Code Quality Linter, Configurable Formatter, Footer Module Docs & Constant-Global Optimization Plan](lite://repo/docs/plans/code-quality-formatter-footer-docs-and-const-globals-plan.md) | `Stages Q1–Q6` (`Q1.1–Q6.3`) | Completed (`Wave 1B + Wave 2`: `Q1–Q6` shipped) |
 | 15 | [Direct `.wasm` Linear-Memory Shadow Stack, `sret` ABI & True Inline Value Layout Plan](lite://repo/docs/plans/wasm-shadow-stack-and-sret-plan.md) | `Stages W0–W7` (`W0.1–W7.4`) | Completed (`Wave 3`: `W0–W7` shipped; `-59.4%` peak Wasm memory, `2.75×` faster `.wasm` self-host) |
 | 16 | [Lite Pages CI Hardening, WASM Runtime Diagnostics & README CI Badges Plan](lite://repo/docs/plans/pages-ci-hardening-and-badges-plan.md) | `Stages P1–P3` (`P1.1–P3.2`) | Completed (`Wave 1C`: `P1–P3` shipped) |
@@ -30,14 +30,14 @@ Completed plans (`wasm-mir-plan`, `lmir-hardening-and-quality-plan`, `freestandi
 
 For explicitly deferred future tracks beyond `Plans 11–14`, see the [Permanent Deferred-Horizons Registry](lite://doc/implementation-status#permanent-deferred-horizons-registry-plan-10-stage-o83).
 
-The self-hosted Lite v2 compiler lives in [`lib/lite/compiler/`](lite://repo/lib/lite/compiler/root.lts) and targets **native C11** (`-std=c11 -Wall -Wextra -Werror`), **Direct `.wasm`** (+ `--emit wat`), and **Portable LiteVM** (`.ltbc` bytecode), backed by tracked bootstrap seeds in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`compiler.c` and `compiler.wasm`). The legacy v1 TypeScript target (`emit-ts` / `lite-compile-ts`) has been retired.
+The self-hosted Lite v2 compiler lives in [`lib/lite/compiler/`](lite://repo/lib/lite/compiler/root.lts) and targets **native C11** (`-std=c11 -Wall -Wextra -Werror`), **Direct `.wasm`** (+ `--emit wat`), and **Portable LiteVM** (`.ltbc` bytecode), backed by tracked bootstrap seeds in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`compiler.c` and `compiler.wasm`).
 
 Public `./bin/lite run` compiles to native C11 (or runs via `--target lvm`); `./bin/lite build` builds a native binary, WebAssembly module (`--platform wasm|wasi`), or standalone HTML5 app (`--platform web`); and `./bin/lite compile` routes to `lite-compile-c`, `lite-compile-wasm`, or `lite-compile-lvm`.
 
 Across **Phases 1–18** and **Plans 1–11**, the shipped v2 compiler supports the core language and runtime stack across C11, Direct `.wasm`, and LiteVM:
 
 - **Tier-0 values, pure-Lite containers & full numeric ladder:** Inline `[T; N]` (including bit-packed `Bool` and `Int1..4`/`UnsignedInt1..4`), `SignedInt1`..`SignedInt64`/`SignedInt` (`Int1`..`Int64`/`Int`), `UnsignedInt1`..`UnsignedInt64`/`UnsignedInt` (`Nibble`/`Byte`), `Float8`/`Float16`/`Float32`/`Float64`/`Float`, `#intrinsic`-backed primitives strictly inside `lib/lite/intrinsic/` wrapped cleanly in `lib/type/*`, wrapping arithmetic (`+%`, `-%`, `*%`), bitwise operators, 16-byte immutable SSO/external/jumbo `String`s, 100% pure-Lite `record` implementations of `List<T>`, `Slice<T>`, `Map<K, V>`, `Set<T>`, `Rc<T>`, and single-slab `SoA<R>` (over records, tuples, and fixed arrays `[T; N]` via general `FieldOf`/`FieldType`/`fieldOffset`/`MapFields` reflection, with zero baked backend collection runtimes or `SoA` compiler magic), `#inline(.Always)` Tier B `.length`/`.size`/`.isEmpty` computed properties across `String`/`Array`/`Slice`/`List`/`Map`/`Set`/`SoA`, `TextBuilder`, and deterministic ownership/ARC drop cleanup.
-- **Borrowed slices & zero-overhead layout:** Non-escaping `Slice<T>` (over lists, byte-aligned & bit-packed arrays, and `String.bytes()`), disjoint `mut s.splitAt(mid)`, `.toList()`, `Option<T>` with niche packing (including float qNaN niches and `@no_niche`), `@packed`/`@align(N)`, `Simd<T, N>`/`SimdNative<T>`, `SoA<R>`, `Rc<T>`, `VmArena`, and `SlotPool`.
+- **Borrowed slices & zero-overhead layout:** Non-escaping `Slice<T>` (over lists, byte-aligned & bit-packed arrays, and `String.bytes()`), disjoint `mut s.splitAt(mid)`, `.toList()`, `Option<T>` with niche packing (including float qNaN niches and `#NoNiche`), `#Packed`/`#align(N)`, `Simd<T, N>`/`SimdNative<T>`, `SoA<R>`, `Rc<T>`, `VmArena`, and `SlotPool`.
 - **Interfaces, contexts & overloading:** Nominal `interface`/`impl` blocks, associated types, default method bodies, bounded generics, object-safe `dyn`/`mut dyn` dispatch, lexical `context(...)` with package-isolated `$context.lt`, and static specificity-ranked function/method overloading (`Index`/`Range` slice hooks).
 - **Syntax, initialization, unions, fallibles & comptime:** Prefix `mut name: T`/`var mut name: T`, contextual `.static(...)`, `loop mut`, standalone `do { ... }` blocks, `if` pattern bindings, dependent record defaults, definite initialization with immutable `Bool` correlation and 1-byte C11 init/drop guards, normalized `A | B` unions, `T ! E`/`T!` fallibles with `!` and `else(err)`, portable `comptime { ... }` evaluation + Stage-1 `.lt` module evaluation, `{ ... }` structural inferred records, unified `:= alias`, parameter defaults with `?:` omission markers, and callable value variance.
 
@@ -62,19 +62,19 @@ preserves nested report effects and records the current generated seeds.
 Language implementation belongs in `src/` and `lib/core/`, not in the generated
 seed or host glue.
 
-The staged path from this prototype to runnable TS/C bootstrap compilers is the
-[bootstrap guide](lite://doc/compiler/bootstrap-readme). It is an
-implementation plan; it does not change the restricted compiler's current
-contract or select new language syntax. For the shipped migration of built-in dot access (`List`, `Array`, `Map`, `Set`, `String`, `Int`) and single-element indexing (`$getIndex`/`$setIndex`) to hard/soft/pure declarations in `lib/core/*.lts`, see
+The self-hosted C11 and Direct `.wasm` bootstrap architecture is documented in the
+[bootstrap guide](lite://doc/compiler/bootstrap-readme). For the shipped type-attached
+operations (`List`, `Array`, `Map`, `Set`, `String`, `Int`) and single-element
+indexing in `lib/type/` and `lib/core/`, see
 [type-attached operations](lite://doc/type-operations).
 For the shipped LiteMIR/LTBC wire formats, freestanding runtime, 3-tier LiteVM embedding, and verified benchmarks, see
 [LiteMIR & LiteCode](lite://doc/litemir-and-litecode),
 [Portable LiteVM & Freestanding Embedding](lite://doc/portable-vm-and-embedding), and
 [Benchmarks](lite://doc/benchmarks).
 
-## `#intrinsic(.X)`, `#sealed`, non-`pub` interface members, and `#extern` boundaries
+## `#intrinsic(.X)`, `#Sealed`, non-`pub` interface members, and `#extern` boundaries
 
-Compiler-primitive declarations use typed `#intrinsic(.<Variant>)` (or `#intrinsic(IntrinsicId.<Variant>)`, backed by the open string-keyed `distinct IntrinsicId` in [`lib/lite/intrinsic/id.lt`](lite://repo/lib/lite/intrinsic/id.lt) via optional-scope dot syntax) strictly inside [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic) — both legacy `#host` and legacy `#protected` as well as `lib/internal/` have been retired. Visibility and sealing are governed by uniform `pub`/non-`pub` interface members plus `#sealed` interfaces, and manifest access rules (`restrictPaths` and `grants` in [`lib/lite.lt`](lite://repo/lib/lite.lt)) enforce `Capability.IntrinsicDecl`, `Capability.IntrinsicImport`, and `Capability.ExternFfi` symmetrically across stdlib and user packages. Public stdlib types in [`lib/type/`](lite://repo/lib/type) wrap or re-export those primitives cleanly, [`lib/$preload.lt`](lite://repo/lib/$preload.lt) binds all default literals and type sugars via `pub default Concrete as Interface;`, and host/runtime bindings in [`lib/core/`](lite://repo/lib/core), [`lib/ds/`](lite://repo/lib/ds), and [`lib/gfx/`](lite://repo/lib/gfx) use declarative `#extern("lite_host", "...")`.
+Compiler-primitive declarations use typed `#intrinsic(.<Variant>)` (or `#intrinsic(IntrinsicId.<Variant>)`, backed by the open string-keyed `distinct IntrinsicId` in [`lib/lite/intrinsic/id.lt`](lite://repo/lib/lite/intrinsic/id.lt) via optional-scope dot syntax) strictly inside [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic). Visibility and sealing are governed by uniform `pub`/non-`pub` interface members plus `#Sealed` interfaces, and manifest access rules (`restrictPaths` and `grants` in [`lib/lite.lt`](lite://repo/lib/lite.lt)) enforce `Capability.IntrinsicDecl`, `Capability.IntrinsicImport`, and `Capability.ExternFfi` symmetrically across stdlib and user packages. Public stdlib types in [`lib/type/`](lite://repo/lib/type) wrap or re-export those primitives cleanly, [`lib/$preload.lt`](lite://repo/lib/$preload.lt) binds all default literals and type sugars via `pub default Concrete as Interface;`, and host/runtime bindings in [`lib/core/`](lite://repo/lib/core), [`lib/ds/`](lite://repo/lib/ds), and [`lib/gfx/`](lite://repo/lib/gfx) use declarative `#extern("lite_host", "...")`.
 
 For the shipped compiler internals, LiteMIR/LTBC wire formats, freestanding runtime, 3-tier LiteVM embedding, and verified benchmarks, see
 [LiteMIR & LiteCode](lite://doc/litemir-and-litecode),
@@ -87,6 +87,6 @@ Follow the [compiler development guidelines](lite://repo/.agents/rules/compiler-
 for all feature support, syntax changes, bug fixes and edge cases: implement in
 Lite, add multiple focused and combined-feature cases, and verify generated
 targets. New features may be used in compiler source after their contracts and
-generated-igniter support have been accepted and checked. Flagged investigations
+self-hosted bootstrap seed support have been accepted and checked. Flagged investigations
 remain opt-in experiments, separate from accepted support.
 

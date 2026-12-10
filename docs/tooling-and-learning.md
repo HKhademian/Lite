@@ -1,12 +1,12 @@
 # Tooling and learning
 
-Status: **official formatter required; compact/multiline presentation, unchanged malformed files, idempotence, verification before writing, and read-only --check mode selected 2026-10-25; broader toolchain and teaching approach proposed**.
+Status: **official formatter (`lite fmt`, `--check`), native C11 / Direct `.wasm` / Portable LiteVM compiler (`lib/lite/compiler/`), LSP (`lite check --lsp`), and verification suites implemented; historical early-FVP checkpoints retained below for provenance**.
 
 ## Temporary input and output helpers, selected 2026-11-02
 
-The owner selects these temporary/fake host helpers for the igniter transition.
-These descriptive signatures do not introduce source-level optional/variadic
-parameter syntax or a permanent standard library:
+Historical transition selection for early scripts (superseded by explicit `core/io`
+module imports in Lite v2). These descriptive signatures do not introduce source-level
+optional/variadic parameter syntax:
 
 - `inputAll(prompt?) -> String`: remaining stdin as strict UTF-8 text, preserving line endings and whitespace; immediate EOF returns empty text.
 - `inputLine(prompt?) -> String`: one line without its newline; CRLF loses its final CR. An empty supplied line is valid; immediate EOF faults.
@@ -19,7 +19,7 @@ Each input takes zero arguments or one positional String prompt. Evaluate the
 prompt once and write its exact stdout text, without padding or a newline,
 before reading. Invalid input or EOF before a requested value faults once,
 without retry or a default value. The four helpers share input lookahead, so a
-line/all read retains the delimiter left by a numeric token read. Generated TS
+line/all read retains the delimiter left by a numeric token read. The compiler
 uses buffered byte reads and strict incremental UTF-8 decoding, preserving the
 read at which a malformed sequence faults and its positioned InputFault.
 
@@ -40,16 +40,12 @@ use any otherwise valid name. The source-level `reportError`, `inputWord` and
 `inputArgs` helpers retain their existing separate contracts. The host IO
 callback named `report` is internal plumbing, not a source builtin.
 
-T00 implements this display contract for its admitted scalar, tuple, array and
-list types. Generated TS supports the types its frontend admits: scalar/Unit
-values, flat named tuples and List values, including inputFloat results in
-storage, calls and output. Wider Float arithmetic, unnamed/mixed tuple grammar
-and typed fixed arrays remain on the existing-feature parity track. C implements
-the admitted scalar output forms and clearly rejects unsupported input/aggregate
-forms; native C self-hosting remains pending.
+The self-hosted Lite v2 compiler (`C11`, Direct `.wasm`, and `LiteVM`) implements
+this `core/io` display and input contract across scalar, tuple, array, list, and
+`Formattable` types.
 
 The [canonical I/O case](lite://repo/language/verifications/features/io/reporting/prompt-and-output-helpers.lts) runs through
-both T00 and generated TS. Focused host tests cover EOF, numeric range/grammar,
+the verification suite. Focused host tests cover EOF, numeric range/grammar,
 prompt order, mixed reads, zero arguments, aggregate display, Unicode buffer
 boundaries, exact real-CLI UTF-8 diagnostics and removal of the old builtin.
 
@@ -69,267 +65,46 @@ experimental builtins. See [INV-072 evidence](lite://repo/research/investigation
 
 ## FVP direction
 
-The [selected first working targets](lite://doc/principles#first-working-targets) call
-for a tiny executable demonstrator before practical scripting. A small interpreter
-is selected for the FVP, with TypeScript/Node as the minimal igniter and early LiteLang
-self-hosting selected below. The user-requested ./bin/lite run launcher is recorded below. Temporary input/reporting
-helper names are selected below; their detailed contracts remain open.
+> **Historical archive (v1 retired):** The early bring-up checkpoints below record the 2026-10-30/31 FVP milestones. The active compiler is self-hosted Lite v2 (`lib/lite/compiler/`) targeting native C11, Direct `.wasm`, and Portable LiteVM.
 
 ## FVP interpreter
 
 ### Root run launcher
 
-Requested and implemented **2026-10-31**: use
-`./bin/lite run language/examples/006-fixed-tuples.lts` from the project root. The executable
-[lite](lite://repo/bin/lite) command now links to the Lite-generated
-[`compiler/bootstrap/igniter.ts`](lite://repo/bootstrap/igniter.ts), which routes and runs tools through
-node from PATH. It resolves the implementation from its own location, preserves
-caller-relative source paths, arguments, stdin, output and exit status, and also
-forwards the existing run --check form. No language syntax, builtin, compilation
-backend or installed-command mechanism is added. Strict checking and all 63
-interpreter test groups pass; see [INV-004 evidence](lite://repo/research/investigations/INV-004-fvp-execution-path.md#root-shebang-launcher-2026-10-31).
+The root `./bin/lite` CLI router (originally introduced 2026-10-31 for early scripts) now dispatches to the self-hosted v2 CLI tools (`./bin/lite run`, `./bin/lite build`, `./bin/lite check`, `./bin/lite compile`, `./bin/lite fmt`, `./bin/lite test`, `./bin/lite verify`, `./bin/lite docs`, `./bin/lite doctor`).
 
 ### Interpreter direction
 
-Selected **2026-10-30**: use a small interpreter for the first viable product.
-Read one source file, parse and check the supported subset, then execute it with
-the temporary input/report/exit helpers. Preserve selected evaluation, binding,
-type, copy, failure, and cleanup rules for every supported feature; diagnose
-unsupported features clearly. This is a bounded experimental execution path.
-
-Native compilation remains a later language/deployment goal, not a requirement
-for this first runnable FVP. Do not require both interpreted and native paths,
-caching, a JIT/bytecode engine, a full debugger, or module/package machinery to
-deliver this slice. TypeScript/Node hosts the minimal igniter; TypeScript emission is now also selected for early self-hosting and maintained web output. Concrete
-internal structure, numeric/text details, and remaining helper contracts are open.
-The first narrow checkpoint is now implemented in [igniter/](lite://repo/igniter/README.md);
-this is not a complete language implementation or a native performance result.
+Historical 2026-10-30 milestone: the project began with a small bounded interpreter for the first viable product before graduating to self-hosted compilation. Native C11, Direct `.wasm`, and Portable LiteVM are now the shipped v2 execution targets.
 
 ### First executable checkpoint
 
-Selected **2026-10-30**: start with one ordered source file, comments/separators,
-integer/floating/text values, inferred := bindings and reads, var bindings and =
-replacement, + - * / with unary minus and parentheses, and the temporary
-input/report/exit helper calls. Preserve selected shadowing, type, copy,
-evaluation, and division rules for supported forms. Parse/check before execution
-and clearly diagnose unsupported features or invalid names/types/replacement.
+Historical 2026-10-30/31 milestone: the first runnable slice verified arithmetic, bindings (`:=`, `var`, `=`), conditionals, loops, typed functions, strings, tuples, arrays, lists, and early prototype emitters before moving compiler development permanently into Lite (`lib/lite/compiler/`). Historical investigation notes are preserved under `research/investigations/`.
 
-The first end-to-end probe reads 7 and 5, computes their sum in a var binding,
-replaces it with twice the sum, and explicitly reports the value 24. Removing
-the report leaves no requested program output; unhandled input faults fail the
-run. This is an acceptance target, not an executed test.
-
-Add conditionals/Boolean expressions, loops, user-defined functions, tuples and
-destructuring, and richer types in subsequent increments; their relative order
-is open. The checkpoint is not the final FVP feature ceiling or a requirement
-to finish all 001–020 exercises first. Numeric/text details and helper contracts
-are documented provisionally in the implemented [igniter](lite://repo/igniter/README.md).
-The broad language contract remains a draft.
-See [INV-002.02](lite://repo/research/investigations/INV-002-02-fvp-first-runnable-slice.md#selected-first-runnable-slice).
-
-Implementation increment, 2026-10-30: the igniter now also supports Boolean
-values/logic, scalar comparison chains, basic conditionals, and scoped block
-values. Value branches currently need matching result types; partial conditionals
-are supported only as actions. Union results, guarded initializers/assignments,
-pattern conditions, completion/cleanup hooks, loops, and user functions remained
-unsupported at that checkpoint. See [implemented conditions](lite://repo/igniter/README.md#conditions-and-block-values)
-and [INV-015 evidence](lite://repo/research/investigations/INV-015-igniter-boolean-conditionals.md).
-
-The following increment adds [action loops](lite://repo/igniter/README.md#action-loops):
-Boolean-condition and unconditional loop bodies, bare break/continue, and scoped
-locals reinitialized on each entry. It preserves header reevaluation and
-innermost targeting. Loop values/metadata, iterables, tagged/payload exits and
-then/finally remain unsupported. Strict checking and all 30 test groups pass;
-[INV-035](lite://repo/research/investigations/INV-035-igniter-action-loops.md) records the evidence.
-
-The next increment implements [typed scalar functions](lite://repo/igniter/README.md#typed-user-functions),
-positional calls, tail/explicit returns, own-name and self(...) recursion, with
-separate call environments. Tests preserve callee/argument order, lexical/live
-helper reads, and return/loop boundaries. General captures, later helper lookup,
-inference, wider argument routing, and callable inputs/results remain unsupported.
-The factorial CLI reports 120 for 5; strict checking and all 43 test groups pass.
-See [INV-030](lite://repo/research/investigations/INV-030-igniter-functions.md). This is another
-bounded step toward the Lite-written compiler, not a self-hosting result.
-
-The next implemented experiment adds computed String concatenation and temporary
-textLength/textAt/textSlice helpers, demonstrated by a Lite-written arithmetic
-tokenizer. Its code-point positions, half-open intervals and terminal bounds
-faults are provisional host behavior; full Unicode/text policy remains open.
-Strict checking and all 52 test groups pass, including the real CLI and Unicode/
-empty/bounds cases. See [text-helper coverage](lite://repo/igniter/README.md#temporary-text-operations)
-and [INV-016](lite://repo/research/investigations/INV-016-igniter-text-operations.md). This is a
-scanning experiment, not the Lite lexer or a compiler bootstrap stage.
-The new helpers were initially introduced without explicit consent; the user
-subsequently approves their exact temporary FVP scope on 2026-10-31 after review.
-The alpha.15 retained-token example now uses these approved helpers and lists.
-Strict checking and 122 interpreter groups pass; broader text policy stays open.
-Follow the [explicit-consent rule](lite://repo/research/investigations/README.md#explicit-consent-for-language-changes)
-before adding syntax/features, even for temporary scaffolding.
-
-The user-approved **2026-10-31** increment adds flat fixed tuples of existing
-scalars, literal positional reads, declaration destructuring and explicit tuple
-function inputs/results, using already selected syntax. The runnable example is
-[006-fixed-tuples.lts](lite://play/example/fixed-tuples). Strict checking and all
-62 interpreter test groups pass. Named/nested/rest tuples, mutation/access grants,
-tuple reporting and native layout remain unsupported. Text helpers were
-separately approved for their temporary FVP scope on 2026-10-31. See [INV-022](lite://repo/research/investigations/INV-022-fvp-fixed-tuples.md)
-and [implemented tuple coverage](lite://repo/igniter/README.md#flat-fixed-tuples).
-
-The following named-field increment implements existing flat fully named tuple
-values, =name shorthand, field reads, named function tuple annotations and
-label-sensitive stored transfers. The [008 example](lite://play/example/named-tuples)
-runs with ./bin/lite run; strict checking and all 79 interpreter test groups pass.
-Broader tuple routing, named patterns, nested tuples and mutation
-remain unimplemented. See [INV-022](lite://repo/research/investigations/INV-022-fvp-named-tuples.md)
-and [named-field coverage](lite://repo/igniter/README.md#named-fixed-tuples).
-
-The user-approved fixed-array increment adds nonempty homogeneous arrays of
-scalars/flat tuples, indexed reads, exact [T; N] function inputs/results and
-action traversal with optional as item. The [009 example](lite://play/example/fixed-arrays)
-runs through ./bin/lite run. Strict checking and all 93 interpreter test groups pass.
-Empty construction, mixed-type inference, nested arrays, mutation/growth, views,
-count helpers and native layout remain unimplemented; see
-[INV-054](lite://repo/research/investigations/INV-054-fvp-fixed-arrays.md) and
-[array coverage](lite://repo/igniter/README.md#fixed-arrays-and-traversal).
-
-The selected [temporary numeric profile](lite://doc/numbers#temporary-fvp-numeric-profile)
-uses checked signed 64-bit integers and one finite 64-bit binary floating family.
-Division by zero and non-finite arithmetic results fault. Exact rounding,
-promotions/literal details and text profile remain open. TypeScript/Node is the selected igniter.
-
-**FVP scope correction, 2026-10-30:** basic quoted text and the temporary
-inputLine/inputWord/report helpers are enough to begin. Use a simple temporary
-implementation and define concrete behavior as examples require it. The detailed
-[text-profile proposal](lite://repo/research/investigations/INV-016-01-fvp-text-profile.md#fvp-scope-correction-2026-10-30)
-is deferred and unselected; detailed encoding/Unicode, escape coverage, and
-mixed-input rules are not prerequisites for starting the interpreter. Existing
-input-fault and explicit-output selections still apply. Record supported
-behavior and limitations without presenting host defaults as permanent language
-semantics.
-
-The next INV-022 increment implements already selected interleaved named/unnamed
-flat tuples, including mixed annotations, copies and array elements. Strict
-checking and all 97 interpreter groups pass; see
-[the evidence](lite://repo/research/investigations/INV-022-fvp-mixed-tuples.md).
-
-Explicit typed receiving declarations can now relabel stored flat scalar tuples
-by position with exact shape/types. Ordinary transfers remain label-sensitive;
-fresh-constructor routing stays unimplemented. Strict checking and 102 groups
-pass; see [INV-022 evidence](lite://repo/research/investigations/INV-022-fvp-label-conversion.md).
-
-The INV-031 increment implements existing fixed-slot named user-function calls,
-including shorthand and positional replacement, without defaults/spread or new
-builtin labels. Strict checking and 108 interpreter groups pass, including
-source-order effects and callee selection; see
-[bounded evidence](lite://repo/research/investigations/INV-031-fvp-named-calls.md).
-
-The user-approved INV-055 slice adds builtin List<T> typed construction, ordinary
-sequence copies, readable indexing/traversal and four explicit mut end operations.
-Strict checking and 120 interpreter groups pass, including real launcher/check-only
-execution of 013; editor checks include List highlighting. General generics,
-capacity, views, user-function mutation grants and recovery remain outside the
-increment. See [bounded evidence](lite://repo/research/investigations/INV-055-fvp-list-slice.md).
-
-The next application-only increment, [016](lite://play/example/integer-calculator),
-implements a recursive integer arithmetic parser/evaluator in Lite, using retained
-token lists and value/position tuple results. It runs on the preserved alpha.15
-interpreter without host feature changes. Strict checking and 125 groups pass;
-see [INV-061 evidence](lite://repo/research/investigations/INV-061-lite-arithmetic-front-end.md).
-This produces a calculated result, not a compiler artifact or self-hosted stage.
-
-The first emitted-code milestone (originally example 017) was historically
-`compiler/ts-emitter.lts` (retired in Stage V0.1). It compiled one signed-decimal
-report into readable TS. Nine admitted programs had
-raw stdout/stderr/status parity against the igniter and direct TS/translated JS
-execution. Strict checking and 130 interpreter groups passed; the Node-free core
-and visible adapter had separate checks. This was not compiler self-hosting or
-browser/Wasm execution. See [emission evidence](lite://repo/research/investigations/INV-061-ts-emission-and-parity.md).
-
-The selected C target had a matching restricted
-`compiler/c-emitter.lts` (retired in Stage V0.1; superseded by [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt)).
-Nine emitted native programs, their TS equivalents and the igniter have equal raw
-stdout/stderr/status. Strict checking and 132 groups pass; the native test ran
-with the local C compiler and skips explicitly if unavailable elsewhere. This is
-first native output for the restricted class, not library export or self-hosting.
-See [C evidence](lite://repo/research/investigations/INV-061-c-emission-and-parity.md).
-
-The restricted TS/C emitters subsequently adopt approved inputAll() for complete
-source, with multi-line whitespace and rejection of later unsupported source
-before any artifact. Twelve admitted cases retain byte/status parity; strict
-checking and 139 interpreter groups pass. See
-[whole-source evidence](lite://repo/research/investigations/INV-061-whole-source-emission.md).
-
-The compiler applications subsequently adopt inputArgs for an optional explicit
-logical source name. Exact names prefix their own rejection diagnostics, while
-valid artifact bytes stay unchanged and extra arguments fail before reads.
-Strict checking and 147 groups pass; generated runtime fault locations remain
-separate. See [context evidence](lite://repo/research/investigations/INV-061-compiler-source-context.md).
-
-Both compiler applications subsequently advance to sequence arbitrary `outputLine(integer);`
-statements across the whole input without language extensions. Emitted TS and native C
-preserve exact byte/status parity across 15 admitted programs. Strict checking and 148
-groups pass. See [statement sequencing evidence](lite://repo/research/investigations/INV-061-statement-sequencing.md).
-
-They then admit left-associative `+ - * /`, parentheses, unary signs and immutable
-`x := <expression>;` locals. Expressions are checked in signed 64-bit at compile
-time and lowered to runtime TypeScript BigInt or C `int64_t`; reports use BigInt
-formatting or `printf` with `PRId64`, and collision-prone local names receive a
-`lite_` runtime prefix. The 28-case arithmetic/local corpus has byte/status/signal
-parity across emitted TS, translated JS, native C and the igniter; strict checking
-and 153 groups passed. Range faults and division by zero are compile-time
-rejections, not emitted runtime panic parity. See
-[arithmetic/local evidence](lite://repo/research/investigations/INV-061-arithmetic-and-locals-emission.md).
-
-They now also admit String literals/escapes, immutable String locals, String `+`
-concatenation and multi-value reports over Int/String values. Constant String
-expressions fold at compile time, while dynamic concatenation lowers to TS `+`
-or a checked C byte-copy helper; emitted TS/C literals escape
-quotes, backslashes, control whitespace and, for C, trigraph-prone `?`. Compiler
-verification data moved to `igniter/tests/compiler/`: 53 program cases and 39
-rejection cases, each pairing a sibling `.lts` entry source with a JSON model
-holding a `source` object (`file`/`text`/`bytes` plus `hash`) and `cases[]`
-(each case has optional `stdin`/`stdout`/`stderr` and required `exitCode`; each
-stream uses `text`/`bytes`/`file` plus `hash`). Filenames follow
-`NNN-MMM-title-subtitle.json`
-(category 001 program, 002 rejection). Program cases pass four-way parity and
-rejection cases pass exact diagnostics through both compilers. Strict checking
-and 234 groups pass. Text operations/indexing, NUL handling, runtime input and
-self-rebuild remain open. See
-[String/report evidence](lite://repo/research/investigations/INV-061-string-and-multi-value-reports.md)
-and the [fixture schema](lite://doc/compiler/igniter-tests).
+## Current CLI entry points (Lite v2)
 
 Current CLI entry points are `./bin/lite check`, `./bin/lite compile`, `./bin/lite run`,
-`./bin/lite verify`, `./bin/lite test`, `./bin/lite docs` and `./bin/lite help`; compiler aliases
-are `./bin/lite-compile` and `./bin/lite-compile`. `./bin/lite run source.lts [-- argument ...]` compiles to a
-temporary TS artifact, executes it with the Node entry, forwards arguments,
-streams and status and removes the temporary directory. Compiling with
-`./bin/lite compile source.lts > /tmp/program.ts` and executing
-`node compiler/entry.ts /tmp/program.ts [argument ...]` remain the explicit
-artifact path. Check-only uses the generated compiler and strict artifact
-checking without program effects. C output is deferred to a later native
-compiler phase. Earlier interpreter-run/C instructions on this page are historical
-checkpoints. Linker and formatter names are reserved but unimplemented. See
-[tool naming](lite://doc/versioning-and-naming#1-canonical-names).
+`./bin/lite build`, `./bin/lite fmt`, `./bin/lite verify`, `./bin/lite test`,
+`./bin/lite docs`, `./bin/lite doctor`, and `./bin/lite help`; compiler aliases
+are `./bin/lite-compile`, `./bin/lite-compile-c`, `./bin/lite-compile-wasm`, and
+`./bin/lite-compile-lvm`. `./bin/lite run source.lts [-- argument ...]` compiles
+and executes the script via native C11 by default (or `--target lvm` on Portable
+LiteVM), forwards arguments, streams, and exit status, and cleans up temporary
+artifacts. Check-only (`./bin/lite check`) parses, typechecks, and lints directly
+in the self-hosted Lite v2 compiler without executing program effects (and supports
+`--lsp`). Formatting (`./bin/lite fmt` and `./bin/lite fmt --check`) is implemented.
+See [tool naming](lite://doc/versioning-and-naming#1-canonical-names).
 
 Feature and artifact verification lives in `language/verifications/`. `./bin/lite verify`
 selects changed cases; `--all` selects everything. Verification compiles and
-executes TS artifacts against reviewed expected streams. The former 81-case T00
-comparison and its 60-pass/21-failure TS snapshot are historical; there is no
-live T00 lane. `--update`, `--coverage`, `--filter`, `--shard i/n`, `--no-cache`
+executes programs across the shipped v2 backends against reviewed expected streams.
+`--update`, `--coverage`, `--filter`, `--shard i/n`, `--no-cache`,
 and `--quiet` remain available. See the [verification guide](lite://repo/language/verifications/README.md).
 
-The compiler implementation now lives in
-[`compiler/`](lite://doc/compiler/overview), not in runnable examples. Its source is
-split under `compiler/src/` and assembled by ordered manifests: L0 libraries,
-target literal encoders, shared front-end, target emitter and target driver.
-`lite-compile-ts` selects the standalone compiler artifact via [`compiler-build.lt`](lite://repo/tools/src/internal/compiler-build.lt) and invokes it directly: TS uses the
-verified T13 seed/current Lite compiler, and C uses its Lite emitter compiled by
-T13 into a TS-hosted compiler. Top-level relative `.lts` imports define compiler
-source dependencies; package and namespace semantics remain unimplemented.
-Compiler source no longer uses `importFlatAll`. Access is
-`./bin/lite-compile [--target ts] file.lts`, `./bin/lite compile ...`, or the short `./bin/lite-compile`
-command. This removes the duplicated parser/checker while keeping separate
-target backends.
+The self-hosted v2 compiler implementation lives in
+[`lib/lite/compiler/`](lite://repo/lib/lite/compiler/root.lts), backed by tracked
+bootstrap seeds (`bootstrap/compiler.c` and `bootstrap/compiler.wasm`). Access is
+`./bin/lite-compile [--target c|wasm|lvm] file.lts` or `./bin/lite compile ...`.
 
 ## Refreshing artifacts after a language change
 
@@ -356,74 +131,20 @@ empty/typed list construction.
 
 ## TypeScript igniter and early self-hosting
 
-Selected direction **2026-10-30**: TypeScript/Node is only the minimal, disposable
-**igniter** for the experimental interpreter. Run erasable TypeScript directly
-with Node, without building a lasting framework or general compiler infrastructure.
-The earlier Python choice is superseded. Move compiler development into LiteLang as soon as the supported
-language is sufficient to implement its compiler. Keep the selected first
-executable checkpoint small; a complete self-hosted compiler is not its gate.
+> **Historical record (v1 retired):** The early v1 bootstrap interpreter and
+> legacy TypeScript codegen target described in this dated history have been
+> retired. The self-hosted Lite v2 compiler lives in
+> [`lib/lite/compiler/`](lite://repo/lib/lite/compiler/root.lts) and bootstraps
+> directly through tracked C11 (`bootstrap/compiler.c`) and Direct `.wasm`
+> (`bootstrap/compiler.wasm`) seeds; see [Compiler Overview](lite://doc/compiler/overview)
+> and [Bootstrap Seeds](lite://doc/compiler/bootstrap-readme).
 
-Clarified **2026-10-31**: first emit readable, tightly checked TypeScript to move
-compiler development into Lite sooner. Keep the igniter active as a reference
-and fallback during the transition, until the self-hosted path is satisfactory.
-Retain a shippable readable TS bootstrap and source provenance.
-TypeScript remains an important maintained web target, while C is the selected
-first native target and a maintained library/project export and migration path.
-Possible AssemblyScript/early Wasm support needs its own compatibility checks.
-Update **2026-11-11**: T13 is the selected generated compiler and the handwritten
-T00 implementation and active routes are retired. The verified minimum subset
-rebuilds to a fixed point; source imports record the compiler dependency graph.
-The readable generated TS seed is shipped with exact source/builder hashes.
-Native C fixed points and remaining language parity remain future work. The staged
-implementation route, agent gates and definition of done are in the
-[bootstrap and self-hosting plan](lite://doc/compiler/bootstrap-readme); it records implementation
-defaults without selecting new language, module or std rules.
-
-The selected [bootstrap version-control rule](lite://doc/versioning-and-naming#bootstrap-source-continuity)
-requires stable milestone tags tied to exact commits and a recorded map of which
-builder/source revisions work together. Retain the igniter and required source
-history; verify the full build chain rather than treating tags alone as proof.
-
-Selected target route, with concrete self-rebuild stages still open:
-
-```text
-preserved TypeScript/Node igniter -> Lite-written compiler -> readable TS output
-  -> TS-hosted compiler development, with overlapping igniter validation
-  -> reproducible self-hosted stages and preserved TS bootstrap snapshots
-C: first native target and maintained project/library export path
-AssemblyScript/Wasm: possible early route, compatibility investigation required
-```
-
-An interpreter can execute the first Lite-written compiler source; producing a
-usable next-stage compiler still requires a defined output/backend and execution
-path. Do not equate interpreting Lite with already compiling itself. The seed's
-supported language subset, first compatible compiler revision, stage artifacts,
-host dependencies, source/version compatibility, preservation and verification
-of the chain, and rebuild reproducibility remain open under
-[INV-061.06](lite://repo/research/investigations/SUBTOPICS.md#inv-061-06). A direct igniter-to-latest
-route is not promised if later compiler source uses newer language features.
-
-This direction chooses Lite for compiler development, TS for the first emitted
-bootstrap/web path and C as the first native/export target. It does not settle
-the self-rebuild/retirement threshold, general runtime lowering, web adapters,
-AS compatibility or C library ABI. Keep the igniter minimal. Safety here means
-matching observable output bytes, status and effects for equivalent supported
-programs/inputs, with readable auditable TS and reproducible provenance. Tests
-provide bounded evidence, not a universal absence-of-Trojan proof. See
-[INV-061 target/safety clarification](lite://repo/research/investigations/INV-061-first-compiler-output.md).
-
-The implementation pins Node 26.13.0 and TypeScript 7.0.2, checked against stable
-releases on 2026-10-30. Execute the TS sources directly and run the separate strict
-typecheck before accepting changes; Node's type stripping does not typecheck.
-See the [igniter guide](lite://repo/igniter/README.md) for commands, exact provisional
-helper behavior, test evidence, and the first tagged-checkpoint identity.
-
-An isolated [AS/Wasm probe](lite://repo/research/investigations/INV-070-assemblyscript-report-probe.md)
-now compiles the unchanged emitted report core with AssemblyScript 0.28.20 and
-matches all 12 output/status cases through Wasm bindings. The compiler/tools are
-installed only in a temporary directory; no project dependency or permanent AS
-runtime/profile is selected. This does not block TS-first self-hosting or prove
-general emitted-TS compatibility.
+Historical direction **2026-10-30 / 2026-10-31**: the project originally used a
+minimal disposable bootstrap path to bring up early Lite-written compiler
+experiments before graduating to full native C11 and Direct WebAssembly
+self-hosting. The [bootstrap version-control rule](lite://doc/versioning-and-naming#bootstrap-source-continuity)
+continues to govern tagged compiler snapshots and reproducible fixed-point seed
+verification.
 
 ## Explicit output and tracing
 
@@ -505,8 +226,7 @@ reported values, formatting/newlines and destinations. A successful reportError
 call is now selected to report only, as specified below. The word fake selects temporary
 scaffolding, not any particular mock-input values or transport. No stdout/stderr,
 prompt, exception, or panic policy is selected by these names alone.
-The [igniter guide](lite://repo/igniter/README.md) records implemented helper behavior and
-its limitations; it does not freeze the permanent API.
+The [module reference](lite://module/core/io) documents the shipped `core/io` operations.
 
 ### Optional integer-input prompt and multiple report values
 
@@ -727,24 +447,20 @@ Continue checking other requested valid files. Report overall success only when 
 
 The existing future two-pass idempotence conformance requirement remains independent; --check does not require a second format pass on every invocation. It adds no full-compilation or name/type-check prerequisite. Exact numeric exit codes, diagnostic/diff presentation, file/configuration discovery, and empty-selection behavior remain open. This is a selected command contract, not an implemented CLI or an executed CI result.
 
-## Run and build proposals
+## Run and build commands
 
-The historical interpreter run launcher described [above](#root-run-launcher) is
-removed for the 2026-11-02 TS migration and stays removed. Owner direction,
-**2026-11-05**: `./bin/lite run` returns as a compile-and-execute adapter — it
-compiles the script to a temporary TS artifact, executes it with
-`compiler/entry.ts`, forwards arguments, streams and exit status, and removes the
-temporary directory. It adds no interpreter. Compiling and executing artifacts
-explicitly also remains available. Native build/caching and broader
-installed-CLI behavior below remain proposals.
+`./bin/lite run` compiles a script to native C11 by default (or runs via
+`--target lvm` on Portable LiteVM), executes it, forwards arguments, streams,
+and exit status, and cleans up temporary build outputs. `./bin/lite build`
+builds a standalone native executable, WebAssembly module (`--platform wasm|wasi`),
+or browser bundle (`--platform web`).
 
 ```text
 lite run lesson.lts [-- argument ...]
 lite build lesson.lts
 ```
 
-One command should run a .lts script without requiring a package manifest.
-Native compilation/caching is a proposal, not an implemented path. .lt source
+One command runs a `.lts` script without requiring a package manifest. `.lt` source
 retains its distinct module shape and explicit dependency names regardless of
 which tool loads it. See [source kinds](lite://doc/modules-and-packages#distinct-script-and-module-files).
 

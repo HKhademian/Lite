@@ -1,41 +1,29 @@
 # Project code file types
 
-Owner direction, 2026-11-02: project-owned code is Lite (`.lt`, `.lts`, `.lite`),
-TypeScript (`.ts`) or JSON. Generated TS and C artifacts remain supported.
-Use the existing igniter and bootstrap TypeScript configurations. Documentation,
-fixture data, workflow configuration and editor assets keep their normal formats.
-Installed third-party packages are dependencies rather than project-owned source.
+Owner direction (updated for Lite v2 self-hosting): project-owned compiler,
+standard library, and CLI tooling code is written in Lite (`.lt`, `.lts`), with
+JSON for schemas/manifests and minimal host/site glue where required. Tracked
+bootstrap seeds (`bootstrap/compiler.c` and `bootstrap/compiler.wasm`) remain
+checked in for deterministic zero-dependency C11 and WebAssembly builds.
+Documentation, fixture data, workflow configuration, and editor assets keep
+their normal formats. Installed third-party packages are dependencies rather
+than project-owned source.
 
 `lite` is a command router: it maps subcommands to standalone entries in `bin/`
-and forwards arguments, streams and exit status. It contains no implementation
-of compiler, verification, testing, runner, documentation or repository-check
-operations. For example, `lite compile` routes to `lite-compile`, which selects a target
-command such as `lite-compile-ts`; `lite verify` and `lite doctor` route to
-`lite-verify` and `lite-doctor`. Operation implementations live in their owning
-`tools/`, `compiler/` or `igniter/` modules. `bin/` contains executable entries;
-the former `litec`, `ltc` and root launchers are retired. `config/versions.json` owns component metadata. Internal compiler
-routines remain under `compiler/scripts/`; command arguments, source paths,
-streams and exit statuses retain their existing contracts. Compiler language
-implementation remains in Lite.
-
-All maintained compiler scripts, benchmark runners, challenge maintenance tools
-and editor tests are checked by `igniter/tsconfig.json`. The generated compiler
-seeds also have their isolated `compiler/bootstrap/tsconfig.json` check. The
-extra generated-reference config was removed; those small reference files now
-join the igniter check. No additional tsconfig is needed.
-
-The generated JSX benchmark view was removed. Its Markdown report and JSON
-measurements remain under `benchmark/reports/`; benchmark runners emit those two
-formats. Historical measurements and compiler seed bytes were preserved.
+and forwards arguments, streams, and exit status. For example, `lite compile`
+routes to `lite-compile`, which selects a target backend (`lite-compile-c`,
+`lite-compile-wasm`, or `lite-compile-lvm`); `lite verify`, `lite fmt`, and
+`lite doctor` route to `lite-verify`, `lite-fmt`, and `lite-doctor`. Operation
+implementations live in their owning `tools/src/` and `lib/lite/compiler/`
+modules. `bin/` contains executable entries; `config/versions.json` owns
+component metadata. Compiler and tooling implementation remains in Lite.
 
 ## Checks
 
-Run `./bin/lite test --fast` during development and `./bin/lite test --full` at the gate.
-Both include the source-file policy and challenge tooling boundary checks.
-CI's separate strict TypeScript check includes all maintained TS tooling.
-`igniter/source-files.test.lts` rejects other first-party code extensions, shell
-launchers and extra TypeScript configs. Generated C is confined to
-`compiler/tests/references/generated/` or `compiler/bootstrap/`.
+Run `./bin/lite test --fast` during development and `./bin/lite test --full` at
+the gate, plus `./bin/lite fmt --check` and `./bin/lite doctor`. Both lanes
+enforce repository source-file policy and tooling boundary checks. Tracked
+generated compiler seeds live strictly under `bootstrap/`.
 
 The challenge tools run directly with Node, for example:
 
@@ -45,12 +33,12 @@ node benchmark/challenges/tools/validate.ts
 node benchmark/challenges/tools/validate_benchmark.ts
 ```
 
-## Migration evidence
+## Historical migration evidence (2026-11-02)
 
-The reference tooling is preserved in Git at
-`7a55c8c` (the last commit before this conversion). Its output and the TypeScript
-output were built into separate temporary directories using the same cached
-source inputs. No network refresh or dataset rewrite was part of this migration.
+Historical record: the original pre-self-hosted reference tooling is preserved
+in Git at `7a55c8c`. Its measurements below document that dated milestone; the
+active compiler and CLI have since moved to self-hosted Lite v2 (`lib/lite/compiler/`
+and `tools/src/`).
 
 - All 1,811 rebuilt data/schema/benchmark files agree: JSON and JSONL were
   compared as parsed values; CSV, statement and answer files matched exact bytes.
@@ -64,13 +52,12 @@ source inputs. No network refresh or dataset rewrite was part of this migration.
   cache reuse, rate-limit retries, optional missing pages and failed downloads
   have focused checks. HTTP transport is mocked; live upstream refreshes were
   not used as migration evidence.
-- Compiler build, inventory, artifact execution and benchmark runners were
-  exercised through their new TS paths. A generated self-build still matches
-  the preserved seed exactly. The historical T00-first ladder remains explicit.
-- The final full suite passes all 246 groups with zero skips (527 s); the fast
-  lane passes 237 with its 9 expected skips. All 9 editor grammar groups pass.
-  Strict checking passes for both configurations, and each target's 92-case
-  compiler corpus comparison has zero mismatches.
+- Compiler build, inventory, artifact execution, and benchmark runners were
+  verified at that milestone before the later move to self-hosted v2 C11 and
+  Direct `.wasm` bootstrap seeds (`bootstrap/compiler.c`, `bootstrap/compiler.wasm`).
+- At that milestone, the suite passed all 246 groups (fast lane 237) and all 9
+  editor grammar groups.
 
-This is a tooling/file-type migration. It adds no Lite syntax or builtin and
-does not complete the pending T00 feature ports or native C11 self-hosting.
+This historical record documents the 2026-11-02 tooling migration; see
+[Compiler Overview](lite://doc/compiler/overview) for the current self-hosted
+v2 C11, Direct `.wasm`, and LiteVM pipeline.

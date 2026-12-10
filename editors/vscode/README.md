@@ -13,7 +13,7 @@ This is a declarative TextMate extension with no runtime code or dependencies.
 It adds no language syntax, snippets, builtins, formatter, runner, or language
 server. Coloring is approximate lexical feedback, not parsing, typechecking,
 name resolution, or evidence that a feature is selected or implemented by the
-igniter. Calls use the same coloring for any identifier; temporary runner helpers receive
+Lite compiler. Calls use the same coloring for any identifier; temporary runner helpers receive
 no special builtin status. Compact and spaced colon operators are highlighted as
 one operator token.
 
