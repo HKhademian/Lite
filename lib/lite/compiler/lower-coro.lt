@@ -3272,10 +3272,10 @@ pub lowerResumableImplMethod := fn(
     ctx.curSelfLmirTy = selfTyId;
     synDecl := ast.DeclNode {
         kind = .Fn, name = fnName, ownerType = "", ownerTypeId = -1, ownerParamStart = 0, ownerParamCount = 0,
-        isPub = false, isVar = false, isMut = false,
+        isPub = false, isVar = false, isMut = false, isUninit = false, isReexport = false,
         typeId = m.exprs[fnExprId].typeId, initExprId = fnExprId, specifier = "",
         paramStart = 0, paramCount = 0, fieldStart = 0, fieldCount = 0,
-        nameStart = 0, nameCount = 0, attrStart = 0, attrCount = 0, tokenId = 0, endTokenId = 0
+        childStart = 0, childCount = 0, nameStart = 0, nameCount = 0, attrStart = 0, attrCount = 0, tokenId = 0, endTokenId = 0
     };
     lowerResumableFnDecl(mut mod, mut ctx, sess, m, modPath, synDecl, fnName);
     ctx.curSelfLmirTy = prevSelfTy;

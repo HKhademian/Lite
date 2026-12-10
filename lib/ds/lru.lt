@@ -92,10 +92,10 @@ pub Lru<K, V>.put := fn(c: mut Self, key: K, value: V): LruEviction<K, V> {
         c.vals = vs;
         lruUnlink<K, V>(mut c, idx);
         lruPushFront<K, V>(mut c, idx);
-        return LruEviction<K, V> {};
+        return LruEviction<K, V> { evicted = false, key = meta.zeroInit<K>(), value = meta.zeroInit<V>() };
     }
 
-    var ev := LruEviction<K, V> {};
+    var ev := LruEviction<K, V> { evicted = false, key = meta.zeroInit<K>(), value = meta.zeroInit<V>() };
     var slot := -1;
     if c.freeSlots.length > 0 {
         mut fl: List<Int> = c.freeSlots;
@@ -175,7 +175,7 @@ pub Lru<K, V>.remove := fn(c: mut Self, key: K): Bool {
 
 /** Evicts and returns the least-recently-used entry, or `evicted = false` when empty. */
 pub Lru<K, V>.evictOldest := fn(c: mut Self): LruEviction<K, V> {
-    if c.tail < 0 { return LruEviction<K, V> {}; }
+    if c.tail < 0 { return LruEviction<K, V> { evicted = false, key = meta.zeroInit<K>(), value = meta.zeroInit<V>() }; }
     victim := c.tail;
     ev := LruEviction<K, V> { evicted = true, key = c.keys[victim], value = c.vals[victim] };
     mut mp: Map<K, Int> = c.index;
@@ -264,6 +264,7 @@ pub Lru<K, V>.clear := fn(c: mut Self): Unit {
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
+meta := import "type/meta";
 { Option } := import "type/option";
 { String } := import "type/string";
 { Unit } := import "type/unit";

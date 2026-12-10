@@ -793,7 +793,7 @@ pub initLvmState := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>): L
             pc = 0, stack = emptyStack, locals = emptyLocs, globals = gVals, frames = emptyFrames,
             heapFields = emptyHeapVals, heapStarts = emptyStarts, heapCounts = emptyCounts,
             heapCaps = emptyCaps, stdoutChunks = emptyOut, lastStrText = "", lastStrErr = "",
-            panicking = false, halted = true, steps = 0, error = "unknown LVM entry function \"" + entryFn + "\""
+            panicking = false, halted = true, steps = 0, error = "unknown LVM entry function \"" + entryFn + "\"", awaitingHost = false, pendingHostName = "", pendingHostArgs = [], persistentHeapMark = 0, persistentObjMark = 0
         };
     }
 

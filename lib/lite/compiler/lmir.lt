@@ -674,7 +674,7 @@ pub LmirEffect := enum {
 /** Lowered LMIR function descriptor. */
 pub LmirFn := record {
     pub name: String;
-    pub fnTypeId: LmirTypeId;
+    pub fnTypeId: LmirTypeId = -1;
     pub retTypeId: LmirTypeId;
     pub retIsMut: Bool = false;
     pub paramStart: Int;
@@ -684,9 +684,9 @@ pub LmirFn := record {
     pub bodyBlockId: LmirBlockId;
     pub cleanupBlockId: LmirBlockId;
     pub noPanic: Bool;
-    pub noSuspend: Bool;
-    pub inlinePolicy: InlinePolicy;
-    pub effect: LmirEffect;
+    pub noSuspend: Bool = false;
+    pub inlinePolicy: InlinePolicy = .Default;
+    pub effect: LmirEffect = .HostIo;
     pub isExport: Bool;
     pub exportName: String;
     pub isExtern: Bool;

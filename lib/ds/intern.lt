@@ -44,7 +44,7 @@ pub InternStats := alias Interner.Stats;
 
 /** Creates a new empty `Interner`. */
 pub Interner.create := fn(): Self {
-    Self {}
+    Self { entries = [], lookup = [], totalChars = 0, internCalls = 0, hitCalls = 0 }
 };
 
 /** Interns `value` in O(1), returning its stable `SymbolId`. */

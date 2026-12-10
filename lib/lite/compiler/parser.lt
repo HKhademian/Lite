@@ -2586,7 +2586,7 @@ Parser.parseExpr := fn(p: mut Self, minPrec: Int, allowBraceLit: Bool): Int {
             prevWasCmp = false;
         } else if tok.text == ".." or tok.text == "..=" {
             var rhsId := -1;
-            if not p.atEnd() and not p.peek().isSym("]") and not p.peek().isSym(")") and not p.peek().isSym(",") and not p.peek().isSym(";") and not p.peek().isSym("}") {
+            if not p.atEnd() and not p.peek().isSym("]") and not p.peek().isSym(")") and not p.peek().isSym(",") and not p.peek().isSym(";") and not p.peek().isSym("}") and (allowBraceLit or not p.peek().isSym("{")) and not p.peek().isKw("if") and not p.peek().isKw("or") and not p.peek().isKw("as") {
                 rhsId = mut p.parseExpr(nextMin, allowBraceLit);
             }
             mut rngE := makeExpr(.Range, tokenId);
@@ -3126,6 +3126,19 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
         e.rhsId = opnd;
         e.endTokenId = p.tokenId - 1;
         return ast.pushExpr(mut p.m, e);
+    }
+    if tok.isSym("..") or tok.isSym("..=") {
+        _rr := mut p.advance();
+        var rhsId := -1;
+        if not p.atEnd() and not p.peek().isSym("]") and not p.peek().isSym(")") and not p.peek().isSym(",") and not p.peek().isSym(";") and not p.peek().isSym("}") and (allowBraceLit or not p.peek().isSym("{")) and not p.peek().isKw("if") and not p.peek().isKw("or") and not p.peek().isKw("as") {
+            rhsId = mut p.parseExpr(8, allowBraceLit);
+        }
+        mut rngE := makeExpr(.Range, tokenId);
+        rngE.op = tok.text;
+        rngE.lhsId = -1;
+        rngE.rhsId = rhsId;
+        rngE.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, rngE);
     }
     if tok.isSym("...") {
         _sp := mut p.advance();

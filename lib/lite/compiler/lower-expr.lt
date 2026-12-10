@@ -1724,12 +1724,26 @@ pub lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
             rhsP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.rhsId, mut preStmts, depth);
             oneCond = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, pAst.op, rhsP);
         } else if hasSubj and pAst.kind == .Range {
-            loP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.lhsId, mut preStmts, depth);
-            hiP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.rhsId, mut preStmts, depth);
-            cLo := lowerTypes.emitPrimitiveCompare(mut mod, curSubj, ">=", loP);
+            hasLo := pAst.lhsId >= 0;
+            hasHi := pAst.rhsId >= 0;
+            if not hasLo and not hasHi {
+                itemSawAny = true;
+                continue;
+            }
             hiOp := if pAst.op == "..=" { "<=" } else { "<" };
-            cHi := lowerTypes.emitPrimitiveCompare(mut mod, curSubj, hiOp, hiP);
-            oneCond = lmir.makeBinaryExpr(mut mod, .And, 1, cLo, cHi);
+            if hasLo and hasHi {
+                loP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.lhsId, mut preStmts, depth);
+                hiP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.rhsId, mut preStmts, depth);
+                cLo := lowerTypes.emitPrimitiveCompare(mut mod, curSubj, ">=", loP);
+                cHi := lowerTypes.emitPrimitiveCompare(mut mod, curSubj, hiOp, hiP);
+                oneCond = lmir.makeBinaryExpr(mut mod, .And, 1, cLo, cHi);
+            } else if hasLo {
+                loP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.lhsId, mut preStmts, depth);
+                oneCond = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, ">=", loP);
+            } else {
+                hiP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.rhsId, mut preStmts, depth);
+                oneCond = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, hiOp, hiP);
+            }
         } else if hasSubj and pAst.kind == .RecordPat {
             recCond := lowerMatchRecordPattern(mut mod, mut ctx, sess, m, modPath, pAst, curSubj, curSubjTy, mut preStmts, mut subIds, mut subSubjs, mut subTys, depth);
             if recCond >= 0 { oneCond = recCond; }

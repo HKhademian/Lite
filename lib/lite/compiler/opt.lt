@@ -2234,7 +2234,6 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
             best
         }
         .IndirectCall or .DynCall { 3 }
-        _ { 3 }
     }
 };
 

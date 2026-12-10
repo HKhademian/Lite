@@ -260,7 +260,7 @@ test.check("repo root found", root =!= "");
     _badFn := litemir.pushFn(mut badMod, litemir.LmirFn {
         name = "bad", fnTypeId = -1, retTypeId = 0, paramStart = 0, paramCount = 0,
         localStart = 0, localCount = 0, bodyBlockId = badBlk, cleanupBlockId = -1,
-        noPanic = true, isExport = false, exportName = "", isExtern = false,
+        noPanic = true, noSuspend = false, isExport = false, exportName = "", isExtern = false,
         externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     badVal := validate.validateLmir(badMod);
@@ -277,7 +277,7 @@ test.check("repo root found", root =!= "");
     _badIntrFn := litemir.pushFn(mut badIntrMod, litemir.LmirFn {
         name = "badIntr", fnTypeId = -1, retTypeId = 0, paramStart = 0, paramCount = 0,
         localStart = 0, localCount = 0, bodyBlockId = badIntrBlk, cleanupBlockId = -1,
-        noPanic = true, isExport = false, exportName = "", isExtern = false,
+        noPanic = true, noSuspend = false, isExport = false, exportName = "", isExtern = false,
         externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     badIntrVal := validate.validateLmir(badIntrMod);
@@ -447,7 +447,7 @@ test.check("repo root found", root =!= "");
         name = "badBinFn", fnTypeId = -1, retTypeId = 2,
         paramStart = litemir.pushChildren(mut badMod, empP).start, paramCount = 0,
         localStart = litemir.pushLocals(mut badMod, empL).start, localCount = 0,
-        bodyBlockId = blkBad, cleanupBlockId = -1, noPanic = true,
+        bodyBlockId = blkBad, cleanupBlockId = -1, noPanic = true, noSuspend = false,
         isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     vBad := validate.validateLmir(badMod);

@@ -117,12 +117,15 @@ mkFn := fn(name: String, retTy: Int): lmir.LmirFn {
         localStart = 0,
         localCount = 0,
         bodyBlockId = -1,
+        cleanupBlockId = -1,
+        noPanic = false,
         isExport = false,
         exportName = "",
         isExtern = false,
         externMod = "",
         externName = "",
         isIntrinsic = false,
+        intrinsicName = "",
         noSuspend = true,
         effect = .HostIo,
         inlinePolicy = .Default
@@ -383,8 +386,8 @@ test.check("W6.3/W6.4 ptrLoad(p).b folded -> frameSize == 0", not pldPlan.hasSta
 /* Direct unflattened nested rvalue test: outer(child1(), child2()) must assign 3 strictly disjoint temp slots */
 mut synM := lmir.newLmirModule("syn_w2.lt", "wasm", "wasm32", 32, 128);
 fSpan := lmir.pushFields(mut synM, [
-    lmir.LmirField { name = "a", typeId = 2, byteOffset = 0 },
-    lmir.LmirField { name = "b", typeId = 2, byteOffset = 8 }
+    lmir.LmirField { name = "a", typeId = 2, byteOffset = 0, bitOffset = 0 },
+    lmir.LmirField { name = "b", typeId = 2, byteOffset = 8, bitOffset = 0 }
 ]);
 synPairTy := lmir.pushType(mut synM, lmir.LmirType {
     kind = .Record, name = "SynPair", bitSize = 128, byteSize = 16, byteAlign = 8,

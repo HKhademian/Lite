@@ -13,6 +13,7 @@ labels := loop readings {
     match {
         .item >= 20 { "high" }
         .item > 0 { "ok" }
+        _ { continue; }
     }
 }.collected;
 

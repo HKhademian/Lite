@@ -247,7 +247,7 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
         name = "testMove", fnTypeId = -1, retTypeId = 0,
         paramStart = 0, paramCount = 0,
         localStart = locSpan.start, localCount = locSpan.count,
-        bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true,
+        bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true, noSuspend = false,
         isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     lower.optimizeLmir(mut m);

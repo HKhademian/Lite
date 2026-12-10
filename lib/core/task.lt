@@ -355,7 +355,7 @@ pub sleep := fn(drv: hostIo.HostDriver, durationMs: Int): Unit {
 
 /** Cooperative scheduler yield point returning an immediately ready `PollOut<Unit>`. */
 pub yieldNow := fn(): PollOut<Unit> {
-    PollOut<Unit>.done(Unit)
+    PollOut<Unit>.done(())
 };
 
 /** Heap-boxed homogeneous task handle (`BoxedTask<R>`) for dynamic task collections. */
