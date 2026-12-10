@@ -1,0 +1,31 @@
+/** Pure-Lite optimization presets (`-Odev`, `-O0`..`-Oz`) and polymorphic generic erasure
+    (`.Mono`, `.AbiShare`, `.StackErased`, `.BoxedErased`) with bit-identical output across backends. */
+
+Point := record { x: Int; y: Int; };
+Describable := interface { describe: fn(self: Self): String; };
+
+impl Point as Describable {
+    describe := fn(self: Self): String { "(" + self.x.toText() + "," + self.y.toText() + ")" };
+};
+
+pickSecond := fn<T: Type>(first: T, second: T): T {
+    _ := first;
+    second
+};
+
+describeItem := fn<T: Type<Describable>>(item: T): String {
+    item.describe() + " [" + Type<T>.name + ":" + Type<T>.byteSize.toText() + "B]"
+};
+
+p := pickSecond<Point>(Point { x = 1, y = 2 }, Point { x = 6, y = 8 });
+mut nums := List<Int>.withCapacity(2);
+mut nums.pushBack(pickSecond<Int>(10, 20));
+mut nums.pushBack(p.x + p.y);
+
+io.outputLine(describeItem<Point>(p), nums.at(0), nums.at(1));
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Type } := import "type/meta";
+{ String } := import "type/string";

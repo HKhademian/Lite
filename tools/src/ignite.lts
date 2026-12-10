@@ -180,7 +180,7 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
     }
     tmpBin := path.join((tmpDir else { "" }), "litec");
     emptyEnv: List<String> = [];
-    ccArgs: List<String> = ["-std=c11", "-O1", seedCPath, "-o", tmpBin];
+    ccArgs: List<String> = ["-std=c11", "-O2", seedCPath, "-o", tmpBin];
     ccRes := proc.run(ccCmd, ccArgs, rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove((tmpDir else { "" }));
@@ -200,6 +200,7 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
     provJson := "{\n"
     + "  \"compilerCSha256\": " + json.quoteString(expectedCSha) + ",\n"
     + "  \"cc\": " + json.quoteString(ccCmd) + ",\n"
+    + "  \"ccOpt\": \"-O2\",\n"
     + "  \"artifactSha256\": " + json.quoteString((artHash else { "" })) + "\n"
     + "}\n";
     _wr := fs.writeText(provPath, provJson);
@@ -368,7 +369,7 @@ igniteSingleTool := fn(
     cOutPath := path.join((tmpDir else { "" }), name + ".c");
     depsPath := path.join((tmpDir else { "" }), "deps.txt");
     emptyEnv: List<String> = [];
-    compArgs: List<String> = ["--emit=c", "--root", rootDir, "--deps-out", depsPath, sourcePath, "-o", cOutPath];
+    compArgs: List<String> = ["-Os", "--emit=c", "--root", rootDir, "--deps-out", depsPath, sourcePath, "-o", cOutPath];
     compRes := proc.run(litec.path, compArgs, rootDir, emptyEnv, true, "");
     if compRes.error =!= "" or compRes.status =!= 0 {
         _rmTmp := fs.remove((tmpDir else { "" }));
@@ -384,7 +385,7 @@ igniteSingleTool := fn(
 
     cRead := fs.readText(cOutPath);
     tmpBin := path.join((tmpDir else { "" }), name);
-    mut ccArgs: List<String> = ["-std=c11", "-O1", cOutPath, "-o", tmpBin];
+    mut ccArgs: List<String> = ["-std=c11", "-O2", cOutPath, "-o", tmpBin];
     if proc.platform() == "darwin" and (match cRead { .ok(_) { true } .err(_) { false } }) and (cRead else { "" }).contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("Cocoa");
@@ -455,14 +456,14 @@ buildNativeIgniterC := fn(rootDir: String, cSha: String, wasmSha: String, ccCmd:
     }
     cOut := path.join((tmpDir else { "" }), "igniter.c");
     emptyEnv: List<String> = [];
-    compRes := proc.run(litec.path, ["--emit=c", "--root", rootDir, srcPath, "-o", cOut], rootDir, emptyEnv, true, "");
+    compRes := proc.run(litec.path, ["-Os", "--emit=c", "--root", rootDir, srcPath, "-o", cOut], rootDir, emptyEnv, true, "");
     if compRes.error =!= "" or compRes.status =!= 0 {
         _rm := fs.remove((tmpDir else { "" }));
         detail := if compRes.error =!= "" { compRes.error } else { compRes.stderr.trim() };
         return (ok = false, path = "", error = "ignite: failed to emit C11 igniter: " + detail);
     }
     tmpBin := path.join((tmpDir else { "" }), "igniter-c");
-    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cOut, "-o", tmpBin], rootDir, emptyEnv, true, "");
+    ccRes := proc.run(ccCmd, ["-std=c11", "-O2", cOut, "-o", tmpBin], rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove((tmpDir else { "" }));
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };

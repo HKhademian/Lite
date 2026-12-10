@@ -287,7 +287,8 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
         }
         _wD := fs.writeText(path.join(genDir, t + "-dependencies.json"), depJsonRes.jsonText + "\n");
 
-        cEntry := "{\n      \"target\": " + json.quoteString(t) + ",\n      \"sourceSha256\": " + json.quoteString(built.sourceSha256) + ",\n      \"artifactSha256\": " + json.quoteString(built.artifactSha256) + ",\n      \"builderSha256\": " + json.quoteString(built.builderSha256) + "\n    }";
+        tOptPreset := if t == "wasm" { "Oz" } else { "Os" };
+        cEntry := "{\n      \"target\": " + json.quoteString(t) + ",\n      \"optPreset\": " + json.quoteString(tOptPreset) + ",\n      \"sourceSha256\": " + json.quoteString(built.sourceSha256) + ",\n      \"artifactSha256\": " + json.quoteString(built.artifactSha256) + ",\n      \"builderSha256\": " + json.quoteString(built.builderSha256) + "\n    }";
         mut compJsonEntries.pushBack(cEntry);
     }
 

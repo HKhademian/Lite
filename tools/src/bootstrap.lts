@@ -205,12 +205,12 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
         "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) vfs.set('/project/' + rel, te.encode(readFileSync(join(rootDir, rel), 'utf8')));\n" +
         "  }\n" +
         "};\n" +
-        "for (const d of ['lib/lite/intrinsic', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/vm', 'lib/lite/compiler']) addTree(d);\n" +
+        "for (const d of ['lib/lite/intrinsic', 'lib/lite/internal', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/vm', 'lib/lite/compiler']) addTree(d);\n" +
         "for (const s of ['$preload.lt', 'lib/$preload.lt', 'lib/$context.lt', 'lite.lt', 'lib/lite.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
         "const entryVirt = '/project/lib/lite/compiler/root.lts';\n" +
         "const compBytes = new Uint8Array(readFileSync(compilerWasmPath));\n" +
         "const outVirt = '/project/.out.' + emitMode;\n" +
-        "const res = await rt.runCompilerWasm(compBytes, vfs, ['compiler.wasm', '--emit=' + emitMode, '--root', '/project', entryVirt, '-o', outVirt], { cwd: '/project' });\n" +
+        "const res = await rt.runCompilerWasm(compBytes, vfs, ['compiler.wasm', '-Oz', '--emit=' + emitMode, '--root', '/project', entryVirt, '-o', outVirt], { cwd: '/project' });\n" +
         "const outBytes = res.files.get(outVirt);\n" +
         "if (res.exitCode !== 0 || !outBytes || outBytes.length === 0 || (emitMode === 'wasm' && !rt.validateWasm(outBytes))) {\n" +
         "  throw new Error('wasm emit=' + emitMode + ' failed: ' + res.stderr);\n" +
@@ -414,7 +414,7 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
     }
     candWasm0 := path.join(tmpDir, "gen0.wasm");
     compilerRoot := path.join(rootDir, "lib/lite/compiler/root.lts");
-    wEmit := proc.run(gen3Bin, ["--emit=wasm", "--root", rootDir, compilerRoot, "-o", candWasm0], rootDir, emptyEnv, true, "");
+    wEmit := proc.run(gen3Bin, ["-Oz", "--emit=wasm", "--root", rootDir, compilerRoot, "-o", candWasm0], rootDir, emptyEnv, true, "");
     if wEmit.error =!= "" or wEmit.status =!= 0 {
         _rm := fs.remove(tmpDir);
         err := formatProcFailure("gen3 -> gen0.wasm", wEmit);

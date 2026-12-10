@@ -73,21 +73,22 @@ if [ -n "$RECORDED_HASH" ] && [ "$SEED_HASH" != "$RECORDED_HASH" ]; then
 fi
 
 CC_OPT="${LITE_SELF_HOST_C_OPT:--O1}"
+LITE_OPT="${LITE_SELF_HOST_LITE_OPT:--Oz}"
 CFLAGS="-std=c11 -Wall -Wextra -Werror $CC_OPT"
 
 echo "self-host-c: compiling tracked bootstrap/compiler.c (Gen 0)..."
 "$CC_BIN" $CFLAGS "$SEED_C" -o "$OUT_DIR/lite-gen0"
 
-echo "self-host-c: Gen 0 -> Gen 1 (compiling lib/lite/compiler/root.lts)..."
-"$OUT_DIR/lite-gen0" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-1.c"
+echo "self-host-c: Gen 0 -> Gen 1 (compiling lib/lite/compiler/root.lts, $LITE_OPT)..."
+"$OUT_DIR/lite-gen0" "$LITE_OPT" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-1.c"
 "$CC_BIN" $CFLAGS "$OUT_DIR/generation-1.c" -o "$OUT_DIR/lite-gen1"
 
-echo "self-host-c: Gen 1 -> Gen 2..."
-"$OUT_DIR/lite-gen1" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-2.c"
+echo "self-host-c: Gen 1 -> Gen 2 ($LITE_OPT)..."
+"$OUT_DIR/lite-gen1" "$LITE_OPT" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-2.c"
 "$CC_BIN" $CFLAGS "$OUT_DIR/generation-2.c" -o "$OUT_DIR/lite-gen2"
 
-echo "self-host-c: Gen 2 -> Gen 3..."
-"$OUT_DIR/lite-gen2" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-3.c"
+echo "self-host-c: Gen 2 -> Gen 3 ($LITE_OPT)..."
+"$OUT_DIR/lite-gen2" "$LITE_OPT" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-3.c"
 
 H1=$(hash_file "$OUT_DIR/generation-1.c")
 H2=$(hash_file "$OUT_DIR/generation-2.c")

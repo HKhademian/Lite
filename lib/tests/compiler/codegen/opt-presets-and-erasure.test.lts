@@ -1,0 +1,179 @@
+/* Gate 26B.7: Cross-profile bit-identity matrix across -Odev, -O0, -O1, -O2, -Os, -Oz, and --generics=boxed-erased
+   on C11 (-Wall -Wextra -Werror), Direct .wasm, and LiteVM, plus custom lite.lt optPresets inheritance. */
+
+progSrc := [
+    "Point := record { x: Int; y: Int; };",
+    "Labelled := record { tag: String; score: Int; };",
+    "Describable := interface { describe: fn(self: Self): String; };",
+    "impl Point as Describable { describe := fn(self: Self): String { \"(\" + self.x.toText() + \",\" + self.y.toText() + \")\" }; };",
+    "impl Labelled as Describable { describe := fn(self: Self): String { self.tag + \"=\" + self.score.toText() }; };",
+    "identity := fn<T: Type>(v: T): T { v };",
+    "chooseSecond := fn<T: Type>(a: T, b: T): T { _ := a; b };",
+    "describePair := fn<A: Type<Describable>, B: Type<Describable>>(a: A, b: B): String { a.describe() + \"|\" + b.describe() };",
+    "typeSummary := fn<T: Type>(): String { Type<T>.name + \":\" + Type<T>.byteSize.toText() };",
+    "p1 := Point { x = 3, y = 4 };",
+    "p2 := identity<Point>(Point { x = 7, y = 9 });",
+    "l1 := Labelled { tag = \"lite\", score = 42 };",
+    "l2 := chooseSecond<Labelled>(l1, Labelled { tag = \"opt\", score = 99 });",
+    "mut nums := List<Int>.withCapacity(4);",
+    "mut nums.pushBack(identity<Int>(10));",
+    "mut nums.pushBack(chooseSecond<Int>(1, 20));",
+    "mut pts := List<Point>.withCapacity(2);",
+    "mut pts.pushBack(p1);",
+    "mut pts.pushBack(p2);",
+    "mut scores: Map<String, Int> = [];",
+    "mut scores.set(\"a\", nums.at(0) + nums.at(1));",
+    "mut scores.set(\"b\", pts.at(1).x + pts.at(1).y);",
+    "io.outputLine(",
+    "    describePair<Point, Labelled>(pts.at(0), l2) + \";\" +",
+    "    scores.at(\"a\").toText() + \",\" + scores.at(\"b\").toText() + \";\" +",
+    "    typeSummary<Int>() + \",\" + typeSummary<Point>()",
+    ");",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "{ Map } := import \"type/map\";",
+    "{ Type } := import \"type/meta\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+
+repoRoot := host.findRepoRoot();
+stdlibDir := path.join(repoRoot, "lib");
+preloadPath := path.join(stdlibDir, "$preload.lt");
+tmpDir := fs.makeTempDir("lite-26b7-matrix-") else { "" };
+test.check("makeTempDir ok", tmpDir =!= "");
+entryPath := path.join(tmpDir, "prog.lts");
+_wSrc := fs.writeText(entryPath, progSrc);
+
+/* Verify custom lite.lt optPresets inheritance & resolution under LiteVM manifest evaluation. */
+manifestSrc := [
+    "pub project := fn(): m.ProjectConfig {",
+    "    var mut p := m.defineProject(\"opt-matrix-demo\", \"0.1.0\", .App, \"prog.lts\");",
+    "    mut presets: Map<String, m.OptConfig> = [];",
+    "    mut presets.set(\"wasmFast\", m.OptConfig { ...m.OptConfig.O1, generics = .AbiShare, wasmLocalCoalesce = true });",
+    "    mut presets.set(\"boxedTiny\", m.OptConfig { ...m.OptConfig.Oz, generics = .BoxedErased });",
+    "    p.optPresets = presets;",
+    "    p",
+    "};",
+    "m := import \"lite/manifest\";",
+    "{ Map } := import \"type/map\";",
+    "{ String } := import \"type/string\";",
+    ""
+].join("\n");
+_wMan := fs.writeText(path.join(tmpDir, "lite.lt"), manifestSrc);
+tc := toolchain.discoverToolchain(repoRoot, "");
+projCtx := project.discoverContext(tmpDir, tc);
+test.check("discoverContext ok: " + projCtx.error, projCtx.ok);
+resWasmFast := project.resolveOptPreset("wasmFast", projCtx.project.optPresets, projCtx.workspace.optPresets);
+test.check("resolve wasmFast custom preset", resWasmFast.found and resWasmFast.config.generics == .AbiShare and resWasmFast.config.wasmLocalCoalesce);
+resBoxedTiny := project.resolveOptPreset("boxedTiny", projCtx.project.optPresets, projCtx.workspace.optPresets);
+test.check("resolve boxedTiny custom preset", resBoxedTiny.found and resBoxedTiny.config.generics == .BoxedErased and resBoxedTiny.config.compactC == .Terse);
+
+ccInfo := host.probeCc();
+test.check("C compiler available", ccInfo.available);
+
+runnerPath := path.join(tmpDir, "run.mjs");
+rtPath := path.join(tmpDir, "wasm-runtime.mjs");
+_wR := fs.writeText(runnerPath, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "if (!fs.existsSync(rtOutPath)) fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n"));
+
+runProfile := fn(label: String, cfg: optCfg.OptConfig): (cOut: String, wOut: String, vOut: String) {
+    emptyPkgs: Map<String, String> = [];
+    var mut sessC := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    lmC := lower.lowerProjectWithConfig(mut sessC, entryPath, lower.native64Profile(), true, cfg);
+    test.check(label + " lower C ok: " + lmC.error, lmC.ok);
+    vrC := validate.validateLmir(lmC);
+    test.check(label + " validate C ok: " + vrC.errors.join("; "), vrC.ok);
+    cRes := emitC.emitCWithConfig(lmC, false, cfg);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cRun := host.compileAndRunC(cRes.code, ccInfo.cc, "");
+    test.checkInt(label + " C -Werror compile+run: " + cRun.stderr, 0, cRun.status);
+
+    var mut sessW := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    lmW := lower.lowerProjectWithConfig(mut sessW, entryPath, lower.wasm32Profile(), true, cfg);
+    test.check(label + " lower WASM ok: " + lmW.error, lmW.ok);
+    wOpts := emitWasm.WasmEmitOptions {
+        stackSizeBytes = emitWasm.DEFAULT_WASM_STACK_SIZE,
+        icf = cfg.icf,
+        wasmLocalCoalesce = cfg.wasmLocalCoalesce
+    };
+    wRes := emitWasm.emitWasmWithOptions(lmW, wOpts);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok and wRes.bytes.length > 16);
+    wasmFile := path.join(tmpDir, label + ".wasm");
+    mut bList: List<Byte> = [];
+    loop wRes.bytes as wb { mut bList.pushBack(cast<Byte>(wb)); }
+    _wW := fs.writeBytes(wasmFile, bList);
+    outPath := path.join(tmpDir, label + ".out");
+    errPath := path.join(tmpDir, label + ".err");
+    emptyEnv: List<String> = [];
+    wRun := proc.runBytes(host.nodeExecPath(), [runnerPath, repoRoot, wasmFile, rtPath], tmpDir, emptyEnv, 30000, "".bytes(), outPath, errPath);
+    wOut := fs.readText(outPath) else { "" };
+    wErr := fs.readText(errPath) else { "" };
+    test.checkInt(label + " WASM run ok: " + wErr, 0, wRun.status);
+
+    vmProg := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LVM compile ok: " + vmProg.error, vmProg.ok);
+    vmRes := litevm.runLvm(vmProg, lmir.ENTRY_MAIN, [], 6000000, []);
+    test.check(label + " LVM run ok: " + vmRes.error, vmRes.ok);
+
+    (cOut = cRun.stdout, wOut = wOut, vOut = vmRes.stdout)
+};
+
+profiles := [
+    (name = "Odev", cfg = optCfg.OptConfig.Odev),
+    (name = "O0", cfg = optCfg.OptConfig.O0),
+    (name = "O1", cfg = optCfg.OptConfig.O1),
+    (name = "O2", cfg = optCfg.OptConfig.O2),
+    (name = "Os", cfg = optCfg.OptConfig.Os),
+    (name = "Oz", cfg = optCfg.OptConfig.Oz),
+    (name = "boxedTiny", cfg = resBoxedTiny.config)
+];
+
+baseline := runProfile("O0_base", optCfg.OptConfig.O0);
+test.checkText("baseline C == WASM", baseline.cOut, baseline.wOut);
+test.checkText("baseline C == LVM", baseline.cOut, baseline.vOut);
+
+loop profiles as pr {
+    res := runProfile(pr.name, pr.cfg);
+    test.checkText(pr.name + " C == baseline", baseline.cOut, res.cOut);
+    test.checkText(pr.name + " WASM == baseline", baseline.wOut, res.wOut);
+    test.checkText(pr.name + " LVM == baseline", baseline.vOut, res.vOut);
+}
+
+_rm := fs.remove(tmpDir);
+test.done("opt-presets-and-erasure");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+project := import "lite/project";
+host := import "lite/test-host";
+toolchain := import "lite/toolchain";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";

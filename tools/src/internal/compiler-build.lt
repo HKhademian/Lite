@@ -312,7 +312,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
 
     if target == "wasm" {
         tmpWasm := path.join(work, "compiler.wasm");
-        wRes := proc.run(bootLitec.path, ["--emit=wasm", "--root", rootDir, compilerRoot, "-o", tmpWasm], rootDir, emptyEnv, true, "");
+        wRes := proc.run(bootLitec.path, ["-Oz", "--emit=wasm", "--root", rootDir, compilerRoot, "-o", tmpWasm], rootDir, emptyEnv, true, "");
         if wRes.error =!= "" or wRes.status =!= 0 {
             _rm := fs.remove(work);
             detail := if wRes.error =!= "" { wRes.error } else { wRes.stderr.trim() };
@@ -324,7 +324,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
     } else {
         tmpC := path.join(work, "compiler.c");
         tmpBin := path.join(work, "litec");
-        cRes := proc.run(bootLitec.path, ["--emit=c", "--root", rootDir, compilerRoot, "-o", tmpC], rootDir, emptyEnv, true, "");
+        cRes := proc.run(bootLitec.path, ["-Os", "--emit=c", "--root", rootDir, compilerRoot, "-o", tmpC], rootDir, emptyEnv, true, "");
         if cRes.error =!= "" or cRes.status =!= 0 {
             _rm := fs.remove(work);
             detail := if cRes.error =!= "" { cRes.error } else { cRes.stderr.trim() };
@@ -332,7 +332,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
         }
         ccEnv := proc.envGet("CC");
         ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
-        ccRes := proc.run(ccCmd, ["-std=c11", "-O1", tmpC, "-o", tmpBin], rootDir, emptyEnv, true, "");
+        ccRes := proc.run(ccCmd, ["-std=c11", "-O2", tmpC, "-o", tmpBin], rootDir, emptyEnv, true, "");
         if ccRes.error =!= "" or ccRes.status =!= 0 {
             _rm := fs.remove(work);
             detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
@@ -348,8 +348,10 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
 
     artDisk := crypto.sha256File(artPath);
     if not (match artDisk { .ok(_) { true } .err(_) { false } }) { return failBuild((match artDisk { .ok(_) { "" } .err(e) { e.format() } })); }
+    optPreset := if target == "wasm" { "Oz" } else { "Os" };
     provBody := "{\n"
     + "  \"target\": " + json.quoteString(target) + ",\n"
+    + "  \"optPreset\": " + json.quoteString(optPreset) + ",\n"
     + "  \"sourceSha256\": " + json.quoteString(srcInfo.sourceSha256) + ",\n"
     + "  \"builderSha256\": " + json.quoteString(seedInfo.cArtifactSha256) + ",\n"
     + "  \"artifactSha256\": " + json.quoteString((artDisk else { "" })) + "\n"

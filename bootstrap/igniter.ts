@@ -210,11 +210,13 @@ function ensureBootstrapCompiler(rootDir: string, cc: string, seed: SeedInfo, fo
       const prov = JSON.parse(readFileSync(provPath, 'utf8')) as {
         compilerCSha256?: unknown;
         cc?: unknown;
+        ccOpt?: unknown;
         artifactSha256?: unknown;
       };
       if (
         prov.compilerCSha256 === seed.cArtifactSha256 &&
         prov.cc === cc &&
+        prov.ccOpt === '-O2' &&
         typeof prov.artifactSha256 === 'string' &&
         sha256File(litecPath) === prov.artifactSha256
       ) {
@@ -227,7 +229,7 @@ function ensureBootstrapCompiler(rootDir: string, cc: string, seed: SeedInfo, fo
 
   const seedCPath = join(rootDir, 'bootstrap/compiler.c');
   const tmpBin = join(bootDir, `.litec.${process.pid}.tmp`);
-  const ccRes = spawnSync(cc, ['-std=c11', '-O1', seedCPath, '-o', tmpBin], {
+  const ccRes = spawnSync(cc, ['-std=c11', '-O2', seedCPath, '-o', tmpBin], {
     cwd: rootDir,
     encoding: 'utf8',
   });
@@ -245,7 +247,7 @@ function ensureBootstrapCompiler(rootDir: string, cc: string, seed: SeedInfo, fo
   renameSync(tmpBin, litecPath);
   writeFileSync(
     provPath,
-    JSON.stringify({ compilerCSha256: seed.cArtifactSha256, cc, artifactSha256: artSha }, null, 2) + '\n',
+    JSON.stringify({ compilerCSha256: seed.cArtifactSha256, cc, ccOpt: '-O2', artifactSha256: artSha }, null, 2) + '\n',
     'utf8',
   );
   return litecPath;
@@ -331,7 +333,7 @@ function igniteTool(
     const depsTxt = join(workDir, 'deps.txt');
     const compRes = spawnSync(
       litecPath,
-      ['--emit=c', '--root', rootDir, '--deps-out', depsTxt, srcPath, '-o', cPath],
+      ['-Os', '--emit=c', '--root', rootDir, '--deps-out', depsTxt, srcPath, '-o', cPath],
       { cwd: rootDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     );
     if (compRes.error || compRes.status !== 0) {
@@ -341,7 +343,7 @@ function igniteTool(
 
     const cSource = readFileSync(cPath, 'utf8');
     const tmpBin = join(distDir, `.${name}.${process.pid}.tmp`);
-    const ccArgs = ['-std=c11', '-O1', cPath, '-o', tmpBin];
+    const ccArgs = ['-std=c11', '-O2', cPath, '-o', tmpBin];
     if (process.platform === 'darwin' && cSource.includes('LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics')) {
       ccArgs.push('-framework', 'Cocoa', '-framework', 'CoreGraphics');
     }
@@ -385,6 +387,8 @@ function igniteTool(
       version: 2,
       tool: name,
       target: 'c',
+      optPreset: 'Os',
+      ccOpt: '-O2',
       compilerArtifactSha256: seed.cArtifactSha256,
       compilerSourceSha256: seed.sourceSha256,
       artifactSha256: artSha,

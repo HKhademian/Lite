@@ -1689,7 +1689,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
         "Commands:\\n" +
         "  run [args...]           Run current program interactively\\n" +
         "  lite run <file> [args]  Run current program interactively\\n" +
-        "  compile [-O0..-O3|-Os]  Compile to TS & C\\n" +
+        "  compile [-Odev|-O0..-O2|-Os|-Oz]  Compile to TS & C\\n" +
         "  ls                      List files written to VFS\\n" +
         "  cat <path>              Print a VFS file\\n" +
         "  clear                   Clear console scrollback\\n" +

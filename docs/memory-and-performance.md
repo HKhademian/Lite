@@ -451,6 +451,18 @@ Implemented across `LiteMIR`, C11, Direct `.wasm`, and `LiteVM`:
 - **Shared non-generic container cores & unused generic-axis pruning:** `List<T>`, `Map<K, V>`, and `Set<T>` factor out type-erased allocation, refcounting, growth, and bucket-probing cores while monomorphization prunes unused generic parameters.
 - **Two-layer exact ICF & compact backend emission:** Structural identical-code folding runs on `LiteMIR` and again on encoded Direct `.wasm` bodies (paired with shared suffix-DAG WASM unwind landing pads, memarg offset folding, lazy scratch locals, RLE local declarations, and fixed-point `noPanic` dead unwind-check elision). See the runnable example [inline-and-switch-optimization.lts](lite://repo/language/examples/inline-and-switch-optimization.lts).
 
+## Pure-Lite `OptConfig` presets and selectable generic erasure
+
+Implemented across `LiteManifest`, `LiteDriver`, `LiteMIR`, C11, Direct `.wasm`, and `LiteVM`:
+
+- **Pure overwritable `OptConfig` presets (`lib/lite/manifest.lt`):** All optimization ladders (`-Odev`, `-O0`, `-O1`, `-O2`, `-Os`, `-Oz`) are ordinary pure-Lite `OptConfig` values with composable CLI overrides (`--inline=`, `--generics=`, `--icf=`, `--compact-c=`, `--wasm-coalesce=`, `--preserve-names=`, `--debug-assertions=`). Projects and workspaces can declare custom named presets in `lite.lt` (`optPresets`) by inheriting any built-in preset (`OptConfig { ...OptConfig.Oz, ... }`) or constructing one from scratch.
+- **Four selectable `GenericStrategy` tiers:**
+  - `.Mono` (`-Odev`, `-O0`, `-O1`, `-O2`): full monomorphization for fastest debug compile or peak native throughput.
+  - `.AbiShare` (`-Os`): target-layout-driven ABI equivalence-class sharing with zero heap allocation or indirection.
+  - `.StackErased` (`-Oz` default): single shared erased body backed by `.rodata` `LtTypeDesc` and `Vtable` metadata with uniform caller stack-slot pointer passing (`0` heap boxing) and direct `Type<T>.{byteSize,byteAlign,name}` reads.
+  - `.BoxedErased` (`--generics=boxed-erased`): uniform 1-word `LtBox` heap-boxed erasure with balanced `ErasedCopy`/`ErasedDrop` lifecycle cleanup.
+- **Zero semantic divergence:** Every profile produces bit-identical results across C11, Direct `.wasm`, and `LiteVM`. See [opt-presets-and-generics.lts](lite://repo/language/examples/opt-presets-and-generics.lts).
+
 ## Related concepts and references
 
 - [Loops](lite://doc/loops), Loop accumulator, and [Tags](lite://doc/tags-and-contexts).
