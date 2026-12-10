@@ -584,13 +584,6 @@ export async function runCompilerWasm(wasmSource, host) {
     return hit;
   };
 
-  const handles = [null];
-  const allocHandle = (v) => { handles.push(v); return (handles.length - 1) | 0; };
-  const getHandle = (h, fallback) => {
-    const idx = Number(h) >>> 0;
-    return idx > 0 && idx < handles.length ? handles[idx] : fallback;
-  };
-
   const outChunks = [];
   const errChunks = [];
   let panicMsg = "";
@@ -807,42 +800,6 @@ export async function runCompilerWasm(wasmSource, host) {
     surf_noop() {},
     surf_scratch_mark() { return 0n; },
     surf_scratch_rewind() {},
-    vm_arena_create(cap) {
-      const n = Number(cap);
-      if (!(n > 0)) return 0n;
-      return allocHandle(new Uint8Array(n));
-    },
-    vm_arena_write_byte(h, off, val) {
-      const buf = getHandle(h, null);
-      const o = Number(off);
-      if (!buf || o < 0 || o >= buf.length) return 0;
-      buf[o] = Number(val) & 0xff;
-      return 1;
-    },
-    vm_arena_read_byte(h, off) {
-      const buf = getHandle(h, null);
-      const o = Number(off);
-      if (!buf || o < 0 || o >= buf.length) return -1n;
-      return BigInt(buf[o]);
-    },
-    vm_arena_write_i32(h, off, val) {
-      const buf = getHandle(h, null);
-      const o = Number(off);
-      if (!buf || o < 0 || o + 4 > buf.length) return 0;
-      new DataView(buf.buffer, buf.byteOffset, buf.byteLength).setInt32(o, Number(val) | 0, true);
-      return 1;
-    },
-    vm_arena_read_i32(h, off) {
-      const buf = getHandle(h, null);
-      const o = Number(off);
-      if (!buf || o < 0 || o + 4 > buf.length) return 0n;
-      return BigInt(new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getInt32(o, true));
-    },
-    vm_arena_reset(h) {
-      const buf = getHandle(h, null);
-      if (buf) buf.fill(0);
-    },
-    vm_arena_destroy() {},
   };
 
   const mod = wasmSource instanceof WebAssembly.Module ? wasmSource : await WebAssembly.compile(wasmSource);

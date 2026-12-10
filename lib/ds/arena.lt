@@ -42,14 +42,15 @@ pub Arena := record {
     gen: Int;
 };
 
-/** Virtual-memory demand-paged bump arena (`lt_vm_arena` on C11, byte buffer on TS). */
+/** Virtual-memory-style packed byte bump arena with zero-on-reset and O(1) rewind marks. */
 pub VmArena := record {
-    handle: Int;
+    data: List<Byte>;
     used: Int;
     cap: Int;
     peak: Int;
     resets: Int;
     gen: Int;
+    dirtyEnd: Int;
 };
 
 /** Generic bump arena storing values of type `T` with O(1) rewind marks and in-place reuse. */
@@ -67,21 +68,6 @@ pub IntArena := alias TypedArena<Int>;
 
 /** Convenience alias for a typed `Float` arena. */
 pub FloatArena := alias TypedArena<Float>;
-
-/** Internal host binding: creates a VM-backed byte arena with `capacityBytes` bytes. */
-pub vmArenaCreate := fn(capacityBytes: Int): Int #extern("lite_host", "vm_arena_create");
-/** Internal host binding: writes one unsigned byte `value` at `offset` inside `handle`. */
-pub vmArenaWriteByte := fn(handle: Int, offset: Int, value: Int): Bool #extern("lite_host", "vm_arena_write_byte");
-/** Internal host binding: reads one unsigned byte at `offset` inside `handle`, or `-1`. */
-pub vmArenaReadByte := fn(handle: Int, offset: Int): Int #extern("lite_host", "vm_arena_read_byte");
-/** Internal host binding: writes one little-endian 32-bit signed integer at `offset`. */
-pub vmArenaWriteInt32 := fn(handle: Int, offset: Int, value: Int): Bool #extern("lite_host", "vm_arena_write_i32");
-/** Internal host binding: reads one little-endian 32-bit signed integer at `offset`. */
-pub vmArenaReadInt32 := fn(handle: Int, offset: Int): Int #extern("lite_host", "vm_arena_read_i32");
-/** Internal host binding: resets runtime tracking for `handle`. */
-pub vmArenaReset := fn(handle: Int): Unit #extern("lite_host", "vm_arena_reset");
-/** Internal host binding: releases native VM memory for `handle`. */
-pub vmArenaDestroy := fn(handle: Int): Unit #extern("lite_host", "vm_arena_destroy");
 
 isPowerOfTwo := fn(align: Int): Bool {
     align >= 1 and align.bitAnd(align - 1) == 0
@@ -231,26 +217,23 @@ pub Arena.destroy := fn(a: mut Self): Unit {
     a.gen = a.gen + 1;
 };
 
-/** Creates a demand-paged virtual-memory arena of `capacityBytes` bytes. */
+/** Creates a zero-initialized byte bump arena of `capacityBytes` bytes. */
 pub VmArena.create := fn(capacityBytes: Int): Self {
     if capacityBytes <= 0 {
-        return VmArena { handle = 0, used = 0, cap = 0, peak = 0, resets = 0, gen = 1 };
+        emptyData: List<Byte> = [];
+        return VmArena { data = emptyData, used = 0, cap = 0, peak = 0, resets = 0, gen = 1, dirtyEnd = 0 };
     }
-    h := vmArenaCreate(capacityBytes);
-    if h <= 0 {
-        return VmArena { handle = 0, used = 0, cap = 0, peak = 0, resets = 0, gen = 1 };
-    }
-    VmArena { handle = h, used = 0, cap = capacityBytes, peak = 0, resets = 0, gen = 1 }
+    VmArena { data = List<Byte>.zeroed(capacityBytes), used = 0, cap = capacityBytes, peak = 0, resets = 0, gen = 1, dirtyEnd = 0 }
 };
 
-/** True when `a` holds an active VM backing allocation. */
+/** True when `a` holds an active backing allocation. */
 pub VmArena.isValid := property: Bool {
-    get := (self) { self.handle > 0 and self.cap > 0 };
+    get := (self) { self.cap > 0 and self.data.length >= self.cap };
 };
 
 /** Allocates `size` bytes aligned up to power-of-two `align` from `a`. */
 pub VmArena.allocAligned := fn(a: mut Self, size: Int, align: Int): Option<ArenaSlice> {
-    if a.handle <= 0 or a.cap <= 0 or size < 0 or not isPowerOfTwo(align) {
+    if a.cap <= 0 or size < 0 or not isPowerOfTwo(align) {
         return .None;
     }
     start := alignUp(a.used, align);
@@ -263,6 +246,7 @@ pub VmArena.allocAligned := fn(a: mut Self, size: Int, align: Int): Option<Arena
     }
     a.used = nextUsed;
     if nextUsed > a.peak { a.peak = nextUsed; }
+    if nextUsed > a.dirtyEnd { a.dirtyEnd = nextUsed; }
     .Some(ArenaSlice { offset = start, length = size })
 };
 
@@ -273,26 +257,41 @@ pub VmArena.alloc := fn(a: mut Self, size: Int): Option<ArenaSlice> {
 
 /** Writes a single byte `value` (`0..255`) at `offset`. */
 pub VmArena.writeByte := fn(a: mut Self, offset: Int, value: Int): Bool {
-    if a.handle <= 0 { return false; }
-    vmArenaWriteByte(a.handle, offset, value)
+    if a.cap <= 0 or offset < 0 or offset >= a.cap or value < 0 or value > BYTE_MASK {
+        return false;
+    }
+    mut a.data.setAt(offset, cast<Byte>(value));
+    if offset + 1 > a.dirtyEnd { a.dirtyEnd = offset + 1; }
+    true
 };
 
 /** Reads the unsigned byte at `offset`, or `-1` when invalid or out of bounds. */
 pub VmArena.readByte := fn(a: Self, offset: Int): Int {
-    if a.handle <= 0 { return -1; }
-    vmArenaReadByte(a.handle, offset)
+    if a.cap <= 0 or offset < 0 or offset >= a.cap { return -1; }
+    cast<Int>(a.data[offset])
 };
 
 /** Writes a signed 32-bit little-endian integer at `offset`. */
 pub VmArena.writeInt32 := fn(a: mut Self, offset: Int, value: Int): Bool {
-    if a.handle <= 0 { return false; }
-    vmArenaWriteInt32(a.handle, offset, value)
+    if a.cap <= 0 or offset < 0 or offset + 4 > a.cap { return false; }
+    if value < INT32_MIN or value > INT32_MAX { return false; }
+    mut a.data.setAt(offset, cast<Byte>(value.bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 1, cast<Byte>(value.shiftRight(8).bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 2, cast<Byte>(value.shiftRight(16).bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 3, cast<Byte>(value.shiftRight(24).bitAnd(BYTE_MASK)));
+    if offset + 4 > a.dirtyEnd { a.dirtyEnd = offset + 4; }
+    true
 };
 
 /** Reads a signed 32-bit little-endian integer at `offset`, or `0` when invalid or out of bounds. */
 pub VmArena.readInt32 := fn(a: Self, offset: Int): Int {
-    if a.handle <= 0 { return 0; }
-    vmArenaReadInt32(a.handle, offset)
+    if a.cap <= 0 or offset < 0 or offset + 4 > a.cap { return 0; }
+    b0 := cast<Int>(a.data[offset]);
+    b1 := cast<Int>(a.data[offset + 1]);
+    b2 := cast<Int>(a.data[offset + 2]);
+    b3 := cast<Int>(a.data[offset + 3]);
+    raw := b0.bitOr(b1.shiftLeft(8)).bitOr(b2.shiftLeft(16)).bitOr(b3.shiftLeft(24));
+    if b3 >= 128 { raw - UINT32_MOD } else { raw }
 };
 
 /** Captures a `Mark` for `a`. */
@@ -307,11 +306,16 @@ pub VmArena.rewind := fn(a: mut Self, m: Mark): Bool {
     true
 };
 
-/** Resets `a` to empty (`usedBytes() == 0`) for O(1) reuse. */
+/** Resets `a` to empty (`usedBytes() == 0`), clearing touched bytes for reuse. */
 pub VmArena.reset := fn(a: mut Self): Unit {
-    if a.handle > 0 {
-        vmArenaReset(a.handle);
+    limit := if a.dirtyEnd > a.cap { a.cap } else { a.dirtyEnd };
+    zeroB := cast<Byte>(0);
+    var i := 0;
+    loop i < limit {
+        mut a.data.setAt(i, zeroB);
+        i += 1;
     }
+    a.dirtyEnd = 0;
     a.used = 0;
     a.resets = a.resets + 1;
     a.gen = a.gen + 1;
@@ -322,7 +326,7 @@ pub VmArena.usedBytes := property: Int {
     get := (self) { self.used };
 };
 
-/** Returns total virtual capacity of `a` in bytes. */
+/** Returns total capacity of `a` in bytes. */
 pub VmArena.capacityBytes := property: Int {
     get := (self) { self.cap };
 };
@@ -353,12 +357,11 @@ pub VmArena.stats := fn(a: Self): ArenaStats {
     }
 };
 
-/** Releases OS virtual memory pages for `a`. */
+/** Releases the backing buffer for `a` and invalidates active marks. */
 pub VmArena.destroy := fn(a: mut Self): Unit {
-    if a.handle > 0 {
-        vmArenaDestroy(a.handle);
-    }
-    a.handle = 0;
+    emptyData: List<Byte> = [];
+    a.data = emptyData;
+    a.dirtyEnd = 0;
     a.used = 0;
     a.cap = 0;
     a.peak = 0;

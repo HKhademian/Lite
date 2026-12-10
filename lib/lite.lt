@@ -11,7 +11,7 @@ buildProject := fn(): m.ProjectConfig {
     cfg.grants = [
         m.grant(.IntrinsicDecl, ["lite/intrinsic/**"]),
         m.grant(.IntrinsicImport, ["core/**", "type/**", "lite/intrinsic/**", "lite/compiler/intrinsics.lt"]),
-        m.grant(.ExternFfi, ["core/internal/**", "core/crypto.lt", "core/process.lt", "core/time.lt", "gfx/**", "ds/arena.lt", "external/**", "type/string.lt"])
+        m.grant(.ExternFfi, ["core/internal/**", "core/crypto.lt", "core/process.lt", "core/time.lt", "gfx/**", "external/**", "type/string.lt"])
     ];
     cfg.lint.warnUndocumented = true;
     cfg

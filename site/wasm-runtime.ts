@@ -236,10 +236,6 @@ function createLiteHost(opts) {
     return out;
   };
 
-  const vmArenas = new Map();
-  let nextArenaH = 1n;
-  const getArena = (h) => vmArenas.get(BigInt(h)) || null;
-
   let lastEnvVal = '';
   let tmpDirSeq = 1;
   let inStart = false;
@@ -604,36 +600,6 @@ function createLiteHost(opts) {
     proc_last_stderr() { return [0, 0]; },
     proc_last_err() { return allocConstString('process execution unsupported in wasm runtime'); },
     pool_cpu_count() { return 1n; },
-    vm_arena_create(cap) {
-      const n = Number(cap);
-      if (!(n > 0)) return 0n;
-      const id = nextArenaH++;
-      vmArenas.set(id, new Uint8Array(n));
-      return id;
-    },
-    vm_arena_write_byte(h, off, val) {
-      const buf = getArena(h); const o = Number(off);
-      if (!buf || o < 0 || o >= buf.length) return 0;
-      buf[o] = Number(val) & 0xff; return 1;
-    },
-    vm_arena_read_byte(h, off) {
-      const buf = getArena(h); const o = Number(off);
-      if (!buf || o < 0 || o >= buf.length) return -1n;
-      return BigInt(buf[o]);
-    },
-    vm_arena_write_i32(h, off, val) {
-      const buf = getArena(h); const o = Number(off);
-      if (!buf || o < 0 || o + 4 > buf.length) return 0;
-      new DataView(buf.buffer, buf.byteOffset, buf.byteLength).setInt32(o, Number(val) | 0, true);
-      return 1;
-    },
-    vm_arena_read_i32(h, off) {
-      const buf = getArena(h); const o = Number(off);
-      if (!buf || o < 0 || o + 4 > buf.length) return 0n;
-      return BigInt(new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getInt32(o, true));
-    },
-    vm_arena_reset(h) { const buf = getArena(h); if (buf) buf.fill(0); },
-    vm_arena_destroy() {},
     surf_open(tp, tl, w, h) {
       const sw = Math.max(1, Number(w) | 0);
       const sh = Math.max(1, Number(h) | 0);

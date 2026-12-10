@@ -3546,45 +3546,6 @@ emitCSurfaceHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static void LT_UNUSED surf_scratch_rewind(int64_t mk) { (void)mk; }\n");
 };
 
-emitCVmArenaHost := fn(b: mut tb.TextBuilder): Unit {
-    mut b.append("typedef struct { uint8_t *buf; int64_t cap; bool used; } lt_vm_arena_slot;\n");
-    mut b.append("static lt_vm_arena_slot lt_vm_arenas[64] LT_UNUSED;\n");
-    mut b.append("static int64_t LT_UNUSED vm_arena_create(int64_t cap) {\n");
-    mut b.append("    if (cap <= 0) return 0;\n");
-    mut b.append("    for (int64_t i = 1; i < 64; i++) {\n");
-    mut b.append("        if (!lt_vm_arenas[i].used) {\n");
-    mut b.append("            uint8_t *p = (uint8_t *)lt_calloc((size_t)cap, 1u);\n");
-    mut b.append("            if (!p) return 0;\n");
-    mut b.append("            lt_vm_arenas[i].buf = p; lt_vm_arenas[i].cap = cap; lt_vm_arenas[i].used = true;\n");
-    mut b.append("            return i;\n");
-    mut b.append("        }\n");
-    mut b.append("    }\n");
-    mut b.append("    return 0;\n");
-    mut b.append("}\n");
-    mut b.append("static bool LT_UNUSED vm_arena_write_byte(int64_t h, int64_t off, int64_t val) {\n");
-    mut b.append("    if (h < 1 || h >= 64 || !lt_vm_arenas[h].used || off < 0 || off >= lt_vm_arenas[h].cap) return false;\n");
-    mut b.append("    lt_vm_arenas[h].buf[off] = (uint8_t)(val & 255); return true;\n");
-    mut b.append("}\n");
-    mut b.append("static int64_t LT_UNUSED vm_arena_read_byte(int64_t h, int64_t off) {\n");
-    mut b.append("    if (h < 1 || h >= 64 || !lt_vm_arenas[h].used || off < 0 || off >= lt_vm_arenas[h].cap) return -1;\n");
-    mut b.append("    return (int64_t)lt_vm_arenas[h].buf[off];\n");
-    mut b.append("}\n");
-    mut b.append("static bool LT_UNUSED vm_arena_write_i32(int64_t h, int64_t off, int64_t val) {\n");
-    mut b.append("    if (h < 1 || h >= 64 || !lt_vm_arenas[h].used || off < 0 || off + 4 > lt_vm_arenas[h].cap) return false;\n");
-    mut b.append("    uint32_t u = (uint32_t)(int32_t)val; lt_memcpy(lt_vm_arenas[h].buf + off, &u, 4u); return true;\n");
-    mut b.append("}\n");
-    mut b.append("static int64_t LT_UNUSED vm_arena_read_i32(int64_t h, int64_t off) {\n");
-    mut b.append("    if (h < 1 || h >= 64 || !lt_vm_arenas[h].used || off < 0 || off + 4 > lt_vm_arenas[h].cap) return 0;\n");
-    mut b.append("    uint32_t u = 0; lt_memcpy(&u, lt_vm_arenas[h].buf + off, 4u); return (int64_t)(int32_t)u;\n");
-    mut b.append("}\n");
-    mut b.append("static void LT_UNUSED vm_arena_reset(int64_t h) {\n");
-    mut b.append("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used && lt_vm_arenas[h].buf) { lt_memset(lt_vm_arenas[h].buf, 0, (size_t)lt_vm_arenas[h].cap); lt_tl_heap.arena_gen += UINT64_C(1); }\n");
-    mut b.append("}\n");
-    mut b.append("static void LT_UNUSED vm_arena_destroy(int64_t h) {\n");
-    mut b.append("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used) { lt_free(lt_vm_arenas[h].buf); lt_vm_arenas[h].buf = NULL; lt_vm_arenas[h].cap = 0; lt_vm_arenas[h].used = false; lt_tl_heap.arena_gen += UINT64_C(1); }\n");
-    mut b.append("}\n");
-};
-
 emitCPoolHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static int64_t LT_UNUSED pool_cpu_count(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n > 0 ? (int64_t)n : 1; }\n");
     mut b.append("static void LT_UNUSED lt_pool_buf_append(uint8_t **buf, size_t *len, size_t *cap, const void *data, size_t n) {\n");
@@ -3794,7 +3755,6 @@ C11RuntimeNeeds := record {
     needPool: Bool;
     needRtAlloc: Bool;
     needSurface: Bool;
-    needVmArena: Bool;
     needMath: Bool;
     needFloatToInt: Bool;
     needFloatBits: Bool;
@@ -3822,7 +3782,6 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
     var needPool := false;
     var needRtAlloc := false;
     var needSurface := false;
-    var needVmArena := false;
     var needMath := em.liveHasSimdSqrt or em.liveHasFloatFma;
     var needFloatBits := false;
     var needFloatFmt := em.liveHasFloatToText;
@@ -3844,7 +3803,6 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
             if en.startsWith("rt_alloc") or en.startsWith("rt_calloc") or en.startsWith("rt_realloc") or en.startsWith("rt_free") or en.startsWith("rt_arena") { needRtAlloc = true; }
             if en.startsWith("pool_") { needPool = true; }
             if en.startsWith("surf_") or en.startsWith("tex_") { needSurface = true; }
-            if en.startsWith("vm_arena_") { needVmArena = true; }
             if en == "crypto_random_fill" { needCryptoRand = true; }
             if en == "sys_arg_count" or en == "sys_arg_at" { needArgs = true; }
             if en.startsWith("sys_") { needSysIo = true; }
@@ -3868,10 +3826,10 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
     }
     if needFloatFmt or needMath { needFloatBits = true; }
     if needFloatFmt { needIntFmt = true; }
-    needAlloc := needRtAlloc or em.liveHasStrFromBytes or em.liveHasFloatToText or needPosix or needSurface or needVmArena or needClosures or hasEnvTypes or needTime or needArgs or needFloatToText;
+    needAlloc := needRtAlloc or em.liveHasStrFromBytes or em.liveHasFloatToText or needPosix or needSurface or needClosures or hasEnvTypes or needTime or needArgs or needFloatToText;
     C11RuntimeNeeds {
         hasLiteHost = hasLiteHost, needPosix = needPosix, needTime = needTime,
-        needPool = needPool, needRtAlloc = needRtAlloc, needSurface = needSurface, needVmArena = needVmArena,
+        needPool = needPool, needRtAlloc = needRtAlloc, needSurface = needSurface,
         needMath = needMath, needFloatToInt = em.liveHasFloatToInt, needFloatBits = needFloatBits, needFloatFmt = needFloatFmt, needIntFmt = needIntFmt,
         needFloatToText = needFloatToText, needSort = needSort, needArgs = needArgs,
         needCryptoRand = needCryptoRand, needSysIo = needSysIo, needSysNet = needSysNet,
@@ -4277,7 +4235,6 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
         mut b.append("#endif\n");
     }
     if needs.needSurface { emitCSurfaceHost(mut b); }
-    if needs.needVmArena { emitCVmArenaHost(mut b); }
     mut b.append("\n");
 };
 
