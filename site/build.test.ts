@@ -2217,6 +2217,79 @@ test('play-stage helpers: renderFrameToImageData and mapPointerToCell', () => {
   assert.deepEqual(letterboxed, { x: 0, y: 10 });
 });
 
+test('play-stage preserves persisted op-list canvas across empty frames, incremental rects, and pause, and resets on new session (INC-20261210-04)', () => {
+  const buf = new Uint8ClampedArray(4 * 4 * 4);
+  // 1. Op-list frame (Clear + FillRect) with empty pixels: []
+  renderFrameToImageData({ width: 4, height: 4, pixels: [], ops: [1, 0xff112233, 2, 1, 1, 2, 2, 0xff445566] }, buf, 4, 4);
+  assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x11, 0x22, 0x33, 0xff]);
+  assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x44, 0x55, 0x66, 0xff]);
+
+  // 2. Empty op-list frame (e.g. dt < 0.016 early return or pointermove reply) must preserve all pixels
+  renderFrameToImageData({ width: 4, height: 4, pixels: [], ops: [] }, buf, 4, 4);
+  assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x11, 0x22, 0x33, 0xff]);
+  assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x44, 0x55, 0x66, 0xff]);
+
+  // 3. Incremental FillRect-only frame (no Clear, pixels: []) preserves prior pixels while drawing new rect
+  renderFrameToImageData({ width: 4, height: 4, pixels: [], ops: [2, 3, 3, 1, 1, 0xff778899] }, buf, 4, 4);
+  assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x11, 0x22, 0x33, 0xff]);
+  assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x44, 0x55, 0x66, 0xff]);
+  const cornerOff = (3 * 4 + 3) * 4;
+  assert.deepEqual([buf[cornerOff], buf[cornerOff + 1], buf[cornerOff + 2], buf[cornerOff + 3]], [0x77, 0x88, 0x99, 0xff]);
+
+  // 4. Explicit Clear (op === 1) still clears cleanly
+  renderFrameToImageData({ width: 4, height: 4, pixels: [], ops: [1, 0xff010203] }, buf, 4, 4);
+  assert.deepEqual([buf[0], buf[1], buf[2], buf[3]], [0x01, 0x02, 0x03, 0xff]);
+  assert.deepEqual([buf[20], buf[21], buf[22], buf[23]], [0x01, 0x02, 0x03, 0xff]);
+  assert.deepEqual([buf[cornerOff], buf[cornerOff + 1], buf[cornerOff + 2], buf[cornerOff + 3]], [0x01, 0x02, 0x03, 0xff]);
+
+  // 5. createPlayStage.applyFrame skips redundant putImageData on empty frames and clears cleanly on fresh startSession
+  let putCalls = 0;
+  let lastBlit = new Uint8ClampedArray(0);
+  const mockCanvas = {
+    width: 0,
+    height: 0,
+    title: '',
+    getContext() {
+      return {
+        createImageData(w: number, h: number) {
+          return { data: new Uint8ClampedArray(w * h * 4) };
+        },
+        putImageData(img: { data: Uint8ClampedArray }) {
+          putCalls += 1;
+          lastBlit = new Uint8ClampedArray(img.data);
+        },
+      };
+    },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 4, height: 4 }; },
+    addEventListener() {},
+  };
+  const stage = createPlayStage({
+    canvas: mockCanvas,
+    workerClient: {
+      call: async () => ({ ok: true }),
+      post() {},
+      terminate() {},
+    },
+  });
+
+  stage.startSession({ width: 4, height: 4, title: 'Sample A', pixels: [], ops: [1, 0xff112233, 2, 1, 1, 2, 2, 0xff445566], hasUpdate: false }, true);
+  assert.equal(putCalls, 1);
+  assert.deepEqual([lastBlit[0], lastBlit[1], lastBlit[2], lastBlit[3]], [0x11, 0x22, 0x33, 0xff]);
+  assert.deepEqual([lastBlit[20], lastBlit[21], lastBlit[22], lastBlit[23]], [0x44, 0x55, 0x66, 0xff]);
+
+  // Empty pointermove/pause reply at same dimensions must not blit or wipe
+  stage.applyFrame({ width: 4, height: 4, title: 'Sample A', pixels: [], ops: [] });
+  assert.equal(putCalls, 1);
+  assert.deepEqual([lastBlit[20], lastBlit[21], lastBlit[22], lastBlit[23]], [0x44, 0x55, 0x66, 0xff]);
+
+  // Switching to a fresh session with the same dimensions starts from a clean zeroed buffer
+  stage.stop();
+  stage.startSession({ width: 4, height: 4, title: 'Sample B', pixels: [], ops: [2, 0, 0, 1, 1, 0xffaabbcc], hasUpdate: false }, true);
+  assert.equal(putCalls, 2);
+  assert.deepEqual([lastBlit[0], lastBlit[1], lastBlit[2], lastBlit[3]], [0xaa, 0xbb, 0xcc, 0xff]);
+  assert.deepEqual([lastBlit[20], lastBlit[21], lastBlit[22], lastBlit[23]], [0, 0, 0, 0]);
+});
+
 test('academy-state runtime initializes window.LiteAcademy and aggregates progress', () => {
   const storage = new Map<string, string>([
     ['lite-learn-progress-v1', JSON.stringify({ 'learn.a': true, 'learn.b': false })],

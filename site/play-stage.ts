@@ -124,19 +124,15 @@ export function renderFrameToImageData(
   if (frame.rgba && ArrayBuffer.isView(frame.rgba)) {
     const bytes = new Uint8Array(frame.rgba.buffer, frame.rgba.byteOffset, frame.rgba.byteLength);
     data.set(bytes.subarray(0, data.length));
-  } else if (Array.isArray(frame.pixels)) {
-    if (frame.pixels.length === 0) {
-      data.fill(0);
-    } else {
-      const count = Math.min(frame.pixels.length, stageWidth * stageHeight);
-      for (let i = 0; i < count; i += 1) {
-        const c = Number(frame.pixels[i]) >>> 0;
-        const off = i * 4;
-        data[off] = (c >>> 16) & 255;
-        data[off + 1] = (c >>> 8) & 255;
-        data[off + 2] = c & 255;
-        data[off + 3] = (c >>> 24) & 255;
-      }
+  } else if (Array.isArray(frame.pixels) && frame.pixels.length > 0) {
+    const count = Math.min(frame.pixels.length, stageWidth * stageHeight);
+    for (let i = 0; i < count; i += 1) {
+      const c = Number(frame.pixels[i]) >>> 0;
+      const off = i * 4;
+      data[off] = (c >>> 16) & 255;
+      data[off + 1] = (c >>> 8) & 255;
+      data[off + 2] = c & 255;
+      data[off + 3] = (c >>> 24) & 255;
     }
   }
 
@@ -450,7 +446,8 @@ export function createPlayStage(options: CreatePlayStageOptions): PlayStageContr
 
   const applyFrame = (frame: PlayFrameLike): void => {
     if (!ctx || !frame || frame.width < 1 || frame.height < 1) return;
-    if (stageWidth !== frame.width || stageHeight !== frame.height || !stageImage) {
+    const resized = stageWidth !== frame.width || stageHeight !== frame.height || !stageImage;
+    if (resized) {
       stageWidth = frame.width;
       stageHeight = frame.height;
       canvas.width = stageWidth;
@@ -463,7 +460,14 @@ export function createPlayStage(options: CreatePlayStageOptions): PlayStageContr
       if (titleEl) titleEl.textContent = label;
       canvas.title = label;
     }
-    renderFrameToImageData(frame, stageImage.data, stageWidth, stageHeight);
+    const hasVisualUpdate =
+      Boolean(frame.rgba && ArrayBuffer.isView(frame.rgba)) ||
+      (Array.isArray(frame.pixels) && frame.pixels.length > 0) ||
+      (Array.isArray(frame.ops) && frame.ops.length > 0);
+    if (!hasVisualUpdate && !resized) return;
+    if (hasVisualUpdate) {
+      renderFrameToImageData(frame, stageImage.data, stageWidth, stageHeight);
+    }
     ctx.putImageData(stageImage, 0, 0);
   };
 
@@ -565,12 +569,16 @@ export function createPlayStage(options: CreatePlayStageOptions): PlayStageContr
     playableCanvas = false;
     canvasPaused = false;
     playExitStatus = 0;
+    stageWidth = 0;
+    stageHeight = 0;
+    stageImage = null;
     if (fpsEl) fpsEl.textContent = '0.0 fps · 0.0 ms';
     syncPauseUi(false, false);
     workerClient.post({ action: 'stop' });
   };
 
   const startSession = (frame: PlayFrameLike, interactive: boolean): void => {
+    stageImage = null;
     applyFrame(frame);
     activeCanvas = true;
     canvasPaused = false;
