@@ -18,12 +18,19 @@ ltiTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
     td := m.types[typeId];
     var res := if td.name =!= "" { td.name } else { "Int" };
     match td.kind {
-        .Unit or .Never { res = "Unit"; }
+        .Unit { res = "Unit"; }
+        .Never { res = "Never"; }
         .Bool { res = "Bool"; }
         .String { res = "String"; }
-        .FloatBits { res = if td.bitSize <= 32 { "Float32" } else { "Float" }; }
+        .FloatBits {
+            if td.bitSize <= 8 { res = "Float8"; }
+            else if td.bitSize <= 16 { res = "Float16"; }
+            else if td.bitSize <= 32 { res = "Float32"; }
+            else { res = "Float"; }
+        }
         .SignedBits {
-            if td.bitSize <= 8 { res = "Int8"; }
+            if td.bitSize <= 4 { res = "Int4"; }
+            else if td.bitSize <= 8 { res = "Int8"; }
             else if td.bitSize <= 16 { res = "Int16"; }
             else if td.bitSize <= 32 { res = "Int32"; }
             else { res = "Int"; }
@@ -31,6 +38,7 @@ ltiTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
         .UnsignedBits {
             if td.bitSize == 0 { res = "Unit"; }
             else if td.bitSize == 1 { res = "Bool"; }
+            else if td.bitSize <= 4 { res = "UnsignedInt4"; }
             else if td.bitSize <= 8 { res = "Byte"; }
             else if td.bitSize <= 16 { res = "UnsignedInt16"; }
             else if td.bitSize <= 32 { res = "UnsignedInt32"; }
@@ -180,6 +188,7 @@ pub emitLtiHeader := fn(m: lmir.LmirModule): String {
             loop fi < td.fieldCount {
                 fld := m.fields[td.fieldStart + fi];
                 mut b.append("    ");
+                if fld.isPub { mut b.append("pub "); }
                 mut b.append(fld.name);
                 mut b.append(": ");
                 mut b.append(ltiTypeName(m, fld.typeId));

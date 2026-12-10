@@ -385,6 +385,12 @@ pub IntrinsicId.Attr.Sealed: IntrinsicId := "lite.attr.sealed";
 pub IntrinsicId.Attr.NoNiche: IntrinsicId := "lite.attr.no_niche";
 /** Referential-transparency purity annotation attribute (`#pure`). */
 pub IntrinsicId.Attr.Pure: IntrinsicId := "lite.attr.pure";
+/** Non-escaping value/closure lifetime constraint attribute (`#NoEscape`). */
+pub IntrinsicId.Attr.NoEscape: IntrinsicId := "lite.attr.noescape";
+/** Opt-in heap-escaping closure/callback annotation attribute (`#Escaping`). */
+pub IntrinsicId.Attr.Escaping: IntrinsicId := "lite.attr.escaping";
+/** Single-step contextual enum/variant auto-wrapping attribute (`#AutoWrap`). */
+pub IntrinsicId.Attr.AutoWrap: IntrinsicId := "lite.attr.autowrap";
 
 /* --- 8. Syntax-sugar contracts (value & type position) --- */
 /** Namespace for syntax-sugar operator, indexing, iteration, coroutine, and type-syntax contracts. */
@@ -449,8 +455,12 @@ pub IntrinsicId.Sugar.ToError: IntrinsicId := "lite.sugar.to_error";
 pub IntrinsicId.Sugar.ToErrorFn: IntrinsicId := "lite.sugar.to_error_fn";
 /** Fixed-size array type-syntax sugar contract (`[T; N]`, `ArraySugar`). */
 pub IntrinsicId.Sugar.ArrayType: IntrinsicId := "lite.sugar.array_type";
-/** Borrowed slice type-syntax sugar contract (`SliceSugar`). */
+/** Borrowed slice type-syntax sugar contract (`SliceSugar`, retired in Stage 17A.4a). */
 pub IntrinsicId.Sugar.SliceType: IntrinsicId := "lite.sugar.slice_type";
+/** Read-only borrowed slice view type-syntax sugar contract (`[T]`, `SliceViewSugar`). */
+pub IntrinsicId.Sugar.SliceViewType: IntrinsicId := "lite.sugar.slice_view_type";
+/** Mutable unique borrowed slice type-syntax sugar contract (`[mut T]`, `SliceMutSugar`). */
+pub IntrinsicId.Sugar.SliceMutType: IntrinsicId := "lite.sugar.slice_mut_type";
 /** Optional type-syntax sugar contract (`T?`, `OptionSugar`). */
 pub IntrinsicId.Sugar.OptionType: IntrinsicId := "lite.sugar.option_type";
 /** Low-level raw optional carrier protocol (`RawOption`). */

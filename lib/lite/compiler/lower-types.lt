@@ -2559,7 +2559,7 @@ instantiateOwnedRecordMember := fn(
                 fAlnG := if packedG { 1 } else if fTdG.byteAlign > 0 { fTdG.byteAlign } else { 1 };
                 if not packedG and fAlnG > maxAlnG { maxAlnG = fAlnG; }
                 byteOffG = alignUp(byteOffG, fAlnG);
-                mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
+                mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8, isPub = fldG.isPub });
                 byteOffG += fTdG.byteSize;
             }
             gfi += 1;
@@ -3414,11 +3414,11 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
                     fAlnG := if packedG { 1 } else if fTdG.byteAlign > 0 { fTdG.byteAlign } else { 1 };
                     if not packedG and fAlnG > maxAlnG { maxAlnG = fAlnG; }
                     if overlapG {
-                        mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = 0, bitOffset = 0 });
+                        mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = 0, bitOffset = 0, isPub = fldG.isPub });
                         if fTdG.byteSize > maxSizeG { maxSizeG = fTdG.byteSize; }
                     } else {
                         byteOffG = alignUp(byteOffG, fAlnG);
-                        mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8 });
+                        mut fldsG.pushBack(lmir.LmirField { name = fldG.name, typeId = fTyG, byteOffset = byteOffG, bitOffset = byteOffG * 8, isPub = fldG.isPub });
                         byteOffG += fTdG.byteSize;
                     }
                 }
@@ -4825,11 +4825,11 @@ lowerInlineRecordTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, ses
             fAlnI := if inlPk { 1 } else if fTdI.byteAlign > 0 { fTdI.byteAlign } else { 1 };
             if not inlPk and fAlnI > maxAlnI { maxAlnI = fAlnI; }
             if inlOv {
-                mut fldsI.pushBack(lmir.LmirField { name = fldI.name, typeId = fTyI, byteOffset = 0, bitOffset = 0 });
+                mut fldsI.pushBack(lmir.LmirField { name = fldI.name, typeId = fTyI, byteOffset = 0, bitOffset = 0, isPub = fldI.isPub });
                 if fTdI.byteSize > maxSizeI { maxSizeI = fTdI.byteSize; }
             } else {
                 byteOffI = alignUp(byteOffI, fAlnI);
-                mut fldsI.pushBack(lmir.LmirField { name = fldI.name, typeId = fTyI, byteOffset = byteOffI, bitOffset = byteOffI * 8 });
+                mut fldsI.pushBack(lmir.LmirField { name = fldI.name, typeId = fTyI, byteOffset = byteOffI, bitOffset = byteOffI * 8, isPub = fldI.isPub });
                 byteOffI += fTdI.byteSize;
             }
             if fTdI.hasDrop { anyDropI = true; }
@@ -4996,11 +4996,27 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Generic { return lowerGenericTypeNode(mut mod, mut ctx, sess, m, modPath, tn); }
         .Slice {
             elemSl := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
-            bIdxSl := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
+            bIdxSl := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_VIEW_TYPE);
             if bIdxSl >= 0 {
                 return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSl, [elemSl], [-1]);
             }
+            bIdxSlOld := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
+            if bIdxSlOld >= 0 {
+                return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSlOld, [elemSl], [-1]);
+            }
             return ensureStdSliceRecordTy(mut mod, mut ctx, sess, elemSl);
+        }
+        .SliceMut {
+            elemSm := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);
+            bIdxSm := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_MUT_TYPE);
+            if bIdxSm >= 0 {
+                return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSm, [elemSm], [-1]);
+            }
+            bIdxSmOld := check.lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_SUGAR_SLICE_TYPE);
+            if bIdxSmOld >= 0 {
+                return lowerDefaultBindingType(mut mod, mut ctx, sess, bIdxSmOld, [elemSm], [-1]);
+            }
+            return ensureStdSliceRecordTy(mut mod, mut ctx, sess, elemSm);
         }
         .Array {
             elem := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId);

@@ -52,7 +52,7 @@ pub emptyPackagePolicy := fn(pkgName: String, rootDir: String, isRootProject: Bo
         rootDir = normalizeRootDir(rootDir),
         isRootProject = isRootProject,
         isStdlib = isStdlib,
-        enforceExternFfi = false,
+        enforceExternFfi = not isRootProject and not isStdlib,
         restrictPaths = emptyR,
         grants = emptyG,
         allowDepCapabilities = emptyA
@@ -399,11 +399,12 @@ pub checkDeclCapability := fn(policies: List<PackageAccessPolicy>, modPath: Stri
     (ok = true, error = "")
 };
 
-/** True when `modPath`'s owning package explicitly enforces `Capability.ExternFfi`. */
+/** True when `modPath`'s owning package enforces `Capability.ExternFfi` (strict default-deny for all third-party deps). */
 pub isExternFfiEnforcedFor := fn(policies: List<PackageAccessPolicy>, modPath: String): Bool {
     own := resolveOwnerPackage(policies, modPath);
     if not own.found { return false; }
-    policies[own.idx].enforceExternFfi
+    pol := policies[own.idx];
+    pol.enforceExternFfi or (not pol.isRootProject and not pol.isStdlib)
 };
 
 /** Validates whether `callerModPath` is permitted to import `targetModPath` under manifest `restrictPaths` and `IntrinsicImport` grants. */

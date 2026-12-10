@@ -1,0 +1,191 @@
+/* Wave 17A Stage 17A.0 regression tests:
+   - Demand-driven lazy `$context.lt` loading (0 IO modules loaded for non-IO scripts; transparent load on demand)
+   - P0-A02 strict default-deny `#extern` FFI for third-party dependencies
+   - P1-01 bare-name spoofing (`RawPtr`) blocked in `#Overlap`
+   - P1-02 ghost hardcoded type names purged under empty `$preload`
+   - P1-03 private property & private overload cross-module bypasses closed
+   - P1-04 record/enum/impl field attribute errors propagated (never swallowed)
+   - P1-14 parser fixes (`if cond and .Some(x) := opt`, `match v { is T }`, `[mut T]`, Topic 043 per-entry `[var] [mut]`, inline `alias` rejection)
+   - DX-BUG-01 (`--target lvm` prints stdout) */
+
+root := project.findRepoRoot();
+libDir := path.join(root, "lib");
+stdPreload := path.join(libDir, "$preload.lt");
+emptyPkgs: Map<String, String> = [];
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17a-s0-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+/* 1. Demand-driven lazy `$context.lt` loading */
+{
+    minPath := path.join(wsDir, "minimal_no_io.lts");
+    test.check("write minimal_no_io.lts", (match fs.writeText(minPath, "x := 1 + 2;\n_ := x;\n") { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, minPath, .ActiveAll);
+    test.check("minimal non-IO script checks ok: " + res.error, res.ok);
+    var loadedIo := false;
+    var loadedIoMod := "";
+    loop sess.modulePaths as mp {
+        if mp.endsWith("/$context.lt") or mp.contains("/core/file.lt") or mp.contains("/core/stdio.lt") {
+            loadedIo = true;
+            loadedIoMod = mp;
+        }
+    }
+    test.check("minimal non-IO script loads ZERO $context/file/stdio modules (got: " + loadedIoMod + ")", not loadedIo);
+}
+{
+    ctxPath := path.join(wsDir, "uses_context.lts");
+    ctxSrc :=
+    "io := import \"core/io\";\n" +
+        "stream := import \"core/stream\";\n" +
+        "f := fn() context(defaultOut: mut stream.SyncWriter) {\n" +
+        "    _ := defaultOut;\n" +
+        "};\n" +
+        "f();\n" +
+        "io.outputLine(\"ctx_ok\");\n";
+    test.check("write uses_context.lts", (match fs.writeText(ctxPath, ctxSrc) { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, ctxPath, .ActiveAll);
+    test.check("script referencing defaultOut checks ok: " + res.error, res.ok);
+    var loadedCtx := false;
+    loop sess.modulePaths as mp {
+        if mp.endsWith("/$context.lt") { loadedCtx = true; }
+    }
+    test.check("script referencing defaultOut lazily loads $context.lt", loadedCtx);
+}
+
+/* 2. P0-A02 strict default-deny `#extern` for third-party deps */
+{
+    depPol := access.emptyPackagePolicy("thirdparty_pkg", "/tmp/tp", false, false);
+    test.check("P0-A02 third-party package policy defaults enforceExternFfi=true", depPol.enforceExternFfi);
+    rootPol := access.emptyPackagePolicy("root_pkg", "/tmp/root", true, false);
+    test.check("P0-A02 root package policy defaults enforceExternFfi=false", not rootPol.enforceExternFfi);
+    stdPol := access.emptyPackagePolicy("stdlib", "/tmp/std", false, true);
+    test.check("P0-A02 stdlib policy defaults enforceExternFfi=false", not stdPol.enforceExternFfi);
+}
+
+/* 3. P1-01 bare-name spoofing (`RawPtr` with `String` field) blocked in `#Overlap` */
+{
+    spoofPath := path.join(wsDir, "p1_01_spoof.lts");
+    spoofSrc :=
+    "RawPtr := record { s: String; };\n" +
+        "Bad := record #Overlap { a: Int; p: RawPtr; };\n" +
+        "x := Bad { a = 1, p = RawPtr { s = \"hi\" } };\n" +
+        "_ := x;\n";
+    test.check("write p1_01_spoof.lts", (match fs.writeText(spoofPath, spoofSrc) { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, spoofPath, .ActiveAll);
+    test.check("P1-01 fake RawPtr cannot spoof #Overlap POD check", not res.ok);
+}
+
+/* 4. P1-02 ghost hardcoded type names purged under empty `$preload` */
+{
+    ghostPath := path.join(wsDir, "p1_02_ghost.lts");
+    test.check("write p1_02_ghost.lts", (match fs.writeText(ghostPath, "f := fn(x: Int): Unit {};\n_ := f;\n") { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, "");
+    res := check.checkProject(mut sess, ghostPath, .ActiveAll);
+    test.check("P1-02 bare Int/Unit rejected under empty $preload", not res.ok);
+}
+
+/* 5. P1-03 private property & private overload cross-module bypasses closed */
+{
+    modA := path.join(wsDir, "p1_03_mod.lt");
+    modASrc :=
+    "pub Box := record {\n" +
+        "    pub x: Int;\n" +
+        "    secret: property: Int {\n" +
+        "        get := fn(s: Self): Int { s.x }\n" +
+        "    };\n" +
+        "};\n" +
+        "Box.privProp := property: Int {\n" +
+        "    get := fn(s: Self): Int { s.x + 1 }\n" +
+        "};\n" +
+        "pub Box.ping := fn(s: Self): Int { s.x };\n" +
+        "Box.ping := fn(s: Self, delta: Int): Int { s.x + delta };\n";
+    test.check("write p1_03_mod.lt", (match fs.writeText(modA, modASrc) { .ok(_) { true } .err(_) { false } }));
+
+    badProp1 := path.join(wsDir, "p1_03_bad_prop1.lts");
+    test.check("write p1_03_bad_prop1.lts", (match fs.writeText(badProp1, "m := import \"./p1_03_mod\";\nb := m.Box { x = 1 };\n_ := m.Box.secret.get(b);\n") { .ok(_) { true } .err(_) { false } }));
+    var mut s1 := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    r1 := check.checkProject(mut s1, badProp1, .ActiveAll);
+    test.check("P1-03 cross-module Type.privFieldProp.get rejected", not r1.ok);
+
+    badProp2 := path.join(wsDir, "p1_03_bad_prop2.lts");
+    test.check("write p1_03_bad_prop2.lts", (match fs.writeText(badProp2, "m := import \"./p1_03_mod\";\nb := m.Box { x = 1 };\n_ := m.Box.privProp.get(b);\n") { .ok(_) { true } .err(_) { false } }));
+    var mut s2 := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    r2 := check.checkProject(mut s2, badProp2, .ActiveAll);
+    test.check("P1-03 cross-module Type.privProp.get rejected", not r2.ok);
+
+    badOv := path.join(wsDir, "p1_03_bad_ov.lts");
+    test.check("write p1_03_bad_ov.lts", (match fs.writeText(badOv, "m := import \"./p1_03_mod\";\nb := m.Box { x = 1 };\n_ := b.ping(5);\n") { .ok(_) { true } .err(_) { false } }));
+    var mut s3 := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    r3 := check.checkProject(mut s3, badOv, .ActiveAll);
+    test.check("P1-03 cross-module private overload rejected", not r3.ok);
+}
+
+/* 6. P1-04 record/enum/impl field attribute errors propagated (not swallowed) */
+{
+    badFldAttr := path.join(wsDir, "p1_04_bad_fld_attr.lts");
+    test.check("write p1_04_bad_fld_attr.lts", (match fs.writeText(badFldAttr, "Foo := record {\n    #Overlap\n    x: Int;\n};\n_ := Foo { x = 1 };\n") { .ok(_) { true } .err(_) { false } }));
+    var mut s1 := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    r1 := check.checkProject(mut s1, badFldAttr, .ActiveAll);
+    test.check("P1-04 invalid #Overlap on record field rejected", not r1.ok);
+
+    badEnumAttr := path.join(wsDir, "p1_04_bad_enum_attr.lts");
+    test.check("write p1_04_bad_enum_attr.lts", (match fs.writeText(badEnumAttr, "E := enum {\n    #Overlap\n    A;\n};\n_ := E.A;\n") { .ok(_) { true } .err(_) { false } }));
+    var mut s2 := check.newMultiRootCheckSession(wsDir, libDir, emptyPkgs, stdPreload);
+    r2 := check.checkProject(mut s2, badEnumAttr, .ActiveAll);
+    test.check("P1-04 invalid #Overlap on enum variant rejected", not r2.ok);
+}
+
+/* 7. P1-14 + Topic 043 43C-2B + uniform match `is T` + `[mut T]` parser checks */
+{
+    pOk := parser.parseSource("test.lts",
+        "f := fn(cond: Bool, opt: Option<Int>, v: Int | String): Int {\n" +
+            "    if cond and .Some(x) := opt { return x; }\n" +
+            "    match v { is Int { 1 } is String { 2 } }\n" +
+            "};\n" +
+            "g := fn(s: [mut Int]): Int { 0 };\n" +
+            "h := fn(r: (a: Int, b: Int)): Int {\n" +
+            "    { mut a, var b } := r;\n" +
+            "    (var x, mut y) := (1, 2);\n" +
+            "    a + b + x + y\n" +
+            "};\n");
+    test.check("P1-14 + 43C-2B + [mut T] + match is Type parse ok: " + pOk.error, pOk.ok);
+
+    pDupMut := parser.parseSource("dup.lts", "f := fn(r: (a: Int)): Unit { mut { mut a } := r; };\n");
+    test.check("43C-2B duplicate mut { mut a } rejected", not pDupMut.ok);
+
+    pInlineAlias := parser.parseSource("inl.lts", "f := fn(u: Int): Unit { g(alias u); };\n");
+    test.check("43C-2B inline foo(alias u) rejected", not pInlineAlias.ok);
+
+    pBadMutArr := parser.parseSource("arr.lts", "f := fn(a: [mut Int; 4]): Unit {};\n");
+    test.check("[mut T; N] fixed-array rejected", not pBadMutArr.ok);
+}
+
+/* 8. DX-BUG-01: `--target lvm` prints stdout */
+{
+    lvmPath := path.join(wsDir, "dx_bug_01_lvm.lts");
+    test.check("write dx_bug_01_lvm.lts", (match fs.writeText(lvmPath, "io := import \"core/io\";\nio.outputLine(\"hello lvm\");\n") { .ok(_) { true } .err(_) { false } }));
+    rLvm := proc.run(path.join(root, "dist/tools/cli"), ["run", "--target", "lvm", lvmPath], root, emptyEnv, true, "");
+    test.checkInt("DX-BUG-01 --target lvm exit 0: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText("DX-BUG-01 --target lvm stdout", "hello lvm\n", rLvm.stdout);
+}
+
+_rmEnd := fs.remove(wsDir);
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+access := import "lite/compiler/access";
+check := import "lite/compiler/check";
+parser := import "lite/compiler/parser";
+project := import "lite/test-host";
+{ Bool } := import "type/bool";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

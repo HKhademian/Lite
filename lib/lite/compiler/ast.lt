@@ -27,6 +27,7 @@ pub TypeKind := enum {
     Var;
     Dyn;
     Slice;
+    SliceMut;
     SelfType;
     RecordInline;
     EnumInline;
@@ -239,6 +240,8 @@ pub DestrEntryNode := record {
     pub childStart: Int = 0;
     pub childCount: Int = 0;
     pub hasSpread: Bool = false;
+    pub isVar: Bool = false;
+    pub isMut: Bool = false;
     pub tokenId: lexer.TokenId = 0;
 };
 

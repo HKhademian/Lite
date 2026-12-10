@@ -1274,6 +1274,7 @@ yaml := import "data/yaml";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";
+{ Unit } := import "type/unit";
 access := import "./compiler/access";
 check := import "./compiler/check";
 lower := import "./compiler/lower";

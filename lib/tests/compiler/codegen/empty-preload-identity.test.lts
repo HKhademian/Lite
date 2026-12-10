@@ -156,3 +156,4 @@ testBytes := import "tests/internal/test-bytes";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";
+{ Unit } := import "type/unit";

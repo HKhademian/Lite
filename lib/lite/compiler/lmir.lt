@@ -86,6 +86,7 @@ pub LmirField := record {
     pub typeId: LmirTypeId;
     pub byteOffset: Int;
     pub bitOffset: Int;
+    pub isPub: Bool = true;
 };
 
 /** LMIR expression node kind. */

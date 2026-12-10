@@ -236,7 +236,9 @@ handbookSourceForSlug := fn(slug: String): String {
         "graphics-surfaces-and-play", "math-vectors-and-matrices",
         "data-structures-and-memory", "native-c11-and-optimization",
         "unions-fallibles-and-errors", "interfaces-contexts-and-overloading",
-        "slices-simd-and-layout", "comptime-defaults-and-variance"
+        "slices-simd-and-layout", "comptime-defaults-and-variance",
+        "inline-parameterized-and-comptime-modules", "resumables-async-and-flows",
+        "standard-abstract-io-and-contexts"
     ];
     hbPaths: List<String> = [
         "language/learn/handbook/getting-started/overview-and-setup.md",
@@ -253,7 +255,10 @@ handbookSourceForSlug := fn(slug: String): String {
         "language/learn/handbook/types/unions-fallibles-and-errors.md",
         "language/learn/handbook/types/interfaces-contexts-and-overloading.md",
         "language/learn/handbook/types/slices-simd-and-layout.md",
-        "language/learn/handbook/execution/comptime-defaults-and-variance.md"
+        "language/learn/handbook/execution/comptime-defaults-and-variance.md",
+        "language/learn/handbook/modules/inline-parameterized-and-comptime-modules.md",
+        "language/learn/handbook/execution/resumables-async-and-flows.md",
+        "language/learn/handbook/io/standard-abstract-io-and-contexts.md"
     ];
     hit := hbSlugs.indexOf(slug);
     if hit >= 0 { hbPaths[hit] } else { "" }

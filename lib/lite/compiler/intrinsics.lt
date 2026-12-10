@@ -15,6 +15,9 @@ pub BuiltinAttrKind := enum {
     Sealed;
     NoNiche;
     Pure;
+    NoEscape;
+    Escaping;
+    AutoWrap;
 };
 
 /** Small closed set of structural Meta categories and attribute target categories. */
@@ -93,6 +96,9 @@ pub KEY_ATTR_REPEATABLE: String := idKey(id.IntrinsicId.Attr.Repeatable);
 pub KEY_ATTR_INTRINSIC: String := idKey(id.IntrinsicId.Attr.Intrinsic);
 pub KEY_ATTR_SEALED: String := idKey(id.IntrinsicId.Attr.Sealed);
 pub KEY_ATTR_INLINE: String := idKey(id.IntrinsicId.Attr.Inline);
+pub KEY_ATTR_NOESCAPE: String := idKey(id.IntrinsicId.Attr.NoEscape);
+pub KEY_ATTR_ESCAPING: String := idKey(id.IntrinsicId.Attr.Escaping);
+pub KEY_ATTR_AUTOWRAP: String := idKey(id.IntrinsicId.Attr.AutoWrap);
 pub KEY_LIFECYCLE_INIT: String := idKey(id.IntrinsicId.Lifecycle.Init);
 pub KEY_LIFECYCLE_MOVE: String := idKey(id.IntrinsicId.Lifecycle.Move);
 pub KEY_LIFECYCLE_COPY: String := idKey(id.IntrinsicId.Lifecycle.Copy);
@@ -148,6 +154,8 @@ pub KEY_SUGAR_INDEX_SET: String := idKey(id.IntrinsicId.Sugar.IndexSet);
 pub KEY_SUGAR_INDEX_MODIFY: String := idKey(id.IntrinsicId.Sugar.IndexModify);
 pub KEY_SUGAR_ARRAY_TYPE: String := idKey(id.IntrinsicId.Sugar.ArrayType);
 pub KEY_SUGAR_SLICE_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceType);
+pub KEY_SUGAR_SLICE_VIEW_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceViewType);
+pub KEY_SUGAR_SLICE_MUT_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceMutType);
 pub KEY_SUGAR_OPTION_TYPE: String := idKey(id.IntrinsicId.Sugar.OptionType);
 pub KEY_SUGAR_OPTION_RAW: String := idKey(id.IntrinsicId.Sugar.OptionRaw);
 pub KEY_SUGAR_OPTION_RAW_SOME_FN: String := idKey(id.IntrinsicId.Sugar.OptionRawSomeFn);
@@ -390,6 +398,9 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Attr.Sealed,
         id.IntrinsicId.Attr.NoNiche,
         id.IntrinsicId.Attr.Pure,
+        id.IntrinsicId.Attr.NoEscape,
+        id.IntrinsicId.Attr.Escaping,
+        id.IntrinsicId.Attr.AutoWrap,
         id.IntrinsicId.Sugar.Plus,
         id.IntrinsicId.Sugar.Minus,
         id.IntrinsicId.Sugar.Mul,
@@ -421,6 +432,8 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Sugar.ToErrorFn,
         id.IntrinsicId.Sugar.ArrayType,
         id.IntrinsicId.Sugar.SliceType,
+        id.IntrinsicId.Sugar.SliceViewType,
+        id.IntrinsicId.Sugar.SliceMutType,
         id.IntrinsicId.Sugar.OptionType,
         id.IntrinsicId.Sugar.OptionRaw,
         id.IntrinsicId.Sugar.OptionRawSomeFn,
@@ -488,6 +501,9 @@ buildBuiltinAttrMap := fn(): Map<String, BuiltinAttrKind> {
     mut m.set(idKey(id.IntrinsicId.Attr.Sealed), .Sealed);
     mut m.set(idKey(id.IntrinsicId.Attr.NoNiche), .NoNiche);
     mut m.set(idKey(id.IntrinsicId.Attr.Pure), .Pure);
+    mut m.set(idKey(id.IntrinsicId.Attr.NoEscape), .NoEscape);
+    mut m.set(idKey(id.IntrinsicId.Attr.Escaping), .Escaping);
+    mut m.set(idKey(id.IntrinsicId.Attr.AutoWrap), .AutoWrap);
     m
 };
 
@@ -557,6 +573,8 @@ buildDefaultableKeys := fn(): Set<String> {
         id.IntrinsicId.Lit.FromRawRangeFull,
         id.IntrinsicId.Sugar.ArrayType,
         id.IntrinsicId.Sugar.SliceType,
+        id.IntrinsicId.Sugar.SliceViewType,
+        id.IntrinsicId.Sugar.SliceMutType,
         id.IntrinsicId.Sugar.OptionType,
         id.IntrinsicId.Sugar.ResultType,
         id.IntrinsicId.Sugar.PanicType,
@@ -765,4 +783,5 @@ id := import "lite/intrinsic/id";
 { Map } := import "type/map";
 { Set } := import "type/set";
 { String } := import "type/string";
+{ Unit } := import "type/unit";
 ast := import "./ast";

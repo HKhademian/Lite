@@ -152,6 +152,8 @@ appendCanonicalDestrEntries := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, start
         ent := m.destrEntries[start + di];
         mut b.append("|D(");
         mut b.append(ent.kind.name);
+        if ent.isVar { mut b.append(":var"); }
+        if ent.isMut { mut b.append(":mut"); }
         mut b.append(",");
         mut b.append(ent.fieldName);
         mut b.append(",");

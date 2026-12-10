@@ -6618,6 +6618,7 @@ extractImplTargetBaseName := fn(m: ast.ModuleAst, typeId: Int): String {
         return extractImplTargetBaseName(m, tn.targetId);
     }
     if tn.kind == .Slice { return "Slice"; }
+    if tn.kind == .SliceMut { return "SliceMut"; }
     if tn.kind == .Array { return "Array"; }
     ""
 };

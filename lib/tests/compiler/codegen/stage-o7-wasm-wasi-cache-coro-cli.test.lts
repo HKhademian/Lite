@@ -478,3 +478,4 @@ testBytes := import "tests/internal/test-bytes";
 { Option } := import "type/option";
 { Resumable, TaskWait } := import "type/resumable";
 { String } := import "type/string";
+{ Unit } := import "type/unit";

@@ -584,6 +584,7 @@ pub runProjectWithOpt := fn(
     absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
     if useLvm {
         ev := eval.evalFileInContext(ctx, absEntry, 5000000);
+        if ev.stdout =!= "" { io.output(ev.stdout); }
         return RunResult { ok = ev.ok, status = if ev.ok { 0 } else { 1 }, error = ev.error, stderr = "" };
     }
     comp := compiler.compileInContextWithOpt(ctx, absEntry, .C, optConfig);
@@ -629,6 +630,7 @@ pub runProject := fn(ctx: project.ResolvedContext, entryOverride: String, script
 };
 
 fs := import "core/file";
+io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
 { TextBuilder } := import "core/text-builder";
@@ -636,6 +638,7 @@ proc := import "core/process";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
+{ Unit } := import "type/unit";
 compiler := import "./compiler";
 eval := import "./eval";
 optCfg := import "./internal/opt-config";

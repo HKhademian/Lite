@@ -262,3 +262,4 @@ testBytes := import "tests/internal/test-bytes";
 { Int } := import "type/int";
 { List } := import "type/list";
 { String } := import "type/string";
+{ Unit } := import "type/unit";

@@ -277,3 +277,4 @@ check := import "lite/compiler/check";
 project := import "lite/test-host";
 { List } := import "type/list";
 { String } := import "type/string";
+{ Unit } := import "type/unit";

@@ -656,6 +656,7 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
             _q := mut p.advance();
             _c := mut p.advance();
             tyId := mut p.parseTypeExpr();
+            mut p.attachTrailingTypeAttrs(tyId);
             mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = true, isMut = isMut, isVar = isVar, isTypeParam = false, isComptime = isComptime, typeId = tyId, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId });
         } else if hasNamedSlot {
             nmTok := mut p.advance();
@@ -671,6 +672,7 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
                 if p.peek().isKw("var") { isVar = true; }
                 if p.peek().isKw("var") and p.peekAt(1).isKw("mut") { isMut = true; }
                 tyId = mut p.parseTypeExpr();
+                mut p.attachTrailingTypeAttrs(tyId);
             }
             if p.peek().isSym("=") {
                 _eq := mut p.advance();
@@ -679,6 +681,7 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
             mut ps.pushBack(ast.ParamNode { name = nmTok.text, isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, isComptime = isComptime, typeId = tyId, defaultTypeId = -1, defaultExprId = defId, tokenId = tokenId });
         } else {
             tyId := mut p.parseTypeExpr();
+            mut p.attachTrailingTypeAttrs(tyId);
             mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, isComptime = isComptime, typeId = tyId, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId });
         }
         if p.peek().isSym(",") {
@@ -794,10 +797,91 @@ Parser.pushSyntheticImportType := fn(p: mut Self, startTok: Int, spec: String): 
     ast.pushType(mut p.m, tn)
 };
 
+/** Attaches optional trailing `#Attr` modifiers directly onto a parsed `TypeNode` (e.g. parameter types `fn(...) #Escaping`). */
+Parser.attachTrailingTypeAttrs := fn(p: mut Self, tyId: Int): Unit {
+    if not p.peek().isSym("#") or tyId < 0 or tyId >= p.m.types.length { return; }
+    tAttrs := mut p.parseAttrsEx(false);
+    if tAttrs.count <= 0 { return; }
+    var tn := p.m.types[tyId];
+    merged := mergeAttrSpans(mut p.m, (start = tn.attrStart, count = tn.attrCount), tAttrs);
+    tn.attrStart = merged.start;
+    tn.attrCount = merged.count;
+    mut p.m.types.setAt(tyId, tn);
+};
+
+/** Parses a parenthesized tuple type `(a: Int, String)` or grouped single type `(T)`. */
+Parser.parseTupleType := fn(p: mut Self, tokenId: Int): Int {
+    _lp := mut p.advance();
+    mut fields: List<ast.FieldNode> = [];
+    var hadLeadingColon := false;
+    var hadComma := false;
+    var hadSpread := false;
+    loop not p.atEnd() and not p.peek().isSym(")") {
+        fTok := p.tokenId;
+        var fName := "";
+        var fSpread := false;
+        if p.peek().isSym("...") {
+            hadSpread = true;
+            fSpread = true;
+            _dots := mut p.advance();
+            if p.peek().isNameOrKw() and p.peekAt(1).isSym(":") {
+                fName = mut p.advance().text;
+                _c := mut p.advance();
+            }
+        } else if p.peek().isSym(":") {
+            /* `(:String, :Int)` unnamed tuple slot shorthand */
+            hadLeadingColon = true;
+            _c := mut p.advance();
+        } else if p.peek().isNameOrKw() and p.peekAt(1).isSym(":") {
+            fName = mut p.advance().text;
+            _c := mut p.advance();
+        } else if p.peek().isNameOrKw() and p.peekAt(1).isSym("?") and p.peekAt(2).isSym(":") {
+            fName = mut p.advance().text;
+            _q := mut p.advance();
+            _c := mut p.advance();
+        }
+        compTy := mut p.parseTypeExpr();
+        mut fields.pushBack(ast.FieldNode {
+            name = fName, isPub = true, isMut = false, isVar = false, isProperty = false, isSpread = fSpread,
+            hasGet = false, hasSet = false, hasModify = false, typeId = compTy, defaultExprId = -1,
+            getExprId = -1, setExprId = -1, modifyExprId = -1, setExprStart = 0, setExprCount = 0,
+            attrStart = 0, attrCount = 0, tokenId = fTok
+        });
+        if p.peek().isSym(",") {
+            hadComma = true;
+            _cm := mut p.advance();
+        } else {
+            break;
+        }
+    }
+    _rp := mut p.expectSym(")");
+    if fields.length == 1 and fields[0].name == "" and not hadLeadingColon and not hadComma and not hadSpread {
+        return mut p.parseTypePostfix(tokenId, fields[0].typeId);
+    }
+    fSpan := ast.pushFields(mut p.m, fields);
+    mut tn := makeType(.Tuple, tokenId);
+    tn.fieldStart = fSpan.start;
+    tn.fieldCount = fSpan.count;
+    ast.pushType(mut p.m, tn)
+};
+
 Parser.parsePrimaryType := fn(p: mut Self): Int {
     if p.hasError { return ast.pushType(mut p.m, makeType(.Error, p.tokenId)); }
     tokenId := p.tokenId;
     tok := p.peek();
+
+    if tok.isSym("#") {
+        leadTAttrs := mut p.parseAttrsEx(true);
+        innerId := mut p.parsePrimaryType();
+        if innerId >= 0 and innerId < p.m.types.length and leadTAttrs.count > 0 {
+            var innerTn := p.m.types[innerId];
+            mergedT := mergeAttrSpans(mut p.m, leadTAttrs, (start = innerTn.attrStart, count = innerTn.attrCount));
+            innerTn.attrStart = mergedT.start;
+            innerTn.attrCount = mergedT.count;
+            mut p.m.types.setAt(innerId, innerTn);
+        }
+        return innerId;
+    }
 
     if tok.isKw("import") {
         _im := mut p.advance();
@@ -864,8 +948,13 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
     }
     if tok.isSym("[") {
         _lb := mut p.advance();
+        isMutSlice := p.peek().isKw("mut");
+        if isMutSlice { _mkw := mut p.advance(); }
         elemId := mut p.parseTypeExpr();
         if p.peek().isSym(";") {
+            if isMutSlice {
+                mut p.failTok(tok, "fixed-size array type cannot use '[mut T; N]'; use 'mut [T; N]' or '[mut T]' for a mutable slice");
+            }
             _semi := mut p.advance();
             sizeExprId := mut p.parseExpr(0, true);
             _rb := mut p.expectSym("]");
@@ -875,78 +964,12 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
             return ast.pushType(mut p.m, tn);
         }
         _rb := mut p.expectSym("]");
-        mut tn := makeType(.Slice, tokenId);
+        mut tn := makeType(if isMutSlice { .SliceMut } else { .Slice }, tokenId);
         tn.targetId = elemId;
         return ast.pushType(mut p.m, tn);
     }
     if tok.isSym("(") {
-        _lp := mut p.advance();
-        mut fields: List<ast.FieldNode> = [];
-        var hadLeadingColon := false;
-        var hadComma := false;
-        var hadSpread := false;
-        loop not p.atEnd() and not p.peek().isSym(")") {
-            fTok := p.tokenId;
-            var fName := "";
-            var fSpread := false;
-            if p.peek().isSym("...") {
-                hadSpread = true;
-                fSpread = true;
-                _dots := mut p.advance();
-                if p.peek().isNameOrKw() and p.peekAt(1).isSym(":") {
-                    fName = mut p.advance().text;
-                    _c := mut p.advance();
-                }
-            } else if p.peek().isSym(":") {
-                /* `(:String, :Int)` unnamed tuple slot shorthand */
-                hadLeadingColon = true;
-                _c := mut p.advance();
-            } else if p.peek().isNameOrKw() and p.peekAt(1).isSym(":") {
-                fName = mut p.advance().text;
-                _c := mut p.advance();
-            } else if p.peek().isNameOrKw() and p.peekAt(1).isSym("?") and p.peekAt(2).isSym(":") {
-                fName = mut p.advance().text;
-                _q := mut p.advance();
-                _c := mut p.advance();
-            }
-            compTy := mut p.parseTypeExpr();
-            mut fields.pushBack(ast.FieldNode {
-                name = fName,
-                isPub = true,
-                isMut = false,
-                isVar = false,
-                isProperty = false,
-                isSpread = fSpread,
-                hasGet = false,
-                hasSet = false,
-                hasModify = false,
-                typeId = compTy,
-                defaultExprId = -1,
-                getExprId = -1,
-                setExprId = -1,
-                modifyExprId = -1,
-                setExprStart = 0,
-                setExprCount = 0,
-                attrStart = 0,
-                attrCount = 0,
-                tokenId = fTok
-            });
-            if p.peek().isSym(",") {
-                hadComma = true;
-                _cm := mut p.advance();
-            } else {
-                break;
-            }
-        }
-        _rp := mut p.expectSym(")");
-        if fields.length == 1 and fields[0].name == "" and not hadLeadingColon and not hadComma and not hadSpread {
-            return mut p.parseTypePostfix(tokenId, fields[0].typeId);
-        }
-        fSpan := ast.pushFields(mut p.m, fields);
-        mut tn := makeType(.Tuple, tokenId);
-        tn.fieldStart = fSpan.start;
-        tn.fieldCount = fSpan.count;
-        return ast.pushType(mut p.m, tn);
+        return mut p.parseTupleType(tokenId);
     }
     if (tok.isName("async") or tok.isName("gen") or tok.isName("flow") or tok.isName("sync")) and p.peekAt(1).isKw("fn") {
         if tok.isName("sync") {
@@ -982,7 +1005,7 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
             _c := mut p.advance();
             backingId = mut p.parseTypeExpr();
         }
-        _attrs := mut p.parseAttrs();
+        eAttrs := mut p.parseAttrs();
         fSpan := mut p.parseEnumBody();
         mut tn := makeType(.EnumInline, tokenId);
         tn.targetId = backingId;
@@ -990,6 +1013,8 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
         tn.paramCount = tpSpan.count;
         tn.fieldStart = fSpan.start;
         tn.fieldCount = fSpan.count;
+        tn.attrStart = eAttrs.start;
+        tn.attrCount = eAttrs.count;
         return ast.pushType(mut p.m, tn);
     }
     if tok.kind == lexer.TokenKind.Name or tok.kind == lexer.TokenKind.Keyword {
@@ -1120,7 +1145,7 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
     }
     if p.peek().isSym("#") {
         tSpan := mut p.parseAttrs();
-        if aSpan.count == 0 { aSpan = tSpan; }
+        aSpan = mergeAttrSpans(mut p.m, aSpan, tSpan);
     }
     setSpan := if setExprs.length > 0 { ast.pushChildren(mut p.m, setExprs) } else { emptySpan() };
     ast.FieldNode {
@@ -1214,8 +1239,8 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                 modifyExprId = -1,
                 setExprStart = 0,
                 setExprCount = 0,
-                attrStart = 0,
-                attrCount = 0,
+                attrStart = leadFAttrs.start,
+                attrCount = leadFAttrs.count,
                 tokenId = fTokIdx
             });
             if p.peek().isSym(";") or p.peek().isSym(",") {
@@ -1235,6 +1260,9 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                 var pf := mut p.parsePropertyBlock(fTokIdx);
                 pf.name = nmTok.text;
                 pf.isPub = fPub;
+                mergedPf := mergeAttrSpans(mut p.m, leadFAttrs, (start = pf.attrStart, count = pf.attrCount));
+                pf.attrStart = mergedPf.start;
+                pf.attrCount = mergedPf.count;
                 mut fields.pushBack(pf);
             } else {
                 tyId := mut p.parseTypeExpr();
@@ -1272,9 +1300,14 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                 var pf := mut p.parsePropertyBlock(fTokIdx);
                 pf.name = nmTok.text;
                 pf.isPub = fPub;
+                mergedPf := mergeAttrSpans(mut p.m, leadFAttrs, (start = pf.attrStart, count = pf.attrCount));
+                pf.attrStart = mergedPf.start;
+                pf.attrCount = mergedPf.count;
                 mut fields.pushBack(pf);
             } else {
                 defId := mut p.parseExpr(0, true);
+                inlFAttrs2 := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
+                fAttrSpan2 := mergeAttrSpans(mut p.m, leadFAttrs, inlFAttrs2);
                 mut fields.pushBack(ast.FieldNode {
                     name = nmTok.text,
                     isPub = fPub,
@@ -1291,8 +1324,8 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                     modifyExprId = -1,
                     setExprStart = 0,
                     setExprCount = 0,
-                    attrStart = 0,
-                    attrCount = 0,
+                    attrStart = fAttrSpan2.start,
+                    attrCount = fAttrSpan2.count,
                     tokenId = fTokIdx
                 });
             }
@@ -1351,8 +1384,8 @@ Parser.parseEnumBody := fn(p: mut Self): (start: Int, count: Int) {
                 modifyExprId = -1,
                 setExprStart = 0,
                 setExprCount = 0,
-                attrStart = 0,
-                attrCount = 0,
+                attrStart = leadVAttrs.start,
+                attrCount = leadVAttrs.count,
                 tokenId = vIdx
             });
             if p.peek().isSym(";") or p.peek().isSym(",") {
@@ -1456,8 +1489,8 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 modifyExprId = -1,
                 setExprStart = 0,
                 setExprCount = 0,
-                attrStart = 0,
-                attrCount = 0,
+                attrStart = leadMAttrs.start,
+                attrCount = leadMAttrs.count,
                 tokenId = mIdx
             });
             if p.peek().isSym(";") { _sc := mut p.advance(); }
@@ -1487,8 +1520,8 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 modifyExprId = -1,
                 setExprStart = 0,
                 setExprCount = 0,
-                attrStart = 0,
-                attrCount = 0,
+                attrStart = leadMAttrs.start,
+                attrCount = leadMAttrs.count,
                 tokenId = mIdx
             });
             if p.peek().isSym(";") { _sc := mut p.advance(); }
@@ -1506,6 +1539,9 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 var pf := mut p.parsePropertyBlock(mIdx);
                 pf.name = nmTok.text;
                 pf.isPub = memberIsPub;
+                mergedMp := mergeAttrSpans(mut p.m, leadMAttrs, (start = pf.attrStart, count = pf.attrCount));
+                pf.attrStart = mergedMp.start;
+                pf.attrCount = mergedMp.count;
                 mut members.pushBack(pf);
             } else {
                 tyId := mut p.parseTypeExpr();
@@ -1556,9 +1592,14 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 var pf := mut p.parsePropertyBlock(mIdx);
                 pf.name = nmTok.text;
                 pf.isPub = memberIsPub;
+                mergedMp2 := mergeAttrSpans(mut p.m, leadMAttrs, (start = pf.attrStart, count = pf.attrCount));
+                pf.attrStart = mergedMp2.start;
+                pf.attrCount = mergedMp2.count;
                 mut members.pushBack(pf);
             } else {
                 defId := mut p.parseExpr(0, true);
+                inlMAttrs2 := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
+                mAttrSpan2 := mergeAttrSpans(mut p.m, leadMAttrs, inlMAttrs2);
                 mut members.pushBack(ast.FieldNode {
                     name = nmTok.text,
                     isPub = memberIsPub,
@@ -1575,8 +1616,8 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                     modifyExprId = -1,
                     setExprStart = 0,
                     setExprCount = 0,
-                    attrStart = 0,
-                    attrCount = 0,
+                    attrStart = mAttrSpan2.start,
+                    attrCount = mAttrSpan2.count,
                     tokenId = mIdx
                 });
             }
@@ -1797,12 +1838,24 @@ Parser.parseIfExpr := fn(p: mut Self): Int {
         ceIdx := p.tokenId;
         _ce := mut p.advance();
         valId := mut p.parseExpr(0, false);
-        mut bindE := makeExpr(.Assign, ceIdx);
-        bindE.op = ":=";
-        bindE.lhsId = condId;
-        bindE.rhsId = valId;
-        bindE.endTokenId = p.tokenId - 1;
-        condId = ast.pushExpr(mut p.m, bindE);
+        if condId >= 0 and p.m.exprs[condId].kind == .Binary and p.m.exprs[condId].op == "and" {
+            var binE := p.m.exprs[condId];
+            mut bindE := makeExpr(.Assign, ceIdx);
+            bindE.op = ":=";
+            bindE.lhsId = binE.rhsId;
+            bindE.rhsId = valId;
+            bindE.endTokenId = p.tokenId - 1;
+            binE.rhsId = ast.pushExpr(mut p.m, bindE);
+            binE.endTokenId = p.tokenId - 1;
+            mut p.m.exprs.setAt(condId, binE);
+        } else {
+            mut bindE := makeExpr(.Assign, ceIdx);
+            bindE.op = ":=";
+            bindE.lhsId = condId;
+            bindE.rhsId = valId;
+            bindE.endTokenId = p.tokenId - 1;
+            condId = ast.pushExpr(mut p.m, bindE);
+        }
     }
     thenId := mut p.parseBlockExpr();
     var elseId := -1;
@@ -1946,6 +1999,20 @@ Parser.parseMatchArmPattern := fn(p: mut Self): Int {
     tokenId := p.tokenId;
     if tok.isSym("{") {
         return mut p.parseRecordMatchPattern(-1);
+    }
+    if tok.isKw("is") or tok.isName("is") {
+        isIdx := p.tokenId;
+        _isKw := mut p.advance();
+        tyId := mut p.parseTypeExpr();
+        mut wildE := makeExpr(.Name, tokenId);
+        wildE.text = "_";
+        wildE.endTokenId = tokenId;
+        wildId := ast.pushExpr(mut p.m, wildE);
+        mut isE := makeExpr(.IsCheck, isIdx);
+        isE.lhsId = wildId;
+        isE.typeId = tyId;
+        isE.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, isE);
     }
     if tok.isSym(":") and not p.peekAt(1).isSym("/") and not p.peekAt(1).isSym("%") {
         cIdx := p.tokenId;
@@ -2721,13 +2788,15 @@ Parser.parseParenOrLambdaExpr := fn(p: mut Self, tokenId: Int, allowBraceLit: Bo
             _c := mut p.advance();
             retId = mut p.parseTypeExpr();
         }
-        _attrs := mut p.parseAttrs();
+        lAttrs := mut p.parseAttrs();
         bodyId := mut p.parseBlockExpr();
         mut e := makeExpr(.Lambda, tokenId);
         e.paramStart = pSpan.start;
         e.paramCount = pSpan.count;
         e.typeId = retId;
         e.rhsId = bodyId;
+        e.armStart = lAttrs.start;
+        e.armCount = lAttrs.count;
         e.ctxStart = ctxSpan.start;
         e.ctxCount = ctxSpan.count;
         e.endTokenId = p.tokenId - 1;
@@ -2935,7 +3004,7 @@ Parser.parseCapturedLambdaExpr := fn(p: mut Self, tokenId: Int, prefixOp: String
         _c := mut p.advance();
         retId = mut p.parseTypeExpr();
     }
-    _attrs := mut p.parseAttrs();
+    lAttrs := mut p.parseAttrs();
     bodyId := mut p.parseBlockExpr();
     mut ce := makeExpr(.Lambda, tokenId);
     ce.op = prefixOp;
@@ -2943,6 +3012,8 @@ Parser.parseCapturedLambdaExpr := fn(p: mut Self, tokenId: Int, prefixOp: String
     ce.paramCount = pSpan.count;
     ce.typeId = retId;
     ce.rhsId = bodyId;
+    ce.armStart = lAttrs.start;
+    ce.armCount = lAttrs.count;
     ce.capStart = capSpan.start;
     ce.capCount = capSpan.count;
     ce.hasExplicitCaps = true;
@@ -3215,6 +3286,17 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
         return ast.pushExpr(mut p.m, makeExpr(.Uninit, tokenId));
     }
     if tok.kind == lexer.TokenKind.Name {
+        if tok.text == "alias" {
+            nxtAl := p.peekAt(1);
+            isInlineAliasArg := (nxtAl.kind == lexer.TokenKind.Name and not nxtAl.isName("as")) or
+                nxtAl.kind == lexer.TokenKind.Int or nxtAl.kind == lexer.TokenKind.Float or
+                nxtAl.kind == lexer.TokenKind.String or nxtAl.kind == lexer.TokenKind.Bool or
+                nxtAl.isKw("mut") or nxtAl.isKw("var") or nxtAl.isKw("import") or nxtAl.isKw("comptime");
+            if isInlineAliasArg {
+                mut p.failTok(tok, "inline 'alias' expression is not supported; declare a named alias binding ('x := alias <expr>;') first");
+                return ast.pushExpr(mut p.m, makeExpr(.Error, tokenId));
+            }
+        }
         _n := mut p.advance();
         mut e := makeExpr(.Name, tokenId);
         e.text = tok.text;
@@ -3232,8 +3314,36 @@ isPatCmpOp := fn(tok: lexer.Token): Bool {
         tok.isSym("<!=") or tok.isSym(">!=")
 };
 
+/** Parses optional per-entry `[var] [mut]` destructuring modifiers and rejects duplicates against outer modifiers. */
+Parser.parseDestrEntryModifiers := fn(p: mut Self, outerVar: Bool, outerMut: Bool): (isVar: Bool, isMut: Bool) {
+    var eVar := false;
+    var eMut := false;
+    loop p.peek().isKw("var") or p.peek().isKw("mut") {
+        if p.peek().isKw("var") {
+            if eVar or outerVar {
+                mut p.failTok(p.peek(), "duplicate 'var' modifier in destructuring entry");
+                break;
+            }
+            if eMut {
+                mut p.failTok(p.peek(), "put 'var' before 'mut' in destructuring entry ('var mut ...')");
+                break;
+            }
+            eVar = true;
+            _v := mut p.advance();
+        } else if p.peek().isKw("mut") {
+            if eMut or outerMut {
+                mut p.failTok(p.peek(), "duplicate 'mut' modifier in destructuring entry");
+                break;
+            }
+            eMut = true;
+            _m := mut p.advance();
+        }
+    }
+    (isVar = eVar, isMut = eMut)
+};
+
 /** Unified recursive parser for `{ a, b as c, sub { d, ... }, score as >= 90, ... }` across imports, aliases, copy destructuring, and `match` patterns. */
-Parser.parseBraceDestructureEntries := fn(p: mut Self, allowPatterns: Bool): (start: Int, count: Int, hasSpread: Bool) {
+Parser.parseBraceDestructureEntries := fn(p: mut Self, allowPatterns: Bool, outerVar: Bool = false, outerMut: Bool = false): (start: Int, count: Int, hasSpread: Bool) {
     _lb := mut p.expectSym("{");
     mut entries: List<ast.DestrEntryNode> = [];
     var hasSpread := false;
@@ -3257,6 +3367,8 @@ Parser.parseBraceDestructureEntries := fn(p: mut Self, allowPatterns: Bool): (st
             mut p.failTok(p.peek(), "legacy '=name' destructuring syntax is retired; write bare 'name' instead ('=' is reserved for record/tuple construction & assignment)");
             break;
         }
+        mods := mut p.parseDestrEntryModifiers(outerVar, outerMut);
+        if p.hasError { break; }
         nmTok := p.peek();
         if not nmTok.isNameOrKw() {
             mut p.failTok(nmTok, "expected field name or '...' inside { ... } (legacy 'pattern = field' syntax is retired; write 'field as pattern')");
@@ -3268,18 +3380,18 @@ Parser.parseBraceDestructureEntries := fn(p: mut Self, allowPatterns: Bool): (st
             break;
         }
         if p.peek().isSym("{") {
-            sub := mut p.parseBraceDestructureEntries(allowPatterns);
+            sub := mut p.parseBraceDestructureEntries(allowPatterns, outerVar or mods.isVar, outerMut or mods.isMut);
             mut entries.pushBack(ast.DestrEntryNode {
-                kind = .Nested, fieldName = nmTok.text, localName = "", patExprId = -1,
-                typeId = -1, childStart = sub.start, childCount = sub.count, hasSpread = sub.hasSpread, tokenId = entryTokIdx
+                kind = .Nested, fieldName = nmTok.text, localName = "", isVar = mods.isVar, isMut = mods.isMut,
+                patExprId = -1, typeId = -1, childStart = sub.start, childCount = sub.count, hasSpread = sub.hasSpread, tokenId = entryTokIdx
             });
         } else if p.peek().isName("as") {
             _as := mut p.advance();
             if p.peek().isSym("{") {
-                sub := mut p.parseBraceDestructureEntries(allowPatterns);
+                sub := mut p.parseBraceDestructureEntries(allowPatterns, outerVar or mods.isVar, outerMut or mods.isMut);
                 mut entries.pushBack(ast.DestrEntryNode {
-                    kind = .Nested, fieldName = nmTok.text, localName = "", patExprId = -1,
-                    typeId = -1, childStart = sub.start, childCount = sub.count, hasSpread = sub.hasSpread, tokenId = entryTokIdx
+                    kind = .Nested, fieldName = nmTok.text, localName = "", isVar = mods.isVar, isMut = mods.isMut,
+                    patExprId = -1, typeId = -1, childStart = sub.start, childCount = sub.count, hasSpread = sub.hasSpread, tokenId = entryTokIdx
                 });
             } else {
                 aTok := p.peek();
@@ -3295,14 +3407,14 @@ Parser.parseBraceDestructureEntries := fn(p: mut Self, allowPatterns: Bool): (st
                         tyId = mut p.parseTypeExpr();
                     }
                     mut entries.pushBack(ast.DestrEntryNode {
-                        kind = .Rename, fieldName = nmTok.text, localName = aTok.text, patExprId = -1,
-                        typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+                        kind = .Rename, fieldName = nmTok.text, localName = aTok.text, isVar = mods.isVar, isMut = mods.isMut,
+                        patExprId = -1, typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
                     });
                 } else if allowPatterns {
                     patId := mut p.parseMatchArmPattern();
                     mut entries.pushBack(ast.DestrEntryNode {
-                        kind = .Pattern, fieldName = nmTok.text, localName = "", patExprId = patId,
-                        typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+                        kind = .Pattern, fieldName = nmTok.text, localName = "", isVar = mods.isVar, isMut = mods.isMut,
+                        patExprId = patId, typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
                     });
                 } else {
                     mut p.failTok(aTok, "expected alias identifier after 'as'");
@@ -3319,8 +3431,8 @@ Parser.parseBraceDestructureEntries := fn(p: mut Self, allowPatterns: Bool): (st
             cmpE.endTokenId = p.tokenId - 1;
             cmpId := ast.pushExpr(mut p.m, cmpE);
             mut entries.pushBack(ast.DestrEntryNode {
-                kind = .CmpShorthand, fieldName = nmTok.text, localName = "", patExprId = cmpId,
-                typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+                kind = .CmpShorthand, fieldName = nmTok.text, localName = "", isVar = mods.isVar, isMut = mods.isMut,
+                patExprId = cmpId, typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
             });
         } else {
             var tyId := -1;
@@ -3333,8 +3445,8 @@ Parser.parseBraceDestructureEntries := fn(p: mut Self, allowPatterns: Bool): (st
                 break;
             }
             mut entries.pushBack(ast.DestrEntryNode {
-                kind = .Bind, fieldName = nmTok.text, localName = nmTok.text, patExprId = -1,
-                typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
+                kind = .Bind, fieldName = nmTok.text, localName = nmTok.text, isVar = mods.isVar, isMut = mods.isMut,
+                patExprId = -1, typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = entryTokIdx
             });
         }
         if p.peek().isSym(",") or p.peek().isSym(";") {
@@ -3382,6 +3494,7 @@ Parser.looksLikeValueOrPlaceAliasTarget := fn(p: Self, startIdx: Int): Bool {
     if tok.isSym("[") {
         closeI := tok.matchTokenId;
         if closeI < 0 { return false; }
+        if startIdx + 1 < closeI and p.m.tokens[startIdx + 1].isKw("mut") { return false; }
         var i := startIdx + 1;
         var depth := 0;
         var hasSemi := false;
@@ -3801,7 +3914,7 @@ Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, is
     if p.peek().isSym("{") {
         closeIdx := p.peek().matchTokenId;
         if closeIdx >= 0 and closeIdx + 1 < p.tokenCount and (p.m.tokens[closeIdx + 1].isSym(":=") or p.m.tokens[closeIdx + 1].isSym(":")) {
-            deSpan := mut p.parseBraceDestructureEntries(true);
+            deSpan := mut p.parseBraceDestructureEntries(true, isVar, isMut);
             if p.hasError { return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx)); }
             _ce := mut p.expectSym(":=");
             if p.hasError { return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx)); }
@@ -3930,12 +4043,16 @@ Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, is
                 if p.peek().isSym("...") {
                     _sp := mut p.advance();
                     hasSp = true;
+                    restMods := mut p.parseDestrEntryModifiers(isVar, isMut);
+                    if p.hasError { return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx)); }
                     restNm := if p.peek().isNameOrKw() { mut p.advance().text } else { "" };
                     mut entries.pushBack(ast.DestrEntryNode {
-                        kind = .Spread, fieldName = "", localName = restNm, patExprId = -1,
-                        typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
+                        kind = .Spread, fieldName = "", localName = restNm, isVar = restMods.isVar, isMut = restMods.isMut,
+                        patExprId = -1, typeId = -1, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
                     });
                 } else {
+                    eMods := mut p.parseDestrEntryModifiers(isVar, isMut);
+                    if p.hasError { return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx)); }
                     t := mut p.advance();
                     if p.peek().isSym("=") {
                         mut p.failTok(p.peek(), "legacy 'local = field' destructuring syntax is retired; write 'field as local' instead ('=' is reserved for record/tuple construction & assignment)");
@@ -3951,8 +4068,8 @@ Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, is
                                 tyId = mut p.parseTypeExpr();
                             }
                             mut entries.pushBack(ast.DestrEntryNode {
-                                kind = .Rename, fieldName = t.text, localName = aliasTok.text, patExprId = -1,
-                                typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
+                                kind = .Rename, fieldName = t.text, localName = aliasTok.text, isVar = eMods.isVar, isMut = eMods.isMut,
+                                patExprId = -1, typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
                             });
                         } else {
                             var tyId := -1;
@@ -3965,8 +4082,8 @@ Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, is
                                 return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
                             }
                             mut entries.pushBack(ast.DestrEntryNode {
-                                kind = .Bind, fieldName = t.text, localName = t.text, patExprId = -1,
-                                typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
+                                kind = .Bind, fieldName = t.text, localName = t.text, isVar = eMods.isVar, isMut = eMods.isMut,
+                                patExprId = -1, typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
                             });
                         }
                     }
