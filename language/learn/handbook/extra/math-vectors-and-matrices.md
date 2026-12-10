@@ -1,6 +1,6 @@
 # Math, Vectors, Matrices & Grids
 
-Lite provides pure, dual-target (TypeScript + C11) math, deterministic random generation, 2D/3D/4D vector algebra, 2×2/3×3/4×4 matrix transforms, and flat-backed 2D grids with identical numeric behavior across both backends.
+Lite provides pure, portable math across C11, Direct `.wasm`, and LiteVM—covering deterministic random generation, 2D/3D/4D vector algebra, 2×2/3×3/4×4 matrix transforms, and flat-backed 2D grids with identical numeric behavior across all backends.
 
 ## Core Math & Deterministic Randomness (`math/scalar`, `math/random`)
 

@@ -415,8 +415,8 @@
           "teaches": [
             "record",
             "=name",
-            "{ = field } := rec",
-            "(a = label, = b) := tup",
+            "{ field as local, field } := rec",
+            "(label as a, b) := tup",
             "[a, b] := arr"
           ],
           "docs": [

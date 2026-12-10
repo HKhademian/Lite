@@ -7,9 +7,10 @@ feature from the [language design](lite://spec).
 
 ## What is Lite?
 
-Lite is a statically typed language with a small runtime. Its compiler is
-written in Lite and produces TypeScript or standalone C11. The language makes
-consequential operations visible in the program text.
+Lite is a statically typed language with a small runtime. Its self-hosted
+compiler is written in Lite and targets native C11, Direct `.wasm`, and
+Portable LiteVM. The language makes consequential operations visible in the
+program text.
 
 - Standard input and output use the explicitly imported [I/O module](lite://module/core/io).
 - `var` marks a binding that can be reassigned. `mut` marks permission to change a value

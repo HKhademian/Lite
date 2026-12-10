@@ -65,10 +65,10 @@ io.outputLine(a, b, c);
 
 ## Lifecycle Interfaces (`Init`, `Move`, `Copy`, `Drop`)
 
-Standard value lifecycles use four interfaces from [`type/ops`](lite://module/type/ops) backed by `#intrinsic #protected` compiler-only hooks:
+Standard value lifecycles use four interfaces from [`type/ops`](lite://module/type/ops) backed by `#intrinsic`, `#Sealed`, and non-`pub` compiler-only hooks:
 
-- `Init` and `Move` are `interface #intrinsic #protected`: compiler-satisfied only (usable as `T: Type<Init>` / `T: Type<Move>` bounds, never user-implemented).
-- `Drop` and `Copy` are user-implementable via `impl T as Drop` / `impl T as Copy`, while their `drop` and `copy` methods are `#intrinsic #protected` so only compiler lowering invokes them.
+- `Init` and `Move` are `#Sealed #intrinsic(...)` interfaces: compiler-satisfied only (usable as `T: Type<Init>` / `T: Type<Move>` bounds, never user-implemented).
+- `Drop` and `Copy` are user-implementable via `impl T as Drop` / `impl T as Copy`, while their non-`pub` `#intrinsic(...)` `drop` and `copy` methods are invoked only by compiler lowering.
 - Implementing `Drop` without `Copy` makes a type **move-only** (accidental copies are rejected at compile time). Aggregates automatically synthesize structural `Copy` and reverse-field-order `Drop`.
 
 ## Function Overloading & `Index` / `Range`
