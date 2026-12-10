@@ -56,7 +56,8 @@
             "core/io"
           ],
           "docs": [
-            "language/learn/handbook/modules/imports-visibility-and-io.md"
+            "language/learn/handbook/modules/imports-visibility-and-io.md",
+            "language/learn/handbook/io/standard-abstract-io-and-contexts.md"
           ]
         }
       ]
@@ -615,6 +616,7 @@
           ],
           "docs": [
             "language/learn/handbook/modules/imports-visibility-and-io.md",
+            "language/learn/handbook/modules/inline-parameterized-and-comptime-modules.md",
             "docs/visibility.md"
           ]
         },
@@ -638,7 +640,8 @@
             "finally"
           ],
           "docs": [
-            "language/learn/handbook/modules/imports-visibility-and-io.md"
+            "language/learn/handbook/modules/imports-visibility-and-io.md",
+            "language/learn/handbook/io/standard-abstract-io-and-contexts.md"
           ]
         },
         {
@@ -660,7 +663,8 @@
             "core/process"
           ],
           "docs": [
-            "language/learn/handbook/modules/imports-visibility-and-io.md"
+            "language/learn/handbook/modules/imports-visibility-and-io.md",
+            "language/learn/handbook/io/standard-abstract-io-and-contexts.md"
           ]
         }
       ]
@@ -714,7 +718,8 @@
             ":%"
           ],
           "docs": [
-            "language/learn/handbook/modules/imports-visibility-and-io.md"
+            "language/learn/handbook/modules/imports-visibility-and-io.md",
+            "language/learn/handbook/io/standard-abstract-io-and-contexts.md"
           ]
         },
         {
@@ -798,6 +803,8 @@
           ],
           "docs": [
             "language/learn/handbook/types/interfaces-contexts-and-overloading.md",
+            "language/learn/handbook/execution/resumables-async-and-flows.md",
+            "language/learn/handbook/io/standard-abstract-io-and-contexts.md",
             "docs/composition-and-interfaces.md",
             "docs/tags-and-contexts.md"
           ]
@@ -853,6 +860,7 @@
           ],
           "docs": [
             "language/learn/handbook/execution/comptime-defaults-and-variance.md",
+            "language/learn/handbook/modules/inline-parameterized-and-comptime-modules.md",
             "docs/compile-time-evaluation.md",
             "docs/callable-value-variance.md"
           ]
