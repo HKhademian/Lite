@@ -56,7 +56,7 @@ pub runUnitWorker := fn(taskJson: String): Int {
     outCPath := path.join(workDir, "unit.c");
     compErrPath := path.join(workDir, "compile.stderr");
     emptyEnv: List<String> = [];
-    compArgs: List<String> = ["--emit=c", "--root", rootDir, relFile, "-o", outCPath];
+    compArgs: List<String> = ["--emit=c", "-Odev", "--root", rootDir, relFile, "-o", outCPath];
     comp := proc.runBytes(compilerPath, compArgs, rootDir, emptyEnv, 60000, "".bytes(), "", compErrPath);
     if comp.error =!= "" or comp.status =!= 0 {
         msg := if comp.error =!= "" { comp.error } else { readWorkerFailureText(compErrPath, outCPath, "compilation failed") };

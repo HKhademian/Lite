@@ -1,0 +1,556 @@
+/* Zero-compiler-dependency `OptConfig` presets (`Odev`, `O0`..`Oz`), composable knob parsers, and shared CLI flag helpers.
+   Re-exported publicly by `lite/manifest` and imported directly by compiler modules without pulling `data/json` or `data/serializable`. */
+
+/** Inlining aggressiveness tier for `OptConfig`. */
+pub InlineLevel := enum {
+    RequiredOnly;
+    AlwaysOnly;
+    Small;
+    Full;
+};
+
+/** Generic instantiation and code-sharing strategy for `OptConfig`. */
+pub GenericStrategy := enum {
+    Mono;
+    AbiShare;
+    StackErased;
+    BoxedErased;
+};
+
+/** C11 emitted source formatting density for `OptConfig`. */
+pub CFormatMode := enum {
+    Readable;
+    Clean;
+    Terse;
+};
+
+/** Pure, overwritable compiler optimization configuration (`-Odev`, `-O0`..`-Oz`, custom `lite.lt` presets, and CLI overrides). */
+pub OptConfig := record {
+    pub inline: InlineLevel = .Small;
+    pub inlineFanoutCap: Int = 8;
+    pub inlineMaxCallerStmts: Int = 200;
+    pub generics: GenericStrategy = .Mono;
+    pub switchLowering: Bool = true;
+    pub indexedArrays: Bool = true;
+    pub icf: Bool = true;
+    pub constantFold: Bool = true;
+    pub dce: Bool = true;
+    pub noSuspendElision: Bool = true;
+    pub compactC: CFormatMode = .Clean;
+    pub wasmLocalCoalesce: Bool = false;
+    pub preserveNames: Bool = false;
+    pub debugAssertions: Bool = false;
+};
+
+/** Fast dev/test preset (`-Odev`): `.RequiredOnly` inlining, no ICF, preserved names, debug assertions on. */
+pub OptConfig.Odev := OptConfig {
+    inline = .RequiredOnly,
+    inlineFanoutCap = 0,
+    inlineMaxCallerStmts = 0,
+    generics = .Mono,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = false,
+    constantFold = false,
+    dce = true,
+    noSuspendElision = false,
+    compactC = .Clean,
+    wasmLocalCoalesce = false,
+    preserveNames = true,
+    debugAssertions = true
+};
+
+/** Unoptimized debug preset (`-O0`): equivalent to `-Odev` for 1-to-1 source reasoning and fast iteration. */
+pub OptConfig.O0 := OptConfig {
+    inline = .RequiredOnly,
+    inlineFanoutCap = 0,
+    inlineMaxCallerStmts = 0,
+    generics = .Mono,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = false,
+    constantFold = false,
+    dce = true,
+    noSuspendElision = false,
+    compactC = .Clean,
+    wasmLocalCoalesce = false,
+    preserveNames = true,
+    debugAssertions = true
+};
+
+/** Balanced default preset (`-O1`): fanout-capped `.Small` inlining, `.Mono` generics, ICF on, clean C11. */
+pub OptConfig.O1 := OptConfig {
+    inline = .Small,
+    inlineFanoutCap = 8,
+    inlineMaxCallerStmts = 200,
+    generics = .Mono,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = true,
+    constantFold = true,
+    dce = true,
+    noSuspendElision = true,
+    compactC = .Clean,
+    wasmLocalCoalesce = false,
+    preserveNames = false,
+    debugAssertions = false
+};
+
+/** Peak runtime speed preset (`-O2`): `.Full` inlining, `.Mono` generics, ICF on, clean C11. */
+pub OptConfig.O2 := OptConfig {
+    inline = .Full,
+    inlineFanoutCap = 16,
+    inlineMaxCallerStmts = 400,
+    generics = .Mono,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = true,
+    constantFold = true,
+    dce = true,
+    noSuspendElision = true,
+    compactC = .Clean,
+    wasmLocalCoalesce = false,
+    preserveNames = false,
+    debugAssertions = false
+};
+
+/** Size-balanced fast binary preset (`-Os`): `.AlwaysOnly` inlining, `.AbiShare` generics, terse C11, WASM local coalescing. */
+pub OptConfig.Os := OptConfig {
+    inline = .AlwaysOnly,
+    inlineFanoutCap = 4,
+    inlineMaxCallerStmts = 120,
+    generics = .AbiShare,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = true,
+    constantFold = true,
+    dce = true,
+    noSuspendElision = true,
+    compactC = .Terse,
+    wasmLocalCoalesce = true,
+    preserveNames = false,
+    debugAssertions = false
+};
+
+/** Ultra-compact minimum size preset (`-Oz`): `.RequiredOnly` inlining, `.StackErased` generics, ICF on, terse C11, WASM local coalescing. */
+pub OptConfig.Oz := OptConfig {
+    inline = .RequiredOnly,
+    inlineFanoutCap = 0,
+    inlineMaxCallerStmts = 0,
+    generics = .StackErased,
+    switchLowering = true,
+    indexedArrays = true,
+    icf = true,
+    constantFold = true,
+    dce = true,
+    noSuspendElision = true,
+    compactC = .Terse,
+    wasmLocalCoalesce = true,
+    preserveNames = false,
+    debugAssertions = false
+};
+
+/** Returns the default balanced optimization preset (`OptConfig.O1`). */
+pub defaultOptConfig := fn(): OptConfig { OptConfig.O1 };
+
+/** Formats an `InlineLevel` to its canonical kebab-case CLI/manifest string. */
+pub inlineLevelToKey := fn(v: InlineLevel): String {
+    match v {
+        .RequiredOnly { "required-only" }
+        .AlwaysOnly { "always-only" }
+        .Small { "small" }
+        .Full { "full" }
+    }
+};
+
+/** Parses a CLI/manifest `InlineLevel` string (`required-only|always-only|small|full`). */
+pub parseInlineLevel := fn(raw: String): (ok: Bool, value: InlineLevel) {
+    low := raw.trim().toLowerAscii();
+    if low == "required-only" or low == "requiredonly" { return (ok = true, value = .RequiredOnly); }
+    if low == "always-only" or low == "alwaysonly" { return (ok = true, value = .AlwaysOnly); }
+    if low == "small" { return (ok = true, value = .Small); }
+    if low == "full" { return (ok = true, value = .Full); }
+    (ok = false, value = .Small)
+};
+
+/** Formats a `GenericStrategy` to its canonical kebab-case CLI/manifest string. */
+pub genericStrategyToKey := fn(v: GenericStrategy): String {
+    match v {
+        .Mono { "mono" }
+        .AbiShare { "abi-share" }
+        .StackErased { "stack-erased" }
+        .BoxedErased { "boxed-erased" }
+    }
+};
+
+/** Parses a CLI/manifest `GenericStrategy` string (`mono|abi-share|stack-erased|boxed-erased`). */
+pub parseGenericStrategy := fn(raw: String): (ok: Bool, value: GenericStrategy) {
+    low := raw.trim().toLowerAscii();
+    if low == "mono" { return (ok = true, value = .Mono); }
+    if low == "abi-share" or low == "abishare" or low == "shared-abi" { return (ok = true, value = .AbiShare); }
+    if low == "stack-erased" or low == "stackerased" { return (ok = true, value = .StackErased); }
+    if low == "boxed-erased" or low == "boxederased" { return (ok = true, value = .BoxedErased); }
+    (ok = false, value = .Mono)
+};
+
+/** Formats a `CFormatMode` to its canonical kebab-case CLI/manifest string. */
+pub cFormatModeToKey := fn(v: CFormatMode): String {
+    match v {
+        .Readable { "readable" }
+        .Clean { "clean" }
+        .Terse { "terse" }
+    }
+};
+
+/** Parses a CLI/manifest `CFormatMode` string (`readable|clean|terse`). */
+pub parseCFormatMode := fn(raw: String): (ok: Bool, value: CFormatMode) {
+    low := raw.trim().toLowerAscii();
+    if low == "readable" { return (ok = true, value = .Readable); }
+    if low == "clean" { return (ok = true, value = .Clean); }
+    if low == "terse" { return (ok = true, value = .Terse); }
+    (ok = false, value = .Clean)
+};
+
+/** Parses a boolean CLI switch (`on|off|true|false|1|0`). */
+pub parseBoolSwitch := fn(raw: String): (ok: Bool, value: Bool) {
+    low := raw.trim().toLowerAscii();
+    if low == "on" or low == "true" or low == "1" { return (ok = true, value = true); }
+    if low == "off" or low == "false" or low == "0" { return (ok = true, value = false); }
+    (ok = false, value = false)
+};
+
+/** Parses a non-negative base-10 integer CLI flag value. */
+pub parseNonNegInt := fn(raw: String): (ok: Bool, value: Int) {
+    s := raw.trim();
+    if s.length == 0 { return (ok = false, value = 0); }
+    var acc := 0;
+    var i := 0;
+    loop i < s.length {
+        ch := s.at(i);
+        if ch < "0" or ch > "9" { return (ok = false, value = 0); }
+        acc = acc * 10 + ch.digitValue();
+        i += 1;
+    }
+    (ok = true, value = acc)
+};
+
+/** Resolves a built-in optimization preset name (`Odev`, `O0`, `O1`, `O2`, `O3`, `Os`, `Oz`, or legacy `Oc`). */
+pub resolveBuiltinOptPreset := fn(name: String): (found: Bool, config: OptConfig) {
+    raw := name.trim();
+    low := raw.toLowerAscii();
+    if low == "odev" or low == "dev" { return (found = true, config = OptConfig.Odev); }
+    if low == "o0" or low == "0" { return (found = true, config = OptConfig.O0); }
+    if low == "o1" or low == "1" { return (found = true, config = OptConfig.O1); }
+    if low == "o2" or low == "2" or low == "o3" or low == "3" { return (found = true, config = OptConfig.O2); }
+    if low == "os" or low == "s" { return (found = true, config = OptConfig.Os); }
+    if low == "oz" or low == "z" { return (found = true, config = OptConfig.Oz); }
+    if low == "oc" or low == "c" {
+        return (found = true, config = OptConfig { ...OptConfig.O0, dce = false });
+    }
+    (found = false, config = OptConfig.O1)
+};
+
+/** Resolves a preset name checking project `optPresets`, then workspace `optPresets`, then built-in presets. */
+pub resolveOptPreset := fn(name: String, projPresets: Map<String, OptConfig>, wsPresets: Map<String, OptConfig>): (found: Bool, config: OptConfig) {
+    key := name.trim();
+    if projPresets.has(key) { return (found = true, config = projPresets[key]); }
+    if wsPresets.has(key) { return (found = true, config = wsPresets[key]); }
+    resolveBuiltinOptPreset(key)
+};
+
+/** True when `arg` is an optimization preset or composable knob flag that requires a separate following value token. */
+pub optCliFlagTakesValue := fn(arg: String): Bool {
+    arg == "-O"
+    or arg == "--opt"
+    or arg == "--inline"
+    or arg == "--inline-fanout-cap"
+    or arg == "--inline-max-caller"
+    or arg == "--generics"
+    or arg == "--icf"
+    or arg == "--switch"
+    or arg == "--indexed-arrays"
+    or arg == "--compact-c"
+    or arg == "--wasm-coalesce"
+    or arg == "--preserve-names"
+    or arg == "--debug-assertions"
+};
+
+/** True when `arg` is any recognized optimization preset or composable knob flag (`-O*`, `--opt*`, `--inline*`, `--generics*`, etc.). */
+pub isOptCliFlag := fn(arg: String): Bool {
+    if optCliFlagTakesValue(arg) { return true; }
+    (arg.startsWith("-O") and arg.length > 2)
+    or arg.startsWith("--opt=")
+    or arg.startsWith("--inline=")
+    or arg.startsWith("--inline-fanout-cap=")
+    or arg.startsWith("--inline-max-caller=")
+    or arg.startsWith("--generics=")
+    or arg.startsWith("--icf=")
+    or arg.startsWith("--switch=")
+    or arg.startsWith("--indexed-arrays=")
+    or arg.startsWith("--compact-c=")
+    or arg.startsWith("--wasm-coalesce=")
+    or arg.startsWith("--preserve-names=")
+    or arg.startsWith("--debug-assertions=")
+};
+
+/** Serializes an `OptConfig` into explicit composable CLI override flags for subprocess forwarding. */
+pub optConfigToCliFlags := fn(cfg: OptConfig): List<String> {
+    [
+        "--inline=" + inlineLevelToKey(cfg.inline),
+        "--inline-fanout-cap=" + cfg.inlineFanoutCap.toText(),
+        "--inline-max-caller=" + cfg.inlineMaxCallerStmts.toText(),
+        "--generics=" + genericStrategyToKey(cfg.generics),
+        "--icf=" + (if cfg.icf { "on" } else { "off" }),
+        "--switch=" + (if cfg.switchLowering { "on" } else { "off" }),
+        "--indexed-arrays=" + (if cfg.indexedArrays { "on" } else { "off" }),
+        "--compact-c=" + cFormatModeToKey(cfg.compactC),
+        "--wasm-coalesce=" + (if cfg.wasmLocalCoalesce { "on" } else { "off" }),
+        "--preserve-names=" + (if cfg.preserveNames { "on" } else { "off" }),
+        "--debug-assertions=" + (if cfg.debugAssertions { "on" } else { "off" }),
+        if cfg.constantFold { "-fconst-fold" } else { "-fno-const-fold" },
+        if cfg.dce { "-fdce" } else { "-fno-dce" }
+    ]
+};
+
+applyBoolKnob := fn(
+    key: String,
+    val: String,
+    consumed: Bool,
+    cur: OptConfig
+): (matched: Bool, consumedNext: Bool, ok: Bool, error: String, presetName: String, isPreset: Bool, config: OptConfig) {
+    p := parseBoolSwitch(val);
+    if not p.ok {
+        return (
+            matched = true,
+            consumedNext = consumed,
+            ok = false,
+            error = "invalid " + key + " value \"" + val + "\" (expected on or off)",
+            presetName = "",
+            isPreset = false,
+            config = cur
+        );
+    }
+    var mut next := cur;
+    if key == "--icf" { next.icf = p.value; }
+    else if key == "--switch" { next.switchLowering = p.value; }
+    else if key == "--indexed-arrays" { next.indexedArrays = p.value; }
+    else if key == "--wasm-coalesce" { next.wasmLocalCoalesce = p.value; }
+    else if key == "--preserve-names" { next.preserveNames = p.value; }
+    else if key == "--debug-assertions" { next.debugAssertions = p.value; }
+    (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next)
+};
+
+applyOptKnobValue := fn(
+    key: String,
+    val: String,
+    consumed: Bool,
+    cur: OptConfig
+): (matched: Bool, consumedNext: Bool, ok: Bool, error: String, presetName: String, isPreset: Bool, config: OptConfig) {
+    if key == "--icf" or key == "--switch" or key == "--indexed-arrays"
+    or key == "--wasm-coalesce" or key == "--preserve-names" or key == "--debug-assertions" {
+        return applyBoolKnob(key, val, consumed, cur);
+    }
+    var mut next := cur;
+    if key == "--inline" {
+        p := parseInlineLevel(val);
+        if not p.ok {
+            return (matched = true, consumedNext = consumed, ok = false, error = "invalid --inline value \"" + val + "\" (expected required-only, always-only, small, or full)", presetName = "", isPreset = false, config = cur);
+        }
+        next.inline = p.value;
+        return (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next);
+    }
+    if key == "--inline-fanout-cap" or key == "--inline-max-caller" {
+        p := parseNonNegInt(val);
+        if not p.ok {
+            return (matched = true, consumedNext = consumed, ok = false, error = "invalid " + key + " value \"" + val + "\" (expected non-negative integer)", presetName = "", isPreset = false, config = cur);
+        }
+        if key == "--inline-fanout-cap" { next.inlineFanoutCap = p.value; } else { next.inlineMaxCallerStmts = p.value; }
+        return (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next);
+    }
+    if key == "--generics" {
+        p := parseGenericStrategy(val);
+        if not p.ok {
+            return (matched = true, consumedNext = consumed, ok = false, error = "invalid --generics value \"" + val + "\" (expected mono, abi-share, stack-erased, or boxed-erased)", presetName = "", isPreset = false, config = cur);
+        }
+        next.generics = p.value;
+        return (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next);
+    }
+    if key == "--compact-c" {
+        p := parseCFormatMode(val);
+        if not p.ok {
+            return (matched = true, consumedNext = consumed, ok = false, error = "invalid --compact-c value \"" + val + "\" (expected readable, clean, or terse)", presetName = "", isPreset = false, config = cur);
+        }
+        next.compactC = p.value;
+        return (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next);
+    }
+    (matched = false, consumedNext = false, ok = true, error = "", presetName = "", isPreset = false, config = cur)
+};
+
+/** Applies one recognized optimization preset or composable knob CLI flag onto `cur` (left-to-right override order). */
+pub applyOptCliFlag := fn(
+    arg: String,
+    hasNext: Bool,
+    nextArg: String,
+    cur: OptConfig,
+    projPresets: Map<String, OptConfig>,
+    wsPresets: Map<String, OptConfig>
+): (matched: Bool, consumedNext: Bool, ok: Bool, error: String, presetName: String, isPreset: Bool, config: OptConfig) {
+    if arg == "-O" or arg == "--opt" {
+        if not hasNext or nextArg == "" or nextArg == "--" {
+            return (matched = true, consumedNext = false, ok = false, error = "missing preset name after " + arg, presetName = "", isPreset = true, config = cur);
+        }
+        res := resolveOptPreset(nextArg, projPresets, wsPresets);
+        if not res.found {
+            return (matched = true, consumedNext = true, ok = false, error = "unknown optimization preset \"" + nextArg + "\"", presetName = nextArg, isPreset = true, config = cur);
+        }
+        return (matched = true, consumedNext = true, ok = true, error = "", presetName = nextArg, isPreset = true, config = res.config);
+    }
+    if (arg.startsWith("-O") and arg.length > 2) or arg.startsWith("--opt=") {
+        nm := if arg.startsWith("--opt=") { arg.slice(6, arg.length) } else { arg.slice(2, arg.length) };
+        res := resolveOptPreset(nm, projPresets, wsPresets);
+        if not res.found {
+            return (matched = true, consumedNext = false, ok = false, error = "unknown optimization preset \"" + nm + "\"", presetName = nm, isPreset = true, config = cur);
+        }
+        return (matched = true, consumedNext = false, ok = true, error = "", presetName = nm, isPreset = true, config = res.config);
+    }
+    var key := "";
+    var val := "";
+    var consumed := false;
+    eqIdx := arg.indexOf("=", 0);
+    if eqIdx > 2 and arg.startsWith("--") {
+        key = arg.slice(0, eqIdx);
+        val = arg.slice(eqIdx + 1, arg.length);
+    } else if optCliFlagTakesValue(arg) {
+        if not hasNext or nextArg == "--" {
+            return (matched = true, consumedNext = false, ok = false, error = "missing value after " + arg, presetName = "", isPreset = false, config = cur);
+        }
+        key = arg;
+        val = nextArg;
+        consumed = true;
+    } else {
+        return (matched = false, consumedNext = false, ok = true, error = "", presetName = "", isPreset = false, config = cur);
+    }
+    applyOptKnobValue(key, val, consumed, cur)
+};
+
+/** Applies a legacy pass/compat flag (`-f*`, `-fno-*`, `--emit-format`, `--source-map`, `--sanitize`, `--builtin-mode`) onto `cur`. */
+pub applyLegacyCompatFlag := fn(arg: String, hasNext: Bool, nextArg: String, cur: OptConfig): (matched: Bool, consumedNext: Bool, ok: Bool, error: String, config: OptConfig) {
+    var mut next := cur;
+    if arg == "--sanitize" {
+        next.debugAssertions = true;
+        return (matched = true, consumedNext = false, ok = true, error = "", config = next);
+    }
+    if arg == "--emit-format" or arg.startsWith("--emit-format=") {
+        consumed := arg == "--emit-format";
+        val := if consumed { if hasNext { nextArg } else { "" } } else { arg.slice(14, arg.length) };
+        if val == "pretty" { next.compactC = .Readable; }
+        else if val == "compact" { next.compactC = .Terse; }
+        else if val == "" or (val =!= "auto" and val =!= "clean") {
+            return (matched = true, consumedNext = consumed, ok = false, error = "invalid --emit-format value \"" + val + "\"", config = cur);
+        }
+        return (matched = true, consumedNext = consumed, ok = true, error = "", config = next);
+    }
+    if arg == "--source-map" or arg.startsWith("--source-map=") {
+        consumed := arg == "--source-map";
+        return (matched = true, consumedNext = consumed, ok = true, error = "", config = next);
+    }
+    if arg == "--builtin-mode" or arg.startsWith("--builtin-mode=") {
+        consumed := arg == "--builtin-mode";
+        return (matched = true, consumedNext = consumed, ok = true, error = "", config = next);
+    }
+    if arg == "-fconst-fold" {
+        next.constantFold = true;
+        return (matched = true, consumedNext = false, ok = true, error = "", config = next);
+    }
+    if arg == "-fno-const-fold" {
+        next.constantFold = false;
+        return (matched = true, consumedNext = false, ok = true, error = "", config = next);
+    }
+    if arg == "-fdce" {
+        next.dce = true;
+        return (matched = true, consumedNext = false, ok = true, error = "", config = next);
+    }
+    if arg == "-fno-dce" {
+        next.dce = false;
+        return (matched = true, consumedNext = false, ok = true, error = "", config = next);
+    }
+    if arg == "-finline" {
+        next.inline = .Small;
+        return (matched = true, consumedNext = false, ok = true, error = "", config = next);
+    }
+    if arg == "-fno-inline" {
+        next.inline = .RequiredOnly;
+        return (matched = true, consumedNext = false, ok = true, error = "", config = next);
+    }
+    if arg == "-fbranch-simplify" or arg == "-fno-branch-simplify"
+    or arg == "-fdead-store" or arg == "-fno-dead-store"
+    or arg == "-fblock-prune" or arg == "-fno-block-prune"
+    or arg == "-fpreserve-comments" or arg == "-fno-preserve-comments"
+    or arg == "-fpreserve-docs" or arg == "-fno-preserve-docs"
+    or arg == "-fdebug-info" or arg == "-fno-debug-info"
+    or arg == "-fniche-opt" or arg == "-fno-niche-opt"
+    or arg == "-fcheck-unchecked" or arg == "-fno-check-unchecked"
+    or arg == "-fcheck-bounds" or arg == "-fno-check-bounds" {
+        return (matched = true, consumedNext = false, ok = true, error = "", config = next);
+    }
+    (matched = false, consumedNext = false, ok = true, error = "", config = cur)
+};
+
+/** Applies a sequence of CLI optimization/compat flags left-to-right onto `base`. */
+pub applyOptFlagList := fn(
+    flags: List<String>,
+    base: OptConfig,
+    projPresets: Map<String, OptConfig>,
+    wsPresets: Map<String, OptConfig>
+): (ok: Bool, error: String, presetName: String, config: OptConfig) {
+    var mut cfg := base;
+    var preset := "";
+    var i := 0;
+    loop i < flags.length {
+        arg := flags[i];
+        hasNext := i + 1 < flags.length;
+        nextArg := if hasNext { flags[i + 1] } else { "" };
+        r := applyOptCliFlag(arg, hasNext, nextArg, cfg, projPresets, wsPresets);
+        if r.matched {
+            if not r.ok {
+                return (ok = false, error = r.error, presetName = r.presetName, config = cfg);
+            }
+            cfg = r.config;
+            if r.isPreset { preset = r.presetName; }
+            i += if r.consumedNext { 2 } else { 1 };
+            continue;
+        }
+        leg := applyLegacyCompatFlag(arg, hasNext, nextArg, cfg);
+        if leg.matched {
+            if not leg.ok {
+                return (ok = false, error = leg.error, presetName = preset, config = cfg);
+            }
+            cfg = leg.config;
+            i += if leg.consumedNext { 2 } else { 1 };
+            continue;
+        }
+        i += 1;
+    }
+    (ok = true, error = "", presetName = preset, config = cfg)
+};
+
+/** Maps a Lite preset name or `OptConfig` to the host C compiler optimization flag (`-O0`, `-O1`, `-O2`, `-Os`, `-Oz`). */
+pub ccOptFlagForConfig := fn(presetName: String, cfg: OptConfig): String {
+    low := presetName.trim().toLowerAscii();
+    if low == "odev" or low == "dev" or low == "o0" or low == "0" { return "-O0"; }
+    if low == "oz" or low == "z" { return "-Oz"; }
+    if low == "os" or low == "s" { return "-Os"; }
+    if low == "o2" or low == "2" or low == "o3" or low == "3" { return "-O2"; }
+    if low == "o1" or low == "1" { return "-O1"; }
+    if cfg.generics == .StackErased or cfg.generics == .BoxedErased { return "-Oz"; }
+    if cfg.compactC == .Terse { return "-Os"; }
+    if cfg.inline == .Full { return "-O2"; }
+    if cfg.inline == .RequiredOnly and not cfg.icf and not cfg.constantFold { return "-O0"; }
+    "-O1"
+};
+
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";

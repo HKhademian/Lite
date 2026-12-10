@@ -411,10 +411,14 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
 
   function readOptLevel() {
     const raw = Number(compilerOpts.preset);
-    return Number.isInteger(raw) && raw >= 0 && raw <= 5 ? raw : 1;
+    return Number.isInteger(raw) && raw >= 0 && raw <= 7 ? raw : 1;
   }
   function formatOptFlag(level) {
-    return level === 4 ? "-Os" : level === 5 ? "-Oc" : "-O" + String(level);
+    if (level === 4) return "-Os";
+    if (level === 5) return "-Oc";
+    if (level === 6) return "-Oz";
+    if (level === 7) return "-Odev";
+    return "-O" + String(level);
   }
   function buildCompilerFlags() {
     const flags = [];
@@ -1724,6 +1728,8 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       for (const tok of rest) {
         if (tok === "-Os") nextOpt = 4;
         else if (tok === "-Oc") nextOpt = 5;
+        else if (tok === "-Oz") nextOpt = 6;
+        else if (tok === "-Odev") nextOpt = 7;
         else if (/^-O[0-3]$/.test(tok)) nextOpt = Number(tok.slice(2));
       }
       compilerOpts.preset = nextOpt;

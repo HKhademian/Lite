@@ -81,13 +81,35 @@ function buildPlaygroundVfs(stdlib, extraModules, sourceText) {
   return files;
 }
 
-async function compileWithWasm(wasmMod, stdlib, extraModules, source, emitFormat) {
+function formatWorkerOptFlags(payload) {
+  const out = [];
+  if (typeof payload.optLevel === 'number' && Number.isInteger(payload.optLevel)) {
+    const lv = payload.optLevel;
+    if (lv === 4) out.push('-Os');
+    else if (lv === 5) out.push('-Oc');
+    else if (lv === 6) out.push('-Oz');
+    else if (lv === 7) out.push('-Odev');
+    else if (lv >= 0 && lv <= 3) out.push('-O' + String(lv));
+  } else if (typeof payload.optLevel === 'string' && payload.optLevel.trim() !== '') {
+    const raw = payload.optLevel.trim();
+    out.push(raw.startsWith('-') ? raw : '-' + raw);
+  }
+  if (Array.isArray(payload.compilerFlags)) {
+    for (const f of payload.compilerFlags) {
+      if (typeof f === 'string' && f !== '') out.push(f);
+    }
+  }
+  return out;
+}
+
+async function compileWithWasm(wasmMod, stdlib, extraModules, source, emitFormat, optFlags) {
   const vfsFiles = buildPlaygroundVfs(stdlib, extraModules ?? null, source ?? '');
   const outPath = '/project/out.' + emitFormat;
+  const extraFlags = Array.isArray(optFlags) ? optFlags : [];
   const res = await runCompilerWasm(
     wasmMod,
     vfsFiles,
-    ['compiler.wasm', '--emit=' + emitFormat, '--root', '/project', '/project/playground.lts', '-o', outPath],
+    ['compiler.wasm', '--emit=' + emitFormat, ...extraFlags, '--root', '/project', '/project/playground.lts', '-o', outPath],
     { cwd: '/project' },
   );
   const outBytes = res.files && res.files.get(outPath) ? res.files.get(outPath) : null;
@@ -202,6 +224,7 @@ self.onmessage = async (event) => {
     }
 
     const [stdlib, wasmMod] = await Promise.all([loadStdlib(), loadCompilerWasmModule()]);
+    const optFlags = formatWorkerOptFlags(payload);
     if (!wasmMod) {
       self.postMessage({ id, ok: false, action, wat: '', c: '', cError: 'compiler.wasm unavailable', wasmBytes: null, stdout: '', stderr: 'compiler.wasm unavailable', diagnostics: [], timings: { compileMs: 0 }, ...(action === 'grade' ? { allPassed: false, results: [] } : {}) });
       return;
@@ -239,20 +262,20 @@ self.onmessage = async (event) => {
         const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lmir-pre', '--root', '/project']);
         ok = r.ok; text = r.stdout; stderrText = r.stderr;
       } else if (view === 'lmir') {
-        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lmir', '--root', '/project']);
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lmir', ...optFlags, '--root', '/project']);
         ok = r.ok; text = r.stdout; stderrText = r.stderr;
       } else if (view === 'lvm') {
-        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lvm', '--root', '/project']);
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lvm', ...optFlags, '--root', '/project']);
         ok = r.ok; text = r.stdout; stderrText = r.stderr;
         if (ok) {
-          const ltbc = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'ltbc');
+          const ltbc = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'ltbc', optFlags);
           if (ltbc.ok && ltbc.bytes) bytes = ltbc.bytes;
         }
       } else if (view === 'timings') {
-        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--timings-only', '--root', '/project']);
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--timings-only', ...optFlags, '--root', '/project']);
         ok = r.ok; text = r.stdout; stderrText = r.stderr;
       } else if (view === 'h' || view === 'c' || view === 'wat') {
-        const r = await compileWithWasm(wasmMod, stdlib, extraModules, source, view);
+        const r = await compileWithWasm(wasmMod, stdlib, extraModules, source, view, optFlags);
         ok = r.ok; text = r.text; bytes = r.bytes; stderrText = r.stderr;
       } else {
         stderrText = 'Unsupported inspect view: ' + view;
@@ -333,8 +356,8 @@ self.onmessage = async (event) => {
 
     if (action === 'compile-wasm') {
       const t0 = performance.now();
-      const wRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wasm');
-      const watRes = wRes.ok ? await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wat') : { text: '' };
+      const wRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wasm', optFlags);
+      const watRes = wRes.ok ? await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wat', optFlags) : { text: '' };
       const compileMs = Math.round((performance.now() - t0) * 10) / 10;
       self.postMessage({
         id,
@@ -351,7 +374,7 @@ self.onmessage = async (event) => {
 
     if (action === 'compile-c') {
       const t0 = performance.now();
-      const cRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'c');
+      const cRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'c', optFlags);
       const compileMs = Math.round((performance.now() - t0) * 10) / 10;
       self.postMessage({
         id,
@@ -366,14 +389,14 @@ self.onmessage = async (event) => {
 
     if (action === 'compile') {
       const t0 = performance.now();
-      const watRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wat');
+      const watRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wat', optFlags);
       if (!watRes.ok) {
         const compileMs = Math.round((performance.now() - t0) * 10) / 10;
         const stderrText = watRes.stderr || 'Compilation failed.';
         self.postMessage({ id, ok: false, action, wat: '', c: '', cError: '', stdout: '', stderr: stderrText, exitCode: 1, diagnostics: parseDiagnostics(stderrText), timings: { compileMs } });
         return;
       }
-      const cRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'c');
+      const cRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'c', optFlags);
       const compileMs = Math.round((performance.now() - t0) * 10) / 10;
       self.postMessage({
         id,
@@ -391,8 +414,8 @@ self.onmessage = async (event) => {
     }
 
     const compileStart = performance.now();
-    const wComp = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wasm');
-    const watComp = wComp.ok ? await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wat') : { text: '' };
+    const wComp = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wasm', optFlags);
+    const watComp = wComp.ok ? await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wat', optFlags) : { text: '' };
     const compileMs = Math.round((performance.now() - compileStart) * 10) / 10;
 
     if (!wComp.ok || !wComp.bytes) {

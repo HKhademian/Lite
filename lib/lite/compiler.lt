@@ -18,6 +18,7 @@ pub CompileOptions := record {
     pub logicalName: String;
     pub projectRoot: String;
     pub cwd: String;
+    pub optConfig: optCfg.OptConfig = optCfg.OptConfig.O1;
 };
 
 /** Structured result returned by `compileSource`, `compileFile`, and context-aware compilation helpers. */
@@ -39,7 +40,15 @@ pub defaultCompileOptions := fn(target: Target): CompileOptions {
     }
 };
 
-compileWithSession := fn(sess: mut check.CheckSession, targetPath: String, target: Target, freestanding: Bool = false, wasmStackSize: Int = 0): CompileResult {
+compileWithSession := fn(
+    sess: mut check.CheckSession,
+    targetPath: String,
+    target: Target,
+    freestanding: Bool = false,
+    wasmStackSize: Int = 0,
+    optConfig: optCfg.OptConfig = optCfg.OptConfig.O1
+): CompileResult {
+    _opt := optConfig;
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
     prof := match target {
@@ -93,8 +102,22 @@ compileWithSession := fn(sess: mut check.CheckSession, targetPath: String, targe
     }
 };
 
-/** Compiles in-memory `source` inside a resolved multi-root `project.ResolvedContext`. */
-pub compileSourceInContext := fn(ctx: project.ResolvedContext, logicalName: String, source: String, target: Target): CompileResult {
+resolveContextOptConfig := fn(ctx: project.ResolvedContext): optCfg.OptConfig {
+    raw := ctx.project.target.optLevel.trim();
+    if raw == "" { return optCfg.OptConfig.O1; }
+    nm := if raw.startsWith("-O") and raw.length > 2 { raw.slice(2, raw.length) } else { raw };
+    res := optCfg.resolveOptPreset(nm, ctx.project.optPresets, ctx.workspace.optPresets);
+    if res.found { res.config } else { optCfg.OptConfig.O1 }
+};
+
+/** Compiles in-memory `source` inside a resolved multi-root `project.ResolvedContext` with explicit `optConfig`. */
+pub compileSourceInContextWithOpt := fn(
+    ctx: project.ResolvedContext,
+    logicalName: String,
+    source: String,
+    target: Target,
+    optConfig: optCfg.OptConfig
+): CompileResult {
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
     if not ctx.ok {
@@ -111,11 +134,21 @@ pub compileSourceInContext := fn(ctx: project.ResolvedContext, logicalName: Stri
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
     project.applyContextAccessPolicies(mut sess, ctx);
     check.setVirtualFile(mut sess, targetPath, source);
-    compileWithSession(mut sess, targetPath, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize)
+    compileWithSession(mut sess, targetPath, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize, optConfig)
 };
 
-/** Compiles `entryPath` (or `ctx.project.entry` when empty) inside a resolved multi-root `project.ResolvedContext`. */
-pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, target: Target): CompileResult {
+/** Compiles in-memory `source` inside a resolved multi-root `project.ResolvedContext`. */
+pub compileSourceInContext := fn(ctx: project.ResolvedContext, logicalName: String, source: String, target: Target): CompileResult {
+    compileSourceInContextWithOpt(ctx, logicalName, source, target, resolveContextOptConfig(ctx))
+};
+
+/** Compiles `entryPath` (or `ctx.project.entry` when empty) inside `ctx` with explicit `optConfig`. */
+pub compileInContextWithOpt := fn(
+    ctx: project.ResolvedContext,
+    entryPath: String,
+    target: Target,
+    optConfig: optCfg.OptConfig
+): CompileResult {
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
     if not ctx.ok {
@@ -134,7 +167,12 @@ pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, targ
     };
     var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
     project.applyContextAccessPolicies(mut sess, ctx);
-    compileWithSession(mut sess, absEntry, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize)
+    compileWithSession(mut sess, absEntry, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize, optConfig)
+};
+
+/** Compiles `entryPath` (or `ctx.project.entry` when empty) inside a resolved multi-root `project.ResolvedContext`. */
+pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, target: Target): CompileResult {
+    compileInContextWithOpt(ctx, entryPath, target, resolveContextOptConfig(ctx))
 };
 
 /** Programmatic dependency-graph query returning every module loaded from `entryPath` inside `ctx`. */
@@ -181,7 +219,7 @@ pub compileSource := fn(source: String, opts: CompileOptions): CompileResult {
     emptyPkgs: Map<String, String> = [];
     var mut sess := check.newMultiRootCheckSession(effectiveRoot, stdDir, emptyPkgs, tc.defaultPreloadPath);
     check.setVirtualFile(mut sess, targetPath, source);
-    compileWithSession(mut sess, targetPath, opts.target)
+    compileWithSession(mut sess, targetPath, opts.target, false, 0, opts.optConfig)
 };
 
 /** Reads `filePath` and compiles it using `opts` (defaulting `logicalName` to `filePath`). */
@@ -196,7 +234,8 @@ pub compileFile := fn(filePath: String, opts: CompileOptions): CompileResult {
         target = opts.target,
         logicalName = resolvedName,
         projectRoot = opts.projectRoot,
-        cwd = opts.cwd
+        cwd = opts.cwd,
+        optConfig = opts.optConfig
     };
     compileSource(srcText, effectiveOpts)
 };
@@ -216,5 +255,6 @@ lower := import "./compiler/lower";
 litevm := import "./compiler/lvm";
 pkg := import "./compiler/pkg";
 validate := import "./compiler/validate";
+optCfg := import "./internal/opt-config";
 project := import "./project";
 toolchain := import "./toolchain";

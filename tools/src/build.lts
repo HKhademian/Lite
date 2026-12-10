@@ -1,7 +1,7 @@
 /** Compile one Lite script into a standalone native executable (`--platform native|headless`), WebAssembly module (`--platform wasm|wasi`), or single-file HTML5 app (`--platform web`). */
 
 usageText := fn(): String {
-    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--wasm-stack-size SIZE] [--headless] [--freestanding] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
+    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--wasm-stack-size SIZE] [--headless] [--freestanding] [-Odev|-O0|-O1|-O2|-Os|-Oz|-O PRESET] [--inline=...] [--generics=...] [--icf=on|off] [--compact-c=...] [--cc-opt FLAG] [--sanitize] [-o OUTPUT] [--keep-c] [--quiet] file.lts"
 };
 
 usageExit := fn(): Unit {
@@ -111,19 +111,26 @@ run := fn(rawArgs: List<String>): Unit {
             mut compileOpts.pushBack(arg);
         } else if arg.startsWith("--emit-format=") or arg.startsWith("--source-map=") or arg.startsWith("-f") {
             mut compileOpts.pushBack(arg);
-        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg.startsWith("--opt=") {
+        } else if optCfg.isOptCliFlag(arg) {
             hasOpt = true;
-            sizeOpt = arg == "-Os" or arg == "--opt=s" or arg == "--opt=S";
-            debugPreset = arg == "-O0" or arg == "--opt=0";
-            (mut compileOpts).pushBack(arg);
-        } else if arg == "--opt" {
-            if args.length == 0 or args[0] == "--" { usageExit(); }
-            hasOpt = true;
-            optVal := mut args.popFront();
-            sizeOpt = optVal == "s" or optVal == "S";
-            debugPreset = optVal == "0";
-            (mut compileOpts).pushBack(arg);
-            mut compileOpts.pushBack(optVal);
+            if optCfg.optCliFlagTakesValue(arg) {
+                if args.length == 0 or args[0] == "--" { usageExit(); }
+                val := mut args.popFront();
+                if arg == "-O" or arg == "--opt" {
+                    lowV := val.toLowerAscii();
+                    sizeOpt = lowV == "s" or lowV == "os" or lowV == "z" or lowV == "oz";
+                    debugPreset = lowV == "0" or lowV == "o0" or lowV == "dev" or lowV == "odev";
+                }
+                (mut compileOpts).pushBack(arg);
+                mut compileOpts.pushBack(val);
+            } else {
+                lowA := arg.toLowerAscii();
+                if arg.startsWith("-O") or arg.startsWith("--opt=") {
+                    sizeOpt = lowA == "-os" or lowA == "-oz" or lowA == "--opt=s" or lowA == "--opt=os" or lowA == "--opt=z" or lowA == "--opt=oz";
+                    debugPreset = lowA == "-o0" or lowA == "-odev" or lowA == "--opt=0" or lowA == "--opt=o0" or lowA == "--opt=dev" or lowA == "--opt=odev";
+                }
+                mut compileOpts.pushBack(arg);
+            }
         } else if arg.startsWith("-") {
             io.errorLine("lite build: unknown option " + arg);
             usageExit();
@@ -164,7 +171,24 @@ run := fn(rawArgs: List<String>): Unit {
                 packageRoots = ctx.packageRoots
             };
         }
-        pRes := builder.buildProject(ctx, outPath);
+        rawBase := ctx.project.target.optLevel.trim();
+        baseNm := if rawBase.startsWith("-O") and rawBase.length > 2 { rawBase.slice(2, rawBase.length) } else { rawBase };
+        baseRes := if baseNm =!= "" {
+            optCfg.resolveOptPreset(baseNm, ctx.project.optPresets, ctx.workspace.optPresets)
+        } else {
+            (found = true, config = optCfg.OptConfig.O1)
+        };
+        if not baseRes.found {
+            io.errorLine("lite build: unknown optimization preset \"" + baseNm + "\" in project manifest");
+            io.exit(2);
+        }
+        applied := optCfg.applyOptFlagList(compileOpts, baseRes.config, ctx.project.optPresets, ctx.workspace.optPresets);
+        if not applied.ok {
+            io.errorLine("lite build: " + applied.error);
+            io.exit(2);
+        }
+        effPreset := if applied.presetName =!= "" { applied.presetName } else { baseNm };
+        pRes := builder.buildProjectWithOpt(ctx, outPath, applied.config, effPreset, if explicitCcOpt { ccOpt } else { "" });
         if pRes.error =!= "" { io.errorLine(pRes.error); }
         if pRes.stderr =!= "" { project.errorText(pRes.stderr); }
         if not pRes.ok { io.exit(pRes.status); }
@@ -206,6 +230,7 @@ io := import "core/io";
 proc := import "core/process";
 builder := import "lite/builder";
 wasmTypes := import "lite/compiler/emit-wasm-types";
+optCfg := import "lite/internal/opt-config";
 liteProject := import "lite/project";
 toolchain := import "lite/toolchain";
 { Int } := import "type/int";

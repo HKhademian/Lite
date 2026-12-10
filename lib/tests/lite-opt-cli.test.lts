@@ -1,0 +1,107 @@
+/* Stage 26B.1 verification: end-to-end OptConfig CLI parsing, left-to-right override precedence,
+ * invalid preset/knob diagnostics, project-mode `lite build` with custom `lite.lt` `optPresets`,
+ * and live `driver.lt` flag validation & `--timings-only` single-check execution. */
+
+/* 1. Pure CLI flag parser: all 6 presets + all 11 composable knobs + left-to-right precedence */
+emptyP: Map<String, optCfg.OptConfig> = [];
+mut customP: Map<String, optCfg.OptConfig> = [];
+mut customP.set("wasmFast", optCfg.OptConfig { ...optCfg.OptConfig.O1, generics = .AbiShare, wasmLocalCoalesce = true });
+mut wsP: Map<String, optCfg.OptConfig> = [];
+mut wsP.set("tinySeed", optCfg.OptConfig { ...optCfg.OptConfig.Oz, inline = .RequiredOnly, generics = .StackErased });
+
+r1 := optCfg.applyOptFlagList(["-Oz", "--icf=off", "--compact-c=readable", "--inline-fanout-cap=3", "--inline-max-caller=80"], optCfg.OptConfig.O1, customP, wsP);
+test.check("r1 ok: " + r1.error, r1.ok);
+test.check("r1 generics=StackErased", r1.config.generics == .StackErased);
+test.check("r1 icf overridden off", not r1.config.icf);
+test.check("r1 compactC overridden readable", r1.config.compactC == .Readable);
+test.checkInt("r1 fanoutCap overridden 3", 3, r1.config.inlineFanoutCap);
+test.checkInt("r1 maxCaller overridden 80", 80, r1.config.inlineMaxCallerStmts);
+test.check("r1 wasmLocalCoalesce inherited true from Oz", r1.config.wasmLocalCoalesce);
+
+r2 := optCfg.applyOptFlagList(["-O", "wasmFast", "--generics", "boxed-erased", "--switch=off", "--indexed-arrays=off", "--preserve-names=on", "--debug-assertions=on"], optCfg.OptConfig.O1, customP, wsP);
+test.check("r2 ok: " + r2.error, r2.ok);
+test.checkText("r2 presetName", "wasmFast", r2.presetName);
+test.check("r2 generics=BoxedErased", r2.config.generics == .BoxedErased);
+test.check("r2 wasmLocalCoalesce=true", r2.config.wasmLocalCoalesce);
+test.check("r2 switchLowering=false", not r2.config.switchLowering);
+test.check("r2 indexedArrays=false", not r2.config.indexedArrays);
+test.check("r2 preserveNames=true", r2.config.preserveNames);
+test.check("r2 debugAssertions=true", r2.config.debugAssertions);
+
+r3 := optCfg.applyOptFlagList(["--opt=tinySeed", "-Odev"], optCfg.OptConfig.O1, customP, wsP);
+test.check("r3 ok: " + r3.error, r3.ok);
+test.check("r3 later -Odev resets earlier tinySeed", r3.config.generics == .Mono and not r3.config.icf and r3.config.preserveNames);
+
+/* 2. Invalid preset & invalid knob values fail cleanly */
+badPreset := optCfg.applyOptFlagList(["-O", "doesNotExist"], optCfg.OptConfig.O1, customP, wsP);
+test.check("bad preset fails", not badPreset.ok and badPreset.error.contains("doesNotExist"));
+
+badInline := optCfg.applyOptFlagList(["--inline=turbo"], optCfg.OptConfig.O1, emptyP, emptyP);
+test.check("bad --inline fails", not badInline.ok and badInline.error.contains("--inline"));
+
+badGen := optCfg.applyOptFlagList(["--generics=magic"], optCfg.OptConfig.O1, emptyP, emptyP);
+test.check("bad --generics fails", not badGen.ok and badGen.error.contains("--generics"));
+
+badIcf := optCfg.applyOptFlagList(["--icf=maybe"], optCfg.OptConfig.O1, emptyP, emptyP);
+test.check("bad --icf fails", not badIcf.ok and badIcf.error.contains("--icf"));
+
+badCap := optCfg.applyOptFlagList(["--inline-fanout-cap=abc"], optCfg.OptConfig.O1, emptyP, emptyP);
+test.check("bad --inline-fanout-cap fails", not badCap.ok and badCap.error.contains("--inline-fanout-cap"));
+
+badCompact := optCfg.applyOptFlagList(["--compact-c=minified"], optCfg.OptConfig.O1, emptyP, emptyP);
+test.check("bad --compact-c fails", not badCompact.ok and badCompact.error.contains("--compact-c"));
+
+/* 3. Project-mode `lite build` with custom `lite.lt` `optPresets` + CLI override + invalid preset error */
+repoRoot := host.findRepoRoot();
+liteBin := path.join(repoRoot, "bin/lite");
+tmpDir := fs.makeTempDir("lite-26b1-cli-") else { "" };
+test.check("makeTempDir ok", tmpDir =!= "");
+srcDir := path.join(tmpDir, "src");
+_mkSrc := fs.makeDir(srcDir);
+
+manifestCode := [
+    "pub project := fn(): m.ProjectConfig {",
+    "    var mut cfg := m.defineProject(\"opt-cli-app\", \"0.1.0\", .App, \"src/main.lts\");",
+    "    cfg.target = m.TargetConfig { platform = \"native\", optLevel = \"wasmFast\", outDir = \"dist\" };",
+    "    mut presets: Map<String, m.OptConfig> = [];",
+    "    mut presets.set(\"wasmFast\", m.OptConfig { ...m.OptConfig.O1, generics = .AbiShare, wasmLocalCoalesce = true });",
+    "    cfg.optPresets = presets;",
+    "    cfg",
+    "};",
+    "m := import \"lite/manifest\";",
+    "{ Map } := import \"type/map\";",
+    ""
+].join("\n");
+mainCode := [
+    "io.outputLine(\"opt-cli-ok\");",
+    "io := import \"core/io\";",
+    ""
+].join("\n");
+_wMan := fs.writeText(path.join(tmpDir, "lite.lt"), manifestCode);
+_wMain := fs.writeText(path.join(srcDir, "main.lts"), mainCode);
+
+emptyEnv: List<String> = [];
+bOk := proc.run(liteBin, ["build", "-O", "wasmFast", "--icf=off"], tmpDir, emptyEnv, true, "");
+test.check("project build with custom preset + knob ok: " + bOk.stderr + " " + bOk.error, bOk.status == 0 and bOk.error == "");
+builtBin := path.join(tmpDir, "dist/opt-cli-app");
+runBuilt := proc.run(builtBin, [], tmpDir, emptyEnv, true, "");
+test.checkText("built binary runs cleanly", "opt-cli-ok\n", runBuilt.stdout);
+
+bBad := proc.run(liteBin, ["build", "-O", "noSuchPreset"], tmpDir, emptyEnv, true, "");
+test.check("project build rejects unknown preset", bBad.status =!= 0 and bBad.stderr.contains("noSuchPreset"));
+
+bBadKnob := proc.run(liteBin, ["build", "--generics=nope"], tmpDir, emptyEnv, true, "");
+test.check("project build rejects bad knob", bBadKnob.status =!= 0 and bBadKnob.stderr.contains("--generics"));
+
+_rm := fs.remove(tmpDir);
+test.done("stage26b1-opt-cli");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";

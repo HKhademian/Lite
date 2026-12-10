@@ -31,6 +31,7 @@ run := fn(rawArgs: List<String>): Unit {
     var gasLimit := 5000000;
     var outPath := "";
     var optRun := true;
+    mut optCliFlags: List<String> = [];
     mut pkgRoots: Map<String, String> = [];
     mut positional: List<String> = [];
 
@@ -90,10 +91,12 @@ run := fn(rawArgs: List<String>): Unit {
             gasLimit = parsePosInt(mut args.popFront());
         } else if arg.startsWith("--gas=") {
             gasLimit = parsePosInt(arg.slice("--gas=".length, arg.length));
-        } else if arg == "-O0" or arg == "--opt=0" {
-            optRun = false;
-        } else if arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg.startsWith("--opt=") {
-            optRun = true;
+        } else if optCfg.isOptCliFlag(arg) {
+            mut optCliFlags.pushBack(arg);
+            if optCfg.optCliFlagTakesValue(arg) {
+                if args.length == 0 { usageExit(); }
+                mut optCliFlags.pushBack(mut args.popFront());
+            }
         } else if arg == "-o" or arg == "--out" {
             if args.length == 0 { usageExit(); }
             outPath = mut args.popFront();
@@ -108,6 +111,13 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if positional.length =!= 1 { usageExit(); }
+    emptyOptMap: Map<String, optCfg.OptConfig> = [];
+    optApplied := optCfg.applyOptFlagList(optCliFlags, optCfg.OptConfig.O1, emptyOptMap, emptyOptMap);
+    if not optApplied.ok {
+        io.errorLine("lite-compile-lvm: " + optApplied.error);
+        io.exit(2);
+    }
+    optRun = optApplied.config.constantFold or optApplied.config.dce or optApplied.config.icf;
     source := positional[0];
     if fs.kind(source) =!= fs.FILE_KIND_FILE {
         io.errorLine("lite-compile-lvm: cannot read " + source);
@@ -195,6 +205,7 @@ proc := import "core/process";
 check := import "lite/compiler/check";
 lower := import "lite/compiler/lower";
 lvm := import "lite/compiler/lvm";
+optCfg := import "lite/internal/opt-config";
 toolchain := import "lite/toolchain";
 { Bool } := import "type/bool";
 { Int } := import "type/int";

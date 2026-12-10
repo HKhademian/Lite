@@ -152,6 +152,162 @@ DriverConfig := record {
     debugBreakpointsCsv: String;
     wasmStackSize: Int;
     exhaustiveComptime: Bool = false;
+    optConfig: optCfg.OptConfig = optCfg.OptConfig.O1;
+    optPresetName: String = "";
+    optCliFlags: List<String> = [];
+};
+
+/** Consumes one optimization or legacy-compat CLI flag into `optCliFlags` (exits 2 on malformed syntax). */
+consumeDriverOptFlag := fn(arg: String, args: mut List<String>, optCliFlags: mut List<String>): Bool {
+    if optCfg.isOptCliFlag(arg) {
+        mut optCliFlags.pushBack(arg);
+        if optCfg.optCliFlagTakesValue(arg) {
+            if args.length == 0 {
+                io.errorLine("lite: missing value after " + arg);
+                io.exit(2);
+            }
+            mut optCliFlags.pushBack(mut args.popFront());
+        }
+        return true;
+    }
+    hasNext := args.length > 0;
+    nextArg := if hasNext { args[0] } else { "" };
+    leg := optCfg.applyLegacyCompatFlag(arg, hasNext, nextArg, optCfg.OptConfig.O1);
+    if leg.matched {
+        if not leg.ok {
+            io.errorLine("lite: " + leg.error);
+            io.exit(2);
+        }
+        mut optCliFlags.pushBack(arg);
+        if leg.consumedNext {
+            if args.length == 0 {
+                io.errorLine("lite: missing value after " + arg);
+                io.exit(2);
+            }
+            mut optCliFlags.pushBack(mut args.popFront());
+        }
+        return true;
+    }
+    false
+};
+
+/** Evaluates project/workspace `lite.lt` in sandboxed LiteVM to resolve a custom named preset from `optPresets`. */
+loadCustomPresetFromManifest := fn(presetName: String, effProject: String, effStdlib: String, effPreload: String): (found: Bool, config: optCfg.OptConfig) {
+    if effProject == "" or effStdlib == "" {
+        return (found = false, config = optCfg.OptConfig.O1);
+    }
+    projLt := path.join(effProject, "lite.lt");
+    var wsLt := "";
+    var cur := path.parentDir(effProject);
+    var depth := 0;
+    loop depth < 8 and cur =!= "" and cur =!= path.parentDir(cur) {
+        cand := path.join(cur, "lite.lt");
+        if fs.kind(cand) == fs.FILE_KIND_FILE {
+            cTxt := fs.readText(cand) else { "" };
+            if cTxt.contains("pub workspace") {
+                wsLt = cand;
+                break;
+            }
+        }
+        cur = path.parentDir(cur);
+        depth += 1;
+    }
+    hasProjLt := fs.kind(projLt) == fs.FILE_KIND_FILE;
+    if not hasProjLt and wsLt == "" {
+        return (found = false, config = optCfg.OptConfig.O1);
+    }
+    pTxt := if hasProjLt { fs.readText(projLt) else { "" } } else { "" };
+    hasProjFn := pTxt.contains("pub project");
+    hasSelfWs := pTxt.contains("pub workspace");
+    mut lines: List<String> = [];
+    mut lines.pushBack("var pMap: Map<String, m.OptConfig> = [];");
+    mut lines.pushBack("var wMap: Map<String, m.OptConfig> = [];");
+    if hasProjFn { mut lines.pushBack("pMap = pm.project().optPresets;"); }
+    if hasSelfWs {
+        mut lines.pushBack("wMap = pm.workspace().optPresets;");
+    } else if wsLt =!= "" {
+        mut lines.pushBack("wMap = wm.workspace().optPresets;");
+    }
+    mut lines.pushBack("res := m.resolveOptPreset(\"" + presetName + "\", pMap, wMap);");
+    mut lines.pushBack("if res.found { io.outputLine(\"FOUND\"); loop oc.optConfigToCliFlags(res.config) as f { io.outputLine(f); } }");
+    mut lines.pushBack("io := import \"core/io\";");
+    mut lines.pushBack("m := import \"lite/manifest\";");
+    mut lines.pushBack("oc := import \"lite/internal/opt-config\";");
+    mut lines.pushBack("{ Map } := import \"type/map\";");
+    if hasProjLt { mut lines.pushBack("pm := import \"" + projLt + "\";"); }
+    if wsLt =!= "" and not hasSelfWs { mut lines.pushBack("wm := import \"" + wsLt + "\";"); }
+    probePath := path.join(effProject, "$opt-preset-probe.lts");
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(effProject, effStdlib, emptyPkgs, effPreload);
+    check.setVirtualFile(mut sess, probePath, lines.join("\n") + "\n");
+    lm := lower.lowerProject(mut sess, probePath, lower.wasm32Profile(), false);
+    if not lm.ok { return (found = false, config = optCfg.OptConfig.O1); }
+    prog := litevm.compileLmirToLvm(lm);
+    if not prog.ok { return (found = false, config = optCfg.OptConfig.O1); }
+    runRes := litevm.runLvm(prog, lmir.ENTRY_MAIN, [], 20000000, []);
+    if not runRes.ok or not runRes.stdout.startsWith("FOUND\n") {
+        return (found = false, config = optCfg.OptConfig.O1);
+    }
+    rawLines := runRes.stdout.slice(6, runRes.stdout.length).split("\n");
+    mut parsedFlags: List<String> = [];
+    loop rawLines as fl {
+        t := fl.trim();
+        if t =!= "" { mut parsedFlags.pushBack(t); }
+    }
+    emptyPresets: Map<String, optCfg.OptConfig> = [];
+    applied := optCfg.applyOptFlagList(parsedFlags, optCfg.OptConfig.O1, emptyPresets, emptyPresets);
+    if not applied.ok { return (found = false, config = optCfg.OptConfig.O1); }
+    (found = true, config = applied.config)
+};
+
+/** Resolves all collected CLI optimization flags (including custom `lite.lt` `optPresets`) left-to-right. */
+resolveDriverOptConfig := fn(
+    flags: List<String>,
+    effProject: String,
+    effStdlib: String,
+    effPreload: String
+): (config: optCfg.OptConfig, presetName: String) {
+    emptyPresets: Map<String, optCfg.OptConfig> = [];
+    var mut cur := optCfg.OptConfig.O1;
+    var presetName := "";
+    var i := 0;
+    loop i < flags.length {
+        arg := flags[i];
+        hasNext := i + 1 < flags.length;
+        nextArg := if hasNext { flags[i + 1] } else { "" };
+        r := optCfg.applyOptCliFlag(arg, hasNext, nextArg, cur, emptyPresets, emptyPresets);
+        if r.matched {
+            if r.ok {
+                cur = r.config;
+                if r.isPreset { presetName = r.presetName; }
+            } else if r.isPreset and r.presetName =!= "" {
+                custom := loadCustomPresetFromManifest(r.presetName, effProject, effStdlib, effPreload);
+                if not custom.found {
+                    io.errorLine("lite: " + r.error);
+                    io.exit(2);
+                }
+                cur = custom.config;
+                presetName = r.presetName;
+            } else {
+                io.errorLine("lite: " + r.error);
+                io.exit(2);
+            }
+            i += if r.consumedNext { 2 } else { 1 };
+            continue;
+        }
+        leg := optCfg.applyLegacyCompatFlag(arg, hasNext, nextArg, cur);
+        if leg.matched {
+            if not leg.ok {
+                io.errorLine("lite: " + leg.error);
+                io.exit(2);
+            }
+            cur = leg.config;
+            i += if leg.consumedNext { 2 } else { 1 };
+            continue;
+        }
+        i += 1;
+    }
+    (config = cur, presetName = presetName)
 };
 
 /** Parses CLI flags into a `DriverConfig` record. */
@@ -193,6 +349,7 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
     var debugBreakpointsCsv := "";
     var wasmStackSize := emitWasm.DEFAULT_WASM_STACK_SIZE;
     var exhaustiveComptime := false;
+    mut optCliFlags: List<String> = [];
 
     loop args.length > 0 {
         arg := mut args.popFront();
@@ -371,8 +528,11 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
                 io.exit(2);
             }
             wasmStackSize = pSz.bytes;
+        } else if consumeDriverOptFlag(arg, mut args, mut optCliFlags) {
+            /* Optimization preset or composable knob flag recorded for left-to-right resolution. */
         } else if arg.startsWith("-") {
-            _ignored := arg;
+            io.errorLine("lite: unknown option " + arg);
+            io.exit(2);
         } else if entryArg == "" {
             entryArg = arg;
         }
@@ -393,7 +553,8 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
         debugLvmFlag = debugLvmFlag, debugSteps = debugSteps,
         debugBreakpointsCsv = debugBreakpointsCsv,
         wasmStackSize = wasmStackSize,
-        exhaustiveComptime = exhaustiveComptime
+        exhaustiveComptime = exhaustiveComptime,
+        optCliFlags = optCliFlags
     }
 };
 
@@ -514,6 +675,7 @@ runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.T
     t1 := time.monotonicNs();
     _astT := parser.parseSource(target, srcForLex);
     t2 := time.monotonicNs();
+    check.setTargetProfile(mut sess, prof.os, prof.arch, prof.ptrBits, prof.wordBits, prof.simdBits, prof.freestanding);
     chkT := check.checkProject(mut sess, target, .ActiveAll);
     t3 := time.monotonicNs();
     if not chkT.ok {
@@ -678,6 +840,10 @@ pub run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
+    optResolved := resolveDriverOptConfig(cfg.optCliFlags, effProject, effStdlib, effPreload);
+    _optConfig := optResolved.config;
+    _optPresetName := optResolved.presetName;
+
     var mut sess := check.newMultiRootCheckSession(effProject, effStdlib, cfg.pkgRoots, effPreload);
     check.setExhaustiveComptime(mut sess, cfg.exhaustiveComptime);
     var runLvm := cfg.runLvm;
@@ -787,6 +953,7 @@ time := import "core/time";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 { Unit } := import "type/unit";
+optCfg := import "../internal/opt-config";
 check := import "./check";
 emitC := import "./emit-c";
 emitWasm := import "./emit-wasm";

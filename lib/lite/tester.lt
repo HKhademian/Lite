@@ -84,7 +84,15 @@ pub runTestFile := fn(ctx: project.ResolvedContext, testPath: String, useLvm: Bo
         };
     }
 
-    comp := compiler.compileInContext(ctx, absTest, .C);
+    testOpt := if ctx.project.target.optLevel.trim() =!= "" {
+        rawO := ctx.project.target.optLevel.trim();
+        nmO := if rawO.startsWith("-O") and rawO.length > 2 { rawO.slice(2, rawO.length) } else { rawO };
+        rO := optCfg.resolveOptPreset(nmO, ctx.project.optPresets, ctx.workspace.optPresets);
+        if rO.found { rO.config } else { optCfg.OptConfig.Odev }
+    } else {
+        optCfg.OptConfig.Odev
+    };
+    comp := compiler.compileInContextWithOpt(ctx, absTest, .C, testOpt);
     if not comp.ok {
         return TestCaseResult {
             ok = false, path = absTest, stdout = "", stderr = "",
@@ -170,4 +178,5 @@ time := import "core/time";
 { String } := import "type/string";
 compiler := import "./compiler";
 eval := import "./eval";
+optCfg := import "./internal/opt-config";
 project := import "./project";

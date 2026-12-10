@@ -101,15 +101,23 @@ run := fn(rawArgs: List<String>): Unit {
             mut compileOpts.pushBack(arg);
         } else if arg.startsWith("--emit-format=") or arg.startsWith("--source-map=") or arg.startsWith("-f") {
             mut compileOpts.pushBack(arg);
-        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg.startsWith("--opt=") {
-            debugPreset = arg == "-O0" or arg == "--opt=0";
-            mut compileOpts.pushBack(arg);
-        } else if arg == "--opt" {
-            if args.length == 0 or args[0] == "--" { usageExit(); }
-            optVal := mut args.popFront();
-            debugPreset = optVal == "0";
-            (mut compileOpts).pushBack(arg);
-            mut compileOpts.pushBack(optVal);
+        } else if optCfg.isOptCliFlag(arg) {
+            if optCfg.optCliFlagTakesValue(arg) {
+                if args.length == 0 or args[0] == "--" { usageExit(); }
+                val := mut args.popFront();
+                if arg == "-O" or arg == "--opt" {
+                    lowV := val.toLowerAscii();
+                    debugPreset = lowV == "0" or lowV == "o0" or lowV == "dev" or lowV == "odev";
+                }
+                (mut compileOpts).pushBack(arg);
+                mut compileOpts.pushBack(val);
+            } else {
+                lowA := arg.toLowerAscii();
+                if arg.startsWith("-O") or arg.startsWith("--opt=") {
+                    debugPreset = lowA == "-o0" or lowA == "-odev" or lowA == "--opt=0" or lowA == "--opt=o0" or lowA == "--opt=dev" or lowA == "--opt=odev";
+                }
+                mut compileOpts.pushBack(arg);
+            }
         } else {
             scriptPath = arg;
             break;
@@ -144,7 +152,19 @@ run := fn(rawArgs: List<String>): Unit {
         if scriptPath == "" and (not ctx.ok or ctx.isEphemeral or ctx.project.entry == "") {
             usageExit();
         }
-        pRes := runner.runProject(ctx, scriptPath, args, targetRaw == "lvm");
+        rawBase := ctx.project.target.optLevel.trim();
+        baseNm := if rawBase.startsWith("-O") and rawBase.length > 2 { rawBase.slice(2, rawBase.length) } else { rawBase };
+        baseRes := if baseNm =!= "" {
+            optCfg.resolveOptPreset(baseNm, ctx.project.optPresets, ctx.workspace.optPresets)
+        } else {
+            (found = true, config = optCfg.OptConfig.O1)
+        };
+        applied := optCfg.applyOptFlagList(compileOpts, if baseRes.found { baseRes.config } else { optCfg.OptConfig.O1 }, ctx.project.optPresets, ctx.workspace.optPresets);
+        if not applied.ok {
+            io.errorLine("lite run: " + applied.error);
+            io.exit(2);
+        }
+        pRes := runner.runProjectWithOpt(ctx, scriptPath, args, targetRaw == "lvm", applied.config);
         if pRes.error =!= "" { io.errorLine(pRes.error); }
         if pRes.stderr =!= "" { project.errorText(pRes.stderr); }
         io.exit(pRes.status);
@@ -182,6 +202,7 @@ run(io.inputArgs());
 
 io := import "core/io";
 proc := import "core/process";
+optCfg := import "lite/internal/opt-config";
 liteProject := import "lite/project";
 runner := import "lite/runner";
 toolchain := import "lite/toolchain";

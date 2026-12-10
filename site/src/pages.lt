@@ -655,6 +655,8 @@ renderPlaygroundBody := fn(src: String): String {
         "              <option value=\"2\">-O2 (Constant fold &amp; simplify)</option>",
         "              <option value=\"3\">-O3 (Aggressive + inline)</option>",
         "              <option value=\"4\">-Os (Compact size)</option>",
+        "              <option value=\"6\">-Oz (Ultra-compact size)</option>",
+        "              <option value=\"7\">-Odev (Fast dev/test)</option>",
         "              <option value=\"5\">-Oc (Custom zero baseline)</option>",
         "            </select>",
         "          </label>",

@@ -623,8 +623,14 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" }
 };
 
-/** Builds a resolved `project.ResolvedContext` (honoring its manifest entry, target platform, optLevel, and outDir) completely in-process. */
-pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): BuildResult {
+/** Builds a resolved `project.ResolvedContext` with explicit `optConfig` and optional CLI `ccOptOverride` completely in-process. */
+pub buildProjectWithOpt := fn(
+    ctx: project.ResolvedContext,
+    outputOverride: String,
+    optConfig: optCfg.OptConfig,
+    presetName: String,
+    ccOptOverride: String
+): BuildResult {
     if not ctx.ok {
         return failBuild(2, "lite build: " + ctx.error, "");
     }
@@ -652,7 +658,7 @@ pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): Bu
     _mkOut := fs.makeDir(path.parentDir(finalOut));
 
     if isWasmOut {
-        wComp := compiler.compileInContext(ctx, absEntry, .Wasm);
+        wComp := compiler.compileInContextWithOpt(ctx, absEntry, .Wasm, optConfig);
         if not wComp.ok { return failBuild(2, wComp.error, ""); }
         mut rawB: List<Byte> = List<Byte>.withCapacity(wComp.bytes.length);
         loop wComp.bytes as wb { mut rawB.pushBack(cast<Byte>(wb)); }
@@ -662,7 +668,7 @@ pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): Bu
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
     }
 
-    cComp := compiler.compileInContext(ctx, absEntry, .C);
+    cComp := compiler.compileInContextWithOpt(ctx, absEntry, .C, optConfig);
     if not cComp.ok { return failBuild(2, cComp.error, ""); }
     tmpDirPath := fs.makeTempDir("lite-proj-build-") else(e) {
         return failBuild(1, "makeTempDir failed: " + e.format(), "");
@@ -672,11 +678,11 @@ pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): Bu
         _rm := fs.remove(tmpDirPath);
         return failBuild(1, "cannot write " + cFile + ": " + e.format(), "");
     };
-    optFlag := if ctx.project.target.optLevel.startsWith("-") {
-        ctx.project.target.optLevel
-    } else if ctx.project.target.optLevel =!= "" {
-        "-" + ctx.project.target.optLevel
-    } else { "-O1" };
+    optFlag := if ccOptOverride =!= "" {
+        ccOptOverride
+    } else {
+        optCfg.ccOptFlagForConfig(if presetName =!= "" { presetName } else { ctx.project.target.optLevel }, optConfig)
+    };
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     emptyEnv: List<String> = [];
@@ -693,6 +699,21 @@ pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): Bu
     BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" }
 };
 
+/** Builds a resolved `project.ResolvedContext` (honoring its manifest entry, target platform, optLevel, and outDir) completely in-process. */
+pub buildProject := fn(ctx: project.ResolvedContext, outputOverride: String): BuildResult {
+    rawOpt := ctx.project.target.optLevel.trim();
+    nm := if rawOpt.startsWith("-O") and rawOpt.length > 2 { rawOpt.slice(2, rawOpt.length) } else { rawOpt };
+    res := if nm =!= "" {
+        optCfg.resolveOptPreset(nm, ctx.project.optPresets, ctx.workspace.optPresets)
+    } else {
+        (found = true, config = optCfg.OptConfig.O1)
+    };
+    if not res.found {
+        return failBuild(2, "lite build: unknown optimization preset \"" + nm + "\" in project manifest", "");
+    }
+    buildProjectWithOpt(ctx, outputOverride, res.config, nm, "")
+};
+
 crypto := import "core/crypto";
 fs := import "core/file";
 path := import "core/path";
@@ -706,6 +727,7 @@ mdHtml := import "data/markdown-html";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 compiler := import "./compiler";
+optCfg := import "./internal/opt-config";
 toolHost := import "./internal/tool-host";
 project := import "./project";
 wasmBindgen := import "./wasm-bindgen";

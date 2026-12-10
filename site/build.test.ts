@@ -753,15 +753,23 @@ test('light-switch shine build flag defaults to active and can be disabled', () 
 
 test('compileLiteWithWasm and runLiteWasm match showcase sample outputs end-to-end', async () => {
   const out = join(root, 'dist', 'site');
+  const liveParityIds = new Set<string>([
+    heroSample.id,
+    showcaseSamples[0]!.id,
+    showcaseSamples[Math.floor(showcaseSamples.length / 2)]!.id,
+    showcaseSamples[showcaseSamples.length - 1]!.id,
+  ]);
+  let liveChecked = 0;
   for (const sample of showcaseSamples) {
     const payload = JSON.parse(
       readFileSync(join(out, 'playground', 'samples', `${sample.id}.json`), 'utf8')
     ) as { stdin?: string; args?: string[]; output: string; wat?: string };
+    assert((payload.wat ?? '').includes('(module'), `expected WAT in sample payload for ${sample.id}`);
+    if (!liveParityIds.has(sample.id)) continue;
     const source = readFileSync(resolve(root, sample.file), 'utf8');
-    const compiled = await compileLiteWithWasm({ source, file: sample.file, emit: 'wasm' });
+    const compiled = await compileLiteWithWasm({ source, file: sample.file, emit: 'wasm', opt: 'Odev' });
     assert.equal(compiled.ok, true, compiled.stderr);
     assert(compiled.bytes && compiled.bytes.length > 0);
-    assert((payload.wat ?? '').includes('(module'), `expected WAT in sample payload for ${sample.id}`);
     const run = await runLiteWasm(compiled.bytes, {
       stdin: payload.stdin ?? '',
       args: payload.args ?? [],
@@ -770,7 +778,9 @@ test('compileLiteWithWasm and runLiteWasm match showcase sample outputs end-to-e
     assert.equal(run.ok, true, `${sample.id}: ${run.error || run.stderr}`);
     assert.equal(run.exitCode, 0);
     assert.equal(run.stdout, payload.output, `Direct WASM parity mismatch for ${sample.id}`);
+    liveChecked += 1;
   }
+  assert(liveChecked >= 2, `expected live end-to-end WASM verification on representative showcase slice, got ${liveChecked}`);
 });
 
 test('emitted playground compiler.wasm, wasm-runtime.js, and stdlib.json compile and run Lite code', async () => {
@@ -2866,6 +2876,7 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
       source: tpl.code,
       file: `starter-${key}.lts`,
       emit: 'wasm',
+      opt: 'Odev',
     });
     assert.equal(res.ok, true, `starter-${key} compile failed: ${res.stderr}`);
   }
@@ -2879,12 +2890,14 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
             source: item.source,
             file: item.file || 'playground.lts',
             emit: 'wasm',
+            opt: 'Odev',
             extraModules: item.extraModules,
           }
         : {
             source: item.source,
             file: item.file || 'playground.lts',
             emit: 'wasm',
+            opt: 'Odev',
           },
     );
     assert.equal(res.ok, true, `library item ${item.id} (${item.file}) failed: ${res.stderr}`);

@@ -299,6 +299,7 @@ run := fn(rawArgs: List<String>): Unit {
     var targetProfile := "wasm32";
     var explicitTarget := "";
     var exhaustiveComptime := false;
+    mut optCliFlags: List<String> = [];
     loop args.length > 0 {
         arg := mut args.popFront();
         if arg == "--" {
@@ -440,6 +441,15 @@ run := fn(rawArgs: List<String>): Unit {
             renameNewName = rnSpec.newName;
         } else if parseLintFlag(arg, mut args, mut lintOv) {
             /* handled by parseLintFlag */
+        } else if optCfg.isOptCliFlag(arg) {
+            mut optCliFlags.pushBack(arg);
+            if optCfg.optCliFlagTakesValue(arg) {
+                if args.length == 0 or args[0] == "--" {
+                    io.errorLine("lite check: missing value after " + arg);
+                    io.exit(2);
+                }
+                mut optCliFlags.pushBack(mut args.popFront());
+            }
         } else {
             mut positional.pushBack(arg);
         }
@@ -582,6 +592,16 @@ run := fn(rawArgs: List<String>): Unit {
             };
             io.outputLine(outJson);
             io.exit(0);
+        }
+        if optCliFlags.length > 0 {
+            emptyOptMap: Map<String, optCfg.OptConfig> = [];
+            projP := if targetCtx.ok { targetCtx.project.optPresets } else { emptyOptMap };
+            wsP := if targetCtx.ok { targetCtx.workspace.optPresets } else { emptyOptMap };
+            optApp := optCfg.applyOptFlagList(optCliFlags, optCfg.OptConfig.O1, projP, wsP);
+            if not optApp.ok {
+                io.errorLine("lite check: " + optApp.error);
+                io.exit(2);
+            }
         }
         if dumpLmir {
             prof := if targetProfile == "native64" { lower.native64Profile() } else { lower.wasm32Profile() };
@@ -805,12 +825,14 @@ lsp := import "lite/compiler/lsp";
 litevm := import "lite/compiler/lvm";
 parser := import "lite/compiler/parser";
 pkg := import "lite/compiler/pkg";
+optCfg := import "lite/internal/opt-config";
 lspSdk := import "lite/lsp";
 liteProject := import "lite/project";
 toolchain := import "lite/toolchain";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Map } := import "type/map";
 { String } := import "type/string";
 { Unit } := import "type/unit";
 project := import "./internal/project";

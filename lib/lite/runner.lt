@@ -566,8 +566,14 @@ pub runScript := fn(opts: RunOptions): RunResult {
     RunResult { ok = cStatus == 0, status = cStatus, error = "", stderr = "" }
 };
 
-/** Runs `entryOverride` (or `ctx.project.entry` when empty) inside a resolved `project.ResolvedContext` via LiteVM or native C11. */
-pub runProject := fn(ctx: project.ResolvedContext, entryOverride: String, scriptArgs: List<String>, useLvm: Bool): RunResult {
+/** Runs `entryOverride` (or `ctx.project.entry` when empty) inside `ctx` with explicit `optConfig`. */
+pub runProjectWithOpt := fn(
+    ctx: project.ResolvedContext,
+    entryOverride: String,
+    scriptArgs: List<String>,
+    useLvm: Bool,
+    optConfig: optCfg.OptConfig
+): RunResult {
     if not ctx.ok {
         return failRun(2, "lite run: " + ctx.error, "");
     }
@@ -580,7 +586,7 @@ pub runProject := fn(ctx: project.ResolvedContext, entryOverride: String, script
         ev := eval.evalFileInContext(ctx, absEntry, 5000000);
         return RunResult { ok = ev.ok, status = if ev.ok { 0 } else { 1 }, error = ev.error, stderr = "" };
     }
-    comp := compiler.compileInContext(ctx, absEntry, .C);
+    comp := compiler.compileInContextWithOpt(ctx, absEntry, .C, optConfig);
     if not comp.ok {
         return failRun(2, comp.error, "");
     }
@@ -610,6 +616,18 @@ pub runProject := fn(ctx: project.ResolvedContext, entryOverride: String, script
     RunResult { ok = execRes.status == 0, status = execRes.status, error = "", stderr = "" }
 };
 
+/** Runs `entryOverride` (or `ctx.project.entry` when empty) inside a resolved `project.ResolvedContext` via LiteVM or native C11. */
+pub runProject := fn(ctx: project.ResolvedContext, entryOverride: String, scriptArgs: List<String>, useLvm: Bool): RunResult {
+    rawOpt := ctx.project.target.optLevel.trim();
+    nm := if rawOpt.startsWith("-O") and rawOpt.length > 2 { rawOpt.slice(2, rawOpt.length) } else { rawOpt };
+    res := if nm =!= "" {
+        optCfg.resolveOptPreset(nm, ctx.project.optPresets, ctx.workspace.optPresets)
+    } else {
+        (found = true, config = optCfg.OptConfig.O1)
+    };
+    runProjectWithOpt(ctx, entryOverride, scriptArgs, useLvm, if res.found { res.config } else { optCfg.OptConfig.O1 })
+};
+
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
@@ -620,5 +638,6 @@ proc := import "core/process";
 { String } := import "type/string";
 compiler := import "./compiler";
 eval := import "./eval";
+optCfg := import "./internal/opt-config";
 toolHost := import "./internal/tool-host";
 project := import "./project";

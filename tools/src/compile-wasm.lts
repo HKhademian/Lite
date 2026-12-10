@@ -17,6 +17,7 @@ run := fn(rawArgs: List<String>): Unit {
     var isWasi := false;
     var outPath := "";
     var optRun := true;
+    mut optCliFlags: List<String> = [];
     mut pkgRoots: Map<String, String> = [];
     mut positional: List<String> = [];
 
@@ -70,10 +71,12 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length == 0 { usageExit(); }
             tgt := mut args.popFront();
             if tgt == "wasi" { isWasi = true; }
-        } else if arg == "-O0" or arg == "--opt=0" {
-            optRun = false;
-        } else if arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg.startsWith("--opt=") {
-            optRun = true;
+        } else if optCfg.isOptCliFlag(arg) {
+            mut optCliFlags.pushBack(arg);
+            if optCfg.optCliFlagTakesValue(arg) {
+                if args.length == 0 { usageExit(); }
+                mut optCliFlags.pushBack(mut args.popFront());
+            }
         } else if arg == "-o" or arg == "--out" {
             if args.length == 0 { usageExit(); }
             outPath = mut args.popFront();
@@ -88,6 +91,13 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if positional.length =!= 1 { usageExit(); }
+    emptyOptMap: Map<String, optCfg.OptConfig> = [];
+    optApplied := optCfg.applyOptFlagList(optCliFlags, optCfg.OptConfig.O1, emptyOptMap, emptyOptMap);
+    if not optApplied.ok {
+        io.errorLine("lite-compile-wasm: " + optApplied.error);
+        io.exit(2);
+    }
+    optRun = optApplied.config.constantFold or optApplied.config.dce or optApplied.config.icf;
     source := positional[0];
     if fs.kind(source) =!= fs.FILE_KIND_FILE {
         io.errorLine("lite-compile-wasm: cannot read " + source);
@@ -179,6 +189,7 @@ proc := import "core/process";
 check := import "lite/compiler/check";
 emitWasm := import "lite/compiler/emit-wasm";
 lower := import "lite/compiler/lower";
+optCfg := import "lite/internal/opt-config";
 toolchain := import "lite/toolchain";
 { Bool } := import "type/bool";
 { Int } := import "type/int";

@@ -338,6 +338,8 @@ export async function compileLiteWithWasm(options: Readonly<{
   source: string;
   file?: string;
   emit: CompileWasmEmit;
+  opt?: string;
+  optFlags?: readonly string[];
   extraModules?: Readonly<Record<string, VfsExtraModule>>;
 }>): Promise<CompileWasmResult> {
   const [rt, mod] = await Promise.all([getRuntime(), getCompilerWasmModule()]);
@@ -365,10 +367,19 @@ export async function compileLiteWithWasm(options: Readonly<{
   }
 
   const outPath = `/project/.out.${options.emit}`;
+  const argv: string[] = ['compiler.wasm', `--emit=${options.emit}`];
+  if (options.opt && options.opt.trim() !== '') {
+    const rawOpt = options.opt.trim();
+    argv.push(rawOpt.startsWith('-') ? rawOpt : `-${rawOpt}`);
+  }
+  if (options.optFlags && options.optFlags.length > 0) {
+    argv.push(...options.optFlags);
+  }
+  argv.push('--root', '/project', entryVirt, '-o', outPath);
   const res = await rt.runCompilerWasm(
     mod,
     vfs,
-    ['compiler.wasm', `--emit=${options.emit}`, '--root', '/project', entryVirt, '-o', outPath],
+    argv,
     { cwd: '/project' },
   );
   const outBytes = res.files.get(outPath) ?? null;

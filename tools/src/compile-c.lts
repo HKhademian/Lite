@@ -46,14 +46,16 @@ run := fn(rawArgs: List<String>): Unit {
             mut forwardArgs.pushBack(mut args.popFront());
         } else if arg.startsWith("--emit-format=") or arg.startsWith("--source-map=") {
             mut forwardArgs.pushBack(arg);
-        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg == "--freestanding" or arg.startsWith("--opt=") or arg.startsWith("-f") {
+        } else if arg == "--freestanding" or arg.startsWith("-f") {
             mut forwardArgs.pushBack(arg);
-        } else if arg == "--opt" {
-            if args.length == 0 or args[0] == "--" {
-                usageExit();
-            }
+        } else if optCfg.isOptCliFlag(arg) {
             (mut forwardArgs).pushBack(arg);
-            mut forwardArgs.pushBack(mut args.popFront());
+            if optCfg.optCliFlagTakesValue(arg) {
+                if args.length == 0 or args[0] == "--" {
+                    usageExit();
+                }
+                mut forwardArgs.pushBack(mut args.popFront());
+            }
         } else if not seenTarget and positional.length == 0 and arg == "--target" {
             if args.length == 0 or (mut args).popFront() =!= "c" {
                 usageExit();
@@ -109,6 +111,7 @@ run(io.inputArgs());
 fs := import "core/file";
 io := import "core/io";
 proc := import "core/process";
+optCfg := import "lite/internal/opt-config";
 toolchain := import "lite/toolchain";
 { Int } := import "type/int";
 { List } := import "type/list";
