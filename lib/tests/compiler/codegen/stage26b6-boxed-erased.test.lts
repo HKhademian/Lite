@@ -1,0 +1,218 @@
+/* Gate 26B.6: GenericStrategy.BoxedErased (--generics=boxed-erased) — uniform 1-word LtBox heap erasure,
+   vtable dispatch, Type<T> metadata, nested erased calls, List/Map generics, exact Copy/Drop & zero-leak ASan parity across C11/WASM/LiteVM. */
+
+progSrc := [
+    "var mut copyCount := 0;",
+    "var mut dropCount := 0;",
+    "var mut createdCount := 0;",
+    "Tracked := record { id: Int; label: String; };",
+    "makeTracked := fn(id: Int, label: String): Tracked {",
+    "    createdCount += 1;",
+    "    Tracked { id = id, label = label }",
+    "};",
+    "impl Tracked as Copy {",
+    "    copy := fn(self: Self): Self { copyCount += 1; Tracked { id = self.id, label = self.label } };",
+    "};",
+    "impl Tracked as Drop {",
+    "    drop := fn(self: mut Self): Unit { dropCount += 1; };",
+    "};",
+    "BigPod := record { a: Int; b: Int; c: Int; d: Int; };",
+    "Describable := interface { describe: fn(self: Self): String; };",
+    "impl BigPod as Describable { describe := fn(self: Self): String { \"Big:\" + (self.a + self.d).toText() }; };",
+    "impl Tracked as Describable { describe := fn(self: Self): String { \"Trk:\" + self.label + \"#\" + self.id.toText() }; };",
+    "id := fn<T: Type>(v: T): T { tmp := v; tmp };",
+    "bounce := fn<T: Type>(v: T): T { r := id<T>(v); r };",
+    "pickSecond := fn<T: Type>(first: T, second: T): T { _ := first; second };",
+    "metaInfo := fn<T: Type>(): String { Type<T>.name + \":\" + Type<T>.byteSize.toText() + \":\" + Type<T>.byteAlign.toText() };",
+    "showOne := fn<T: Type<Describable>>(v: T): String { v.describe() };",
+    "runScope := fn(): String {",
+    "    t1 := makeTracked(1, \"alpha\");",
+    "    t2 := makeTracked(2, \"beta\");",
+    "    t3 := bounce<Tracked>(pickSecond<Tracked>(t1, t2));",
+    "    mut lt := List<Tracked>.withCapacity(2);",
+    "    mut lt.pushBack(t1);",
+    "    mut lt.pushBack(t2);",
+    "    mut lt2 := lt;",
+    "    mut lt2.setAt(0, t3);",
+    "    popped := mut lt2.popBack();",
+    "    mut mt: Map<String, Tracked> = [];",
+    "    var mi := 0;",
+    "    loop mi < 8 {",
+    "        mut mt.set(\"k\" + mi.toText(), makeTracked(mi, \"v\" + mi.toText()));",
+    "        mi += 1;",
+    "    }",
+    "    mut mt.set(\"k2\", makeTracked(99, \"over\"));",
+    "    got2 := mt.at(\"k2\");",
+    "    gotMiss := mt.getOr(\"missing\", t1);",
+    "    _ := mut mt.remove(\"k1\");",
+    "    bp := BigPod { a = 10, b = 20, c = 30, d = 40 };",
+    "    bp2 := bounce<BigPod>(bp);",
+    "    mut li := List<Int>.withCapacity(4);",
+    "    mut li.pushBack(id<Int>(5));",
+    "    mut li.pushBack(bounce<Int>(6));",
+    "    mut ls := List<String>.withCapacity(2);",
+    "    mut ls.pushBack(bounce<String>(\"hi\"));",
+    "    mut lb := List<BigPod>.withCapacity(2);",
+    "    mut lb.pushBack(bp2);",
+    "    lt0 := lt.at(0);",
+    "    lt20 := lt2.at(0);",
+    "    lt0.label + \"|\" + lt20.label + \"|\" + popped.label + \"|\" +",
+    "        got2.label + \"#\" + got2.id.toText() + \"|\" + gotMiss.label + \"|\" +",
+    "        mt.size.toText() + \";\" + (bp2.a + bp2.d).toText() + \";\" +",
+    "        li.at(0).toText() + \",\" + li.at(1).toText() + \",\" + ls.at(0) + \",\" + lb.at(0).c.toText() + \";\" +",
+    "        showOne<BigPod>(bp) + \"/\" + showOne<Tracked>(t1) + \";\" +",
+    "        metaInfo<Int>() + \"/\" + metaInfo<BigPod>()",
+    "};",
+    "res := runScope();",
+    "liveAfterScope := (createdCount + copyCount) - dropCount;",
+    "io.outputLine(res + \";copiesOk=\" + (copyCount > 0 and dropCount > 0 and liveAfterScope >= 0).toText());",
+    "io.outputLine(\"LIVE=\" + liveAfterScope.toText());",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "{ Map } := import \"type/map\";",
+    "{ String } := import \"type/string\";",
+    "{ Copy, Drop } := import \"type/ops\";",
+    ""
+].join("\n");
+
+repoRoot := host.findRepoRoot();
+stdlibDir := path.join(repoRoot, "lib");
+preloadPath := path.join(stdlibDir, "$preload.lt");
+tmpDir := fs.makeTempDir("lite-26b6-") else { "" };
+test.check("makeTempDir ok", tmpDir =!= "");
+entryPath := path.join(tmpDir, "prog.lts");
+_wSrc := fs.writeText(entryPath, progSrc);
+
+ccInfo := host.probeCc();
+test.check("C compiler available", ccInfo.available);
+
+compileAndRunAll := fn(label: String, cfg: optCfg.OptConfig): (cOut: String, wOut: String, vOut: String, cCode: String, lmFnCnt: Int, hasBoxNew: Bool, hasBoxDrop: Bool) {
+    emptyPkgs: Map<String, String> = [];
+    var mut sessC := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    lmC := lower.lowerProjectWithConfig(mut sessC, entryPath, lower.native64Profile(), true, cfg);
+    test.check(label + " lower C ok: " + lmC.error, lmC.ok);
+    vrC := validate.validateLmir(lmC);
+    test.check(label + " validate C ok: " + vrC.errors.join("; "), vrC.ok);
+    cRes := emitC.emitCWithConfig(lmC, false, cfg);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cRun := host.compileAndRunC(cRes.code, ccInfo.cc, "");
+    test.checkInt(label + " C -Werror compile+run: " + cRun.stderr, 0, cRun.status);
+
+    var mut sessW := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    lmW := lower.lowerProjectWithConfig(mut sessW, entryPath, lower.wasm32Profile(), true, cfg);
+    test.check(label + " lower WASM ok: " + lmW.error, lmW.ok);
+    wOpts := emitWasm.WasmEmitOptions {
+        stackSizeBytes = emitWasm.DEFAULT_WASM_STACK_SIZE,
+        icf = cfg.icf,
+        wasmLocalCoalesce = cfg.wasmLocalCoalesce
+    };
+    wRes := emitWasm.emitWasmWithOptions(lmW, wOpts);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok and wRes.bytes.length > 16);
+    wasmFile := path.join(tmpDir, label + ".wasm");
+    mut bList: List<Byte> = [];
+    loop wRes.bytes as wb { mut bList.pushBack(cast<Byte>(wb)); }
+    _wW := fs.writeBytes(wasmFile, bList);
+    rtPath := path.join(tmpDir, "wasm-runtime.mjs");
+    runnerPath := path.join(tmpDir, "run.mjs");
+    _wR := fs.writeText(runnerPath, [
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        "import { pathToFileURL } from 'node:url';",
+        "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+        "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+        "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+        "const rt = await import(pathToFileURL(rtOutPath).href);",
+        "const bytes = fs.readFileSync(wasmPath);",
+        "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+        "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+        "if (!res.ok) { console.error(res.error); process.exit(1); }",
+        "process.stdout.write(res.stdout);",
+        ""
+        ].join("\n"));
+    outPath := path.join(tmpDir, label + ".out");
+    errPath := path.join(tmpDir, label + ".err");
+    emptyEnv: List<String> = [];
+    wRun := proc.runBytes(host.nodeExecPath(), [runnerPath, repoRoot, wasmFile, rtPath], tmpDir, emptyEnv, 30000, "".bytes(), outPath, errPath);
+    wOut := fs.readText(outPath) else { "" };
+    wErr := fs.readText(errPath) else { "" };
+    test.checkInt(label + " WASM run ok: " + wErr, 0, wRun.status);
+
+    vmProg := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LVM compile ok: " + vmProg.error, vmProg.ok);
+    vmRes := litevm.runLvm(vmProg, lmir.ENTRY_MAIN, [], 8000000, []);
+    test.check(label + " LVM run ok: " + vmRes.error, vmRes.ok);
+
+    (
+        cOut = cRun.stdout,
+        wOut = wOut,
+        vOut = vmRes.stdout,
+        cCode = cRes.code,
+        lmFnCnt = lmC.fns.length,
+        hasBoxNew = lmC.fnIdxByName.has("__lt_box_new"),
+        hasBoxDrop = lmC.fnIdxByName.has("__lt_box_drop")
+    )
+};
+
+boxedCfg := optCfg.OptConfig { ...optCfg.OptConfig.Oz, generics = .BoxedErased };
+rMono := compileAndRunAll("mono", optCfg.OptConfig.O0);
+rStack := compileAndRunAll("stack", optCfg.OptConfig.Oz);
+rBoxed := compileAndRunAll("boxed", boxedCfg);
+
+firstLine := fn(s: String): String {
+    idx := s.indexOf("\n");
+    if idx >= 0 { s.slice(0, idx) } else { s }
+};
+
+test.check("Mono drops & copies ran (got: " + firstLine(rMono.cOut) + ")", firstLine(rMono.cOut).indexOf(";copiesOk=true") >= 0);
+test.checkText("Mono C == Boxed C", firstLine(rMono.cOut), firstLine(rBoxed.cOut));
+test.checkText("Stack C == Boxed C", firstLine(rStack.cOut), firstLine(rBoxed.cOut));
+test.checkText("Mono WASM == Boxed WASM", firstLine(rMono.wOut), firstLine(rBoxed.wOut));
+test.checkText("Mono LVM == Boxed LVM", firstLine(rMono.vOut), firstLine(rBoxed.vOut));
+test.checkText("Boxed C == Boxed LVM", firstLine(rBoxed.cOut), firstLine(rBoxed.vOut));
+test.check("Boxed C exact zero-leak drop balance (got: " + rBoxed.cOut.trim() + ")", rBoxed.cOut.indexOf("\nLIVE=0\n") >= 0);
+test.check("Boxed WASM exact zero-leak drop balance", rBoxed.wOut.indexOf("\nLIVE=0\n") >= 0);
+test.check("Boxed LVM exact zero-leak drop balance", rBoxed.vOut.indexOf("\nLIVE=0\n") >= 0);
+
+test.check("BoxedErased emits __lt_box_new", rBoxed.hasBoxNew);
+test.check("BoxedErased emits __lt_box_drop", rBoxed.hasBoxDrop);
+test.check("StackErased (-Oz) emits ZERO __lt_box_ helpers", not rStack.hasBoxNew and not rStack.hasBoxDrop);
+test.check("BoxedErased collapses LMIR fn count vs Mono (" + rBoxed.lmFnCnt.toText() + " < " + rMono.lmFnCnt.toText() + ")", rBoxed.lmFnCnt < rMono.lmFnCnt);
+
+/* Compile & run BoxedErased C11 binary under AddressSanitizer to verify zero heap errors / UAF. */
+asanCPath := path.join(tmpDir, "boxed_asan.c");
+asanBinPath := path.join(tmpDir, "boxed_asan");
+asanOutPath := path.join(tmpDir, "boxed_asan.out");
+asanErrPath := path.join(tmpDir, "boxed_asan.err");
+_wAsan := fs.writeText(asanCPath, rBoxed.cCode);
+emptyEnvA: List<String> = [];
+asanCc := proc.runBytes(ccInfo.cc, ["-std=c11", "-O1", "-fsanitize=address", "-fno-omit-frame-pointer", asanCPath, "-o", asanBinPath, "-lm"], tmpDir, emptyEnvA, 30000, "".bytes(), asanOutPath, asanErrPath);
+if asanCc.status == 0 {
+    asanRun := proc.runBytes(asanBinPath, [], tmpDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], 30000, "".bytes(), asanOutPath, asanErrPath);
+    asanOut := fs.readText(asanOutPath) else { "" };
+    asanErr := fs.readText(asanErrPath) else { "" };
+    test.checkInt("BoxedErased ASan run clean: " + asanErr, 0, asanRun.status);
+    test.checkText("BoxedErased ASan stdout matches Boxed", rBoxed.cOut, asanOut);
+}
+
+_rm := fs.remove(tmpDir);
+test.done("stage26b6-boxed-erased");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";

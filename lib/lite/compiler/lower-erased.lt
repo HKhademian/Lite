@@ -1,4 +1,218 @@
-/* Stage 26B.5: GenericStrategy.StackErased (-Oz default) — uniform stack-slot pointer erasure with 0 heap boxing. */
+/* Stage 26B.5 & 26B.6: GenericStrategy.StackErased (-Oz default) & GenericStrategy.BoxedErased (--generics=boxed-erased). */
+
+/** Lazily synthesizes uniform 1-word `LtBox` heap helpers into `mod` ONLY when `.BoxedErased` is active. */
+pub ensureLtBoxRuntimeFns := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx): Unit {
+    if mod.fnIdxByName.has("__lt_box_new") { return; }
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    ptrPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, bytePtrTy);
+
+    /* 1. Extern alloc/free bindings mapped natively across C11, Direct .wasm, and LiteVM. */
+    if not mod.fnIdxByName.has("__lt_box_alloc_raw") {
+        pSpA := lmir.pushChildren(mut mod, [2]);
+        lSpA := lmir.pushLocals(mut mod, [
+            lmir.LmirLocal { name = "n", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        ]);
+        _fa := lmir.pushFn(mut mod, lmir.LmirFn {
+            name = "__lt_box_alloc_raw", fnTypeId = -1, retTypeId = bytePtrTy, retIsMut = false,
+            paramStart = pSpA.start, paramCount = pSpA.count, localStart = lSpA.start, localCount = lSpA.count,
+            bodyBlockId = -1, cleanupBlockId = -1, noPanic = false, noSuspend = true,
+            inlinePolicy = .Never, effect = .Mutating, isExport = false, exportName = "",
+            isExtern = true, externMod = "lite_host", externName = "rt_alloc_bytes", isIntrinsic = false, intrinsicName = ""
+        });
+        mut ctx.fnRetTypes.set("__lt_box_alloc_raw", bytePtrTy);
+    }
+    if not mod.fnIdxByName.has("__lt_box_free_raw") {
+        pSpF := lmir.pushChildren(mut mod, [bytePtrTy]);
+        lSpF := lmir.pushLocals(mut mod, [
+            lmir.LmirLocal { name = "p", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        ]);
+        _ff := lmir.pushFn(mut mod, lmir.LmirFn {
+            name = "__lt_box_free_raw", fnTypeId = -1, retTypeId = 0, retIsMut = false,
+            paramStart = pSpF.start, paramCount = pSpF.count, localStart = lSpF.start, localCount = lSpF.count,
+            bodyBlockId = -1, cleanupBlockId = -1, noPanic = true, noSuspend = true,
+            inlinePolicy = .Never, effect = .Mutating, isExport = false, exportName = "",
+            isExtern = true, externMod = "lite_host", externName = "rt_free_bytes", isIntrinsic = false, intrinsicName = ""
+        });
+        mut ctx.fnRetTypes.set("__lt_box_free_raw", 0);
+    }
+
+    /* 2. `__lt_box_data(box: RawPtr<Byte>): RawPtr<Byte>` -> `ptrAdd(box, 16)` (16B-aligned payload). */
+    mut lgBoxD := lmir.makeExpr(.LocalGet, bytePtrTy); lgBoxD.strVal = "box";
+    mut c16D := lmir.makeExpr(.IntConst, 2); c16D.intVal = 16;
+    mut retD := lmir.makeStmt(.Return);
+    retD.exprId = lmir.makeIntrinsicCall(mut mod, .PtrAdd, bytePtrTy, [lmir.pushExpr(mut mod, lgBoxD), lmir.pushExpr(mut mod, c16D)]);
+    blkD := lmir.pushBlock(mut mod, [retD], -1);
+    pSpD := lmir.pushChildren(mut mod, [bytePtrTy]);
+    lSpD := lmir.pushLocals(mut mod, [
+        lmir.LmirLocal { name = "box", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    ]);
+    _fd := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = "__lt_box_data", fnTypeId = -1, retTypeId = bytePtrTy, retIsMut = false,
+        paramStart = pSpD.start, paramCount = pSpD.count, localStart = lSpD.start, localCount = lSpD.count,
+        bodyBlockId = blkD, cleanupBlockId = -1, noPanic = true, noSuspend = true,
+        inlinePolicy = .Never, effect = .Pure, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    mut ctx.fnRetTypes.set("__lt_box_data", bytePtrTy);
+
+    /* 3. `__lt_box_new(td, src, doCopy): RawPtr<Byte>` -> heap LtBox { td @ +0, payload @ +16 }. */
+    mut stN: List<lmir.LmirStmt> = [];
+    mut lgTdN := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdN.strVal = "td";
+    mut szExprN := lmir.makeExpr(.TypeDescField, 2); szExprN.lhsId = lmir.pushExpr(mut mod, lgTdN); szExprN.intVal = 0;
+    mut dsSz := lmir.makeStmt(.LocalDecl); dsSz.strVal = "sz"; dsSz.exprId = lmir.pushExpr(mut mod, szExprN); mut stN.pushBack(dsSz);
+    mut c8N := lmir.makeExpr(.IntConst, 2); c8N.intVal = 8;
+    mut dsPaySz := lmir.makeStmt(.LocalDecl); dsPaySz.strVal = "paySz"; dsPaySz.exprId = lmir.pushExpr(mut mod, c8N); mut stN.pushBack(dsPaySz);
+    mut lgSz1 := lmir.makeExpr(.LocalGet, 2); lgSz1.strVal = "sz";
+    mut c8N2 := lmir.makeExpr(.IntConst, 2); c8N2.intVal = 8;
+    condGt8 := lmir.makeIntrinsicCall(mut mod, .SignedIntLt, 1, [lmir.pushExpr(mut mod, c8N2), lmir.pushExpr(mut mod, lgSz1)]);
+    mut lgSz2 := lmir.makeExpr(.LocalGet, 2); lgSz2.strVal = "sz";
+    mut setPaySz := lmir.makeStmt(.LocalSet); setPaySz.strVal = "paySz"; setPaySz.exprId = lmir.pushExpr(mut mod, lgSz2);
+    mut ifGt8 := lmir.makeStmt(.If); ifGt8.condId = condGt8; ifGt8.thenBlockId = lmir.pushBlock(mut mod, [setPaySz], -1); ifGt8.elseBlockId = -1;
+    mut stN.pushBack(ifGt8);
+    mut lgPaySz1 := lmir.makeExpr(.LocalGet, 2); lgPaySz1.strVal = "paySz";
+    mut c16N := lmir.makeExpr(.IntConst, 2); c16N.intVal = 16;
+    totSzN := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [lmir.pushExpr(mut mod, lgPaySz1), lmir.pushExpr(mut mod, c16N)]);
+    aSpN := lmir.pushChildren(mut mod, [totSzN]);
+    mut dcAl := lmir.makeExpr(.DirectCall, bytePtrTy); dcAl.strVal = "__lt_box_alloc_raw"; dcAl.argStart = aSpN.start; dcAl.argCount = aSpN.count;
+    mut dsBox := lmir.makeStmt(.LocalDecl); dsBox.strVal = "box"; dsBox.exprId = lmir.pushExpr(mut mod, dcAl); mut stN.pushBack(dsBox);
+    mut lgBox1 := lmir.makeExpr(.LocalGet, bytePtrTy); lgBox1.strVal = "box";
+    mut lgTdN2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdN2.strVal = "td";
+    hdrPtr := lmir.makeIntrinsicCall(mut mod, .PtrCast, ptrPtrTy, [lmir.pushExpr(mut mod, lgBox1)]);
+    mut evHdr := lmir.makeStmt(.ExprEval); evHdr.exprId = lmir.makeIntrinsicCall(mut mod, .PtrStore, 0, [hdrPtr, lmir.pushExpr(mut mod, lgTdN2)]);
+    mut stN.pushBack(evHdr);
+    mut lgBox2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgBox2.strVal = "box";
+    mut c16N2 := lmir.makeExpr(.IntConst, 2); c16N2.intVal = 16;
+    mut dsPay := lmir.makeStmt(.LocalDecl); dsPay.strVal = "pay";
+    dsPay.exprId = lmir.makeIntrinsicCall(mut mod, .PtrAdd, bytePtrTy, [lmir.pushExpr(mut mod, lgBox2), lmir.pushExpr(mut mod, c16N2)]);
+    mut stN.pushBack(dsPay);
+    /* If src == null -> memZero; else if doCopy -> ErasedCopy; else if sz > 0 -> memCopy. */
+    mut lgSrc1 := lmir.makeExpr(.LocalGet, bytePtrTy); lgSrc1.strVal = "src";
+    srcIsNull := lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [lmir.pushExpr(mut mod, lgSrc1), lmir.makeIntrinsicCall(mut mod, .PtrNull, bytePtrTy, [])]);
+    mut lgPayZ := lmir.makeExpr(.LocalGet, bytePtrTy); lgPayZ.strVal = "pay";
+    mut lgPaySz2 := lmir.makeExpr(.LocalGet, 2); lgPaySz2.strVal = "paySz";
+    mut evZero := lmir.makeStmt(.ExprEval); evZero.exprId = lmir.makeIntrinsicCall(mut mod, .MemZero, 0, [lmir.pushExpr(mut mod, lgPayZ), lmir.pushExpr(mut mod, lgPaySz2)]);
+    zeroBlk := lmir.pushBlock(mut mod, [evZero], -1);
+    mut lgTdC := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdC.strVal = "td";
+    mut lgPayC := lmir.makeExpr(.LocalGet, bytePtrTy); lgPayC.strVal = "pay";
+    mut lgSrcC := lmir.makeExpr(.LocalGet, bytePtrTy); lgSrcC.strVal = "src";
+    mut ecN := lmir.makeStmt(.ErasedCopy); ecN.condId = lmir.pushExpr(mut mod, lgTdC); ecN.targetId = lmir.pushExpr(mut mod, lgPayC); ecN.exprId = lmir.pushExpr(mut mod, lgSrcC);
+    copyBlk := lmir.pushBlock(mut mod, [ecN], -1);
+    mut c0N := lmir.makeExpr(.IntConst, 2); c0N.intVal = 0;
+    mut lgSz3 := lmir.makeExpr(.LocalGet, 2); lgSz3.strVal = "sz";
+    condGt0 := lmir.makeIntrinsicCall(mut mod, .SignedIntLt, 1, [lmir.pushExpr(mut mod, c0N), lmir.pushExpr(mut mod, lgSz3)]);
+    mut lgPayM := lmir.makeExpr(.LocalGet, bytePtrTy); lgPayM.strVal = "pay";
+    mut lgSrcM := lmir.makeExpr(.LocalGet, bytePtrTy); lgSrcM.strVal = "src";
+    mut lgSzM := lmir.makeExpr(.LocalGet, 2); lgSzM.strVal = "sz";
+    mut evMc := lmir.makeStmt(.ExprEval); evMc.exprId = lmir.makeIntrinsicCall(mut mod, .MemCopy, 0, [lmir.pushExpr(mut mod, lgPayM), lmir.pushExpr(mut mod, lgSrcM), lmir.pushExpr(mut mod, lgSzM)]);
+    mut ifGt0 := lmir.makeStmt(.If); ifGt0.condId = condGt0; ifGt0.thenBlockId = lmir.pushBlock(mut mod, [evMc], -1); ifGt0.elseBlockId = -1;
+    moveBlk := lmir.pushBlock(mut mod, [ifGt0], -1);
+    mut lgDoCopy := lmir.makeExpr(.LocalGet, 1); lgDoCopy.strVal = "doCopy";
+    mut ifCopy := lmir.makeStmt(.If); ifCopy.condId = lmir.pushExpr(mut mod, lgDoCopy); ifCopy.thenBlockId = copyBlk; ifCopy.elseBlockId = moveBlk;
+    nonNullBlk := lmir.pushBlock(mut mod, [ifCopy], -1);
+    mut ifNull := lmir.makeStmt(.If); ifNull.condId = srcIsNull; ifNull.thenBlockId = zeroBlk; ifNull.elseBlockId = nonNullBlk;
+    mut stN.pushBack(ifNull);
+    mut lgBoxRet := lmir.makeExpr(.LocalGet, bytePtrTy); lgBoxRet.strVal = "box";
+    mut retN := lmir.makeStmt(.Return); retN.exprId = lmir.pushExpr(mut mod, lgBoxRet); mut stN.pushBack(retN);
+    blkN := lmir.pushBlock(mut mod, stN, -1);
+    pSpN := lmir.pushChildren(mut mod, [bytePtrTy, bytePtrTy, 1]);
+    lSpN := lmir.pushLocals(mut mod, [
+        lmir.LmirLocal { name = "td", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "src", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "doCopy", typeId = 1, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "sz", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "paySz", typeId = 2, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "box", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "pay", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    ]);
+    _fn := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = "__lt_box_new", fnTypeId = -1, retTypeId = bytePtrTy, retIsMut = false,
+        paramStart = pSpN.start, paramCount = pSpN.count, localStart = lSpN.start, localCount = lSpN.count,
+        bodyBlockId = blkN, cleanupBlockId = -1, noPanic = false, noSuspend = true,
+        inlinePolicy = .Never, effect = .Mutating, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    mut ctx.fnRetTypes.set("__lt_box_new", bytePtrTy);
+
+    /* 4. `__lt_box_drop(box: RawPtr<Byte>): Unit` -> load td, ErasedDrop(td, box+16), free(box). */
+    mut lgBoxDr := lmir.makeExpr(.LocalGet, bytePtrTy); lgBoxDr.strVal = "box";
+    drIsNull := lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [lmir.pushExpr(mut mod, lgBoxDr), lmir.makeIntrinsicCall(mut mod, .PtrNull, bytePtrTy, [])]);
+    mut lgBoxDr2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgBoxDr2.strVal = "box";
+    tdLoadDr := lmir.makeIntrinsicCall(mut mod, .PtrLoad, bytePtrTy, [lmir.makeIntrinsicCall(mut mod, .PtrCast, ptrPtrTy, [lmir.pushExpr(mut mod, lgBoxDr2)])]);
+    mut dsTdDr := lmir.makeStmt(.LocalDecl); dsTdDr.strVal = "td"; dsTdDr.exprId = tdLoadDr;
+    mut lgTdDr := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdDr.strVal = "td";
+    mut lgBoxDr3 := lmir.makeExpr(.LocalGet, bytePtrTy); lgBoxDr3.strVal = "box";
+    mut c16Dr := lmir.makeExpr(.IntConst, 2); c16Dr.intVal = 16;
+    payDr := lmir.makeIntrinsicCall(mut mod, .PtrAdd, bytePtrTy, [lmir.pushExpr(mut mod, lgBoxDr3), lmir.pushExpr(mut mod, c16Dr)]);
+    mut edDr := lmir.makeStmt(.ErasedDrop); edDr.condId = lmir.pushExpr(mut mod, lgTdDr); edDr.targetId = payDr;
+    mut lgBoxDr4 := lmir.makeExpr(.LocalGet, bytePtrTy); lgBoxDr4.strVal = "box";
+    fSpDr := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgBoxDr4)]);
+    mut dcFrDr := lmir.makeExpr(.DirectCall, 0); dcFrDr.strVal = "__lt_box_free_raw"; dcFrDr.argStart = fSpDr.start; dcFrDr.argCount = fSpDr.count;
+    mut evFrDr := lmir.makeStmt(.ExprEval); evFrDr.exprId = lmir.pushExpr(mut mod, dcFrDr);
+    emptyBlkDr := lmir.pushBlock(mut mod, [], -1);
+    dropNonNullBlk := lmir.pushBlock(mut mod, [dsTdDr, edDr, evFrDr], -1);
+    mut ifDr := lmir.makeStmt(.If); ifDr.condId = drIsNull; ifDr.thenBlockId = emptyBlkDr; ifDr.elseBlockId = dropNonNullBlk;
+    blkDr := lmir.pushBlock(mut mod, [ifDr], -1);
+    pSpDr := lmir.pushChildren(mut mod, [bytePtrTy]);
+    lSpDr := lmir.pushLocals(mut mod, [
+        lmir.LmirLocal { name = "box", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "td", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    ]);
+    _fdr := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = "__lt_box_drop", fnTypeId = -1, retTypeId = 0, retIsMut = false,
+        paramStart = pSpDr.start, paramCount = pSpDr.count, localStart = lSpDr.start, localCount = lSpDr.count,
+        bodyBlockId = blkDr, cleanupBlockId = -1, noPanic = false, noSuspend = true,
+        inlinePolicy = .Never, effect = .Mutating, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    mut ctx.fnRetTypes.set("__lt_box_drop", 0);
+
+    /* 5. `__lt_box_free_only(box: RawPtr<Byte>): Unit` -> free box shell without dropping payload. */
+    mut lgBoxFo := lmir.makeExpr(.LocalGet, bytePtrTy); lgBoxFo.strVal = "box";
+    foIsNull := lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [lmir.pushExpr(mut mod, lgBoxFo), lmir.makeIntrinsicCall(mut mod, .PtrNull, bytePtrTy, [])]);
+    mut lgBoxFo2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgBoxFo2.strVal = "box";
+    fSpFo := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgBoxFo2)]);
+    mut dcFo := lmir.makeExpr(.DirectCall, 0); dcFo.strVal = "__lt_box_free_raw"; dcFo.argStart = fSpFo.start; dcFo.argCount = fSpFo.count;
+    mut evFo := lmir.makeStmt(.ExprEval); evFo.exprId = lmir.pushExpr(mut mod, dcFo);
+    mut ifFo := lmir.makeStmt(.If); ifFo.condId = foIsNull; ifFo.thenBlockId = lmir.pushBlock(mut mod, [], -1); ifFo.elseBlockId = lmir.pushBlock(mut mod, [evFo], -1);
+    blkFo := lmir.pushBlock(mut mod, [ifFo], -1);
+    pSpFo := lmir.pushChildren(mut mod, [bytePtrTy]);
+    lSpFo := lmir.pushLocals(mut mod, [
+        lmir.LmirLocal { name = "box", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    ]);
+    _ffo := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = "__lt_box_free_only", fnTypeId = -1, retTypeId = 0, retIsMut = false,
+        paramStart = pSpFo.start, paramCount = pSpFo.count, localStart = lSpFo.start, localCount = lSpFo.count,
+        bodyBlockId = blkFo, cleanupBlockId = -1, noPanic = true, noSuspend = true,
+        inlinePolicy = .Never, effect = .Mutating, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    mut ctx.fnRetTypes.set("__lt_box_free_only", 0);
+};
+
+/** Returns the raw payload pointer for an erased expression (calls `__lt_box_data` when `.BoxedErased` and `exprId` is an `LtBox*`). */
+erasedPayloadPtr := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, exprId: Int): Int {
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    basePtr := if mod.exprs[exprId].typeId == bytePtrTy { exprId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [exprId]) };
+    if ctx.optConfig.generics == .BoxedErased and not ctx.erasedRawPtrExprIds.has(exprId) {
+        aSp := lmir.pushChildren(mut mod, [basePtr]);
+        mut dc := lmir.makeExpr(.DirectCall, bytePtrTy);
+        dc.strVal = "__lt_box_data"; dc.argStart = aSp.start; dc.argCount = aSp.count;
+        return lmir.pushExpr(mut mod, dc);
+    }
+    basePtr
+};
+
+/** Emits a `DirectCall` to `__lt_box_new(td, srcPtr, doCopy)` returning a fresh 1-word `LtBox*`. */
+emitLtBoxNewCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, tdExprId: Int, srcPtrId: Int, doCopy: Bool): Int {
+    ensureLtBoxRuntimeFns(mut mod, mut ctx);
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = doCopy;
+    aSp := lmir.pushChildren(mut mod, [tdExprId, srcPtrId, lmir.pushExpr(mut mod, bc)]);
+    mut dc := lmir.makeExpr(.DirectCall, bytePtrTy);
+    dc.strVal = "__lt_box_new"; dc.argStart = aSp.start; dc.argCount = aSp.count;
+    ctx.fnMayPanic = true;
+    lmir.pushExpr(mut mod, dc)
+};
 
 /** Returns the bare type-parameter name if `tyAstId` is directly `T` (or `mut T`), else `""`. */
 pub astTypeBareTpName := fn(gm: ast.ModuleAst, tyAstId: Int, tpSet: Set<String>): String {
@@ -526,7 +740,96 @@ pub emitErasedWriteToOut := fn(
     }
 };
 
-/** Handles local declaration of an erased `T`-typed variable (init or uninit) using hoisted `ErasedAlloca` + RAII `CleanupEntry`. */
+/** Emits a fresh owned 1-word `LtBox*` expression for returning an erased value in `.BoxedErased` mode. */
+pub emitErasedReturnBoxExpr := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    valExprId: Int,
+): Int {
+    if valExprId < 0 or ctx.erasedOutParamTp == "" { return -1; }
+    if ctx.erasedOwnedBoxExprIds.has(valExprId) { return valExprId; }
+    tdParam := ctx.erasedTypeParamTdParam.getOr(ctx.erasedOutParamTp, "");
+    if tdParam == "" { return -1; }
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    mut lgTd := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd.strVal = tdParam;
+    tdId := lmir.pushExpr(mut mod, lgTd);
+    srcPay := erasedPayloadPtr(mut mod, ctx, valExprId);
+    valIsBorrowedLocal := mod.exprs[valExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[valExprId].strVal);
+    needCopy := ctx.erasedCopyExprIds.has(valExprId) or valIsBorrowedLocal;
+    emitLtBoxNewCall(mut mod, mut ctx, tdId, srcPay, needCopy)
+};
+
+/** Clones an escaping erased block-tail expression before block cleanups destroy local erased slots/boxes. */
+pub cloneErasedBlockTailBeforeCleanup := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    resId: Int,
+    blkStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+): (handled: Bool, newResId: Int) {
+    if ctx.erasedTypeParamTdParam.size == 0 or resId < 0 or resId >= mod.exprs.length {
+        return (handled = false, newResId = resId);
+    }
+    var tpName := ctx.erasedExprTpById.getOr(resId, "");
+    if tpName == "" and mod.exprs[resId].kind == .LocalGet {
+        tpName = ctx.erasedLocalTpByName.getOr(mod.exprs[resId].strVal, "");
+    }
+    if tpName == "" or not ctx.erasedTypeParamTdParam.has(tpName) {
+        return (handled = false, newResId = resId);
+    }
+    tdParam := ctx.erasedTypeParamTdParam[tpName];
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    bfNm := "$bfin_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
+    if ctx.optConfig.generics == .BoxedErased {
+        var boxExpr := resId;
+        if not ctx.erasedOwnedBoxExprIds.has(resId) {
+            mut lgTd := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd.strVal = tdParam;
+            tdId := lmir.pushExpr(mut mod, lgTd);
+            srcPay := erasedPayloadPtr(mut mod, ctx, resId);
+            isBorrowed := mod.exprs[resId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[resId].strVal);
+            needCopy := ctx.erasedCopyExprIds.has(resId) or isBorrowed;
+            boxExpr = emitLtBoxNewCall(mut mod, mut ctx, tdId, srcPay, needCopy);
+        }
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = bfNm, typeId = bytePtrTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1
+        });
+        mut dsBf := lmir.makeStmt(.LocalDecl); dsBf.strVal = bfNm; dsBf.exprId = boxExpr;
+        mut blkStmts.pushBack(dsBf);
+        mut lgBf := lmir.makeExpr(.LocalGet, bytePtrTy); lgBf.strVal = bfNm;
+        newId := lmir.pushExpr(mut mod, lgBf);
+        mut ctx.erasedExprTpById.set(newId, tpName);
+        mut ctx.erasedOwnedBoxExprIds.add(newId);
+        return (handled = true, newResId = newId);
+    }
+    /* .StackErased: hoist an ErasedAlloca slot and copy out before block cleanups drop local slots. */
+    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+        name = bfNm, typeId = bytePtrTy, isMut = false,
+        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1
+    });
+    mut ctx.erasedPrologueAllocaNames.pushBack(bfNm);
+    mut ctx.erasedPrologueAllocaTds.pushBack(tdParam);
+    mut lgDst := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst.strVal = bfNm;
+    dstId := lmir.pushExpr(mut mod, lgDst);
+    srcPtr := if mod.exprs[resId].typeId == bytePtrTy { resId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [resId]) };
+    isBorrowedS := mod.exprs[resId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[resId].strVal);
+    if ctx.erasedCopyExprIds.has(resId) or isBorrowedS {
+        mut lgTdS := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdS.strVal = tdParam;
+        mut ecS := lmir.makeStmt(.ErasedCopy);
+        ecS.condId = lmir.pushExpr(mut mod, lgTdS); ecS.targetId = dstId; ecS.exprId = srcPtr;
+        mut blkStmts.pushBack(ecS);
+    } else {
+        szId := emitErasedByteSizeExpr(mut mod, ctx, tpName);
+        mut evMc := lmir.makeStmt(.ExprEval); evMc.exprId = lmir.makeIntrinsicCall(mut mod, .MemCopy, 0, [dstId, srcPtr, szId]);
+        mut blkStmts.pushBack(evMc);
+    }
+    mut lgOut := lmir.makeExpr(.LocalGet, bytePtrTy); lgOut.strVal = bfNm;
+    newIdS := lmir.pushExpr(mut mod, lgOut);
+    mut ctx.erasedExprTpById.set(newIdS, tpName);
+    (handled = true, newResId = newIdS)
+};
+
+/** Handles local declaration of an erased `T`-typed variable (init or uninit) using hoisted `ErasedAlloca` (`.StackErased`) or `LtBox` (`.BoxedErased`) + RAII `CleanupEntry`. */
 pub tryLowerErasedLocalDecl := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
@@ -556,6 +859,31 @@ pub tryLowerErasedLocalDecl := fn(
         name = localName, typeId = bytePtrTy, isMut = false,
         hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
     });
+    if ctx.optConfig.generics == .BoxedErased {
+        var boxInitId := -1;
+        if initExprId >= 0 and ctx.erasedOwnedBoxExprIds.has(initExprId) {
+            boxInitId = initExprId;
+        } else {
+            mut lgTdB := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdB.strVal = tdParam;
+            tdIdB := lmir.pushExpr(mut mod, lgTdB);
+            if initExprId >= 0 {
+                srcPay := erasedPayloadPtr(mut mod, ctx, initExprId);
+                needCopyB := ctx.erasedCopyExprIds.has(initExprId) or (mod.exprs[initExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[initExprId].strVal));
+                boxInitId = emitLtBoxNewCall(mut mod, mut ctx, tdIdB, srcPay, needCopyB);
+            } else {
+                nullSrc := lmir.makeIntrinsicCall(mut mod, .PtrNull, bytePtrTy, []);
+                boxInitId = emitLtBoxNewCall(mut mod, mut ctx, tdIdB, nullSrc, false);
+            }
+        }
+        mut dsB := lmir.makeStmt(.LocalDecl); dsB.strVal = localName; dsB.exprId = boxInitId;
+        mut outStmts.pushBack(dsB);
+        mut ctx.erasedLocalTpByName.set(localName, tpName);
+        mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
+            scopeDepth = depth, isLoopBoundary = false, isDrop = false,
+            targetName = localName, exprId = -1, astBlockId = -1, erasedTdParam = "$box_drop"
+        });
+        return true;
+    }
     mut ctx.erasedPrologueAllocaNames.pushBack(localName);
     mut ctx.erasedPrologueAllocaTds.pushBack(tdParam);
     mut lgDst := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst.strVal = localName;
@@ -634,6 +962,7 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                 pArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
                 pByte := if mod.exprs[pArg].typeId == bytePtrTy { pArg } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [pArg]) };
                 mut ctx.erasedExprTpById.set(pByte, tpName);
+                mut ctx.erasedRawPtrExprIds.add(pByte);
                 return (handled = true, exprId = pByte);
             }
             if opNm == "copyValue" and e.childCount >= 1 {
@@ -646,7 +975,7 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                 dstArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
                 srcArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + 1], mut outStmts, depth);
                 dstB := if mod.exprs[dstArg].typeId == bytePtrTy { dstArg } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [dstArg]) };
-                srcB := if mod.exprs[srcArg].typeId == bytePtrTy { srcArg } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [srcArg]) };
+                srcB := erasedPayloadPtr(mut mod, ctx, srcArg);
                 if ctx.erasedCopyExprIds.has(srcArg) {
                     mut lgTd := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd.strVal = tdParam;
                     mut ec := lmir.makeStmt(.ErasedCopy);
@@ -705,7 +1034,8 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                     }
                     rLoc2 := lowerTypes.resolveLocalName(ctx, recvNode.text);
                     mut lgRecv := lmir.makeExpr(.LocalGet, bytePtrTy); lgRecv.strVal = rLoc2;
-                    mut vcArgs: List<Int> = [lmir.pushExpr(mut mod, lgRecv)];
+                    recvPayId := erasedPayloadPtr(mut mod, ctx, lmir.pushExpr(mut mod, lgRecv));
+                    mut vcArgs: List<Int> = [recvPayId];
                     var ai := 0;
                     loop ai < e.childCount {
                         mut vcArgs.pushBack(lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ai], mut outStmts, depth));
@@ -800,6 +1130,7 @@ buildPendingErasedCall := fn(
         concRetTy = concRetTy,
         retIsErased = retIsErased,
         retErasedTp = if retIsErased { callerErasedTpByCalleeTp.getOr(retTp, "") } else { "" },
+        erasedTps = erasedTps,
         concParamTys = concParamTys,
         paramIsErased = pIsEr,
         paramErasedTps = pErTps,
@@ -1066,7 +1397,229 @@ pub tryPrepareErasedMemberCall := fn(
     (useErased = true, hit = false, canonFn = canonFn, erasedTps = sel.erasedTps, erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp)
 };
 
-/** Caller-side `.StackErased` direct call emission (0 heap boxing via concrete `$es_*` stack slots + `$out` + `TypeDescRef`/`VtableRef`). */
+/** Emits the `TypeDesc` pointer expression for erased type param `tp` from `pec`. */
+emitPecTdExprForTp := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, pec: lowerTypes.PendingErasedCall, tp: String): Int {
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    var idx := 0;
+    var i := 0;
+    loop i < pec.erasedTps.length {
+        if pec.erasedTps[i] == tp {
+            idx = i;
+            break;
+        }
+        i += 1;
+    }
+    fwdNm := if idx < pec.tdForwardParams.length { pec.tdForwardParams[idx] } else { "" };
+    if fwdNm =!= "" {
+        mut lgF := lmir.makeExpr(.LocalGet, bytePtrTy); lgF.strVal = fwdNm;
+        return lmir.pushExpr(mut mod, lgF);
+    }
+    tdIdx := if idx < pec.tdIndices.length { pec.tdIndices[idx] } else { 0 };
+    mut tdE := lmir.makeExpr(.TypeDescRef, bytePtrTy); tdE.intVal = tdIdx;
+    lmir.pushExpr(mut mod, tdE)
+};
+
+/** Emits `__lt_box_free_only` statements for all temporary argument boxes created for a `.BoxedErased` call. */
+emitFreeTempArgBoxes := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, tempArgBoxes: List<String>, outStmts: mut List<lmir.LmirStmt>): Unit {
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    loop tempArgBoxes as bxNm {
+        mut lgB := lmir.makeExpr(.LocalGet, bytePtrTy); lgB.strVal = bxNm;
+        fSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgB)]);
+        mut dcF := lmir.makeExpr(.DirectCall, 0); dcF.strVal = "__lt_box_free_only"; dcF.argStart = fSp.start; dcF.argCount = fSp.count;
+        mut evF := lmir.makeStmt(.ExprEval); evF.exprId = lmir.pushExpr(mut mod, dcF);
+        mut outStmts.pushBack(evF);
+    }
+};
+
+/** Caller-side `.BoxedErased` direct call emission (uniform 1-word `LtBox*` args & return, zero leaks). */
+emitBoxedErasedDirectCall := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    calleeName: String,
+    rawArgIds: List<Int>,
+    pec: lowerTypes.PendingErasedCall,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+): Int {
+    ensureLtBoxRuntimeFns(mut mod, mut ctx);
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    mut finalArgs: List<Int> = [];
+    mut tempArgBoxes: List<String> = [];
+    var ai := 0;
+    loop ai < rawArgIds.length {
+        aId := rawArgIds[ai];
+        isErP := ai < pec.paramIsErased.length and pec.paramIsErased[ai];
+        if isErP {
+            tpNm := if ai < pec.paramErasedTps.length { pec.paramErasedTps[ai] } else { "" };
+            var alreadyErPtr := ctx.erasedExprTpById.has(aId);
+            if not alreadyErPtr and aId >= 0 and aId < mod.exprs.length and mod.exprs[aId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[aId].strVal) {
+                alreadyErPtr = true;
+            }
+            if alreadyErPtr and not ctx.erasedRawPtrExprIds.has(aId) {
+                pArg := if mod.exprs[aId].typeId == bytePtrTy { aId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [aId]) };
+                mut finalArgs.pushBack(pArg);
+            } else {
+                var payPtr := aId;
+                if not alreadyErPtr {
+                    aPinned := lowerTypes.registerStmtTempDrop(mut mod, mut ctx, aId, mut outStmts, depth);
+                    slotTy := if ai < pec.concParamTys.length and pec.concParamTys[ai] >= 0 { pec.concParamTys[ai] } else { mod.exprs[aPinned].typeId };
+                    slotNm := "$es_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                        name = slotNm, typeId = slotTy, isMut = false,
+                        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+                    });
+                    mut ds := lmir.makeStmt(.LocalDecl); ds.strVal = slotNm; ds.exprId = aPinned;
+                    mut outStmts.pushBack(ds);
+                    mut lgS := lmir.makeExpr(.LocalGet, slotTy); lgS.strVal = slotNm;
+                    slotPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, slotTy);
+                    addrE := lmir.makeIntrinsicCall(mut mod, .AddrOf, slotPtrTy, [lmir.pushExpr(mut mod, lgS)]);
+                    payPtr = lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [addrE]);
+                } else if mod.exprs[payPtr].typeId =!= bytePtrTy {
+                    payPtr = lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [payPtr]);
+                }
+                tdExpr := emitPecTdExprForTp(mut mod, ctx, pec, tpNm);
+                bxNm := "$eb_arg_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+                    name = bxNm, typeId = bytePtrTy, isMut = false,
+                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+                });
+                mut dsBx := lmir.makeStmt(.LocalDecl); dsBx.strVal = bxNm;
+                dsBx.exprId = emitLtBoxNewCall(mut mod, mut ctx, tdExpr, payPtr, false);
+                mut outStmts.pushBack(dsBx);
+                mut tempArgBoxes.pushBack(bxNm);
+                mut lgBx := lmir.makeExpr(.LocalGet, bytePtrTy); lgBx.strVal = bxNm;
+                mut finalArgs.pushBack(lmir.pushExpr(mut mod, lgBx));
+            }
+        } else {
+            var neArg := aId;
+            if mod.fnIdxByName.has(calleeName) {
+                cfE := mod.fns[mod.fnIdxByName[calleeName]];
+                if ai < cfE.paramCount {
+                    pLocE := mod.locals[cfE.localStart + ai];
+                    if not pLocE.isMut {
+                        neArg = lowerTypes.registerStmtTempDrop(mut mod, mut ctx, neArg, mut outStmts, depth);
+                        if neArg >= 0 and neArg < mod.exprs.length {
+                            aeE := mod.exprs[neArg];
+                            aTyE := aeE.typeId;
+                            pTyE := pLocE.typeId;
+                            if aTyE >= 0 and pTyE >= 0 and aTyE =!= pTyE and aTyE < mod.types.length and pTyE < mod.types.length {
+                                aCompE := mod.types[aTyE].kind == .Record or mod.types[aTyE].kind == .Tuple or mod.types[aTyE].kind == .Array or mod.types[aTyE].kind == .Union;
+                                pCompE := mod.types[pTyE].kind == .Record or mod.types[pTyE].kind == .Tuple or mod.types[pTyE].kind == .Array or mod.types[pTyE].kind == .Union;
+                                isAddrCompE := aCompE and pCompE and (aeE.kind == .LocalGet or aeE.kind == .GlobalGet or aeE.kind == .FieldGet or aeE.kind == .PtrDerefMut);
+                                if not isAddrCompE {
+                                    mut bcE := lmir.makeExpr(.BitCast, pTyE); bcE.lhsId = neArg;
+                                    neArg = lmir.pushExpr(mut mod, bcE);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            mut finalArgs.pushBack(neArg);
+        }
+        ai += 1;
+    }
+    var tdi := 0;
+    loop tdi < pec.tdIndices.length {
+        fwdNm := if tdi < pec.tdForwardParams.length { pec.tdForwardParams[tdi] } else { "" };
+        if fwdNm =!= "" {
+            mut lgF := lmir.makeExpr(.LocalGet, bytePtrTy); lgF.strVal = fwdNm;
+            mut finalArgs.pushBack(lmir.pushExpr(mut mod, lgF));
+        } else {
+            mut tdE := lmir.makeExpr(.TypeDescRef, bytePtrTy); tdE.intVal = pec.tdIndices[tdi];
+            mut finalArgs.pushBack(lmir.pushExpr(mut mod, tdE));
+        }
+        tdi += 1;
+    }
+    var vti := 0;
+    loop vti < pec.vtIndices.length {
+        fwdV := if vti < pec.vtForwardParams.length { pec.vtForwardParams[vti] } else { "" };
+        if fwdV =!= "" {
+            mut lgV := lmir.makeExpr(.LocalGet, bytePtrTy); lgV.strVal = fwdV;
+            mut finalArgs.pushBack(lmir.pushExpr(mut mod, lgV));
+        } else {
+            mut vtE := lmir.makeExpr(.VtableRef, bytePtrTy); vtE.intVal = pec.vtIndices[vti];
+            mut finalArgs.pushBack(lmir.pushExpr(mut mod, vtE));
+        }
+        vti += 1;
+    }
+
+    calleeRetTy := if mod.fnIdxByName.has(calleeName) { mod.fns[mod.fnIdxByName[calleeName]].retTypeId } else { ctx.fnRetTypes.getOr(calleeName, 0) };
+    if mod.fnIdxByName.has(calleeName) and not mod.fns[mod.fnIdxByName[calleeName]].noPanic { ctx.fnMayPanic = true; }
+    aSpan := lmir.pushChildren(mut mod, finalArgs);
+    mut ce := lmir.makeExpr(.DirectCall, calleeRetTy);
+    ce.strVal = calleeName; ce.argStart = aSpan.start; ce.argCount = aSpan.count;
+    callId := lmir.pushExpr(mut mod, ce);
+
+    if pec.retIsErased {
+        retBxNm := "$eb_ret_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = retBxNm, typeId = bytePtrTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+        });
+        mut dsR := lmir.makeStmt(.LocalDecl); dsR.strVal = retBxNm; dsR.exprId = callId;
+        mut outStmts.pushBack(dsR);
+        emitFreeTempArgBoxes(mut mod, ctx, tempArgBoxes, mut outStmts);
+        if pec.retErasedTp =!= "" and ctx.erasedTypeParamTdParam.has(pec.retErasedTp) {
+            mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
+                scopeDepth = depth, isLoopBoundary = false, isDrop = false,
+                targetName = retBxNm, exprId = -1, astBlockId = -1, erasedTdParam = "$box_drop"
+            });
+            mut lgR := lmir.makeExpr(.LocalGet, bytePtrTy); lgR.strVal = retBxNm;
+            rId := lmir.pushExpr(mut mod, lgR);
+            mut ctx.erasedExprTpById.set(rId, pec.retErasedTp);
+            mut ctx.erasedCopyExprIds.add(rId);
+            return rId;
+        }
+        mut lgR1 := lmir.makeExpr(.LocalGet, bytePtrTy); lgR1.strVal = retBxNm;
+        dSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgR1)]);
+        mut dcPay := lmir.makeExpr(.DirectCall, bytePtrTy); dcPay.strVal = "__lt_box_data"; dcPay.argStart = dSp.start; dcPay.argCount = dSp.count;
+        retPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pec.concRetTy);
+        typedPay := lmir.makeIntrinsicCall(mut mod, .PtrCast, retPtrTy, [lmir.pushExpr(mut mod, dcPay)]);
+        loadedVal := lmir.makeIntrinsicCall(mut mod, .PtrLoad, pec.concRetTy, [typedPay]);
+        valNm := "$eb_val_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = valNm, typeId = pec.concRetTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+        });
+        mut dsV := lmir.makeStmt(.LocalDecl); dsV.strVal = valNm; dsV.exprId = loadedVal;
+        mut outStmts.pushBack(dsV);
+        emitFreeTempArgBoxes(mut mod, ctx, [retBxNm], mut outStmts);
+        mut lgVal := lmir.makeExpr(.LocalGet, pec.concRetTy); lgVal.strVal = valNm;
+        return lmir.pushExpr(mut mod, lgVal);
+    }
+
+    if tempArgBoxes.length > 0 {
+        if calleeRetTy == 0 {
+            mut evC := lmir.makeStmt(.ExprEval); evC.exprId = callId;
+            mut outStmts.pushBack(evC);
+            emitFreeTempArgBoxes(mut mod, ctx, tempArgBoxes, mut outStmts);
+            return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+        }
+        nrNm := "$eb_nr_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = nrNm, typeId = calleeRetTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+        });
+        mut dsNr := lmir.makeStmt(.LocalDecl); dsNr.strVal = nrNm; dsNr.exprId = callId;
+        mut outStmts.pushBack(dsNr);
+        emitFreeTempArgBoxes(mut mod, ctx, tempArgBoxes, mut outStmts);
+        mut lgNr := lmir.makeExpr(.LocalGet, calleeRetTy); lgNr.strVal = nrNm;
+        nrId := lmir.pushExpr(mut mod, lgNr);
+        if pec.concRetTy >= 0 and pec.concRetTy =!= calleeRetTy {
+            mut bcNr := lmir.makeExpr(.BitCast, pec.concRetTy); bcNr.lhsId = nrId;
+            return lmir.pushExpr(mut mod, bcNr);
+        }
+        return nrId;
+    }
+    if pec.concRetTy >= 0 and pec.concRetTy =!= calleeRetTy and calleeRetTy =!= 0 {
+        mut bc := lmir.makeExpr(.BitCast, pec.concRetTy); bc.lhsId = callId;
+        return lmir.pushExpr(mut mod, bc);
+    }
+    callId
+};
+
+/** Caller-side `.StackErased` / `.BoxedErased` direct call emission. */
 pub emitErasedDirectCall := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
@@ -1076,6 +1629,9 @@ pub emitErasedDirectCall := fn(
     outStmts: mut List<lmir.LmirStmt>,
     depth: Int,
 ): Int {
+    if pec.isBoxed {
+        return emitBoxedErasedDirectCall(mut mod, mut ctx, calleeName, rawArgIds, pec, mut outStmts, depth);
+    }
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
     mut finalArgs: List<Int> = [];
     var ai := 0;
@@ -1228,6 +1784,8 @@ pub ErasedBodyState := record {
     pub locTp: Map<String, String>;
     pub exprTp: Map<Int, String>;
     pub copyIds: Set<Int>;
+    pub rawPtrIds: Set<Int>;
+    pub ownedBoxIds: Set<Int>;
     pub allocaNms: List<String>;
     pub allocaTds: List<String>;
 };
@@ -1249,6 +1807,8 @@ pub pushErasedBodyState := fn(
         locTp = ctx.erasedLocalTpByName,
         exprTp = ctx.erasedExprTpById,
         copyIds = ctx.erasedCopyExprIds,
+        rawPtrIds = ctx.erasedRawPtrExprIds,
+        ownedBoxIds = ctx.erasedOwnedBoxExprIds,
         allocaNms = ctx.erasedPrologueAllocaNames,
         allocaTds = ctx.erasedPrologueAllocaTds,
     };
@@ -1258,6 +1818,8 @@ pub pushErasedBodyState := fn(
     mut nextLoc: Map<String, String> = [];
     mut nextExpr: Map<Int, String> = [];
     mut nextCopy: Set<Int> = [];
+    mut nextRaw: Set<Int> = [];
+    mut nextOwned: Set<Int> = [];
     mut nextAN: List<String> = [];
     mut nextAT: List<String> = [];
     if active {
@@ -1273,11 +1835,17 @@ pub pushErasedBodyState := fn(
     ctx.erasedTypeParamTdParam = nextTd;
     ctx.erasedTypeParamVtParam = nextVt;
     ctx.erasedTypeParamIface = nextIf;
-    ctx.erasedOutParamName = if active and retErasedTp =!= "" { "$out" } else { "" };
+    ctx.erasedOutParamName = if active and retErasedTp =!= "" {
+        if ctx.optConfig.generics == .BoxedErased { "$box_ret" } else { "$out" }
+    } else {
+        ""
+    };
     ctx.erasedOutParamTp = if active { retErasedTp } else { "" };
     ctx.erasedLocalTpByName = nextLoc;
     ctx.erasedExprTpById = nextExpr;
     ctx.erasedCopyExprIds = nextCopy;
+    ctx.erasedRawPtrExprIds = nextRaw;
+    ctx.erasedOwnedBoxExprIds = nextOwned;
     ctx.erasedPrologueAllocaNames = nextAN;
     ctx.erasedPrologueAllocaTds = nextAT;
     saved
@@ -1293,11 +1861,13 @@ pub popErasedBodyState := fn(ctx: mut lowerTypes.LowerCtx, saved: ErasedBodyStat
     ctx.erasedLocalTpByName = saved.locTp;
     ctx.erasedExprTpById = saved.exprTp;
     ctx.erasedCopyExprIds = saved.copyIds;
+    ctx.erasedRawPtrExprIds = saved.rawPtrIds;
+    ctx.erasedOwnedBoxExprIds = saved.ownedBoxIds;
     ctx.erasedPrologueAllocaNames = saved.allocaNms;
     ctx.erasedPrologueAllocaTds = saved.allocaTds;
 };
 
-/** Rewrites bare-erased params to `RawPtr<Byte>` and appends hidden `$out`, `$td_*`, and `$vt_*` params. */
+/** Rewrites bare-erased params to `RawPtr<Byte>` and appends hidden `$out` (`.StackErased` only), `$td_*`, and `$vt_*` params. */
 pub appendErasedHiddenParams := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
@@ -1308,6 +1878,9 @@ pub appendErasedHiddenParams := fn(
     retErasedTp: String,
     paramIds: mut List<Int>,
 ): Unit {
+    if ctx.optConfig.generics == .BoxedErased {
+        ensureLtBoxRuntimeFns(mut mod, mut ctx);
+    }
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
     mut erSet: Set<String> = [];
     loop erasedTps as tp { mut erSet.add(tp); }
@@ -1328,7 +1901,7 @@ pub appendErasedHiddenParams := fn(
         }
         pi += 1;
     }
-    if retErasedTp =!= "" {
+    if retErasedTp =!= "" and ctx.optConfig.generics =!= .BoxedErased {
         mut paramIds.pushBack(bytePtrTy);
         mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
             name = "$out", typeId = bytePtrTy, isMut = false,
@@ -1355,19 +1928,34 @@ pub appendErasedHiddenParams := fn(
     }
 };
 
-/** Emits tail write to `$out` (before cleanup) and prepends hoisted `ErasedAlloca`s after cleanup. */
+/** Emits tail write to `$out` (`.StackErased`) or allocates a pinned tail `LtBox*` local (`.BoxedErased`) before cleanup. */
 pub emitErasedTailReturnBeforeCleanup := fn(
     mod: mut lmir.LmirModule,
-    ctx: lowerTypes.LowerCtx,
+    ctx: mut lowerTypes.LowerCtx,
     resE: Int,
     bodyStmts: mut List<lmir.LmirStmt>,
-): Unit {
-    if ctx.erasedOutParamName == "" or resE < 0 { return; }
+): Int {
+    if ctx.erasedOutParamName == "" or resE < 0 { return -1; }
     if bodyStmts.length > 0 {
         lk := bodyStmts[bodyStmts.length - 1].kind;
-        if lk == .Return or lk == .PanicTrap { return; }
+        if lk == .Return or lk == .PanicTrap { return -1; }
+    }
+    if ctx.erasedOutParamName == "$box_ret" {
+        bxExpr := emitErasedReturnBoxExpr(mut mod, mut ctx, resE);
+        if bxExpr < 0 { return -1; }
+        bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+        tailNm := "$eb_tail_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = tailNm, typeId = bytePtrTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 1
+        });
+        mut dsT := lmir.makeStmt(.LocalDecl); dsT.strVal = tailNm; dsT.exprId = bxExpr;
+        mut bodyStmts.pushBack(dsT);
+        mut lgT := lmir.makeExpr(.LocalGet, bytePtrTy); lgT.strVal = tailNm;
+        return lmir.pushExpr(mut mod, lgT);
     }
     emitErasedWriteToOut(mut mod, ctx, resE, mut bodyStmts);
+    -1
 };
 
 { Bool } := import "type/bool";

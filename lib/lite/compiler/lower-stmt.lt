@@ -575,12 +575,21 @@ pub emitCleanupRangeAst := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
         }
         if c.erasedTdParam =!= "" {
             bytePtrTyC := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
-            mut lgTdC := lmir.makeExpr(.LocalGet, bytePtrTyC); lgTdC.strVal = c.erasedTdParam;
             mut lgLocC := lmir.makeExpr(.LocalGet, bytePtrTyC); lgLocC.strVal = c.targetName;
-            mut edC := lmir.makeStmt(.ErasedDrop);
-            edC.condId = lmir.pushExpr(mut mod, lgTdC);
-            edC.targetId = lmir.pushExpr(mut mod, lgLocC);
-            mut outStmts.pushBack(edC);
+            if c.erasedTdParam == "$box_drop" or c.erasedTdParam == "$box_free_only" {
+                fSpB := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgLocC)]);
+                mut dcB := lmir.makeExpr(.DirectCall, 0);
+                dcB.strVal = if c.erasedTdParam == "$box_drop" { "__lt_box_drop" } else { "__lt_box_free_only" };
+                dcB.argStart = fSpB.start; dcB.argCount = fSpB.count;
+                mut evB := lmir.makeStmt(.ExprEval); evB.exprId = lmir.pushExpr(mut mod, dcB);
+                mut outStmts.pushBack(evB);
+            } else {
+                mut lgTdC := lmir.makeExpr(.LocalGet, bytePtrTyC); lgTdC.strVal = c.erasedTdParam;
+                mut edC := lmir.makeStmt(.ErasedDrop);
+                edC.condId = lmir.pushExpr(mut mod, lgTdC);
+                edC.targetId = lmir.pushExpr(mut mod, lgLocC);
+                mut outStmts.pushBack(edC);
+            }
         } else if c.isCtxRestore {
             lowerTypes.emitCtxRestoreCleanup(mut mod, c, mut outStmts);
         } else if c.isDrop {
@@ -643,19 +652,24 @@ pub finishBlockCleanups := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
     var resId := resIdIn;
     hasBlockCleanups := extraId >= 0 or ctx.cleanupStack.length > blkFinMark;
     if hasBlockCleanups and resId >= 0 and mod.exprs[resId].typeId =!= 0 and mod.exprs[resId].kind =!= .UnitConst {
-        resTyB := mod.exprs[resId].typeId;
-        if lowerTypes.isLmirTypeMoveOnly(mod, ctx, resTyB, 0) {
-            lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, resId, mut blkStmts);
-        } else if lowerTypes.typeHasCustomCopy(mod, ctx, resTyB, 0) {
-            resId = lowerTypes.emitRecordCopy(mut mod, mut ctx, resTyB, resId, mut blkStmts, depth + 1);
+        erCloned := lowerErased.cloneErasedBlockTailBeforeCleanup(mut mod, mut ctx, resId, mut blkStmts, depth);
+        if erCloned.handled {
+            resId = erCloned.newResId;
+        } else {
+            resTyB := mod.exprs[resId].typeId;
+            if lowerTypes.isLmirTypeMoveOnly(mod, ctx, resTyB, 0) {
+                lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, resId, mut blkStmts);
+            } else if lowerTypes.typeHasCustomCopy(mod, ctx, resTyB, 0) {
+                resId = lowerTypes.emitRecordCopy(mut mod, mut ctx, resTyB, resId, mut blkStmts, depth + 1);
+            }
+            bfNm := "$bfin_" + ctx.tmpCounter.toText();
+            ctx.tmpCounter += 1;
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = bfNm, typeId = resTyB, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1 });
+            mut dsBf := lmir.makeStmt(.LocalDecl); dsBf.strVal = bfNm; dsBf.exprId = resId;
+            mut blkStmts.pushBack(dsBf);
+            mut lgBf := lmir.makeExpr(.LocalGet, resTyB); lgBf.strVal = bfNm;
+            resId = lmir.pushExpr(mut mod, lgBf);
         }
-        bfNm := "$bfin_" + ctx.tmpCounter.toText();
-        ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = bfNm, typeId = resTyB, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1 });
-        mut dsBf := lmir.makeStmt(.LocalDecl); dsBf.strVal = bfNm; dsBf.exprId = resId;
-        mut blkStmts.pushBack(dsBf);
-        mut lgBf := lmir.makeExpr(.LocalGet, resTyB); lgBf.strVal = bfNm;
-        resId = lmir.pushExpr(mut mod, lgBf);
     }
     if blkStmts.length > 0 {
         lkB := blkStmts[blkStmts.length - 1].kind;
@@ -1438,7 +1452,9 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
     ctx.curExpectedPayloadEnumTy = savedPeRet;
     ctx.curExpectedRecordTy = savedRecRet;
     ctx.curExpectedLitTargetTy = savedLitRet;
-    if ctx.erasedOutParamName =!= "" and valE >= 0 {
+    if ctx.erasedOutParamName == "$box_ret" and valE >= 0 {
+        valE = lowerErased.emitErasedReturnBoxExpr(mut mod, mut ctx, valE);
+    } else if ctx.erasedOutParamName =!= "" and valE >= 0 {
         lowerErased.emitErasedWriteToOut(mut mod, ctx, valE, mut outStmts);
         valE = -1;
     }

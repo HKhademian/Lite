@@ -3449,7 +3449,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     if erF.useErased {
         lowerErased.appendErasedHiddenParams(mut mod, mut ctx, gm, gd, erF.erasedTps, erF.erasedIfaceByTp, erF.retErasedTp, mut gParamIds);
     }
-    var gRetTy := if erF.useErased and erF.retErasedTp =!= "" { 0 } else if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, rawGfMod, gd.typeId) } else { 0 };
+    var gRetTy := if erF.useErased and erF.retErasedTp =!= "" { if ctx.optConfig.generics == .BoxedErased { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5) } else { 0 } } else if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, rawGfMod, gd.typeId) } else { 0 };
     gRetIsMut := not erF.useErased and (lowerTypes.astTypeIsMut(gm, gd.typeId) or lowerTypes.astTypeIsMut(gm, fnE.typeId));
     if gRetIsMut {
         gRetTy = lowerTypes.ensureRawPtrTypeId(mut mod, ctx, gRetTy);
@@ -3464,9 +3464,11 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     var gBodyBlkId := -1;
     if fnE.rhsId >= 0 {
         resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, gm, rawGfMod, fnE.rhsId, mut gBodyStmts, 1);
-        if erF.useErased and erF.retErasedTp =!= "" {
-            lowerErased.emitErasedTailReturnBeforeCleanup(mut mod, ctx, resE, mut gBodyStmts);
-        }
+        tailRetBoxG := if erF.useErased and erF.retErasedTp =!= "" {
+            lowerErased.emitErasedTailReturnBeforeCleanup(mut mod, mut ctx, resE, mut gBodyStmts)
+        } else {
+            -1
+        };
         lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, gm, rawGfMod, mut gBodyStmts, 0, 1, false);
         if not (erF.useErased and erF.retErasedTp =!= "") and (gRetTy == 6 or gRetTy == 0) and resE >= 0 and mod.exprs[resE].typeId =!= 0 and mod.exprs[resE].typeId =!= 6 {
             gRetTy = mod.exprs[resE].typeId;
@@ -3477,11 +3479,13 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
             if lk == .Return or lk == .PanicTrap { hasTerm = true; }
         }
         if not hasTerm and gRetTy =!= 0 {
-            var finG := resE;
-            if gRetIsMut {
-                finG = lowerTypes.wrapMutReturnExpr(mut mod, ctx, finG, gRetTy);
-            } else {
-                finG = wrapTailReturnExpr(mut mod, mut ctx, sess, rawGfMod, gRetTy, finG, mut gBodyStmts);
+            var finG := if tailRetBoxG >= 0 { tailRetBoxG } else { resE };
+            if tailRetBoxG < 0 {
+                if gRetIsMut {
+                    finG = lowerTypes.wrapMutReturnExpr(mut mod, ctx, finG, gRetTy);
+                } else {
+                    finG = wrapTailReturnExpr(mut mod, mut ctx, sess, rawGfMod, gRetTy, finG, mut gBodyStmts);
+                }
             }
             mut retS := lmir.makeStmt(.Return);
             retS.exprId = finG;
@@ -4049,7 +4053,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         mut ctx.fnDeclModByName.set(effSpecFnNameM, curOwnerModPath);
         mut ctx.fnDeclIdByName.set(effSpecFnNameM, matchedDeclId);
 
-        rawMRetTy := if erM.useErased and erM.retErasedTp =!= "" { 0 } else if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd.typeId) } else { 0 };
+        rawMRetTy := if erM.useErased and erM.retErasedTp =!= "" { if ctx.optConfig.generics == .BoxedErased { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5) } else { 0 } } else if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd.typeId) } else { 0 };
         mRetIsMut := not erM.useErased and (lowerTypes.astTypeIsMut(curOm, gd.typeId) or lowerTypes.astTypeIsMut(curOm, fnE.typeId));
         retTy := if mRetIsMut { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, rawMRetTy) } else { rawMRetTy };
         if mRetIsMut { mut ctx.fnRetIsMut.add(effSpecFnNameM); }
@@ -4082,19 +4086,11 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
             resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, curOm, curOwnerModPath, fnE.rhsId, mut bodyStmts, 1);
             ctx.curExpectedEnumTy = savedEnFn; ctx.curExpectedPayloadEnumTy = savedPeFn2; ctx.curExpectedRecordTy = savedRecFn2;
             ctx.curFnComptimeParams = prevCtParamsG;
-            if erM.useErased and erM.retErasedTp =!= "" {
-                lowerErased.emitErasedTailReturnBeforeCleanup(mut mod, ctx, resE, mut bodyStmts);
-            }
+            tailRetBoxM := if erM.useErased and erM.retErasedTp =!= "" { lowerErased.emitErasedTailReturnBeforeCleanup(mut mod, mut ctx, resE, mut bodyStmts) } else { -1 };
             lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, curOm, curOwnerModPath, mut bodyStmts, 0, 1, false);
-            var hasTerm := false;
-            if bodyStmts.length > 0 {
-                lk := bodyStmts[bodyStmts.length - 1].kind;
-                if lk == .Return or lk == .PanicTrap { hasTerm = true; }
-            }
+            var hasTerm := bodyStmts.length > 0 and (bodyStmts[bodyStmts.length - 1].kind == .Return or bodyStmts[bodyStmts.length - 1].kind == .PanicTrap);
             if not hasTerm and retTy =!= 0 {
-                var finRes := resE;
-                if mRetIsMut { finRes = lowerTypes.wrapMutReturnExpr(mut mod, ctx, finRes, retTy); }
-                else { finRes = wrapTailReturnExpr(mut mod, mut ctx, sess, curOwnerModPath, retTy, finRes, mut bodyStmts); }
+                var finRes := if tailRetBoxM >= 0 { tailRetBoxM } else if mRetIsMut { lowerTypes.wrapMutReturnExpr(mut mod, ctx, resE, retTy) } else { wrapTailReturnExpr(mut mod, mut ctx, sess, curOwnerModPath, retTy, resE, mut bodyStmts) };
                 mut retS := lmir.makeStmt(.Return); retS.exprId = finRes;
                 mut bodyStmts.pushBack(retS);
             }

@@ -104,6 +104,7 @@ pub PendingErasedCall := record {
     pub concRetTy: Int = -1;
     pub retIsErased: Bool = false;
     pub retErasedTp: String = "";
+    pub erasedTps: List<String> = [];
     pub concParamTys: List<Int> = [];
     pub paramIsErased: List<Bool> = [];
     pub paramErasedTps: List<String> = [];
@@ -141,6 +142,8 @@ pub LowerCtx := record {
     pub erasedLocalTpByName: Map<String, String> = [];
     pub erasedExprTpById: Map<Int, String> = [];
     pub erasedCopyExprIds: Set<Int> = [];
+    pub erasedRawPtrExprIds: Set<Int> = [];
+    pub erasedOwnedBoxExprIds: Set<Int> = [];
     pub pendingErasedCall: PendingErasedCall = PendingErasedCall { active = false };
     pub erasedListFromRawFn: String = "";
     pub erasedListSelfTy: Int = -1;
