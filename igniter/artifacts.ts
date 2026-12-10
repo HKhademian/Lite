@@ -33,7 +33,7 @@ export function ensureTool(name: string, options: Readonly<{ force?: boolean; ta
   const args: string[] = [igniterScript, '--target', options.target ?? 'c'];
   if (options.force) args.push('--force');
   args.push('--ensure', name);
-  const result = spawnSync(process.execPath, args, { cwd: repoRoot, encoding: 'utf8', timeout: 60_000 });
+  const result = spawnSync(process.execPath, args, { cwd: repoRoot, encoding: 'utf8', timeout: 300_000 });
   if (result.error) throw result.error;
   if (result.status !== 0 || result.signal !== null) {
     throw new Error(`ignite ${name} failed (${result.status ?? result.signal}):\n${result.stdout}${result.stderr}`);
@@ -70,7 +70,7 @@ export function igniteAllTools(
   if (options.force) args.push('--force');
   if (options.check) args.push('--check');
   if (options.tools !== undefined) args.push(...options.tools);
-  const result = spawnSync(process.execPath, args, { cwd: repoRoot, encoding: 'utf8', timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
+  const result = spawnSync(process.execPath, args, { cwd: repoRoot, encoding: 'utf8', timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
   if (result.error) throw result.error;
   if (result.status !== 0 || result.signal !== null) {
     throw new Error(`ignite failed (${result.status ?? result.signal}):\n${result.stdout}${result.stderr}`);
@@ -355,7 +355,7 @@ export function buildCompiler(target: CompilerTarget): CompilerBuild {
   const memo = cachedBuilds.get(target);
   if (memo !== undefined && existsSync(memo.path)) return memo;
   const result = spawnTool('compiler-build', ['--root', repoRoot, '--target', target], {
-    cwd: repoRoot, encoding: 'utf8', timeout: 120_000, maxBuffer: 16 * 1024 * 1024,
+    cwd: repoRoot, encoding: 'utf8', timeout: 300_000, maxBuffer: 16 * 1024 * 1024,
   });
   if (result.error !== undefined) throw result.error;
   if (result.status !== 0 || result.signal !== null) {
