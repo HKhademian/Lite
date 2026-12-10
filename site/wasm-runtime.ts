@@ -3,56 +3,6 @@
 export const wasmRuntimeJs = `const te = new TextEncoder();
 const td = new TextDecoder('utf-8', { fatal: false });
 
-const SHA256_K = new Uint32Array([
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-]);
-
-function sha256Bytes(bytes) {
-  const len = bytes.length;
-  const padLen = ((len + 9 + 63) >>> 6) << 6;
-  const buf = new Uint8Array(padLen);
-  buf.set(bytes, 0);
-  buf[len] = 0x80;
-  const dvPad = new DataView(buf.buffer);
-  const bitLenHi = Math.floor((len * 8) / 0x100000000);
-  const bitLenLo = (len * 8) >>> 0;
-  dvPad.setUint32(padLen - 8, bitLenHi >>> 0, false);
-  dvPad.setUint32(padLen - 4, bitLenLo >>> 0, false);
-  const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
-  const w = new Uint32Array(64);
-  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
-  for (let off = 0; off < padLen; off += 64) {
-    for (let i = 0; i < 16; i += 1) w[i] = dvPad.getUint32(off + i * 4, false);
-    for (let i = 16; i < 64; i += 1) {
-      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
-    }
-    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-    for (let i = 0; i < 64; i += 1) {
-      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      const ch = (e & f) ^ (~e & g);
-      const t1 = (hh + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
-      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const t2 = (S0 + maj) >>> 0;
-      hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
-    }
-    h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
-    h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0;
-  }
-  let hex = '';
-  for (let i = 0; i < 8; i += 1) hex += h[i].toString(16).padStart(8, '0');
-  return hex;
-}
-
 export function validateWasm(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   return WebAssembly.validate(u8);
@@ -202,6 +152,7 @@ function createMemVfs(cwd, initialFiles) {
     fileMap,
     dirSet,
     writtenPaths,
+    addParents,
     fsKind,
     fsReadBytes(rawPath) {
       const np = normPosix(cwd, rawPath);
@@ -242,35 +193,8 @@ function createMemVfs(cwd, initialFiles) {
 }
 
 function createLiteHost(opts) {
-  const { getMem, getAlloc, writeOutStr, writeOutBytes, writeErrLine, getArgs, getCwd, fsApi, onExit, env, interactiveSurface, stateOut } = opts;
+  const { getMem, getAlloc, writeOutBytes, writeErrLine, getArgs, getCwd, fsApi, onExit, env, interactiveSurface, stateOut } = opts;
   const stdinStr = typeof opts.stdin === 'string' ? opts.stdin : '';
-  let stdinOff = 0;
-  const skipWs = () => {
-    while (stdinOff < stdinStr.length && (stdinStr[stdinOff] === ' ' || stdinStr[stdinOff] === '\\n' || stdinStr[stdinOff] === '\\r' || stdinStr[stdinOff] === '\\t')) {
-      stdinOff += 1;
-    }
-  };
-  const nextToken = () => {
-    skipWs();
-    if (stdinOff >= stdinStr.length) return '';
-    const start = stdinOff;
-    while (stdinOff < stdinStr.length && stdinStr[stdinOff] !== ' ' && stdinStr[stdinOff] !== '\\n' && stdinStr[stdinOff] !== '\\r' && stdinStr[stdinOff] !== '\\t') {
-      stdinOff += 1;
-    }
-    return stdinStr.slice(start, stdinOff);
-  };
-  const nextLine = () => {
-    if (stdinOff >= stdinStr.length) return '';
-    const nl = stdinStr.indexOf('\\n', stdinOff);
-    if (nl < 0) {
-      const rest = stdinStr.slice(stdinOff);
-      stdinOff = stdinStr.length;
-      return rest.endsWith('\\r') ? rest.slice(0, -1) : rest;
-    }
-    const line = stdinStr.slice(stdinOff, nl);
-    stdinOff = nl + 1;
-    return line.endsWith('\\r') ? line.slice(0, -1) : line;
-  };
 
   const u8 = () => new Uint8Array(getMem().buffer);
   const readStr = (ptr, len) => {
@@ -299,78 +223,6 @@ function createLiteHost(opts) {
     return hit;
   };
 
-  const packSsoOrExt = (str) => {
-    const raw = te.encode(String(str ?? ''));
-    const n = raw.length;
-    if (n === 0) return [0n, 0n];
-    if (n <= 14) {
-      let w0 = 0n;
-      let w1 = BigInt(n) << 56n;
-      for (let i = 0; i < n; i += 1) {
-        if (i < 8) w0 |= BigInt(raw[i]) << BigInt(i * 8);
-        else w1 |= BigInt(raw[i]) << BigInt((i - 8) * 8);
-      }
-      return [BigInt.asIntN(64, w0), BigInt.asIntN(64, w1)];
-    }
-    const allocFn = getAlloc();
-    if (!getMem() || typeof allocFn !== 'function') return [0n, 0n];
-    const ptr = Number(allocFn(n + 1)) >>> 0;
-    const mem8 = new Uint8Array(getMem().buffer);
-    mem8.set(raw, ptr);
-    mem8[ptr + n] = 0;
-    const w0 = BigInt.asIntN(64, (BigInt(n >>> 0) << 32n) | BigInt(ptr >>> 0));
-    const w1 = BigInt.asIntN(64, (1n << 63n) | 0x7fffffffn);
-    return [w0, w1];
-  };
-  const allocLinearListStr = (arr) => {
-    const allocFn = getAlloc();
-    if (!getMem() || typeof allocFn !== 'function') return 0;
-    const h = Number(allocFn(24)) >>> 0;
-    const len = arr ? arr.length : 0;
-    const dv0 = new DataView(getMem().buffer);
-    dv0.setUint32(h + 0, 0, true);
-    dv0.setUint32(h + 4, 0, true);
-    dv0.setBigInt64(h + 8, 0n, true);
-    dv0.setBigInt64(h + 16, 0n, true);
-    if (len === 0) return h;
-    const rcPtr = Number(allocFn(8)) >>> 0;
-    const data = Number(allocFn(len * 16)) >>> 0;
-    const pairs = new Array(len);
-    for (let i = 0; i < len; i += 1) pairs[i] = packSsoOrExt(arr[i]);
-    const dv = new DataView(getMem().buffer);
-    dv.setBigInt64(rcPtr, 1n, true);
-    dv.setUint32(h + 0, rcPtr, true);
-    dv.setUint32(h + 4, data, true);
-    dv.setBigInt64(h + 8, BigInt(len), true);
-    dv.setBigInt64(h + 16, BigInt(len), true);
-    for (let i = 0; i < len; i += 1) {
-      dv.setBigInt64(data + i * 16, pairs[i][0], true);
-      dv.setBigInt64(data + i * 16 + 8, pairs[i][1], true);
-    }
-    return h;
-  };
-  const allocLinearListI64 = (nums) => {
-    const allocFn = getAlloc();
-    if (!getMem() || typeof allocFn !== 'function') return 0;
-    const h = Number(allocFn(24)) >>> 0;
-    const len = nums ? nums.length : 0;
-    const dv0 = new DataView(getMem().buffer);
-    dv0.setUint32(h + 0, 0, true);
-    dv0.setUint32(h + 4, 0, true);
-    dv0.setBigInt64(h + 8, 0n, true);
-    dv0.setBigInt64(h + 16, 0n, true);
-    if (len === 0) return h;
-    const rcPtr = Number(allocFn(8)) >>> 0;
-    const data = Number(allocFn(len * 8)) >>> 0;
-    const dv = new DataView(getMem().buffer);
-    dv.setBigInt64(rcPtr, 1n, true);
-    dv.setUint32(h + 0, rcPtr, true);
-    dv.setUint32(h + 4, data, true);
-    dv.setBigInt64(h + 8, BigInt(len), true);
-    dv.setBigInt64(h + 16, BigInt(len), true);
-    for (let i = 0; i < len; i += 1) dv.setBigInt64(data + i * 8, BigInt(nums[i]), true);
-    return h;
-  };
   const readLinearListI64 = (h) => {
     const ptr = Number(h) >>> 0;
     const m = getMem();
@@ -388,9 +240,6 @@ function createLiteHost(opts) {
   let nextArenaH = 1n;
   const getArena = (h) => vmArenas.get(BigInt(h)) || null;
 
-  let lastFsBytes = null;
-  let lastFsErr = '';
-  let lastStrTxt = '';
   let lastEnvVal = '';
   let tmpDirSeq = 1;
   let inStart = false;
@@ -530,7 +379,6 @@ function createLiteHost(opts) {
     };
   }
 
-  let lastDirItems = [];
   const stdinBytes = te.encode(stdinStr);
   let stdinByteOff = 0;
   const sysFds = new Map();
@@ -703,20 +551,21 @@ function createLiteHost(opts) {
       return writeBytesToDst(te.encode(String(a[i])), dstPtr, cap);
     },
     sys_exit(code) { if (onExit) onExit(Number(code)); },
-    crypto_random_bytes(count) {
-      const n = Math.max(0, Number(count));
-      const arr = new Array(n);
-      for (let i = 0; i < n; i += 1) arr[i] = Math.floor(Math.random() * 256);
-      return allocLinearListI64(arr);
-    },
     crypto_random_fill(dstPtr, count) {
       const n = Math.max(0, Number(count));
+      if (n === 0) return;
+      const csprng = globalThis.crypto;
+      if (!csprng || typeof csprng.getRandomValues !== 'function') {
+        throw new Error('CSPRNG unavailable: globalThis.crypto.getRandomValues is required');
+      }
       const memU8 = u8();
       const base = dstPtr >>> 0;
-      for (let i = 0; i < n; i += 1) memU8[base + i] = Math.floor(Math.random() * 256) & 0xff;
+      for (let off = 0; off < n; off += 65536) {
+        const take = Math.min(65536, n - off);
+        csprng.getRandomValues(memU8.subarray(base + off, base + off + take));
+      }
     },
     proc_cwd() { return allocConstString(getCwd ? getCwd() : '/'); },
-    sha256_text(p, l) { return allocString(sha256Bytes(u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0)))); },
     float_to_text(v) { return allocString(v === 0 ? '0' : String(v)); },
     float32_to_text(v) {
       if (v === 0) return allocString('0');
@@ -727,27 +576,6 @@ function createLiteHost(opts) {
         if (Math.fround(d) === f) return allocString(String(d));
       }
       return allocString(String(f));
-    },
-    bool_to_text(v) { return allocConstString(v ? 'true' : 'false'); },
-    floor_div(a, b) {
-      const ba = BigInt(a);
-      const bb = BigInt(b);
-      if (bb === 0n) return 0n;
-      let q = ba / bb;
-      const r = ba % bb;
-      if (r !== 0n && ((ba < 0n) !== (bb < 0n))) q -= 1n;
-      return q;
-    },
-    floor_rem(a, b) {
-      const ba = BigInt(a);
-      const bb = BigInt(b);
-      if (bb === 0n) return 0n;
-      let r = ba % bb;
-      if (r !== 0n && ((ba < 0n) !== (bb < 0n))) r += bb;
-      return r;
-    },
-    float_pow(a, b) {
-      return Math.pow(Number(a), Number(b));
     },
     time_monotonic_ns() {
       const ms = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -770,23 +598,12 @@ function createLiteHost(opts) {
       return 1;
     },
     proc_env_get_val() { return allocString(lastEnvVal); },
-    env_get_ok(p, l) {
-      const k = readStr(p, l);
-      const val = env && Object.prototype.hasOwnProperty.call(env, k) ? env[k] : undefined;
-      if (val === undefined || val === null) { lastEnvVal = ''; return 0; }
-      lastEnvVal = String(val);
-      return 1;
-    },
-    env_get_val() { return allocString(lastEnvVal); },
     proc_entry_path() { return allocConstString((getCwd ? getCwd() : '/project') + '/playground.lts'); },
     proc_exec_path() { return allocConstString('/usr/bin/lite'); },
-    proc_run_exec() { return -1n; },
-    proc_run_bytes_exec() { return -1n; },
     proc_last_stdout() { return [0, 0]; },
     proc_last_stderr() { return [0, 0]; },
     proc_last_err() { return allocConstString('process execution unsupported in wasm runtime'); },
     pool_cpu_count() { return 1n; },
-    pool_run_json() { return allocConstString('[]'); },
     vm_arena_create(cap) {
       const n = Number(cap);
       if (!(n > 0)) return 0n;
@@ -1010,8 +827,6 @@ function createLiteHost(opts) {
     },
     surf_capture() { return 0; },
     surf_noop() {},
-    surf_bool_false() { return 0; },
-    surf_f64_zero() { return 0; },
     surf_scratch_mark() { return 0n; },
     surf_scratch_rewind() {},
   };
@@ -1034,7 +849,6 @@ export async function createDirectWasmSession(bytes, opts = {}) {
     getMem: () => memory,
     getAlloc: () => allocFn,
     stdin: typeof opts.stdin === 'string' ? opts.stdin : '',
-    writeOutStr: (s) => stdoutChunks.push(s),
     writeOutBytes: (b) => stdoutChunks.push(td.decode(b)),
     writeErrLine: (s) => stderrChunks.push(s + '\\n'),
     getArgs: () => Array.isArray(opts.args) ? opts.args : [],
@@ -1270,23 +1084,8 @@ function normPosix(cwd, raw) {
 
 export async function runCompilerWasm(wasmBytes, vfsMap, argv = ['compiler.wasm'], opts = {}) {
   const cwd = normPosix('/', opts.cwd || '/project');
-  const fileMap = new Map();
-  const dirSet = new Set(['/', cwd]);
-  const addParents = (p) => {
-    let cur = p;
-    while (cur.length > 1) {
-      const idx = cur.lastIndexOf('/');
-      cur = idx <= 0 ? '/' : cur.slice(0, idx);
-      dirSet.add(cur);
-    }
-  };
-  const entries = vfsMap instanceof Map ? Array.from(vfsMap.entries()) : Object.entries(vfsMap || {});
-  for (const [k, v] of entries) {
-    const np = normPosix(cwd, k);
-    const b = typeof v === 'string' ? te.encode(v) : (v instanceof Uint8Array ? new Uint8Array(v) : new Uint8Array(0));
-    fileMap.set(np, b);
-    addParents(np);
-  }
+  const fsApi = createMemVfs(cwd, vfsMap || null);
+  const { fileMap, addParents, fsKind, fsListDirArr } = fsApi;
 
   const fds = new Map();
   let nextFd = 3;
@@ -1311,81 +1110,10 @@ export async function runCompilerWasm(wasmBytes, vfsMap, argv = ['compiler.wasm'
   let totalArgBytes = 0;
   for (const b of encodedArgs) totalArgBytes += b.length;
 
-  const fsKind = (rawPath) => {
-    const np = normPosix(cwd, rawPath);
-    if (fileMap.has(np)) return 1;
-    if (dirSet.has(np)) return 2;
-    const pref = np === '/' ? '/' : np + '/';
-    for (const k of fileMap.keys()) { if (k.startsWith(pref)) return 2; }
-    return 0;
-  };
-  const fsListDirArr = (rawPath) => {
-    const np = normPosix(cwd, rawPath);
-    const pref = np === '/' ? '/' : np + '/';
-    const items = new Set();
-    let found = dirSet.has(np);
-    for (const k of fileMap.keys()) {
-      if (k.startsWith(pref)) {
-        found = true;
-        const rest = k.slice(pref.length);
-        if (!rest) continue;
-        const sl = rest.indexOf('/');
-        items.add(sl < 0 ? rest : rest.slice(0, sl));
-      }
-    }
-    for (const d of dirSet) {
-      if (d.startsWith(pref)) {
-        found = true;
-        const rest = d.slice(pref.length);
-        if (!rest) continue;
-        const sl = rest.indexOf('/');
-        items.add(sl < 0 ? rest : rest.slice(0, sl));
-      }
-    }
-    return found ? Array.from(items).sort() : [];
-  };
-  const fsApi = {
-    fsKind,
-    fsReadBytes(rawPath) {
-      const np = normPosix(cwd, rawPath);
-      return fileMap.get(np) || null;
-    },
-    fsWriteBytes(rawPath, bytes) {
-      const np = normPosix(cwd, rawPath);
-      addParents(np);
-      fileMap.set(np, bytes instanceof Uint8Array ? new Uint8Array(bytes) : new Uint8Array(bytes || 0));
-      return { ok: true, err: '' };
-    },
-    fsCopy(src, dst) {
-      const ns = normPosix(cwd, src);
-      const nd = normPosix(cwd, dst);
-      const data = fileMap.get(ns);
-      if (!data) return { ok: false, err: 'ENOENT: ' + src };
-      addParents(nd);
-      fileMap.set(nd, new Uint8Array(data));
-      return { ok: true, err: '' };
-    },
-    fsMkdir(rawPath) {
-      const np = normPosix(cwd, rawPath);
-      dirSet.add(np); addParents(np);
-      return 0;
-    },
-    fsRemove(rawPath) {
-      const np = normPosix(cwd, rawPath);
-      fileMap.delete(np); dirSet.delete(np);
-      const pref = np === '/' ? '/' : np + '/';
-      for (const k of Array.from(fileMap.keys())) { if (k.startsWith(pref)) fileMap.delete(k); }
-      for (const d of Array.from(dirSet)) { if (d.startsWith(pref)) dirSet.delete(d); }
-      return 0;
-    },
-    fsListDirArr,
-  };
-
   const liteHost = createLiteHost({
     getMem: () => mem,
     getAlloc: () => allocFn,
     stdin: typeof opts.stdin === 'string' ? opts.stdin : td.decode(stdinBytes),
-    writeOutStr: (s) => outChunks.push(te.encode(s)),
     writeOutBytes: (b) => outChunks.push(new Uint8Array(b)),
     writeErrLine: (s) => errChunks.push(te.encode(s + '\\n')),
     getArgs: () => (Array.isArray(argv) ? argv.slice(1).map(String) : []),
