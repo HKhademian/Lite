@@ -1,0 +1,22 @@
+{
+  "id": "example.opt-presets-and-generics",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/opt-presets-and-generics.lts",
+    "hash": "sha256:2354d4b1ee19245fd41d5c5d8e9702e26acffce9c47d1afa236bc9ef08a69e2b"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Pure-Lite optimization presets (-Odev, -O0..-Oz) and polymorphic generic erasure (.Mono, .AbiShare, .StackErased, .BoxedErased) with bit-identical output across backends.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "(6,8) [Point:16B] 20 14\n",
+        "hash": "sha256:495dbead6dc65251a83f9f49952adc2264d99332249e74142e0dca3bf216304b"
+      },
+      "exitCode": 0
+    }
+  ]
+}
