@@ -51,7 +51,7 @@ test('LiteLspClient persistent session supports live unsaved diagnostics, hover 
 
   const mathSrc = [
     'pub Box := record {',
-    '    width: Int;',
+    '    pub width: Int;',
     '};',
     '/** Computes scaled sum. See [core/io](lite://module/core/io) and [README](lite://repo/README.md#lite). */',
     'pub add := fn(a: Int, b: Int): Int {',
@@ -61,8 +61,8 @@ test('LiteLspClient persistent session supports live unsaved diagnostics, hover 
   ].join('\n');
 
   const mainSrc = [
-    '{ Box } := import "./math_mod";',
     'mm := import "./math_mod";',
+    '{ Box } := import "./math_mod";',
     'run := fn(scale: Int): Int {',
     '    total := mm.add(scale, 2);',
     '    b := Box { width = 5 };',

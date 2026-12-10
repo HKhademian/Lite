@@ -25,9 +25,10 @@ const liteTypes = new Set([
   'SignedInteger', 'UnsignedInteger', 'Integer', 'Floating', 'Number', 'Scalar',
   'String', 'Unit', 'Void', 'Never',
   'List', 'Map', 'Set', 'Array', 'Slice', 'Option', 'Result', 'Error', 'Panic',
+  'ArraySugar', 'SliceSugar', 'OptionSugar', 'ResultSugar', 'PanicSugar',
   'Type', 'Module', 'Enum', 'Record', 'Tuple', 'Union', 'Distinct', 'Function', 'Interface',
   'Simd', 'SimdNative', 'SoA', 'Rc', 'VmArena', 'SlotPool',
-  'Coro', 'Gen', 'Task', 'Flow', 'FlowStep', 'Step', 'TaskWait', 'HostIn', 'Resumable', 'Awaitable', 'Yieldable', 'Syncable', 'FlowSugar', 'AwaitOutput', 'AwaitCarrier',
+  'Coro', 'Gen', 'Task', 'Flow', 'FlowStep', 'Step', 'TaskWait', 'HostIn', 'Resumable', 'Awaitable', 'Yieldable', 'Syncable', 'TaskSugar', 'GenSugar', 'FlowSugar', 'AwaitOutput', 'AwaitCarrier',
   'CancelScope', 'CancelToken', 'Semaphore', 'Permit', 'Mutex', 'MutexLock', 'MutexGuard',
   'AtomicInt', 'Atomic', 'State', 'Channel', 'Broadcast', 'MachineRunner', 'HostDriver', 'ColdFlow',
   'Self',
@@ -200,12 +201,22 @@ function highlightCode(source: string, keywords: ReadonlySet<string>, types: Rea
           isContextualKeyword = true;
         } else if ((word === 'async' || word === 'gen' || word === 'flow') && k < n) {
           const rest = source.slice(k);
-          if (source[k] === '{' || source[k] === '(' || source[k] === '[' || /^(?:fn|if|match|loop|do)(?![\p{L}\p{M}\p{N}_])/u.test(rest)) {
+          if (
+            source[k] === '{' ||
+            (k > j && (
+              /^(?:fn|if|match|loop|do)(?![\p{L}\p{M}\p{N}_])/u.test(rest) ||
+              /^\([^()]*\)[ \t]*(?::|\{|context(?![\p{L}\p{M}\p{N}_])|#)/u.test(rest) ||
+              /^\[[^\]]*\][ \t]*\([^()]*\)[ \t]*(?::|\{|context(?![\p{L}\p{M}\p{N}_])|#)/u.test(rest)
+            ))
+          ) {
             isContextualKeyword = true;
           }
         } else if (word === 'sync' && k > j && k < n) {
           const rest = source.slice(k);
-          if (!/^(?::=|=(?!=)|\+=|-=|\*=|\/=|%=|[,;)\]}])/.test(rest) && /^[\p{L}_(\[{"0-9.]/u.test(rest)) {
+          if (
+            !/^(?::=|=(?!=)|:|[,;)\]}!?]|\+=|-=|\*=|\/=|%=|(?:and|or|else|then|finally|as)(?![\p{L}\p{M}\p{N}_]))/u.test(rest) &&
+            /^[\p{L}_(\[{"0-9]/u.test(rest)
+          ) {
             isContextualKeyword = true;
           }
         }

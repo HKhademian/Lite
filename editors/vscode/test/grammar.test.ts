@@ -226,10 +226,16 @@ test('contextual inline and parameterized module declarations preserve module as
 test('resumable keywords, contextual async/sync/gen/flow prefixes, postfix .await/.yieldAll/.result, and concurrency types highlight cleanly', async () => {
   const rows = await tokenize(
     'pub nums := gen fn(): Int { yield 1; };\n' +
-    'pub run := async fn(t: Task<Int>, f: Flow<Int>): Int { do _ := CancelScope.root() { x := sync t; f.yieldAll; } x };\n' +
+    'pub run := async fn(t: Task<Int>, f: Flow<Int>): Int { do _ := CancelScope.root() { x := sync t; y := t.await; f.yieldAll; } x + y };\n' +
     'g := gen { yield 42; };\n' +
     'tk := async { 7 };\n' +
-    'gen := 1; async := 2; sync := 3; flow := 4; task := 5; r := loop nums() { } then { .result };\n',
+    'gen := 1; async := 2; sync := 3; flow := 4; task := 5; r := loop nums() { } then { .result };\n' +
+    'if sync and ready { v := async(x); w := flow[0]; }\n' +
+    'pub capAsync := async fn[seed](n: Int): Int { seed + n };\n' +
+    'pub capGen := gen fn [seed](): Int { yield seed; };\n' +
+    'lam := async (n: Int): Int { n + 1 };\n' +
+    'capLam := flow [a](n: Int): Int { yield a + n; };\n' +
+    'S := (TaskSugar, GenSugar, FlowSugar, ArraySugar, SliceSugar, OptionSugar, ResultSugar, PanicSugar);\n',
   );
   has(rows, 0, 'nums', 'entity.name.function.lite');
   has(rows, 0, 'gen', 'keyword.control.lite');
@@ -240,6 +246,7 @@ test('resumable keywords, contextual async/sync/gen/flow prefixes, postfix .awai
   has(rows, 1, 'Task', 'support.type.lite');
   has(rows, 1, 'Flow', 'support.type.lite');
   has(rows, 1, 'CancelScope', 'support.type.lite');
+  has(rows, 1, 'await', 'support.variable.property.lite');
   has(rows, 1, 'yieldAll', 'support.variable.property.lite');
   has(rows, 2, 'gen', 'keyword.control.lite');
   has(rows, 3, 'async', 'keyword.control.lite');
@@ -254,6 +261,21 @@ test('resumable keywords, contextual async/sync/gen/flow prefixes, postfix .awai
   has(rows, 4, 'task', 'variable.other.lite');
   lacks(rows, 4, 'task', 'keyword.control.lite');
   has(rows, 4, 'result', 'support.variable.property.lite');
+  has(rows, 5, 'sync', 'variable.other.lite');
+  lacks(rows, 5, 'sync', 'keyword.control.lite');
+  has(rows, 5, 'async', 'entity.name.function.call.lite');
+  lacks(rows, 5, 'async', 'keyword.control.lite');
+  has(rows, 5, 'flow', 'variable.other.lite');
+  lacks(rows, 5, 'flow', 'keyword.control.lite');
+  has(rows, 6, 'capAsync', 'entity.name.function.lite');
+  has(rows, 6, 'async', 'keyword.control.lite');
+  has(rows, 7, 'capGen', 'entity.name.function.lite');
+  has(rows, 7, 'gen', 'keyword.control.lite');
+  has(rows, 8, 'async', 'keyword.control.lite');
+  has(rows, 9, 'flow', 'keyword.control.lite');
+  for (const ty of ['TaskSugar', 'GenSugar', 'FlowSugar', 'ArraySugar', 'SliceSugar', 'OptionSugar', 'ResultSugar', 'PanicSugar']) {
+    has(rows, 10, ty, 'support.type.lite');
+  }
 });
 
 test('camelCase place aliases stay variable.other.lite while PascalCase type aliases stay entity.name.type.lite', async () => {

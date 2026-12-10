@@ -15,7 +15,7 @@
     },
     {
       "name": "keyword.control.lite",
-      "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:if|else|match|loop|as|then|finally|defer|try|via|return|break|continue|raise|do|comptime|context|yield)(?![\\p{L}\\p{M}\\p{N}_])|(?<![\\p{L}\\p{M}\\p{N}_])(?:async|gen|flow)(?=\\s*(?:fn(?![\\p{L}\\p{M}\\p{N}_])|\\{|\\(|\\[|if(?![\\p{L}\\p{M}\\p{N}_])|match(?![\\p{L}\\p{M}\\p{N}_])|loop(?![\\p{L}\\p{M}\\p{N}_])|do(?![\\p{L}\\p{M}\\p{N}_])))|(?<![\\p{L}\\p{M}\\p{N}_])sync(?=\\s+(?!:=|=[^=]|\\+=|-=|\\*=|/=|%=|,|;|\\)|\\]|\\})[\\p{L}_\\(\\[\\{\"0-9.])"
+      "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:if|else|match|loop|as|then|finally|defer|try|via|return|break|continue|raise|do|comptime|context|yield)(?![\\p{L}\\p{M}\\p{N}_])|(?<![\\p{L}\\p{M}\\p{N}_])(?:async|gen|flow)(?=\\s*\\{|\\s+(?:(?:fn|if|match|loop|do)(?![\\p{L}\\p{M}\\p{N}_])|\\([^()]*\\)\\s*(?::|\\{|context(?![\\p{L}\\p{M}\\p{N}_])|#)|\\[[^\\]]*\\]\\s*\\([^()]*\\)\\s*(?::|\\{|context(?![\\p{L}\\p{M}\\p{N}_])|#)))|(?<![\\p{L}\\p{M}\\p{N}_])sync(?=\\s+(?!:=|=[^=]|:(?!=)|\\+=|-=|\\*=|/=|%=|,|;|\\)|\\]|\\}|!|\\?|(?:and|or|else|then|finally|as)(?![\\p{L}\\p{M}\\p{N}_]))[\\p{L}_\\(\\[\\{\"0-9])"
     },
     {
       "name": "storage.modifier.lite",
@@ -35,7 +35,7 @@
     },
     {
       "name": "support.type.lite",
-      "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:UnsignedInt64|UnsignedInt32|UnsignedInt16|UnsignedInt8|UnsignedInt4|UnsignedInt2|UnsignedInt1|UnsignedInt|SignedInt64|SignedInt32|SignedInt16|SignedInt8|SignedInt4|SignedInt2|SignedInt1|SignedInt|UnsignedInteger|SignedInteger|Integer|Floating|Number|Scalar|Nibble|Byte|Int64|Int32|Int16|Int8|Int4|Int2|Int1|Int|Float64|Float32|Float16|Float8|Float|String|Bool|Never|Void|List|Map|Set|Array|Slice|Option|Result|Error|Panic|Type|Module|Enum|Record|Tuple|Union|Distinct|Function|Interface|SimdNative|Simd|SoA|Rc|VmArena|SlotPool|Coro|Gen|Task|FlowStep|Flow|Step|TaskWait|HostIn|Resumable|Awaitable|Yieldable|Syncable|FlowSugar|AwaitOutput|AwaitCarrier|CancelScope|CancelToken|Semaphore|Permit|MutexGuard|MutexLock|Mutex|AtomicInt|Atomic|State|Channel|Broadcast|MachineRunner|HostDriver|ColdFlow|Self)(?![\\p{L}\\p{M}\\p{N}_])"
+      "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:UnsignedInt64|UnsignedInt32|UnsignedInt16|UnsignedInt8|UnsignedInt4|UnsignedInt2|UnsignedInt1|UnsignedInt|SignedInt64|SignedInt32|SignedInt16|SignedInt8|SignedInt4|SignedInt2|SignedInt1|SignedInt|UnsignedInteger|SignedInteger|Integer|Floating|Number|Scalar|Nibble|Byte|Int64|Int32|Int16|Int8|Int4|Int2|Int1|Int|Float64|Float32|Float16|Float8|Float|String|Bool|Never|Void|List|Map|Set|ArraySugar|Array|SliceSugar|Slice|OptionSugar|Option|ResultSugar|Result|Error|PanicSugar|Panic|Type|Module|Enum|Record|Tuple|Union|Distinct|Function|Interface|SimdNative|Simd|SoA|Rc|VmArena|SlotPool|Coro|GenSugar|Gen|TaskSugar|TaskWait|Task|FlowSugar|FlowStep|Flow|Step|HostIn|Resumable|Awaitable|Yieldable|Syncable|AwaitOutput|AwaitCarrier|CancelScope|CancelToken|Semaphore|Permit|MutexGuard|MutexLock|Mutex|AtomicInt|Atomic|State|Channel|Broadcast|MachineRunner|HostDriver|ColdFlow|Self)(?![\\p{L}\\p{M}\\p{N}_])"
     },
     {
       "name": "support.variable.property.lite",
@@ -47,7 +47,7 @@
     },
     {
       "name": "entity.name.function.lite",
-      "match": "\\$?[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?=\\s*:=\\s*(?:(?:async|gen|flow)\\s+)?fn(?:<|\\s*\\())"
+      "match": "\\$?[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?=\\s*:=\\s*(?:(?:async|gen|flow)\\s+)?fn(?:<|\\s*\\[|\\s*\\())"
     },
     {
       "name": "entity.name.type.lite",

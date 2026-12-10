@@ -106,6 +106,52 @@ test('highlightLite highlights newer built-in types and operators', () => {
   assert(programView.includes('let val1: bigint = 0n;'));
 });
 
+test('highlightLite handles contextual resumable keywords, negative lookaheads, postfix .await/.yieldAll/.result, and sugar interfaces', () => {
+  const resumablePos = highlightLite([
+    'pub nums := gen fn[seed](): Int { yield seed; };',
+    'pub run := async fn(t: Task<Int>, f: Flow<Int>): Int { x := sync t; y := t.await; f.yieldAll; x + y };',
+    'g := gen { yield 42; };',
+    'tk := async { 7 };',
+    'lam := async (n: Int): Int { n + 1 };',
+    'capLam := flow [a](n: Int): Int { yield a + n; };',
+    'r := loop nums() { } then { .result };',
+  ].join('\n'));
+  assert(resumablePos.includes('<span class="tok-keyword">gen</span> <span class="tok-keyword">fn</span>'));
+  assert(resumablePos.includes('<span class="tok-keyword">async</span> <span class="tok-keyword">fn</span>'));
+  assert(resumablePos.includes('<span class="tok-keyword">sync</span> t'));
+  assert(resumablePos.includes('<span class="tok-keyword">gen</span> {'));
+  assert(resumablePos.includes('<span class="tok-keyword">async</span> {'));
+  assert(resumablePos.includes('<span class="tok-keyword">async</span> (n:'));
+  assert(resumablePos.includes('<span class="tok-keyword">flow</span> [a](n:'));
+  assert(resumablePos.includes('.<span class="tok-type">await</span>'));
+  assert(resumablePos.includes('.<span class="tok-type">yieldAll</span>'));
+  assert(resumablePos.includes('.<span class="tok-type">result</span>'));
+  assert(resumablePos.includes('<span class="tok-type">Task</span>'));
+  assert(resumablePos.includes('<span class="tok-type">Flow</span>'));
+
+  const negCases = [
+    'if sync and ready { 1 }',
+    'if sync or done { 1 }',
+    'res := async(x);',
+    'if async(x) { 1 }',
+    'first := flow[0];',
+    'gen := 1; async := 2; sync := 3; flow := 4;',
+  ];
+  for (const snippet of negCases) {
+    const html = highlightLite(snippet);
+    assert(!html.includes('<span class="tok-keyword">sync</span>'), `sync should not be keyword in: ${snippet}`);
+    assert(!html.includes('<span class="tok-keyword">async</span>'), `async should not be keyword in: ${snippet}`);
+    assert(!html.includes('<span class="tok-keyword">gen</span>'), `gen should not be keyword in: ${snippet}`);
+    assert(!html.includes('<span class="tok-keyword">flow</span>'), `flow should not be keyword in: ${snippet}`);
+  }
+
+  const sugarLine = 'T := (TaskSugar, GenSugar, FlowSugar, ArraySugar, SliceSugar, OptionSugar, ResultSugar, PanicSugar);';
+  const sugarHtml = highlightLite(sugarLine);
+  for (const ty of ['TaskSugar', 'GenSugar', 'FlowSugar', 'ArraySugar', 'SliceSugar', 'OptionSugar', 'ResultSugar', 'PanicSugar']) {
+    assert(sugarHtml.includes(`<span class="tok-type">${ty}</span>`), `missing sugar interface highlight: ${ty}`);
+  }
+});
+
 test('showcaseSamples includes examples covering named calls, tuples, arrays, and lists', () => {
   const ids = new Set(showcaseSamples.map(sample => sample.id));
   for (const expected of [
