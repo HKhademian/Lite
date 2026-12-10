@@ -511,4 +511,4 @@ prim := import "lite/intrinsic/primitives";
 { Slice } := import "./slice";
 { String } := import "./string";
 { Byte } := import "./uint";
-{ Unit } := import "./unit";
+{ Never, Unit } := import "./unit";

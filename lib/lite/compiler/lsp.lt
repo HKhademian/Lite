@@ -1662,7 +1662,7 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
             m := checker.getModule(sess, norm);
             ltok := m.tokens[localToks[li]];
             /* If cursor is on top of an import alias binding itself, jump to target module? Stay at local def unless imported destructure */
-            tyStr := if b.typeId > 0 { checker.formatType(sess, b.typeId) } else { "Unknown" };
+            tyStr := if b.typeId > 0 { checker.formatType(sess, b.typeId) } else { "?" };
             return LspLocation {
                 found = true,
                 name = symName,
@@ -2315,7 +2315,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
         b := locals[li];
         if (prefix == "" or b.name.startsWith(prefix)) and not seen.has(b.name) {
             mut seen.add(b.name);
-            tyStr := if b.typeId > 0 { checker.formatType(sess, b.typeId) } else { "Unknown" };
+            tyStr := if b.typeId > 0 { checker.formatType(sess, b.typeId) } else { "?" };
             mut out.pushBack(LspCompletion {
                 label = b.name,
                 kind = if b.isModule { LspCompletionKind.Module } else { LspCompletionKind.Variable },

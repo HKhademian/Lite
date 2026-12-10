@@ -241,4 +241,4 @@ prim := import "lite/intrinsic/primitives";
 { IndexGet, IndexGetMut, IndexSet, IndexModify } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";
-{ Unit } := import "./unit";
+{ Never, Unit } := import "./unit";
