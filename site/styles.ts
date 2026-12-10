@@ -1572,6 +1572,25 @@ body.pg-resizing {
   font-weight: 600;
   color: var(--ink-muted);
 }
+.pg-opts-advanced {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  padding: 0.5rem 0.7rem;
+}
+.pg-opts-advanced-summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink);
+  user-select: none;
+}
+.pg-opts-advanced-summary code {
+  font-weight: 600;
+}
+.pg-opts-advanced-grid {
+  margin-top: 0.65rem;
+}
 .pg-opts-passes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

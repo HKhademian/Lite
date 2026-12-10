@@ -143,6 +143,8 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   let watMessage = ";; Press Compile or Play to emit WebAssembly Text.";
   let rawC = "";
   let cMessage = "/* Press Compile or select C to emit C. */";
+  let lastWasmByteLength = null;
+  let lastCByteLength = null;
   let currentSample = null;
   let lastWatSource = null;
   let lastWatOptLevel = null;
@@ -377,7 +379,15 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   }
   const OPT_STORAGE_KEY = "lite.pg.optLevel";
   const COMPILER_OPTS_STORAGE_KEY = "lite.pg.compilerOpts";
-  const DEFAULT_COMPILER_OPTS = { preset: 1, emitFormat: "auto", sourceMap: "auto", passes: {} };
+  const KNOB_ALLOWED_VALUES = {
+    generics: new Set(["mono", "abi-share", "stack-erased", "boxed-erased"]),
+    inline: new Set(["required-only", "always-only", "small", "full"]),
+    "compact-c": new Set(["readable", "clean", "terse"]),
+    icf: new Set(["on", "off"]),
+    "wasm-coalesce": new Set(["on", "off"]),
+  };
+  const KNOB_ORDER = ["generics", "inline", "compact-c", "icf", "wasm-coalesce"];
+  const DEFAULT_COMPILER_OPTS = { preset: 1, emitFormat: "auto", sourceMap: "auto", knobs: {}, passes: {} };
   const compilerOptsBtn = document.getElementById("pg-compiler-opts-btn");
   const compilerOptsDot = document.getElementById("pg-opts-dot");
   const compilerOptsModal = document.getElementById("pg-compiler-opts-modal");
@@ -387,9 +397,11 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   const compilerOptsPresetEl = document.getElementById("pg-opts-preset");
   const compilerOptsEmitFmtEl = document.getElementById("pg-opts-emit-format");
   const compilerOptsSourceMapEl = document.getElementById("pg-opts-source-map");
+  const compilerOptsAdvancedEl = document.getElementById("pg-opts-advanced");
   const compilerOptsCliEl = document.getElementById("pg-opts-cli-preview");
+  const compilerKnobSelects = Array.from(document.querySelectorAll("#pg-opts-knobs select[data-knob]"));
   const compilerPassSelects = Array.from(document.querySelectorAll("#pg-opts-passes select[data-pass]"));
-  let compilerOpts = { preset: 1, emitFormat: "auto", sourceMap: "auto", passes: {} };
+  let compilerOpts = { preset: 1, emitFormat: "auto", sourceMap: "auto", knobs: {}, passes: {} };
 
   if (typeof window !== "undefined" && window.isSecureContext && !window.crossOriginIsolated && typeof navigator !== "undefined" && navigator.serviceWorker) {
     navigator.serviceWorker.register("./coi-serviceworker.js").then((reg) => {
@@ -433,6 +445,12 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     if (compilerOpts.sourceMap === "none" || compilerOpts.sourceMap === "comments" || compilerOpts.sourceMap === "lines") {
       flags.push("--source-map", compilerOpts.sourceMap);
     }
+    for (const knob of KNOB_ORDER) {
+      const val = compilerOpts.knobs && compilerOpts.knobs[knob];
+      if (val && KNOB_ALLOWED_VALUES[knob] && KNOB_ALLOWED_VALUES[knob].has(val)) {
+        flags.push("--" + knob + "=" + val);
+      }
+    }
     for (const [pass, state] of Object.entries(compilerOpts.passes || {})) {
       if (state === "on") flags.push("-f" + pass);
       else if (state === "off") flags.push("-fno-" + pass);
@@ -442,10 +460,17 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   function compilerFlagsKey() {
     return formatOptFlag(readOptLevel()) + " " + buildCompilerFlags().join(" ");
   }
+  function hasModifiedOptKnobs() {
+    return KNOB_ORDER.some((k) => {
+      const v = compilerOpts.knobs && compilerOpts.knobs[k];
+      return Boolean(v && KNOB_ALLOWED_VALUES[k] && KNOB_ALLOWED_VALUES[k].has(v));
+    });
+  }
   function isCompilerOptsModified() {
     if (readOptLevel() !== DEFAULT_COMPILER_OPTS.preset) return true;
     if (compilerOpts.emitFormat !== "auto") return true;
     if (compilerOpts.sourceMap !== "auto") return true;
+    if (hasModifiedOptKnobs()) return true;
     return Object.values(compilerOpts.passes || {}).some((v) => v === "on" || v === "off");
   }
   function saveCompilerOpts() {
@@ -458,6 +483,13 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     if (compilerOptsPresetEl) compilerOptsPresetEl.value = String(compilerOpts.preset);
     if (compilerOptsEmitFmtEl) compilerOptsEmitFmtEl.value = compilerOpts.emitFormat;
     if (compilerOptsSourceMapEl) compilerOptsSourceMapEl.value = compilerOpts.sourceMap;
+    for (const sel of compilerKnobSelects) {
+      const k = sel.getAttribute("data-knob");
+      sel.value = (k && compilerOpts.knobs && compilerOpts.knobs[k]) || "auto";
+    }
+    if (compilerOptsAdvancedEl && hasModifiedOptKnobs()) {
+      compilerOptsAdvancedEl.open = true;
+    }
     for (const sel of compilerPassSelects) {
       const p = sel.getAttribute("data-pass");
       sel.value = (p && compilerOpts.passes && compilerOpts.passes[p]) || "default";
@@ -474,16 +506,24 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       const parsed = JSON.parse(savedRaw);
       if (parsed && typeof parsed === "object") {
         const p = Number(parsed.preset);
+        const restoredKnobs = {};
+        if (parsed.knobs && typeof parsed.knobs === "object") {
+          for (const k of KNOB_ORDER) {
+            const v = parsed.knobs[k];
+            if (typeof v === "string" && KNOB_ALLOWED_VALUES[k].has(v)) restoredKnobs[k] = v;
+          }
+        }
         compilerOpts = {
-          preset: Number.isInteger(p) && p >= 0 && p <= 5 ? p : 1,
+          preset: Number.isInteger(p) && p >= 0 && p <= 7 ? p : 1,
           emitFormat: parsed.emitFormat === "pretty" || parsed.emitFormat === "compact" ? parsed.emitFormat : "auto",
           sourceMap: parsed.sourceMap === "none" || parsed.sourceMap === "comments" || parsed.sourceMap === "lines" ? parsed.sourceMap : "auto",
+          knobs: restoredKnobs,
           passes: parsed.passes && typeof parsed.passes === "object" ? { ...parsed.passes } : {},
         };
       }
     } else {
       const saved = window.localStorage.getItem(OPT_STORAGE_KEY);
-      if (saved === "0" || saved === "1" || saved === "2" || saved === "3" || saved === "4" || saved === "5") {
+      if (saved !== null && /^[0-7]$/.test(saved)) {
         compilerOpts.preset = Number(saved);
       }
     }
@@ -495,6 +535,9 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     lastWatOptLevel = null;
     lastCSource = null;
     lastCOptLevel = null;
+    lastWasmByteLength = null;
+    lastCByteLength = null;
+    inspectCache.clear();
   }
   if (compilerOptsBtn && compilerOptsModal) {
     compilerOptsBtn.addEventListener("click", () => {
@@ -510,7 +553,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     if (compilerOptsPresetEl) {
       compilerOptsPresetEl.addEventListener("change", () => {
         const n = Number(compilerOptsPresetEl.value);
-        compilerOpts.preset = Number.isInteger(n) && n >= 0 && n <= 5 ? n : 1;
+        compilerOpts.preset = Number.isInteger(n) && n >= 0 && n <= 7 ? n : 1;
         saveCompilerOpts();
         syncCompilerOptsUi();
         invalidateCompiledCache();
@@ -532,6 +575,17 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
         invalidateCompiledCache();
       });
     }
+    for (const sel of compilerKnobSelects) {
+      sel.addEventListener("change", () => {
+        const k = sel.getAttribute("data-knob");
+        if (!k || !KNOB_ALLOWED_VALUES[k]) return;
+        if (KNOB_ALLOWED_VALUES[k].has(sel.value)) compilerOpts.knobs[k] = sel.value;
+        else delete compilerOpts.knobs[k];
+        saveCompilerOpts();
+        syncCompilerOptsUi();
+        invalidateCompiledCache();
+      });
+    }
     for (const sel of compilerPassSelects) {
       sel.addEventListener("change", () => {
         const p = sel.getAttribute("data-pass");
@@ -545,7 +599,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     }
     if (compilerOptsResetBtn) {
       compilerOptsResetBtn.addEventListener("click", () => {
-        compilerOpts = { preset: 1, emitFormat: "auto", sourceMap: "auto", passes: {} };
+        compilerOpts = { preset: 1, emitFormat: "auto", sourceMap: "auto", knobs: {}, passes: {} };
         saveCompilerOpts();
         syncCompilerOptsUi();
         invalidateCompiledCache();
@@ -882,8 +936,9 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       ["Exit Code", d.exitCode === null || d.exitCode === undefined ? "—" : String(d.exitCode)],
       ["Compile Time", typeof d.compileMs === "number" ? String(d.compileMs) + " ms" : "—"],
       ["Run Time", typeof d.runMs === "number" ? String(d.runMs) + " ms" : "—"],
+      ["Emitted WASM", typeof lastWasmByteLength === "number" && lastWasmByteLength > 0 ? String(lastWasmByteLength) + " B (" + formatBytes(lastWasmByteLength) + ")" : "—"],
       ["Emitted WAT", rawWat ? formatBytes(rawWat.length) + " (" + String(rawWat.split("\\n").length) + " ln)" : "—"],
-      ["Emitted C", rawC ? formatBytes(rawC.length) + " (" + String(rawC.split("\\n").length) + " ln)" : "—"],
+      ["Emitted C11", rawC ? String(lastCByteLength ?? rawC.length) + " B (" + String(rawC.split("\\n").length) + " ln)" : "—"],
     ];
     for (const [k, v] of kvItems) {
       const kv = document.createElement("div");
@@ -1052,28 +1107,42 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       .replaceAll('"', "&quot;");
   }
 
+  function formatPipelineSizeReadout() {
+    const parts = [];
+    if (typeof lastWasmByteLength === "number" && lastWasmByteLength > 0) {
+      parts.push("WASM " + String(lastWasmByteLength) + " B");
+    }
+    const cBytes = typeof lastCByteLength === "number" && lastCByteLength > 0 ? lastCByteLength : (rawC ? rawC.length : 0);
+    if (cBytes > 0) {
+      parts.push("C11 " + String(cBytes) + " B");
+    }
+    return parts.join(" · ");
+  }
+
   function renderCodeViews() {
     if (!generatedCodeEl) return;
     const target = targetById.get(activeGenLang) || GENERATED_TARGETS[0];
     generatedCodeEl.innerHTML = target.render(codeMode);
     syncGenLangButtons();
     if (genMetaEl) {
+      let stageMeta = "";
       if (activeGenLang === "wat") {
         const lines = rawWat ? rawWat.split("\\n").length : 0;
-        genMetaEl.textContent = rawWat ? (String(lines) + " lines · " + String(rawWat.length) + " B") : "";
+        stageMeta = rawWat ? (String(lines) + " lines · " + String(rawWat.length) + " B WAT") : "";
       } else if (activeGenLang === "c") {
         const lines = rawC ? rawC.split("\\n").length : 0;
-        genMetaEl.textContent = rawC ? (String(lines) + " lines · " + String(rawC.length) + " B") : "";
+        stageMeta = rawC ? (String(lines) + " lines") : "";
       } else {
         const ent = inspectEntry(activeGenLang);
         if (ent && ent.text) {
           const extra = activeGenLang === "lvm" && ent.bytes ? (" · " + String(ent.bytes.length) + " B .ltbc") : (" · " + String(ent.byteLength) + " B");
           const ms = ent.inspectMs !== null ? (" · " + String(ent.inspectMs) + " ms") : "";
-          genMetaEl.textContent = String(ent.lineCount) + " lines" + extra + ms;
-        } else {
-          genMetaEl.textContent = "";
+          stageMeta = String(ent.lineCount) + " lines" + extra + ms;
         }
       }
+      const sizeMeta = formatPipelineSizeReadout();
+      if (stageMeta && sizeMeta) genMetaEl.textContent = stageMeta + " · " + sizeMeta;
+      else genMetaEl.textContent = stageMeta || sizeMeta;
     }
   }
 
@@ -1290,6 +1359,11 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
 
   function finalizePlayResult(res, optLevel, source, alreadyStreamed) {
     if (res.wat) rawWat = String(res.wat);
+    if (typeof res.wasmByteLength === "number" && res.wasmByteLength > 0) {
+      lastWasmByteLength = res.wasmByteLength;
+    } else if (res.wasmBytes && typeof res.wasmBytes.length === "number" && res.wasmBytes.length > 0) {
+      lastWasmByteLength = res.wasmBytes.length;
+    }
     renderCodeViews();
     const files = Array.isArray(res.files) ? res.files : [];
     const diagnostics = Array.isArray(res.diagnostics) ? res.diagnostics : [];
@@ -1397,6 +1471,8 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     lastWatSource = rawWat ? sample.source : null;
     lastWatOptLevel = rawWat ? compilerFlagsKey() : null;
     rawC = "";
+    lastWasmByteLength = null;
+    lastCByteLength = null;
     cMessage = "/* Press Compile or select C to emit C. */";
     lastCSource = null;
     renderCodeViews();
@@ -1525,9 +1601,11 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       lastCOptLevel = cacheKey;
       if (res.c) {
         rawC = String(res.c);
+        lastCByteLength = typeof res.cByteLength === "number" && res.cByteLength > 0 ? res.cByteLength : rawC.length;
         cMessage = "";
       } else {
         rawC = "";
+        lastCByteLength = null;
         cMessage = formatCOutput("", res.stderr);
       }
       renderCodeViews();
@@ -1573,14 +1651,19 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
           lastWatSource = source;
           lastWatOptLevel = cacheKey;
         }
+        if (typeof res.wasmByteLength === "number" && res.wasmByteLength > 0) {
+          lastWasmByteLength = res.wasmByteLength;
+        }
         if (res.c !== undefined || res.cError !== undefined) {
           lastCSource = source;
           lastCOptLevel = cacheKey;
           if (res.c) {
             rawC = String(res.c);
+            lastCByteLength = typeof res.cByteLength === "number" && res.cByteLength > 0 ? res.cByteLength : rawC.length;
             cMessage = "";
           } else {
             rawC = "";
+            lastCByteLength = null;
             cMessage = formatCOutput("", res.cError);
           }
         }
@@ -1740,7 +1823,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
         "Commands:\\n" +
         "  run [args...]           Run current program interactively\\n" +
         "  lite run <file> [args]  Run current program interactively\\n" +
-        "  compile [-Odev|-O0..-O2|-Os|-Oz]  Compile to TS & C\\n" +
+        "  compile [-Odev|-O0..-O3|-Os|-Oz]  Compile to WASM & C\\n" +
         "  ls                      List files written to VFS\\n" +
         "  cat <path>              Print a VFS file\\n" +
         "  clear                   Clear console scrollback\\n" +

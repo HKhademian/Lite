@@ -649,12 +649,31 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert(playground.includes('id="pg-share"'));
   assert(!playground.includes('id="pg-opt-level"'), 'redundant toolbar opt-level dropdown should be removed in favor of Options dialog');
   assert(playground.includes('id="pg-opts-preset"'));
-  assert(playground.includes('<option value="1" selected>-O1 (Default CLI)</option>'));
+  assert(playground.includes('<optgroup label="Development &amp; Debug">'));
+  assert(playground.includes('<option value="7">-Odev (Fast dev/test)</option>'));
+  assert(playground.includes('<option value="0">-O0 (Debug / unoptimized)</option>'));
+  assert(playground.includes('<optgroup label="Balanced &amp; Speed">'));
+  assert(playground.includes('<option value="1" selected>-O1 (Default balanced)</option>'));
+  assert(playground.includes('<option value="2">-O2 (Peak speed &amp; full inline)</option>'));
   assert(playground.includes('<option value="3">-O3 (Aggressive + inline)</option>'));
-  assert(playground.includes('<option value="4">-Os (Compact size)</option>'));
-  assert(playground.includes('<option value="5">-Oc (Custom zero baseline)</option>'));
+  assert(playground.includes('<optgroup label="Compact Size">'));
+  assert(playground.includes('<option value="4">-Os (Size-balanced / ABI-shared)</option>'));
+  assert(playground.includes('<option value="6">-Oz (Ultra-compact / stack-erased)</option>'));
+  assert(playground.includes('<optgroup label="Legacy">'));
+  assert(playground.includes('<option value="5">-Oc (Legacy custom zero baseline)</option>'));
+  assert(playground.includes('id="pg-opts-advanced"'));
+  assert(playground.includes('Advanced <code>OptConfig</code> overrides'));
+  assert(playground.includes('id="pg-opts-generics"') && playground.includes('--generics='));
+  assert(playground.includes('id="pg-opts-inline"') && playground.includes('--inline='));
+  assert(playground.includes('id="pg-opts-compact-c"') && playground.includes('--compact-c='));
+  assert(playground.includes('id="pg-opts-icf"') && playground.includes('--icf='));
+  assert(playground.includes('id="pg-opts-wasm-coalesce"') && playground.includes('--wasm-coalesce='));
+  assert(playground.includes('Compile to WASM & C'));
+  assert(!playground.includes('Compile to TS & C'), 'stale "Compile to TS & C" help text must be removed');
+  assert(playground.includes('formatPipelineSizeReadout'));
   const workerJs = readFileSync(join(out, 'playground', 'worker.js'), 'utf8');
   assert(workerJs.includes("compileWithWasm("));
+  assert(workerJs.includes("['--dump-lmir-pre', ...optFlags, '--root', '/project']"), 'lmir-pre inspect must forward optFlags');
   assert(playground.includes('id="pg-editor-gutter"'));
   assert(playground.includes('id="pg-canvas-theater"'));
   assert(playground.includes('id="pg-canvas-fullscreen"'));
@@ -1265,10 +1284,25 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
       source: 'io := import "core/io";\nio.outputLine(42);\n',
       stdin: '',
       args: [],
-    }) as unknown as { ok: boolean; wat: string; c: string };
+      optLevel: 6,
+      compilerFlags: ['--icf=on', '--wasm-coalesce=on'],
+    }) as unknown as { ok: boolean; wat: string; c: string; wasmByteLength: number; cByteLength: number };
     assert.equal(watCompRes.ok, true);
     assert(watCompRes.wat.includes('(module'), 'expected WAT output from compile action');
     assert(watCompRes.c.includes('lt_entry_main'), 'expected v2 C11 output from compile action');
+    assert(watCompRes.wasmByteLength > 0, 'expected emitted wasmByteLength from compile action');
+    assert(watCompRes.cByteLength > 0, 'expected emitted cByteLength from compile action');
+
+    const lmirPreDev = await send({
+      id: 63,
+      action: 'inspect',
+      view: 'lmir-pre',
+      source: 'io := import "core/io";\nanswerVal := 42;\nio.outputLine(answerVal);\n',
+      optLevel: 7,
+      compilerFlags: ['--generics=mono'],
+    }) as unknown as { ok: boolean; text: string };
+    assert.equal(lmirPreDev.ok, true);
+    assert(lmirPreDev.text.includes('lmir') || lmirPreDev.text.includes('fn '), 'expected lmir-pre output with optFlags');
 
     const modPayload = JSON.parse(readFileSync(join(out, 'learn/payloads/modules-and-visibility.json'), 'utf8')) as {
       source: string;

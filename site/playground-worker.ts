@@ -259,7 +259,7 @@ self.onmessage = async (event) => {
         const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-ast']);
         ok = r.ok; text = r.stdout; stderrText = r.stderr;
       } else if (view === 'lmir-pre') {
-        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lmir-pre', '--root', '/project']);
+        const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lmir-pre', ...optFlags, '--root', '/project']);
         ok = r.ok; text = r.stdout; stderrText = r.stderr;
       } else if (view === 'lmir') {
         const r = await runCompilerFlag(wasmMod, stdlib, extraModules, source, ['--dump-lmir', ...optFlags, '--root', '/project']);
@@ -364,6 +364,7 @@ self.onmessage = async (event) => {
         ok: wRes.ok,
         action: 'compile-wasm',
         wasmBytes: wRes.bytes,
+        wasmByteLength: wRes.ok && wRes.bytes ? wRes.bytes.length : 0,
         wat: watRes.text || '',
         stderr: wRes.stderr,
         diagnostics: parseDiagnostics(wRes.stderr),
@@ -376,10 +377,12 @@ self.onmessage = async (event) => {
       const t0 = performance.now();
       const cRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'c', optFlags);
       const compileMs = Math.round((performance.now() - t0) * 10) / 10;
+      const cText = cRes.ok ? cRes.text : '';
       self.postMessage({
         id,
-        ok: cRes.ok && Boolean(cRes.text),
-        c: cRes.ok ? cRes.text : '',
+        ok: cRes.ok && Boolean(cText),
+        c: cText,
+        cByteLength: cText ? encoder.encode(cText).length : 0,
         stderr: cRes.stderr,
         diagnostics: parseDiagnostics(cRes.stderr),
         timings: { compileMs },
@@ -389,25 +392,29 @@ self.onmessage = async (event) => {
 
     if (action === 'compile') {
       const t0 = performance.now();
-      const watRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wat', optFlags);
-      if (!watRes.ok) {
+      const wasmRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wasm', optFlags);
+      if (!wasmRes.ok || !wasmRes.bytes) {
         const compileMs = Math.round((performance.now() - t0) * 10) / 10;
-        const stderrText = watRes.stderr || 'Compilation failed.';
-        self.postMessage({ id, ok: false, action, wat: '', c: '', cError: '', stdout: '', stderr: stderrText, exitCode: 1, diagnostics: parseDiagnostics(stderrText), timings: { compileMs } });
+        const stderrText = wasmRes.stderr || 'Compilation failed.';
+        self.postMessage({ id, ok: false, action, wat: '', c: '', cError: '', wasmByteLength: 0, cByteLength: 0, stdout: '', stderr: stderrText, exitCode: 1, diagnostics: parseDiagnostics(stderrText), timings: { compileMs } });
         return;
       }
+      const watRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'wat', optFlags);
       const cRes = await compileWithWasm(wasmMod, stdlib, extraModules, source, 'c', optFlags);
       const compileMs = Math.round((performance.now() - t0) * 10) / 10;
+      const cText = cRes.ok ? cRes.text : '';
       self.postMessage({
         id,
         ok: true,
-        wat: watRes.text,
-        c: cRes.ok ? cRes.text : '',
+        wat: watRes.ok ? watRes.text : '',
+        c: cText,
         cError: cRes.ok ? '' : (cRes.stderr || 'C compilation failed.'),
+        wasmByteLength: wasmRes.bytes.length,
+        cByteLength: cText ? encoder.encode(cText).length : 0,
         stdout: '',
-        stderr: watRes.stderr,
+        stderr: wasmRes.stderr || watRes.stderr,
         exitCode: 0,
-        diagnostics: parseDiagnostics(watRes.stderr),
+        diagnostics: parseDiagnostics(wasmRes.stderr || watRes.stderr),
         timings: { compileMs },
       });
       return;
@@ -505,6 +512,7 @@ self.onmessage = async (event) => {
       ok: session.ok,
       wat: watComp.text || '',
       wasmBytes: wComp.bytes,
+      wasmByteLength: wComp.bytes.length,
       stdout: session.stdout,
       stderr: runStderr,
       exitCode: session.exitCode,
