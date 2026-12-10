@@ -763,6 +763,12 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
         .IntConst or .SizeOf or .AlignOf or .TargetConst {
             mut op := makeOp(.PushInt); op.intArg = e.intVal; mut ops.pushBack(op);
         }
+        .TypeDescRef {
+            mut op := makeOp(.PushTypeDesc); op.intArg = e.intVal; mut ops.pushBack(op);
+        }
+        .VtableRef {
+            mut op := makeOp(.PushVtable); op.intArg = e.intVal; mut ops.pushBack(op);
+        }
         .FloatConst {
             mut op := makeOp(.PushFloat); op.floatArg = parseLvmFloat(e.strVal); op.strArg = e.strVal; mut ops.pushBack(op);
         }
@@ -1395,6 +1401,36 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
     }
 };
 
+/** Builds static `.rodata` `LvmTypeDesc` & `LvmVtable` metadata tables from `m` (zero runtime heap alloc, Stage 26B.4). */
+buildLvmMetaTables := fn(m: lmir.LmirModule, fnIdxByName: Map<String, LvmFnId>): (typeDescs: List<LvmTypeDesc>, vtables: List<LvmVtable>, vtableMethods: List<Int>) {
+    mut typeDescs: List<LvmTypeDesc> = [];
+    loop m.typeDescs as td {
+        cpIdx := if td.copyFnName =!= "" and fnIdxByName.has(td.copyFnName) { fnIdxByName[td.copyFnName] } else { -1 };
+        drIdx := if td.dropFnName =!= "" and fnIdxByName.has(td.dropFnName) { fnIdxByName[td.dropFnName] } else { -1 };
+        mut typeDescs.pushBack(LvmTypeDesc {
+            byteSize = td.byteSize,
+            byteAlign = td.byteAlign,
+            copyFnIdx = cpIdx,
+            dropFnIdx = drIdx,
+            typeName = td.typeName
+        });
+    }
+    mut vtables: List<LvmVtable> = [];
+    mut vtableMethods: List<Int> = [];
+    loop m.vtables as vt {
+        vSt := vtableMethods.length;
+        var mi := 0;
+        loop mi < vt.methodCount {
+            mn := m.vtableMethods[vt.methodStart + mi];
+            mIdx := if mn =!= "" and fnIdxByName.has(mn) { fnIdxByName[mn] } else { -1 };
+            mut vtableMethods.pushBack(mIdx);
+            mi += 1;
+        }
+        mut vtables.pushBack(LvmVtable { methodStart = vSt, methodCount = vt.methodCount });
+    }
+    (typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods)
+};
+
 /** Propagates `inlineBytesTypes` across POD `.BitCast` and ABI-shared `DirectCall` argument/param pairs. */
 propagateInlineBytesPair := fn(m: lmir.LmirModule, inlineBytesTypes: mut List<Bool>, tA: Int, tB: Int): Bool {
     if tA < 0 or tA >= m.types.length or tB < 0 or tB >= m.types.length or tA == tB { return false; }
@@ -1482,6 +1518,14 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             }
         }
         eiAddr += 1;
+    }
+    loop m.typeDescs as tdInl {
+        if tdInl.typeId >= 0 and tdInl.typeId < m.types.length and lvmTypeIsPod(m, tdInl.typeId, 0) {
+            tkInl := m.types[tdInl.typeId].kind;
+            if tkInl == .Record or tkInl == .Array or tkInl == .Tuple {
+                mut inlineBytesTypes.setAt(tdInl.typeId, true);
+            }
+        }
     }
     var changedInl := true;
     loop changedInl {
@@ -1632,6 +1676,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         mut opLinesOut.pushBack(0);
         oLi += 1;
     }
+    metaLvm := buildLvmMetaTables(m, fnIdxByName);
     LvmProgram {
         ok = true,
         error = "",
@@ -1644,6 +1689,9 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         globalNames = gNames,
         globalIdxByName = gMap,
         globalInits = gInits,
+        typeDescs = metaLvm.typeDescs,
+        vtables = metaLvm.vtables,
+        vtableMethods = metaLvm.vtableMethods,
         sourceFile = m.entryPath,
         opLines = opLinesOut
     }
@@ -1661,7 +1709,7 @@ lvmRt := import "lite/vm/lvm-rt";
 lvmTypes := import "lite/vm/lvm-types";
 pub {
     LvmPc, LvmSlot, LvmFnId, LvmObjId, GasBudget, NO_LVM_PC, NO_LVM_FN_ID, NO_LVM_OBJ_ID,
-    LvmValKind, LvmVal, LvmOpKind, LvmOp, LvmFnMeta, LvmProgram, LvmFrame, LvmState, LvmRunResult, LvmHostTable
+    LvmValKind, LvmVal, LvmOpKind, LvmOp, LvmFnMeta, LvmTypeDesc, LvmVtable, LvmProgram, LvmFrame, LvmState, LvmRunResult, LvmHostTable
 } := import "lite/vm/lvm-types";
 { Bool } := import "type/bool";
 { Float } := import "type/float";

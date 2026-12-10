@@ -121,7 +121,7 @@ isPureLeafArg := fn(m: lmir.LmirModule, exprId: Int): Bool {
     if cur < 0 or cur >= m.exprs.length { return false; }
     k := m.exprs[cur].kind;
     k == .IntConst or k == .FloatConst or k == .BoolConst or k == .StringConst or
-        k == .UnitConst or k == .LocalGet or k == .GlobalGet or k == .SizeOf or k == .AlignOf or k == .TargetConst
+        k == .UnitConst or k == .LocalGet or k == .GlobalGet or k == .SizeOf or k == .AlignOf or k == .TargetConst or k == .TypeDescRef or k == .VtableRef
 };
 
 isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
@@ -129,7 +129,7 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     if depth > 12 { return false; }
     e := m.exprs[exprId];
     match e.kind {
-        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { true }
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { true }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             isSimplePureExpr(m, uSub, depth + 1)
@@ -169,7 +169,7 @@ analyzeInlineExpr := fn(
     if exprId < 0 or exprId >= m.exprs.length or depth > 14 { return maxNodes + 1; }
     e := m.exprs[exprId];
     match e.kind {
-        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst { 1 }
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { 1 }
         .GlobalGet { 1 }
         .LocalGet {
             var pi := 0;
@@ -573,7 +573,7 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, allow
     if depth > 16 { return false; }
     e := m.exprs[exprId];
     match e.kind {
-        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .LocalGet or .GlobalGet { true }
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef or .LocalGet or .GlobalGet { true }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             checkInlineBodyExpr(m, fnName, uSub, allowTrap, depth + 1)
@@ -2142,7 +2142,7 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
     if depth > 24 { return 3; }
     e := m.exprs[exprId];
     match e.kind {
-        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .SizeOf or .AlignOf or .TargetConst { 0 }
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { 0 }
         .GlobalGet { 1 }
         .PtrLoad or .PtrDerefMut {
             sr := exprEffectRank(m, e.lhsId, depth + 1);
@@ -3639,7 +3639,7 @@ isPureGlobalInitExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     if depth > 12 { return false; }
     e := m.exprs[exprId];
     match e.kind {
-        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .EnumInit { true }
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef or .EnumInit { true }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             isPureGlobalInitExpr(m, uSub, depth + 1)
@@ -3679,6 +3679,22 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
             mut fnWork.pushBack(f.name);
         }
         fi += 1;
+    }
+    loop m.typeDescs as tdRoot {
+        if tdRoot.copyFnName =!= "" and m.fnIdxByName.has(tdRoot.copyFnName) and not live.has(tdRoot.copyFnName) {
+            mut live.add(tdRoot.copyFnName);
+            mut fnWork.pushBack(tdRoot.copyFnName);
+        }
+        if tdRoot.dropFnName =!= "" and m.fnIdxByName.has(tdRoot.dropFnName) and not live.has(tdRoot.dropFnName) {
+            mut live.add(tdRoot.dropFnName);
+            mut fnWork.pushBack(tdRoot.dropFnName);
+        }
+    }
+    loop m.vtableMethods as vmRoot {
+        if vmRoot =!= "" and m.fnIdxByName.has(vmRoot) and not live.has(vmRoot) {
+            mut live.add(vmRoot);
+            mut fnWork.pushBack(vmRoot);
+        }
     }
     var gi := 0;
     loop gi < m.globals.length {
@@ -4533,7 +4549,7 @@ isPureLoopBodyExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length or depth > 12 { return false; }
     e := m.exprs[exprId];
     match e.kind {
-        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { true }
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { true }
         .Cast or .BitCast or .FieldGet { isPureLoopBodyExpr(m, e.lhsId, depth + 1) }
         .Unary { isPureLoopBodyExpr(m, if e.rhsId >= 0 { e.rhsId } else { e.lhsId }, depth + 1) }
         .IntrinsicCall {
@@ -5421,6 +5437,27 @@ foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
                 mut m.stmts.setAt(si, s);
             }
             si += 1;
+        }
+        var tdiR := 0;
+        loop tdiR < m.typeDescs.length {
+            var tdR := m.typeDescs[tdiR];
+            var tdChg := false;
+            if tdR.copyFnName =!= "" and remap.has(tdR.copyFnName) {
+                tdR.copyFnName = remap[tdR.copyFnName];
+                tdChg = true;
+            }
+            if tdR.dropFnName =!= "" and remap.has(tdR.dropFnName) {
+                tdR.dropFnName = remap[tdR.dropFnName];
+                tdChg = true;
+            }
+            if tdChg { mut m.typeDescs.setAt(tdiR, tdR); }
+            tdiR += 1;
+        }
+        var vmiR := 0;
+        loop vmiR < m.vtableMethods.length {
+            vmR := m.vtableMethods[vmiR];
+            if vmR =!= "" and remap.has(vmR) { mut m.vtableMethods.setAt(vmiR, remap[vmR]); }
+            vmiR += 1;
         }
         m.optStats.dceRemoved += remap.size;
         round += 1;

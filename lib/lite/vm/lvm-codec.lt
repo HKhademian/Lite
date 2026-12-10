@@ -170,6 +170,8 @@ opKindToTag := fn(k: LvmOpKind): Int {
         .Float64ToText { 69 }
         .Float32ToText { 70 }
         .JumpTable { 71 }
+        .PushTypeDesc { 72 }
+        .PushVtable { 73 }
     }
 };
 
@@ -246,6 +248,8 @@ tagToOpKind := fn(tag: Int): TagOpKind {
     if tag == 69 { return TagOpKind { ok = true, kind = .Float64ToText }; }
     if tag == 70 { return TagOpKind { ok = true, kind = .Float32ToText }; }
     if tag == 71 { return TagOpKind { ok = true, kind = .JumpTable }; }
+    if tag == 72 { return TagOpKind { ok = true, kind = .PushTypeDesc }; }
+    if tag == 73 { return TagOpKind { ok = true, kind = .PushVtable }; }
     TagOpKind { ok = false, kind = .Nop }
 };
 
@@ -330,6 +334,9 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
             _os := bin.internString(mut strPool, op.strArg);
         }
     }
+    loop prog.typeDescs as td {
+        _otd := bin.internString(mut strPool, td.typeName);
+    }
 
     var mut body := bin.newWriter();
 
@@ -408,6 +415,27 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
         if op.intArg2 =!= 0 { bin.writeSvarint(mut body, op.intArg2); }
         if hasF { bin.writeUvarint(mut body, bin.internFloat(mut fltPool, op.floatArg)); }
         if op.strArg =!= "" { bin.writeUvarint(mut body, bin.internString(mut strPool, op.strArg)); }
+    }
+
+    if prog.typeDescs.length > 0 or prog.vtables.length > 0 {
+        bin.writeByte(mut body, 254);
+        bin.writeUvarint(mut body, prog.typeDescs.length);
+        loop prog.typeDescs as td {
+            bin.writeSvarint(mut body, td.byteSize);
+            bin.writeSvarint(mut body, td.byteAlign);
+            bin.writeSvarint(mut body, td.copyFnIdx);
+            bin.writeSvarint(mut body, td.dropFnIdx);
+            bin.writeUvarint(mut body, bin.internString(mut strPool, td.typeName));
+        }
+        bin.writeUvarint(mut body, prog.vtables.length);
+        loop prog.vtables as vt {
+            bin.writeUvarint(mut body, vt.methodStart);
+            bin.writeUvarint(mut body, vt.methodCount);
+        }
+        bin.writeUvarint(mut body, prog.vtableMethods.length);
+        loop prog.vtableMethods as vm {
+            bin.writeSvarint(mut body, vm);
+        }
     }
 
     bin.wrapFrame(LTBC_MAGIC_0, LTBC_MAGIC_1, LTBC_MAGIC_2, LTBC_MAGIC_3, LTBC_VERSION, 0, body.bytes)
@@ -559,6 +587,45 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         oi += 1;
     }
 
+    mut typeDescs: List<LvmTypeDesc> = [];
+    mut vtables: List<LvmVtable> = [];
+    mut vtableMethods: List<Int> = [];
+    if not bin.readerAtEnd(r) and r.bytes[r.pos] == 254 {
+        _metaTag := bin.readByte(mut r);
+        tdCnt := bin.readCheckedCount(mut r, "typeDescs count", bytes.length);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        var tdi := 0;
+        loop tdi < tdCnt {
+            bSz := bin.readSvarint(mut r);
+            bAln := bin.readSvarint(mut r);
+            cpI := bin.readSvarint(mut r);
+            drI := bin.readSvarint(mut r);
+            tyNm := bin.readPoolString(mut r, strPool);
+            if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+            mut typeDescs.pushBack(LvmTypeDesc { byteSize = bSz, byteAlign = bAln, copyFnIdx = cpI, dropFnIdx = drI, typeName = tyNm });
+            tdi += 1;
+        }
+        vtCnt := bin.readCheckedCount(mut r, "vtables count", bytes.length);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        var vti := 0;
+        loop vti < vtCnt {
+            vSt := bin.readUvarint(mut r);
+            vCn := bin.readUvarint(mut r);
+            if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+            mut vtables.pushBack(LvmVtable { methodStart = vSt, methodCount = vCn });
+            vti += 1;
+        }
+        vmCnt := bin.readCheckedCount(mut r, "vtableMethods count", bytes.length);
+        if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        var vmi := 0;
+        loop vmi < vmCnt {
+            vmF := bin.readSvarint(mut r);
+            if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+            mut vtableMethods.pushBack(vmF);
+            vmi += 1;
+        }
+    }
+
     if not bin.readerAtEnd(r) {
         return emptyBadProgram("ltbc: trailing bytes at offset " + r.pos.toText());
     }
@@ -590,7 +657,8 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     LvmProgram {
         ok = true, error = "", ops = ops, fns = fns, fnIdxByName = fnIdxByName,
         externNameByFnName = externNameByFnName, recordFieldCounts = recFieldCounts, fieldIdxByKey = fieldIdxByKey,
-        globalNames = globalNames, globalIdxByName = globalIdxByName, globalInits = globalInits
+        globalNames = globalNames, globalIdxByName = globalIdxByName, globalInits = globalInits,
+        typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods
     }
 };
 
@@ -607,5 +675,5 @@ bin := import "./bin-codec";
 {
     LvmPc, LvmSlot, LvmFnId, LvmObjId, GasBudget,
     LvmValKind, LvmVal, valUnit, valBool, valInt, valFloat, valString, valEnum,
-    LvmOpKind, LvmOp, LvmFnMeta, LvmProgram
+    LvmOpKind, LvmOp, LvmFnMeta, LvmTypeDesc, LvmVtable, LvmProgram
 } := import "./lvm-types";

@@ -1,0 +1,194 @@
+/* Gate 26B.4: Static .rodata LtTypeDesc & Vtable IR, LMIR/LTBC binary round-trip, C11 -Werror, WASM ICF reloc patching, and LiteVM. */
+
+pureSrc := [
+    "dup1 := fn(x: Int): Int { (x * 7) + 3 };",
+    "dup2 := fn(x: Int): Int { (x * 7) + 3 };",
+    "vtMethod := fn(n: Int): Int { n + 10 };",
+    "io.outputLine((dup1(4) + dup2(5) + vtMethod(6)).toText());",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+
+repoRoot := host.findRepoRoot();
+stdlibDir := path.join(repoRoot, "lib");
+preloadPath := path.join(stdlibDir, "$preload.lt");
+tmpDir := fs.makeTempDir("lite-26b4-") else { "" };
+test.check("makeTempDir ok", tmpDir =!= "");
+entryPath := path.join(tmpDir, "prog.lts");
+_wSrc := fs.writeText(entryPath, pureSrc);
+ccInfo := host.probeCc();
+test.check("C compiler available", ccInfo.available);
+
+attachMetaAndCheck := fn(label: String, prof: lower.TargetProfile): lmir.LmirModule {
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    var mut lm := lower.lowerProjectWithConfig(mut sess, entryPath, prof, false, optCfg.OptConfig.O1);
+    test.check(label + " lower ok: " + lm.error, lm.ok);
+
+    /* Add uniform-signature synthetic copy & drop helpers + POD & non-POD TypeDescs + Vtable */
+    bytePtrTy := lm.types.length;
+    mut lm.types.pushBack(lmir.LmirType {
+        kind = .RawPtr, name = "RawPtr<Byte>", bitSize = prof.ptrBits, byteSize = prof.ptrBits / 8, byteAlign = prof.ptrBits / 8,
+        isPacked = false, noNiche = false, hasNiche = false, explicitAlign = 0, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = 5, keyTypeId = -1, retTypeId = -1, arrayLen = 0,
+        fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+    });
+    cpLocs := lmir.pushLocals(mut lm, [
+        lmir.LmirLocal { name = "$dst", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+        lmir.LmirLocal { name = "$src", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    ]);
+    cpParams := lmir.pushChildren(mut lm, [bytePtrTy, bytePtrTy]);
+    cpBlk := lmir.pushBlock(mut lm, [], -1);
+    _fCp := lmir.pushFn(mut lm, lmir.LmirFn {
+        name = "__lt_copy_erased_test", fnTypeId = 0, retTypeId = 0, retIsMut = false,
+        paramStart = cpParams.start, paramCount = cpParams.count,
+        localStart = cpLocs.start, localCount = cpLocs.count,
+        bodyBlockId = cpBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
+        inlinePolicy = .Never, effect = .Pure, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    drLocs := lmir.pushLocals(mut lm, [
+        lmir.LmirLocal { name = "$ptr", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    ]);
+    drParams := lmir.pushChildren(mut lm, [bytePtrTy]);
+    drBlk := lmir.pushBlock(mut lm, [], -1);
+    _fDr := lmir.pushFn(mut lm, lmir.LmirFn {
+        name = "__lt_drop_erased_test", fnTypeId = 0, retTypeId = 0, retIsMut = false,
+        paramStart = drParams.start, paramCount = drParams.count,
+        localStart = drLocs.start, localCount = drLocs.count,
+        bodyBlockId = drBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
+        inlinePolicy = .Never, effect = .Pure, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+
+    tdPod := lmir.pushTypeDesc(mut lm, lmir.LmirTypeDesc {
+        typeId = 2, byteSize = 8, byteAlign = 8, copyFnName = "", dropFnName = "", typeName = "Int"
+    });
+    tdNonPod := lmir.pushTypeDesc(mut lm, lmir.LmirTypeDesc {
+        typeId = 4, byteSize = 16, byteAlign = 8,
+        copyFnName = "__lt_copy_erased_test", dropFnName = "__lt_drop_erased_test",
+        typeName = "VeryLongCustomTypeNameExceedingFourteenBytes"
+    });
+    vtIdx := lmir.pushVtable(mut lm, 2, "DemoIface", ["vtMethod"]);
+
+    /* Reference TypeDescRef & VtableRef from a helper function so all 3 backends lower them */
+    mut tdRef0 := lmir.makeExpr(.TypeDescRef, bytePtrTy); tdRef0.intVal = tdPod;
+    mut tdRef1 := lmir.makeExpr(.TypeDescRef, bytePtrTy); tdRef1.intVal = tdNonPod;
+    mut vtRef0 := lmir.makeExpr(.VtableRef, bytePtrTy); vtRef0.intVal = vtIdx;
+    mut s0 := lmir.makeStmt(.ExprEval); s0.exprId = lmir.pushExpr(mut lm, tdRef0);
+    mut s1 := lmir.makeStmt(.ExprEval); s1.exprId = lmir.pushExpr(mut lm, tdRef1);
+    mut s2 := lmir.makeStmt(.ExprEval); s2.exprId = lmir.pushExpr(mut lm, vtRef0);
+    hBlk := lmir.pushBlock(mut lm, [s0, s1, s2], -1);
+    _fH := lmir.pushFn(mut lm, lmir.LmirFn {
+        name = "touchMetaTables", fnTypeId = 0, retTypeId = 0, retIsMut = false,
+        paramStart = 0, paramCount = 0, localStart = 0, localCount = 0,
+        bodyBlockId = hBlk, cleanupBlockId = -1, noPanic = true, noSuspend = true,
+        inlinePolicy = .Never, effect = .Pure, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+
+    opt.optimizeLmirWithConfig(mut lm, optCfg.OptConfig.Os);
+    vr := validate.validateLmir(lm);
+    test.check(label + " validateLmir ok", vr.ok);
+    test.checkInt(label + " typeDescs preserved after DCE/ICF", 2, lm.typeDescs.length);
+    test.checkInt(label + " vtables preserved after DCE/ICF", 1, lm.vtables.length);
+    test.check(label + " copyFn root kept alive", lm.fnIdxByName.has("__lt_copy_erased_test"));
+    test.check(label + " dropFn root kept alive", lm.fnIdxByName.has("__lt_drop_erased_test"));
+    lm
+};
+
+/* 1. C11 -Werror + LMIR binary round-trip + LTBC binary round-trip + LiteVM execution */
+lmC := attachMetaAndCheck("C11", lower.native64Profile());
+lmBytes := lmir.encodeLmirBinary(lmC);
+lmDec := lmir.decodeLmirBinary(lmBytes);
+test.check("LMIR binary decode ok: " + lmDec.error, lmDec.ok);
+test.checkInt("LMIR roundtrip typeDescs count", 2, lmDec.typeDescs.length);
+test.checkText("LMIR roundtrip td[1].typeName", "VeryLongCustomTypeNameExceedingFourteenBytes", lmDec.typeDescs[1].typeName);
+test.checkText("LMIR roundtrip td[1].copyFnName", "__lt_copy_erased_test", lmDec.typeDescs[1].copyFnName);
+test.checkInt("LMIR roundtrip vtables count", 1, lmDec.vtables.length);
+test.checkText("LMIR roundtrip vtableMethods[0]", "vtMethod", lmDec.vtableMethods[0]);
+
+cRes := emitC.emitCWithConfig(lmDec, false, optCfg.OptConfig.Os);
+test.check("emitC ok: " + cRes.error, cRes.ok);
+test.check("C emits LtTypeDesc rodata", cRes.code.contains("static const LtTypeDesc lt_td_0") and cRes.code.contains("static const LtTypeDesc lt_td_1"));
+test.check("C emits lt_vt_0 rodata", cRes.code.contains("static const lt_any_fn_t lt_vt_0[]"));
+cRun := host.compileAndRunC(cRes.code, ccInfo.cc, "");
+test.checkInt("C -Werror compile+run: " + cRun.stderr, 0, cRun.status);
+test.checkText("C stdout", "85\n", cRun.stdout);
+
+/* 2. LiteVM + LTBC binary round-trip */
+prog := litevm.compileLmirToLvm(lmDec);
+test.check("LVM compile ok: " + prog.error, prog.ok);
+test.checkInt("LVM typeDescs count", 2, prog.typeDescs.length);
+test.checkInt("LVM vtables count", 1, prog.vtables.length);
+test.check("LVM copyFnIdx resolved", prog.typeDescs[1].copyFnIdx >= 0);
+test.check("LVM vtableMethods[0] resolved", prog.vtableMethods[0] >= 0);
+ltbcBytes := litevm.encodeLvmBinary(prog);
+progDec := litevm.decodeLvmBinary(ltbcBytes);
+test.check("LTBC decode ok: " + progDec.error, progDec.ok);
+test.checkInt("LTBC roundtrip typeDescs count", 2, progDec.typeDescs.length);
+test.checkText("LTBC roundtrip td[1].typeName", "VeryLongCustomTypeNameExceedingFourteenBytes", progDec.typeDescs[1].typeName);
+test.checkInt("LTBC roundtrip vtables count", 1, progDec.vtables.length);
+lvmRes := litevm.runLvm(progDec, lmir.ENTRY_MAIN, [], 2000000, []);
+test.check("LVM run ok: " + lvmRes.error, lvmRes.ok);
+test.checkText("LVM stdout", "85\n", lvmRes.stdout);
+
+/* 3. Direct .wasm with BOTH icf=false and icf=true (testing dataFnIdRelocs patching!) */
+lmW := attachMetaAndCheck("WASM", lower.wasm32Profile());
+wNoIcf := emitWasm.emitWasmWithOptions(lmW, emitWasm.WasmEmitOptions { stackSizeBytes = emitWasm.DEFAULT_WASM_STACK_SIZE, icf = false, wasmLocalCoalesce = false });
+wIcf := emitWasm.emitWasmWithOptions(lmW, emitWasm.WasmEmitOptions { stackSizeBytes = emitWasm.DEFAULT_WASM_STACK_SIZE, icf = true, wasmLocalCoalesce = true });
+test.check("WASM icf=false ok: " + wNoIcf.error, wNoIcf.ok and wNoIcf.bytes.length > 16);
+test.check("WASM icf=true ok: " + wIcf.error, wIcf.ok and wIcf.bytes.length > 16);
+wasmFile := path.join(tmpDir, "icf.wasm");
+mut bList: List<Byte> = [];
+loop wIcf.bytes as wb { mut bList.pushBack(cast<Byte>(wb)); }
+_wW := fs.writeBytes(wasmFile, bList);
+rtPath := path.join(tmpDir, "wasm-runtime.mjs");
+runnerPath := path.join(tmpDir, "run.mjs");
+_wR := fs.writeText(runnerPath, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+    ].join("\n"));
+outPath := path.join(tmpDir, "w.out");
+errPath := path.join(tmpDir, "w.err");
+emptyEnv: List<String> = [];
+wRun := proc.runBytes(host.nodeExecPath(), [runnerPath, repoRoot, wasmFile, rtPath], tmpDir, emptyEnv, 30000, "".bytes(), outPath, errPath);
+wOut := fs.readText(outPath) else { "" };
+wErr := fs.readText(errPath) else { "" };
+test.checkInt("WASM icf=true run ok: " + wErr, 0, wRun.status);
+test.checkText("WASM icf=true stdout", "85\n", wOut);
+
+_rm := fs.remove(tmpDir);
+test.done("stage26b4-typedesc-rodata");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+opt := import "lite/compiler/opt";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Byte } := import "type/uint";

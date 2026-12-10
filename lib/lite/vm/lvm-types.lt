@@ -129,6 +129,8 @@ pub LvmOpKind := enum {
     Float64ToText;
     Float32ToText;
     JumpTable;
+    PushTypeDesc;
+    PushVtable;
     Nop;
     Halt;
 };
@@ -153,6 +155,21 @@ pub LvmFnMeta := record {
     pub localNames: List<String> = [];
 };
 
+/** Static `.rodata` type descriptor inside an `LvmProgram` (zero runtime heap alloc, Stage 26B.4). */
+pub LvmTypeDesc := record {
+    pub byteSize: Int;
+    pub byteAlign: Int;
+    pub copyFnIdx: Int;
+    pub dropFnIdx: Int;
+    pub typeName: String;
+};
+
+/** Static `.rodata` interface vtable slice inside an `LvmProgram` (Stage 26B.4). */
+pub LvmVtable := record {
+    pub methodStart: Int;
+    pub methodCount: Int;
+};
+
 /** Flattened LVM bytecode program compiled from LMIR. */
 pub LvmProgram := record {
     pub ok: Bool;
@@ -166,6 +183,9 @@ pub LvmProgram := record {
     pub globalNames: List<String>;
     pub globalIdxByName: Map<String, Int>;
     pub globalInits: List<LvmVal>;
+    pub typeDescs: List<LvmTypeDesc> = [];
+    pub vtables: List<LvmVtable> = [];
+    pub vtableMethods: List<Int> = [];
     pub sourceFile: String = "";
     pub opLines: List<Int> = [];
 };

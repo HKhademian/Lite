@@ -1266,6 +1266,10 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             mut vm.stack.pushBack(valEnum(op.intArg));
             vm.pc += 1;
         }
+        .PushTypeDesc or .PushVtable {
+            mut vm.stack.pushBack(valInt(op.intArg));
+            vm.pc += 1;
+        }
         .LoadLocal {
             slot := curFrame.baseSlot + op.intArg;
             v := if slot >= 0 and slot < vm.locals.length { vm.locals[slot] } else { valUnit() };

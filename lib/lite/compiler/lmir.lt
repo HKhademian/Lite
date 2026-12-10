@@ -117,6 +117,8 @@ pub LmirExprKind := enum {
     SizeOf;
     AlignOf;
     TargetConst;
+    TypeDescRef;
+    VtableRef;
 };
 
 /** Typed hardware/memory/control intrinsic opcode stored on `.IntrinsicCall` expressions. */
@@ -698,6 +700,24 @@ pub LmirGlobal := record {
     pub isIntrinsic: Bool;
 };
 
+/** Static `.rodata` runtime type descriptor emitted for `.StackErased` / `.BoxedErased` generics (Stage 26B.4). */
+pub LmirTypeDesc := record {
+    pub typeId: LmirTypeId;
+    pub byteSize: Int;
+    pub byteAlign: Int;
+    pub copyFnName: String;
+    pub dropFnName: String;
+    pub typeName: String;
+};
+
+/** Static `.rodata` interface vtable emitted for constrained erased generics (`T: Type<I>`, Stage 26B.4). */
+pub LmirVtable := record {
+    pub typeId: LmirTypeId;
+    pub ifaceName: String;
+    pub methodStart: Int;
+    pub methodCount: Int;
+};
+
 /** Counts of transformations performed by target-agnostic LMIR optimization passes. */
 pub LmirOptStats := record {
     pub constFolded: Int;
@@ -735,7 +755,31 @@ pub LmirModule := record {
     pub fns: List<LmirFn>;
     pub fnIdxByName: Map<String, LmirFnId>;
     pub globals: List<LmirGlobal>;
+    pub typeDescs: List<LmirTypeDesc> = [];
+    pub vtables: List<LmirVtable> = [];
+    pub vtableMethods: List<String> = [];
     pub optStats: LmirOptStats;
+};
+
+/** Appends a static `.rodata` type descriptor and returns its `typeDescs` index. */
+pub pushTypeDesc := fn(m: mut LmirModule, td: LmirTypeDesc): Int {
+    idx := m.typeDescs.length;
+    mut m.typeDescs.pushBack(td);
+    idx
+};
+
+/** Appends a static `.rodata` interface vtable and its method names, returning its `vtables` index. */
+pub pushVtable := fn(m: mut LmirModule, typeId: LmirTypeId, ifaceName: String, methods: List<String>): Int {
+    mStart := m.vtableMethods.length;
+    loop methods as mn { mut m.vtableMethods.pushBack(mn); }
+    idx := m.vtables.length;
+    mut m.vtables.pushBack(LmirVtable {
+        typeId = typeId,
+        ifaceName = ifaceName,
+        methodStart = mStart,
+        methodCount = methods.length
+    });
+    idx
 };
 
 /** Constructs a blank `LmirExpr` with all IDs initialized to `-1`. */
@@ -1013,6 +1057,8 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
         .TargetConst { e.strVal + "=" + e.intVal.toText() }
         .SizeOf { "byteSize=" + e.intVal.toText() }
         .AlignOf { "byteAlign=" + e.intVal.toText() }
+        .TypeDescRef { "&td#" + e.intVal.toText() }
+        .VtableRef { "&vt#" + e.intVal.toText() }
         _ { e.kind.name }
     };
     out
@@ -1464,6 +1510,8 @@ pub lmirExprKindToTag := fn(k: LmirExprKind): Int {
         .AlignOf { 27 }
         .TargetConst { 28 }
         .PtrDerefMut { 29 }
+        .TypeDescRef { 30 }
+        .VtableRef { 31 }
     }
 };
 
@@ -1495,6 +1543,8 @@ tagToLmirExprKind := fn(tag: Int): TagLmirExprKind {
     if tag == 27 { return TagLmirExprKind { ok = true, kind = .AlignOf }; }
     if tag == 28 { return TagLmirExprKind { ok = true, kind = .TargetConst }; }
     if tag == 29 { return TagLmirExprKind { ok = true, kind = .PtrDerefMut }; }
+    if tag == 30 { return TagLmirExprKind { ok = true, kind = .TypeDescRef }; }
+    if tag == 31 { return TagLmirExprKind { ok = true, kind = .VtableRef }; }
     TagLmirExprKind { ok = false, kind = .UnitConst }
 };
 
@@ -1671,6 +1721,13 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         _fn4 := bin.internString(mut sp, f.intrinsicName);
     }
     loop m.globals as g { _sg := bin.internString(mut sp, g.name); }
+    loop m.typeDescs as tdR {
+        _st0 := bin.internString(mut sp, tdR.copyFnName);
+        _st1 := bin.internString(mut sp, tdR.dropFnName);
+        _st2 := bin.internString(mut sp, tdR.typeName);
+    }
+    loop m.vtables as vtR { _svt := bin.internString(mut sp, vtR.ifaceName); }
+    loop m.vtableMethods as vmR { _svm := bin.internString(mut sp, vmR); }
 
     var mut w := bin.newWriter();
 
@@ -1850,7 +1907,75 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         bin.writeSvarint(mut w, sc.blockId);
     }
 
+    /* Section 14: Static `.rodata` TypeDescs & Vtables */
+    encodeLmirMetaTables(m, mut w, mut sp);
+
     bin.wrapFrame(LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, 0, w.bytes)
+};
+
+encodeLmirMetaTables := fn(m: LmirModule, w: mut bin.BinWriter, sp: mut bin.StringPool): Unit {
+    bin.writeUvarint(mut w, m.typeDescs.length);
+    loop m.typeDescs as td {
+        bin.writeSvarint(mut w, td.typeId);
+        bin.writeSvarint(mut w, td.byteSize);
+        bin.writeSvarint(mut w, td.byteAlign);
+        bin.writeUvarint(mut w, bin.internString(mut sp, td.copyFnName));
+        bin.writeUvarint(mut w, bin.internString(mut sp, td.dropFnName));
+        bin.writeUvarint(mut w, bin.internString(mut sp, td.typeName));
+    }
+    bin.writeUvarint(mut w, m.vtables.length);
+    loop m.vtables as vt {
+        bin.writeSvarint(mut w, vt.typeId);
+        bin.writeUvarint(mut w, bin.internString(mut sp, vt.ifaceName));
+        bin.writeUvarint(mut w, vt.methodStart);
+        bin.writeUvarint(mut w, vt.methodCount);
+    }
+    bin.writeUvarint(mut w, m.vtableMethods.length);
+    loop m.vtableMethods as vm {
+        bin.writeUvarint(mut w, bin.internString(mut sp, vm));
+    }
+};
+
+decodeLmirMetaTables := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int): (ok: Bool, error: String, typeDescs: List<LmirTypeDesc>, vtables: List<LmirVtable>, vtableMethods: List<String>) {
+    mut typeDescs: List<LmirTypeDesc> = [];
+    mut vtables: List<LmirVtable> = [];
+    mut vtableMethods: List<String> = [];
+    tdCount := bin.readCheckedCount(mut r, "typeDescs count", maxItems);
+    if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods); }
+    var ti := 0;
+    loop ti < tdCount {
+        tyId := bin.readSvarint(mut r);
+        bSz := bin.readSvarint(mut r);
+        bAln := bin.readSvarint(mut r);
+        cpFn := bin.readPoolString(mut r, strPool);
+        drFn := bin.readPoolString(mut r, strPool);
+        tyNm := bin.readPoolString(mut r, strPool);
+        if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods); }
+        mut typeDescs.pushBack(LmirTypeDesc { typeId = tyId, byteSize = bSz, byteAlign = bAln, copyFnName = cpFn, dropFnName = drFn, typeName = tyNm });
+        ti += 1;
+    }
+    vtCount := bin.readCheckedCount(mut r, "vtables count", maxItems);
+    if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods); }
+    var vi := 0;
+    loop vi < vtCount {
+        vTy := bin.readSvarint(mut r);
+        vIf := bin.readPoolString(mut r, strPool);
+        vSt := bin.readUvarint(mut r);
+        vCn := bin.readUvarint(mut r);
+        if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods); }
+        mut vtables.pushBack(LmirVtable { typeId = vTy, ifaceName = vIf, methodStart = vSt, methodCount = vCn });
+        vi += 1;
+    }
+    vmCount := bin.readCheckedCount(mut r, "vtableMethods count", maxItems);
+    if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods); }
+    var vmi := 0;
+    loop vmi < vmCount {
+        vmNm := bin.readPoolString(mut r, strPool);
+        if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods); }
+        mut vtableMethods.pushBack(vmNm);
+        vmi += 1;
+    }
+    (ok = true, error = "", typeDescs = typeDescs, vtables = vtables, vtableMethods = vtableMethods)
 };
 
 /** Decodes the LMIR binary types arena section. */
@@ -2165,6 +2290,9 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         sci += 1;
     }
 
+    metaDec := decodeLmirMetaTables(mut r, strPool, maxItems);
+    if not metaDec.ok { return emptyBadLmirModule(metaDec.error); }
+
     if not bin.readerAtEnd(r) {
         return emptyBadLmirModule("lmir: trailing bytes at offset " + r.pos.toText());
     }
@@ -2175,6 +2303,7 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         types = tyDec.types, typeIdxByKey = typeIdxByKey, fields = fields, childIds = childIds,
         exprs = exDec.exprs, stmts = stDec.stmts, switchCases = switchCases, blocks = blocks, locals = locals,
         fns = fnDec.fns, fnIdxByName = fnDec.fnIdxByName, globals = globals,
+        typeDescs = metaDec.typeDescs, vtables = metaDec.vtables, vtableMethods = metaDec.vtableMethods,
         optStats = LmirOptStats {
             constFolded = constFolded, copyDropElided = copyDropElided, zeroInitElided = zeroInitElided,
             dceRemoved = dceRemoved, wrappersInlined = wrappersInlined, devirtualized = devirtualized

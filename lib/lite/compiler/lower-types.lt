@@ -103,6 +103,10 @@ pub LowerCtx := record {
     pub pendingAbiShareRetTy: Int = -1;
     pub pendingAbiShareParamTys: List<Int> = [];
     pub suppressAbiShare: Bool = false;
+    pub typeDescIdxByTypeId: Map<Int, Int> = [];
+    pub vtableIdxByKey: Map<String, Int> = [];
+    pub erasedCopyFnByTypeId: Map<Int, String> = [];
+    pub erasedDropFnByTypeId: Map<Int, String> = [];
     pub currentModulePath: String;
     pub curSelfTypeName: String;
     pub curSelfLmirTy: Int;
@@ -7861,7 +7865,7 @@ pub isConstantLmirExpr := fn(mod: lmir.LmirModule, exprId: Int): Bool {
     if exprId < 0 or exprId >= mod.exprs.length { return true; }
     k := mod.exprs[exprId].kind;
     k == .IntConst or k == .FloatConst or k == .BoolConst or k == .StringConst or
-        k == .UnitConst or k == .SizeOf or k == .AlignOf or k == .TargetConst
+        k == .UnitConst or k == .SizeOf or k == .AlignOf or k == .TargetConst or k == .TypeDescRef or k == .VtableRef
 };
 
 mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): Bool {
@@ -7869,7 +7873,7 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
     if depth > 24 { return true; }
     e := mod.exprs[exprId];
     match e.kind {
-        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { false }
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { false }
         .DirectCall {
             if mod.fnIdxByName.has(e.strVal) {
                 callee := mod.fns[mod.fnIdxByName[e.strVal]];
@@ -8382,6 +8386,143 @@ pub isAlwaysSpecializedGeneric := fn(
     if (pol == .Always or pol == .Hint) and optConfig.inline =!= .RequiredOnly { return true; }
     if ownerName == "Simd" or ownerName == "SoA" or ownerName == "Array" or ownerName == "Option" or ownerName == "Result" { return true; }
     false
+};
+
+/** Synthesizes (on demand) a uniform-signature `(dst: RawPtr<Byte>, src: RawPtr<Byte>): Unit` erased copy wrapper for `tyId`, or `""` (`NULL`) for POD types. */
+pub ensureCopyFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId: Int): String {
+    if tyId < 0 or tyId >= mod.types.length { return ""; }
+    if ctx.erasedCopyFnByTypeId.has(tyId) { return ctx.erasedCopyFnByTypeId[tyId]; }
+    if not typeHasCustomCopy(mod, ctx, tyId, 0) {
+        mut ctx.erasedCopyFnByTypeId.set(tyId, "");
+        return "";
+    }
+    fnName := "__lt_copy_erased_" + tyId.toText();
+    mut ctx.erasedCopyFnByTypeId.set(tyId, fnName);
+    if mod.fnIdxByName.has(fnName) { return fnName; }
+
+    bytePtrTy := ensureRawPtrTypeId(mut mod, ctx, 5);
+    valPtrTy := ensureRawPtrTypeId(mut mod, ctx, tyId);
+    prevFnNm := ctx.curFnName;
+    prevLocs := ctx.curFnLocals;
+    ctx.curFnName = fnName;
+    mut curLocs: List<LowerLocal> = [
+        LowerLocal { name = "$dst", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 },
+        LowerLocal { name = "$src", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 },
+        LowerLocal { name = "$v", typeId = tyId, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 1 }
+    ];
+    ctx.curFnLocals = curLocs;
+
+    mut bodyStmts: List<lmir.LmirStmt> = [];
+    mut lgSrc := lmir.makeExpr(.LocalGet, bytePtrTy); lgSrc.strVal = "$src";
+    srcCast := lmir.makeIntrinsicCall(mut mod, .PtrCast, valPtrTy, [lmir.pushExpr(mut mod, lgSrc)]);
+    loadedE := lmir.makeIntrinsicCall(mut mod, .PtrLoad, tyId, [srcCast]);
+    mut declV := lmir.makeStmt(.LocalDecl); declV.strVal = "$v"; declV.exprId = loadedE;
+    mut bodyStmts.pushBack(declV);
+    mut lgV := lmir.makeExpr(.LocalGet, tyId); lgV.strVal = "$v";
+    copiedE := emitRecordCopyOpt(mut mod, mut ctx, tyId, lmir.pushExpr(mut mod, lgV), mut bodyStmts, 1, false);
+    mut lgDst := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst.strVal = "$dst";
+    dstCast := lmir.makeIntrinsicCall(mut mod, .PtrCast, valPtrTy, [lmir.pushExpr(mut mod, lgDst)]);
+    storeE := lmir.makeIntrinsicCall(mut mod, .PtrStore, 0, [dstCast, copiedE]);
+    mut evSt := lmir.makeStmt(.ExprEval); evSt.exprId = storeE;
+    mut bodyStmts.pushBack(evSt);
+
+    blkId := lmir.pushBlock(mut mod, bodyStmts, -1);
+    mut lmirLocs: List<lmir.LmirLocal> = [];
+    loop ctx.curFnLocals as loc {
+        mut lmirLocs.pushBack(lmir.LmirLocal {
+            name = loc.name, typeId = loc.typeId, isMut = loc.isMut,
+            hasInitGuard = loc.hasInitGuard, needsZeroInit = not loc.defInit,
+            needsDrop = false, defInitProven = loc.defInit
+        });
+    }
+    lSpan := lmir.pushLocals(mut mod, lmirLocs);
+    pSpan := lmir.pushChildren(mut mod, [bytePtrTy, bytePtrTy]);
+    _f := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = fnName, fnTypeId = 0, retTypeId = 0, retIsMut = false,
+        paramStart = pSpan.start, paramCount = pSpan.count,
+        localStart = lSpan.start, localCount = lSpan.count,
+        bodyBlockId = blkId, cleanupBlockId = -1, noPanic = false, noSuspend = true,
+        inlinePolicy = .Never, effect = .Mutating, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    mut ctx.fnRetTypes.set(fnName, 0);
+    ctx.curFnName = prevFnNm;
+    ctx.curFnLocals = prevLocs;
+    fnName
+};
+
+/** Synthesizes (on demand) a uniform-signature `(ptr: RawPtr<Byte>): Unit` erased drop wrapper for `tyId`, or `""` (`NULL`) for POD types. */
+pub ensureErasedDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId: Int): String {
+    if tyId < 0 or tyId >= mod.types.length { return ""; }
+    if ctx.erasedDropFnByTypeId.has(tyId) { return ctx.erasedDropFnByTypeId[tyId]; }
+    if not typeHasDrop(mod, ctx, tyId, 0) {
+        mut ctx.erasedDropFnByTypeId.set(tyId, "");
+        return "";
+    }
+    innerDrop := ensureDropFnForType(mut mod, mut ctx, tyId);
+    if innerDrop == "" {
+        mut ctx.erasedDropFnByTypeId.set(tyId, "");
+        return "";
+    }
+    fnName := "__lt_drop_erased_" + tyId.toText();
+    mut ctx.erasedDropFnByTypeId.set(tyId, fnName);
+    if mod.fnIdxByName.has(fnName) { return fnName; }
+
+    bytePtrTy := ensureRawPtrTypeId(mut mod, ctx, 5);
+    valPtrTy := ensureRawPtrTypeId(mut mod, ctx, tyId);
+    mut lgPtr := lmir.makeExpr(.LocalGet, bytePtrTy); lgPtr.strVal = "$ptr";
+    ptrCast := lmir.makeIntrinsicCall(mut mod, .PtrCast, valPtrTy, [lmir.pushExpr(mut mod, lgPtr)]);
+    mut derefE := lmir.makeExpr(.PtrDerefMut, tyId); derefE.lhsId = ptrCast;
+    aSpan := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, derefE)]);
+    mut callE := lmir.makeExpr(.DirectCall, 0);
+    callE.strVal = innerDrop;
+    callE.argStart = aSpan.start;
+    callE.argCount = aSpan.count;
+    mut evSt := lmir.makeStmt(.ExprEval); evSt.exprId = lmir.pushExpr(mut mod, callE);
+    blkId := lmir.pushBlock(mut mod, [evSt], -1);
+    lSpan := lmir.pushLocals(mut mod, [
+        lmir.LmirLocal { name = "$ptr", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    ]);
+    pSpan := lmir.pushChildren(mut mod, [bytePtrTy]);
+    _f := lmir.pushFn(mut mod, lmir.LmirFn {
+        name = fnName, fnTypeId = 0, retTypeId = 0, retIsMut = false,
+        paramStart = pSpan.start, paramCount = pSpan.count,
+        localStart = lSpan.start, localCount = lSpan.count,
+        bodyBlockId = blkId, cleanupBlockId = -1, noPanic = false, noSuspend = true,
+        inlinePolicy = .Never, effect = .Mutating, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    mut ctx.fnRetTypes.set(fnName, 0);
+    fnName
+};
+
+/** Ensures a deduplicated static `.rodata` `LmirTypeDesc` entry exists for `tyId` and returns its `typeDescs` index. */
+pub ensureTypeDescForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId: Int): Int {
+    if ctx.typeDescIdxByTypeId.has(tyId) { return ctx.typeDescIdxByTypeId[tyId]; }
+    td := if tyId >= 0 and tyId < mod.types.length { mod.types[tyId] } else { mod.types[0] };
+    bSz := if td.byteSize > 0 { td.byteSize } else { 0 };
+    bAln := if td.byteAlign > 0 { td.byteAlign } else { 1 };
+    cpFn := ensureCopyFnForType(mut mod, mut ctx, tyId);
+    drFn := ensureErasedDropFnForType(mut mod, mut ctx, tyId);
+    idx := lmir.pushTypeDesc(mut mod, lmir.LmirTypeDesc {
+        typeId = tyId,
+        byteSize = bSz,
+        byteAlign = bAln,
+        copyFnName = cpFn,
+        dropFnName = drFn,
+        typeName = td.name
+    });
+    mut ctx.typeDescIdxByTypeId.set(tyId, idx);
+    idx
+};
+
+/** Ensures a deduplicated static `.rodata` `LmirVtable` entry exists for `(tyId, ifaceName)` and returns its `vtables` index. */
+pub ensureVtableForTypeIface := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId: Int, ifaceName: String, methods: List<String>): Int {
+    vtKey := tyId.toText() + "#" + ifaceName;
+    if ctx.vtableIdxByKey.has(vtKey) { return ctx.vtableIdxByKey[vtKey]; }
+    idx := lmir.pushVtable(mut mod, tyId, ifaceName, methods);
+    mut ctx.vtableIdxByKey.set(vtKey, idx);
+    idx
 };
 
 path := import "core/path";

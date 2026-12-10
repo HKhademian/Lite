@@ -330,6 +330,9 @@ pub WasmEmitter := record {
     pub globalMemAddrByName: Map<String, Int> = [];
     pub staticFnCellByWasmId: Map<Int, Int> = [];
     pub strConstGlobalByVal: Map<String, Int> = [];
+    pub dataFnIdRelocs: List<WasmDataFnReloc> = [];
+    pub typeDescAddrByIdx: List<Int> = [];
+    pub vtableAddrByIdx: List<Int> = [];
     pub stackBottom: Int = 0;
     pub stackTop: Int;
     pub heapBase: Int = 0;
@@ -405,6 +408,12 @@ WasmFnReloc := record {
     byteLen: Int;
     targetFnId: Int;
     isSigned: Bool;
+};
+
+/** 4-byte LE function-table index slot inside `ctx.dataBytes` (`LtTypeDesc`/`Vtable` `.rodata`) patched after WASM ICF (Stage 26B.4). */
+WasmDataFnReloc := record {
+    byteOff: Int;
+    origWasmFnId: Int;
 };
 
 WasmEmitFnState := record {
@@ -1210,6 +1219,8 @@ WasmEmitter.finalizeLinearMemoryLayout := fn(ctx: mut Self, m: lmir.LmirModule):
             mut ctx.strConstGlobalByVal.set(scEnt.key, gIdx);
         }
     }
+
+    bakeWasmRodataMetaTables(mut ctx, m);
 
     dataEnd := ctx.staticBase + ctx.dataBytes.length;
     ctx.staticGlobalsBase = wasmTypes.alignUp(dataEnd, 16);
@@ -4238,6 +4249,16 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             }
             return;
         }
+        .TypeDescRef {
+            addrTd := if e.intVal >= 0 and e.intVal < ctx.typeDescAddrByIdx.length { ctx.typeDescAddrByIdx[e.intVal] } else { 0 };
+            emitI32Const(mut code, addrTd);
+            return;
+        }
+        .VtableRef {
+            addrVt := if e.intVal >= 0 and e.intVal < ctx.vtableAddrByIdx.length { ctx.vtableAddrByIdx[e.intVal] } else { 0 };
+            emitI32Const(mut code, addrVt);
+            return;
+        }
         .EnumInit {
             emitI32Const(mut code, e.intVal);
             eVts := valTypesForLmirType(m, e.typeId);
@@ -5818,6 +5839,62 @@ pub WasmEmitter.formatWat := fn(ctx: Self, m: lmir.LmirModule): String {
    Public Entry Points
    ========================================================================= */
 
+pushU32Le := fn(out: mut List<Int>, val: Int): Unit {
+    mut out.pushBack(val % 256);
+    mut out.pushBack((val / 256) % 256);
+    mut out.pushBack((val / 65536) % 256);
+    mut out.pushBack((val / 16777216) % 256);
+};
+
+/** Bakes static `.rodata` `LtTypeDesc` (40B, 8B-aligned) & `Vtable` tables into `ctx.dataBytes` and records ICF relocations (Stage 26B.4). */
+bakeWasmRodataMetaTables := fn(ctx: mut WasmEmitter, m: lmir.LmirModule): Unit {
+    if m.typeDescs.length == 0 and m.vtables.length == 0 { return; }
+    loop m.typeDescs as td0 {
+        if td0.typeName.utf8Encode().length > 14 {
+            _p := mut ctx.internDataString(td0.typeName);
+        }
+    }
+    var ti := 0;
+    loop ti < m.typeDescs.length {
+        td := m.typeDescs[ti];
+        loop (ctx.staticBase + ctx.dataBytes.length) % 8 =!= 0 { mut ctx.dataBytes.pushBack(0); }
+        tdOff := ctx.dataBytes.length;
+        mut ctx.typeDescAddrByIdx.pushBack(ctx.staticBase + tdOff);
+        pushU64Le(mut ctx.dataBytes, td.byteSize);
+        pushU64Le(mut ctx.dataBytes, td.byteAlign);
+        cpId := if td.copyFnName =!= "" and ctx.fnWasmIdByName.has(td.copyFnName) { ctx.fnWasmIdByName[td.copyFnName] } else { 0 };
+        if cpId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = tdOff + 16, origWasmFnId = cpId }); }
+        pushU32Le(mut ctx.dataBytes, cpId);
+        drId := if td.dropFnName =!= "" and ctx.fnWasmIdByName.has(td.dropFnName) { ctx.fnWasmIdByName[td.dropFnName] } else { 0 };
+        if drId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = tdOff + 20, origWasmFnId = drId }); }
+        pushU32Le(mut ctx.dataBytes, drId);
+        pk := packWasmStringConst(ctx, td.typeName);
+        pushU64Le(mut ctx.dataBytes, pk.w0);
+        pushU64Le(mut ctx.dataBytes, pk.w1);
+        ti += 1;
+    }
+    var vi := 0;
+    loop vi < m.vtables.length {
+        vt := m.vtables[vi];
+        loop (ctx.staticBase + ctx.dataBytes.length) % 4 =!= 0 { mut ctx.dataBytes.pushBack(0); }
+        vtOff := ctx.dataBytes.length;
+        mut ctx.vtableAddrByIdx.pushBack(ctx.staticBase + vtOff);
+        if vt.methodCount == 0 {
+            pushU32Le(mut ctx.dataBytes, 0);
+        } else {
+            var mi := 0;
+            loop mi < vt.methodCount {
+                mn := m.vtableMethods[vt.methodStart + mi];
+                mId := if mn =!= "" and ctx.fnWasmIdByName.has(mn) { ctx.fnWasmIdByName[mn] } else { 0 };
+                if mId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = vtOff + mi * 4, origWasmFnId = mId }); }
+                pushU32Le(mut ctx.dataBytes, mId);
+                mi += 1;
+            }
+        }
+        vi += 1;
+    }
+};
+
 pushU64Le := fn(out: mut List<Int>, val: Int): Unit {
     var v := val;
     var k := 0;
@@ -6208,6 +6285,20 @@ WasmEmitter.runBodyIcf := fn(ctx: mut Self, m: lmir.LmirModule, fnErrors: mut Li
         }
     }
     ctx.staticFnCellByWasmId = newStaticCells;
+    var dri := 0;
+    loop dri < ctx.dataFnIdRelocs.length {
+        drel := ctx.dataFnIdRelocs[dri];
+        newDId := remapWasmId(oldToNew, drel.origWasmFnId);
+        dOff := drel.byteOff;
+        if dOff >= 0 and dOff + 3 < ctx.dataBytes.length {
+            mut ctx.dataBytes.setAt(dOff, newDId % 256);
+            mut ctx.dataBytes.setAt(dOff + 1, (newDId / 256) % 256);
+            mut ctx.dataBytes.setAt(dOff + 2, (newDId / 65536) % 256);
+            mut ctx.dataBytes.setAt(dOff + 3, (newDId / 16777216) % 256);
+        }
+        mut ctx.dataFnIdRelocs.setAt(dri, WasmDataFnReloc { byteOff = dOff, origWasmFnId = newDId });
+        dri += 1;
+    }
     remapAllWasmRtIds(mut ctx.rtIds, oldToNew);
 
     mut finalBodies: List<List<Int>> = [];

@@ -296,6 +296,41 @@ collectLiveExprs := fn(m: lmir.LmirModule): List<Bool> {
     liveExprs
 };
 
+/** Validates `.rodata` `typeDescs` and `vtables` metadata tables (Stage 26B.4). */
+validateMetaTables := fn(m: lmir.LmirModule, errors: mut List<String>): Unit {
+    var tdiV := 0;
+    loop tdiV < m.typeDescs.length and errors.length < MAX_VALIDATION_ERRORS {
+        tdV := m.typeDescs[tdiV];
+        if tdV.byteSize < 0 or tdV.byteAlign < 1 {
+            addError(mut errors, "typeDesc[" + tdiV.toText() + "]: invalid byteSize/byteAlign");
+        }
+        if tdV.copyFnName =!= "" and not m.fnIdxByName.has(tdV.copyFnName) {
+            addError(mut errors, "typeDesc[" + tdiV.toText() + "]: unknown copyFn \"" + tdV.copyFnName + "\"");
+        }
+        if tdV.dropFnName =!= "" and not m.fnIdxByName.has(tdV.dropFnName) {
+            addError(mut errors, "typeDesc[" + tdiV.toText() + "]: unknown dropFn \"" + tdV.dropFnName + "\"");
+        }
+        tdiV += 1;
+    }
+    var vtiV := 0;
+    loop vtiV < m.vtables.length and errors.length < MAX_VALIDATION_ERRORS {
+        vtV := m.vtables[vtiV];
+        if not spanValid(vtV.methodStart, vtV.methodCount, m.vtableMethods.length) {
+            addError(mut errors, "vtable[" + vtiV.toText() + "]: invalid method span");
+        } else {
+            var vmi := 0;
+            loop vmi < vtV.methodCount {
+                vmNm := m.vtableMethods[vtV.methodStart + vmi];
+                if vmNm =!= "" and not m.fnIdxByName.has(vmNm) {
+                    addError(mut errors, "vtable[" + vtiV.toText() + "]: unknown method \"" + vmNm + "\"");
+                }
+                vmi += 1;
+            }
+        }
+        vtiV += 1;
+    }
+};
+
 /** Validates arena bounds, structured control flow nesting, non-cyclic blocks, and call/type references in `m`. */
 pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     mut errors: List<String> = [];
@@ -410,6 +445,12 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         if e.kind == .Unary and e.unaryOp == lmir.LmirUnaryOp.None {
             addError(mut errors, "expr[" + ei.toText() + "]: Unary with LmirUnaryOp.None (\"" + e.op + "\")");
         }
+        if e.kind == .TypeDescRef and (e.intVal < 0 or e.intVal >= m.typeDescs.length) {
+            addError(mut errors, "expr[" + ei.toText() + "]: TypeDescRef out of range " + e.intVal.toText());
+        }
+        if e.kind == .VtableRef and (e.intVal < 0 or e.intVal >= m.vtables.length) {
+            addError(mut errors, "expr[" + ei.toText() + "]: VtableRef out of range " + e.intVal.toText());
+        }
         ei += 1;
     }
 
@@ -424,6 +465,8 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         }
         gi += 1;
     }
+
+    validateMetaTables(m, mut errors);
 
     mut visitedBlocks: Set<Int> = [];
     var fi := 0;

@@ -1543,6 +1543,8 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
             else if e.intVal < 0 { res = "(" + e.intVal.toText() + "LL)"; }
             else { res = e.intVal.toText() + "LL"; }
         }
+        .TypeDescRef { res = "((void *)(&lt_td_" + e.intVal.toText() + "))"; }
+        .VtableRef { res = "((void *)(lt_vt_" + e.intVal.toText() + "))"; }
         .FloatConst { res = if e.strVal =!= "" { e.strVal } else { "0.0" }; }
         .StringConst { res = cPooledStrLitExpr(em, e.strVal, false); }
         .EnumInit {
@@ -4178,6 +4180,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         fwdIdx += 1;
     }
     mut b.append("\n");
+    emitCRodataMetaTables(em, mut b, needs.needClosures);
     if needs.hasLiteHost { emitC11LiteHostRuntime(mut b, needs, libraryMode); }
 
     bodyInd := cBodyIndent(em.compactC);
@@ -4233,6 +4236,68 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
 };
 
 /** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header) governed by `cfg`. */
+/** Emits static `.rodata` `LtTypeDesc` and `LtVtable` tables after function forward declarations (Stage 26B.4). */
+emitCRodataMetaTables := fn(em: C11Emitter, b: mut tb.TextBuilder, hasClosures: Bool): Unit {
+    m := em.m;
+    if m.typeDescs.length == 0 and m.vtables.length == 0 { return; }
+    if not hasClosures and m.vtables.length > 0 {
+        mut b.append("typedef void (*lt_any_fn_t)(void);\n");
+    }
+    if m.typeDescs.length > 0 {
+        mut b.append("typedef struct { int64_t byteSize; int64_t byteAlign; void (*copyFn)(void *, const void *); void (*dropFn)(void *); lt_str typeName; } LtTypeDesc;\n");
+    }
+    var ti := 0;
+    loop ti < m.typeDescs.length {
+        td := m.typeDescs[ti];
+        cpSym := if td.copyFnName =!= "" and em.fnSymByName.has(td.copyFnName) {
+            "(void (*)(void *, const void *))" + em.fnSymByName[td.copyFnName]
+        } else { "NULL" };
+        drSym := if td.dropFnName =!= "" and em.fnSymByName.has(td.dropFnName) {
+            "(void (*)(void *))" + em.fnSymByName[td.dropFnName]
+        } else { "NULL" };
+        mut b.append("static const LtTypeDesc lt_td_");
+        mut b.append(ti.toText());
+        mut b.append(" LT_UNUSED = { ");
+        mut b.append(td.byteSize.toText());
+        mut b.append("LL, ");
+        mut b.append(td.byteAlign.toText());
+        mut b.append("LL, ");
+        mut b.append(cpSym);
+        mut b.append(", ");
+        mut b.append(drSym);
+        mut b.append(", ");
+        mut b.append(cStrLitExpr(td.typeName, true));
+        mut b.append(" };\n");
+        ti += 1;
+    }
+    var vi := 0;
+    loop vi < m.vtables.length {
+        vt := m.vtables[vi];
+        mut b.append("static const lt_any_fn_t lt_vt_");
+        mut b.append(vi.toText());
+        mut b.append("[] LT_UNUSED = { ");
+        if vt.methodCount == 0 {
+            mut b.append("(lt_any_fn_t)0");
+        } else {
+            var mi := 0;
+            loop mi < vt.methodCount {
+                if mi > 0 { mut b.append(", "); }
+                mn := m.vtableMethods[vt.methodStart + mi];
+                if mn =!= "" and em.fnSymByName.has(mn) {
+                    mut b.append("(lt_any_fn_t)");
+                    mut b.append(em.fnSymByName[mn]);
+                } else {
+                    mut b.append("(lt_any_fn_t)0");
+                }
+                mi += 1;
+            }
+        }
+        mut b.append(" };\n");
+        vi += 1;
+    }
+    mut b.append("\n");
+};
+
 pub emitCWithConfig := fn(m: lmir.LmirModule, libraryMode: Bool, cfg: optCfg.OptConfig): CEmitResult {
     newC11EmitterWithConfig(m, libraryMode, cfg).emit()
 };
