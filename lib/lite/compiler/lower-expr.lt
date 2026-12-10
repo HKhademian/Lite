@@ -7301,6 +7301,15 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         }
         .Try { return lowerTryExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth); }
         .IsCheck { return lowerIsCheckExpr(mut mod, mut ctx, sess, m, modPath, e, mut outStmts, depth); }
+        .Cast {
+            if e.op == "generic" {
+                emptyArgsC: List<Int> = [];
+                specFnNm := lowerCall.tryResolveGenericFnCall(mut mod, mut ctx, sess, m, modPath, e, emptyArgsC);
+                if specFnNm =!= "" {
+                    return emitFnValueRef(mut mod, mut ctx, sess, specFnNm);
+                }
+            }
+        }
         _ { }
     };
     lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))

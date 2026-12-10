@@ -23726,6 +23726,10 @@ checkMatchExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         return TY_ERROR;
     }
     var matchExhaustive := hasWildcard or (e.lhsId >= 0 and isUnionSubj and remUnionAlts.length == 0);
+    if e.lhsId >= 0 and isUnionSubj and not hasWildcard and remUnionAlts.length > 0 and resTy =!= TY_UNIT and resTy =!= TY_UNKNOWN and exprId =!= sess.loopTailMatchId {
+        setError(mut sess, modPath, loc.line, loc.column, "non-exhaustive match on union: missing " + formatType(sess, remUnionAlts[0]));
+        return TY_ERROR;
+    }
     if e.lhsId >= 0 and subjTy > 0 and subjTy < sess.types.length and sess.types[subjTy].kind == .Enum and sess.types[subjTy].fieldCount > 0 and not hasWildcard {
         matchExhaustive = true;
         sTd := sess.types[subjTy];

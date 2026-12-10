@@ -5506,7 +5506,7 @@ emitUnionDropStmts := fn(
         if typeHasDrop(mod, ctx, fld.typeId, 0) {
             fDropFn := ensureDropFnForType(mut mod, mut ctx, fld.typeId);
             if fDropFn =!= "" {
-                tagIdx := fi - 1;
+                tagIdx := fi;
                 locNm := "__un_v_" + tagIdx.toText();
                 mut fnLocs.pushBack(lmir.LmirLocal {
                     name = locNm, typeId = fld.typeId, isMut = true,
@@ -5562,7 +5562,7 @@ emitUnionCopyExpr := fn(
     loop fi < tTd.fieldCount {
         fld := mod.fields[tTd.fieldStart + fi];
         if typeNeedsFieldCopy(mod, ctx, fld.typeId, 0) {
-            tagIdx := fi - 1;
+            tagIdx := fi;
             mut armSts: List<lmir.LmirStmt> = [];
             mut lgU := lmir.makeExpr(.LocalGet, targetTy); lgU.strVal = tmpNm;
             mut fgV := lmir.makeExpr(.FieldGet, fld.typeId); fgV.lhsId = lmir.pushExpr(mut mod, lgU); fgV.strVal = fld.name;

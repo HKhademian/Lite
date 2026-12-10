@@ -1,0 +1,466 @@
+/* Wave 16.6 (Topic 031 + 12 Tier-1 P0s + 7 Wave 16.5 QA Auditor Fixes)
+   comprehensive 3-backend verification suite (C11 -fsanitize=address,undefined,
+   Direct .wasm, and LiteVM):
+   - Pillar 1 Ghost Type Name Amnesty (`Any`, `Unknown`, `Unknown<Int>`, `CompilerInt`,
+     `CompilerBool`, `RawString`, `UInt*`, bare `Type`, unknown types)
+   - `P0-A01`: Path-traversal bypass prevention on `Capability.IntrinsicImport`
+   - Addendum `f8302799`: Order-independent local & module forward/chained aliases
+   - 4-rule `Never` & all 6 `P0-A07` return/loop/if/else/zeroInit/empty-record proofs
+   - `P0-A03` (`cast<T>`), `P0-A04` (`TypeParam` identity & unification conflict),
+     `P0-A05` (`id<Int>` concrete `.Fn`), `P0-A06` (callability, arity, named args,
+     `.Mut`/`.Var`/`retIsMut` on `.Fn`)
+   - `P0-C01` (`List<Option<Bool>>` / `List<Option<String>>` stride/layout parity under ASan),
+     `P0-C02` (16-bit wrapping mul & SIMD `i16`/`u16` under UBSan),
+     `P0-B01` (tag-dispatched `$Union` `Drop`/`Copy`),
+     `P0-B02` (`try` `recoverCleanupMinDepth`),
+     `P0-B06` (sync-await `.DropCall` frame cleanup),
+     `P0-B08` (`devirtualizeDynCalls` `var`/`mut` invalidation)
+   - Wave 16.5 QA Auditor fixes `P0-W165-1..6` and `P1-W165-1`. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+emptyEnv: List<String> = [];
+sanEnv: List<String> = ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"];
+
+tmpRes := fs.makeTempDir("lite-topic031-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+runAll3San := fn(name: String, src: String, wantOut: String): Unit {
+    fp := path.join(wsDir, name + ".lts");
+    test.check("write " + name + ".lts", (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
+
+    /* 1. Check + Lower Native64 + C11 (-fsanitize=address,undefined) */
+    var mut sess := check.newCheckSession(root);
+    cChk := check.checkProject(mut sess, fp, .ActiveAll);
+    test.check(name + " check ok: " + cChk.error, cChk.ok);
+    if not cChk.ok { return; }
+
+    mC := lower.lowerProject(mut sess, fp, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    if not mC.ok { return; }
+
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccFlags := [
+        "-std=c11", "-O1", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+        "-Wall", "-Wextra", "-Werror", "-Wno-unused-value", cPath, "-lm", "-o", binPath
+    ];
+    cc := proc.run(ccInfo.cc, ccFlags, wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 ASan/UBSan compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, sanEnv, true, "");
+        test.checkInt(name + " C11 ASan/UBSan exit 0 (out=" + rC.stdout + " err=" + rC.stderr + ")", 0, rC.status);
+        test.checkText(name + " C11 stdout", wantOut, rC.stdout);
+    }
+
+    /* 2. Direct .wasm (wasm32) */
+    var mut sessW := check.newCheckSession(root);
+    mW := lower.lowerProject(mut sessW, fp, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    if mW.ok {
+        wRes := emitWasm.emitWasm(mW);
+        test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+        wasmPath := path.join(wsDir, name + ".wasm");
+        test.check("write " + name + ".wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
+        runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+        rW := proc.run(host.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+        test.checkInt(name + " Direct .wasm exit 0: " + rW.stderr, 0, rW.status);
+        test.checkText(name + " Direct .wasm stdout", wantOut, rW.stdout);
+    }
+
+    /* 3. LiteVM */
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM stdout", wantOut, vmRes.stdout);
+};
+
+expectReject := fn(name: String, src: String, wantSub: String): Unit {
+    fp := path.join(wsDir, name + ".lts");
+    test.check("write " + name + ".lts", (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newCheckSession(root);
+    res := check.checkProject(mut sess, fp, .ActiveAll);
+    test.check(name + " rejected (got ok=" + res.ok.toText() + ", err=" + res.error + ")", not res.ok);
+    if wantSub =!= "" {
+        test.check(name + " err contains '" + wantSub + "' (got: " + res.error + ")", res.error.contains(wantSub));
+    }
+};
+
+expectAccept := fn(name: String, src: String): Unit {
+    fp := path.join(wsDir, name + ".lts");
+    test.check("write " + name + ".lts", (match fs.writeText(fp, src) { .ok(_) { true } .err(_) { false } }));
+    var mut sess := check.newCheckSession(root);
+    res := check.checkProject(mut sess, fp, .ActiveAll);
+    test.check(name + " accepted (err=" + res.error + ")", res.ok);
+};
+
+/* =========================================================================
+   1. Pillar 1 Ghost Type Name Amnesty & `P0-A01` Path Traversal Security
+   ========================================================================= */
+expectReject("ghost_any", "x: Any = 1;\n", "unknown type");
+expectReject("ghost_unknown", "x: Unknown = 1;\n", "unknown type");
+expectReject("ghost_unknown_gen", "x: Unknown<Int> = 1;\n", "unknown type");
+expectReject("ghost_comp_int", "x: CompilerInt = 1;\n", "unknown type");
+expectReject("ghost_comp_bool", "x: CompilerBool = true;\n", "unknown type");
+expectReject("ghost_raw_str", "x: RawString = \"a\";\n", "unknown type");
+expectReject("ghost_uint", "x: UInt = 1;\n", "unknown type");
+expectReject("ghost_uint8", "x: UInt8 = 1;\n", "unknown type");
+expectReject("ghost_uint64", "x: UInt64 = 1;\n", "unknown type");
+expectReject("ghost_bare_type", "x: Type = 1;\n", "Type");
+expectReject("ghost_bogus", "x: TotallyBogusType = 1;\n", "unknown type");
+
+expectReject("p0_a01_dot_seg", "p := import \"lite/./intrinsic/primitives\";\n", "");
+expectReject("p0_a01_parent_seg", "p := import \"core/../lite/intrinsic/mem\";\n", "");
+expectReject("p0_a01_escape_root", "p := import \"../lite/intrinsic/primitives\";\n", "");
+
+/* =========================================================================
+   2. `P0-A07`: 4-Rule `Never` & Return / Loop / If / Else / Init Proofs
+   ========================================================================= */
+expectReject("p0_a07_fn_empty_never", "f := fn(): Never {};\n", "");
+expectReject("p0_a07_fn_unit_never", "f := fn(): Never { x := 1; };\n", "");
+expectReject("p0_a07_fn_empty_int", "f := fn(): Int {};\n", "");
+expectReject("p0_a07_bare_ret_never", "f := fn(): Never { return; };\n", "");
+expectReject("p0_a07_bare_ret_int", "f := fn(): Int { return; };\n", "");
+expectReject("p0_a07_if_no_else_int", "f := fn(c: Bool): Int { if c { 42 } };\n", "");
+expectReject("p0_a07_else_empty_block", "f := fn(o: Option<Int>): Int { o else { } };\n", "");
+expectReject("p0_a07_zero_init_never", "{ zeroInit } := import \"lite/intrinsic/meta\";\n_ := zeroInit<Never>();\n", "");
+expectReject("p0_a07_empty_rec_never", "Bad := record { pub x: Never; };\nb: Bad = {};\n", "");
+expectReject("p0_a07_empty_rec_req", "Req := record { pub x: Int; };\nr: Req = {};\n", "");
+expectAccept("p0_a07_infinite_loop_never", "spin := fn(): Never { loop true { } };\nspin2 := fn(): Never { loop { } };\n");
+
+/* =========================================================================
+   3. `P0-A03`, `P0-A04`, `P0-A05`, `P0-A06` Core Checker Soundness Holes
+   ========================================================================= */
+expectReject("p0_a03_cast_int_to_str", "s := cast<String>(42);\n", "");
+expectReject("p0_a03_cast_arity_0", "x := cast<Never>();\n", "");
+expectReject("p0_a03_cast_arity_2", "x := cast<Int>(1, 2);\n", "");
+expectReject("p0_a03_cast_bool_to_fn", "f := cast<fn(): Int>(true);\n", "");
+
+expectReject("p0_a04_transmute_tp", "transmute := fn<T, U>(x: T): U { x };\n", "");
+expectReject("p0_a04_tp_to_int", "bad := fn<T>(x: T): Int { x };\n", "");
+expectReject("p0_a04_unify_conflict", "second := fn<T>(a: T, b: T): T { b };\n_ := second(1, \"nope\");\n", "");
+
+expectReject("p0_a05_id_wrong_arg", "id := fn<T>(x: T): T { x };\n_ := id<Int>(true);\n", "");
+expectReject("p0_a05_id_extra_arg", "id := fn<T>(x: T): T { x };\n_ := id<Int>(1, 2);\n", "");
+expectReject("p0_a05_id_bad_fn_ty", "id := fn<T>(x: T): T { x };\nf: fn(String): Bool = id<Int>;\n", "");
+
+expectReject("p0_a06_call_non_fn", "x := 42;\ns: String = x();\n", "");
+expectReject("p0_a06_too_few", "f := fn(a: Int): Int { a };\n_ := f();\n", "");
+expectReject("p0_a06_too_many", "f := fn(a: Int): Int { a };\n_ := f(1, 2);\n", "");
+expectReject("p0_a06_unknown_named", "f := fn(a: Int): Int { a };\n_ := f(bogus = 1);\n", "");
+expectReject("p0_a06_mut_param_mismatch", "takesMut := fn(x: mut Int): Unit { x += 1; };\nf: fn(Int): Unit = takesMut;\n", "");
+expectReject("p0_a06_ret_mut_mismatch", "ro := fn(): Int { 1 };\ng: fn(): mut Int = ro;\n", "");
+
+/* =========================================================================
+   4. Wave 16.5 QA Auditor Checker Fixes (`P0-W165-1,3,4,5,6` & `P1-W165-1`)
+   ========================================================================= */
+/* Helper module for `P0-W165-6` destructured import spread collision & Addendum `f8302799`. */
+helperModPath := path.join(wsDir, "m_helper.lt");
+test.check("write m_helper.lt", (match fs.writeText(helperModPath, "pub age: Int := 99;\npub Pair := record { pub a: Int; pub b: Int; };\n") { .ok(_) { true } .err(_) { false } }));
+
+expectReject("p0_w165_1_field_alias_move", [
+    "Box := record { pub v: Int; };",
+    "impl Box as Move;",
+    "impl Box as Drop { drop := fn(self: mut Self): Unit { }; };",
+    "Wrap := record { pub b: Box; };",
+    "eat := fn(x: Box): Unit { };",
+    "main := fn(): Unit {",
+    "    w := Wrap { b = Box { v = 1 } };",
+    "    fb := alias w.b;",
+    "    eat(fb);",
+    "};",
+    "main();"
+    ].join("\n"), "");
+
+expectReject("p0_w165_1_root_alias_double_move", [
+    "Handle := record { pub v: Int; };",
+    "impl Handle as Move;",
+    "impl Handle as Drop { drop := fn(self: mut Self): Unit { }; };",
+    "eat := fn(x: Handle): Unit { };",
+    "main := fn(): Unit {",
+    "    h := Handle { v = 7 };",
+    "    a := alias h;",
+    "    eat(a);",
+    "    eat(h);",
+    "};",
+    "main();"
+    ].join("\n"), "");
+
+expectReject("p0_w165_3_recpat_bad_type", [
+    "Student := record { pub age: Int; };",
+    "f := fn(s: Student): Int {",
+    "    match s { Student { age: String } { 1 } _ { 0 } }",
+    "};"
+    ].join("\n"), "");
+
+expectReject("p0_w165_3_recpat_missing_field", [
+    "Student := record { pub age: Int; };",
+    "f := fn(s: Student): Int {",
+    "    match s { Student { nonexistentField } { 1 } _ { 0 } }",
+    "};"
+    ].join("\n"), "");
+
+expectReject("p0_w165_3_recpat_constrained_exhaust", [
+    "Student := record { pub age: Int; };",
+    "f := fn(x: Student | Int): Int {",
+    "    match x {",
+    "        Student { age as >= 18 } { 1 }",
+    "        n: Int { n }",
+    "    }",
+    "};"
+    ].join("\n"), "");
+
+expectReject("p0_w165_4_q5_chained_pub_alias", [
+    "User := record { age: Int; };",
+    "u := User { age = 21 };",
+    "privAge := alias u.age;",
+    "pub leakedAge := alias privAge;"
+    ].join("\n"), "");
+
+expectReject("p0_w165_5_hex_index_exclusivity", [
+    "pairMut := fn(a: mut Int, b: mut Int): Unit { a += 1; b += 2; };",
+    "f := fn(): Unit {",
+    "    mut xs: [Int; 4] = [1, 2, 3, 4];",
+    "    pairMut(mut xs[0], mut xs[0x0]);",
+    "};"
+    ].join("\n"), "");
+
+expectReject("p0_w165_5_underscore_index_exclusivity", [
+    "pairMut := fn(a: mut Int, b: mut Int): Unit { a += 1; b += 2; };",
+    "f := fn(): Unit {",
+    "    mut xs: [Int; 4] = [1, 2, 3, 4];",
+    "    pairMut(mut xs[0], mut xs[0_0]);",
+    "};"
+    ].join("\n"), "");
+
+expectReject("p0_w165_6_destr_import_spread_collision", [
+    "{ age } := import \"./m_helper\";",
+    "User := record { pub age: Int; pub score: Int; };",
+    "u := User { age = 10, score = 20 };",
+    "{ ... } := alias u;"
+    ].join("\n"), "");
+
+expectReject("p1_w165_1_dup_top_place_alias", [
+    "User := record { pub age: Int; };",
+    "u1 := User { age = 10 };",
+    "u2 := User { age = 20 };",
+    "{ age } := alias u1;",
+    "{ age } := alias u2;"
+    ].join("\n"), "");
+
+/* =========================================================================
+   5. 3-Backend Runtime + C11 ASan/UBSan Parity Suite:
+      - `P0-C01` (`List<Option<Bool>>` & `List<Option<String>>` stride/ASan)
+      - `P0-C02` (16-bit wrapping mul & SIMD `i16`/`u16` UBSan)
+      - `P0-B01` (tag-dispatched `$Union` `Drop` & `Copy`)
+      - `P0-B02` (`try` `recoverCleanupMinDepth` outer `Drop` + `defer`)
+      - `P0-B06` (sync-await `.DropCall` coroutine frame cleanup)
+      - `P0-B08` (`devirtualizeDynCalls` `var` closure swap)
+      - `P0-W165-2` (closure capturing place alias)
+      - `P0-A03` (local `cast` shadowing) & `P0-A05` (`id<Int>` fn value)
+      - Addendum `f8302799` (order-independent local forward/chained aliases)
+      - `P0-A07` (diverging `Never` arms & branches)
+   ========================================================================= */
+runtimeSoundnessSrc := [
+    "io := import \"core/io\";",
+    "simd := import \"type/simd\";",
+    "mh := import \"./m_helper\";",
+    "",
+    "/* --- P0-B01: Tag-dispatched $Union Drop & Copy --- */",
+    "var unionDropCount := 0;",
+    "var unionCopyCount := 0;",
+    "TrackedHandle := record { pub id: Int; };",
+    "impl TrackedHandle as Drop {",
+    "    drop := fn(self: mut Self): Unit { unionDropCount += 1; };",
+    "};",
+    "impl TrackedHandle as Copy {",
+    "    copy := fn(self: Self): Self { unionCopyCount += 1; TrackedHandle { id = self.id } };",
+    "};",
+    "testUnionDropCopy := fn(): String {",
+    "    unionDropCount = 0;",
+    "    unionCopyCount = 0;",
+    "    {",
+    "        var uInt: Int | TrackedHandle = 42;",
+    "        uInt2: Int | TrackedHandle = uInt;",
+    "        _ := uInt2;",
+    "    }",
+    "    d0 := unionDropCount;",
+    "    c0 := unionCopyCount;",
+    "    {",
+    "        var uH: Int | TrackedHandle = TrackedHandle { id = 7 };",
+    "        uH2: Int | TrackedHandle = uH;",
+    "        _ := uH2;",
+    "    }",
+    "    \"u:\" + d0.toText() + \",\" + c0.toText() + \",\" + unionDropCount.toText() + \",\" + unionCopyCount.toText()",
+    "};",
+    "",
+    "/* --- P0-B02: try { panic(...) } must NOT drop outer locals or run outer defers --- */",
+    "var outerDropTicks := 0;",
+    "var outerDeferTicks := 0;",
+    "OuterGuard := record { pub tag: Int; };",
+    "impl OuterGuard as Drop {",
+    "    drop := fn(self: mut Self): Unit { outerDropTicks += self.tag; };",
+    "};",
+    "triggerPanic := fn(d: Int): Int { 100 / d };",
+    "testTryCleanupDepth := fn(): String {",
+    "    outerDropTicks = 0;",
+    "    outerDeferTicks = 0;",
+    "    var midDrops := -1;",
+    "    var midDefers := -1;",
+    "    {",
+    "        og := OuterGuard { tag = 10 };",
+    "        defer { outerDeferTicks += 1; };",
+    "        r := try {",
+    "            ig := OuterGuard { tag = 1 };",
+    "            _ := triggerPanic(0);",
+    "            ig.tag",
+    "        };",
+    "        midDrops = outerDropTicks;",
+    "        midDefers = outerDeferTicks;",
+    "        _ := (r, og.tag);",
+    "    }",
+    "    \"try:\" + midDrops.toText() + \",\" + midDefers.toText() + \",\" + outerDropTicks.toText() + \",\" + outerDeferTicks.toText()",
+    "};",
+    "",
+    "/* --- P0-B06: sync-await drops coroutine frame locals cleanly --- */",
+    "var coroFrameDrops := 0;",
+    "FrameGuard := record { pub v: Int; };",
+    "impl FrameGuard as Drop {",
+    "    drop := fn(self: mut Self): Unit { coroFrameDrops += 1; };",
+    "};",
+    "asyncStep := async fn(x: Int): Int {",
+    "    fg := FrameGuard { v = x };",
+    "    yield TaskWait.YieldNow;",
+    "    fg.v + 5",
+    "};",
+    "testSyncAwaitDrop := fn(): String {",
+    "    coroFrameDrops = 0;",
+    "    v := sync asyncStep(37);",
+    "    \"sync:\" + v.toText() + \",\" + coroFrameDrops.toText()",
+    "};",
+    "",
+    "/* --- P0-B08: devirtualizeDynCalls mut closure-holder invalidation --- */",
+    "FnHolder := record { pub f: fn(): Int; };",
+    "swapClosure := fn(h: mut FnHolder, next: fn(): Int): Unit {",
+    "    h.f = next;",
+    "};",
+    "testDevirtSwap := fn(): Int {",
+    "    mut h := FnHolder { f = fn(): Int { 11 } };",
+    "    swapClosure(mut h, fn(): Int { 88 });",
+    "    g := h.f;",
+    "    g()",
+    "};",
+    "",
+    "/* --- P0-C01: List<Option<Bool>> & List<Option<String>> stride/ASan parity --- */",
+    "testOptionContainers := fn(): String {",
+    "    mut ob: List<Option<Bool>> = [];",
+    "    mut os: List<Option<String>> = [];",
+    "    var i := 0;",
+    "    loop i < 40 {",
+    "        if i % 3 == 0 {",
+    "            mut ob.pushBack(.None);",
+    "            mut os.pushBack(.None);",
+    "        } else {",
+    "            mut ob.pushBack(.Some(i % 2 == 0));",
+    "            mut os.pushBack(.Some(\"long-heap-string-payload-\" + i.toText()));",
+    "        }",
+    "        i += 1;",
+    "    }",
+    "    var bTrue := 0;",
+    "    var sLen := 0;",
+    "    var j := 0;",
+    "    loop j < ob.length {",
+    "        if ob[j].unwrapOr(false) { bTrue += 1; }",
+    "        sLen += os[j].unwrapOr(\"\").length;",
+    "        j += 1;",
+    "    }",
+    "    \"opt:\" + Type<Option<Bool>>.byteSize.toText() + \",\" + Type<Option<String>>.byteSize.toText() + \",\" + bTrue.toText() + \",\" + sLen.toText()",
+    "};",
+    "",
+    "/* --- P0-C02: 16-bit wrapping mul & SIMD i16/u16 mul under UBSan --- */",
+    "testMul16Ubsan := fn(): String {",
+    "    uMax: UnsignedInt16 = 65535;",
+    "    uProd := uMax.wrappingMul(uMax);",
+    "    sBig: Int16 = 30000;",
+    "    sProd := sBig.wrappingMul(sBig);",
+    "    vu := simd.UnsignedInt16x8.splat(65535);",
+    "    vuMul := vu.wrappingMul(vu);",
+    "    vs := simd.Int16x8.splat(30000);",
+    "    vsMul := vs.wrappingMul(vs);",
+    "    \"m16:\" + cast<Int>(uProd).toText() + \",\" + cast<Int>(sProd).toText() + \",\" + cast<Int>(vuMul.get(0)).toText() + \",\" + cast<Int>(vsMul.get(0)).toText()",
+    "};",
+    "",
+    "/* --- P0-W165-2: Closure capturing place alias --- */",
+    "Point := record { pub x: Int; pub y: Int; };",
+    "testClosurePlaceAlias := fn(): Int {",
+    "    p := Point { x = 42, y = 7 };",
+    "    xAlias := alias p.x;",
+    "    f := fn(): Int { xAlias };",
+    "    f()",
+    "};",
+    "",
+    "/* --- Addendum f8302799 + P0-A03 cast shadow + P0-A05 id<Int> + Never --- */",
+    "id := fn<T>(x: T): T { x };",
+    "testMisc := fn(): String {",
+    "    A := alias B;",
+    "    B := alias Int;",
+    "    vA: A = 12;",
+    "    P := alias D.Pair;",
+    "    D := alias mh;",
+    "    pr := P { a = 3, b = 4 };",
+    "    cast := fn(n: Int): Int { n + 100 };",
+    "    fId: fn(Int): Int = id<Int>;",
+    "    o: Option<Int> = .Some(5);",
+    "    unw := o else { return \"bad\"; };",
+    "    \"misc:\" + vA.toText() + \",\" + (pr.a + pr.b).toText() + \",\" + cast(9).toText() + \",\" + fId(33).toText() + \",\" + unw.toText()",
+    "};",
+    "",
+    "io.outputLine(testUnionDropCopy());",
+    "io.outputLine(testTryCleanupDepth());",
+    "io.outputLine(testSyncAwaitDrop());",
+    "io.outputLine(\"devirt:\" + testDevirtSwap().toText());",
+    "io.outputLine(testOptionContainers());",
+    "io.outputLine(testMul16Ubsan());",
+    "io.outputLine(\"palias:\" + testClosurePlaceAlias().toText());",
+    "io.outputLine(testMisc());"
+].join("\n");
+
+expectedSoundOut := [
+    "u:0,0,2,2",
+    "try:1,0,11,1",
+    "sync:42,1",
+    "devirt:88",
+    "opt:16,24,13,696",
+    "m16:1,-5888,1,-5888",
+    "palias:42",
+    "misc:12,7,109,33,5",
+    ""
+].join("\n");
+
+runAll3San("topic031_soundness", runtimeSoundnessSrc, expectedSoundOut);
+
+_rmWs := fs.remove(wsDir);
+test.done("topic031-surface-amnesty-and-soundness");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
