@@ -24,6 +24,7 @@ FrameLiveAcc := record {
     curPos: Int;
     firstPos: Map<String, Int>;
     lastPos: Map<String, Int>;
+    useCount: Map<String, Int>;
     written: Map<String, Bool>;
     noPool: Map<String, Bool>;
 };
@@ -326,6 +327,7 @@ touchFrameLive := fn(acc: mut FrameLiveAcc, nm: String, isWrite: Bool, touched: 
     pos := acc.curPos;
     if not acc.firstPos.has(nm) { mut acc.firstPos.set(nm, pos); }
     mut acc.lastPos.set(nm, pos);
+    mut acc.useCount.set(nm, acc.useCount.getOr(nm, 0) + 1);
     mut touched.pushBack(nm);
     if isWrite {
         if not acc.written.has(nm) {
@@ -394,7 +396,7 @@ scanFrameBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc
                 if s.targetId >= 0 { scanFrameExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
                 if s.exprId >= 0 { scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
             }
-            .PtrStore {
+            .PtrStore or .ErasedCopy or .ErasedDrop {
                 if s.targetId >= 0 { scanFrameExprLive(m, s.targetId, mut acc, mut touched, mut addedWr, 0); }
                 if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
                 if s.exprId >= 0 { scanFrameExprLive(m, s.exprId, mut acc, mut touched, mut addedWr, 0); }
@@ -608,6 +610,7 @@ planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDir
         }
         return curTemp;
     }
+    if e.kind == .ErasedAlloca and acc.maxFrameBytes < 16 { acc.maxFrameBytes = 16; }
     own := exprNeedsOwnTemp(m, e);
     var afterSelf := curTemp;
     if own.need and not hasDirectDest {
@@ -708,8 +711,80 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
     }
 };
 
-/** Computes the complete shadow-stack `WasmFramePlan` for `f`. */
-pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan {
+/** Reassigns non-zero-init frame slot offsets (`>= zeroInitBytes`) in descending access-frequency order so hottest locals occupy 1-byte LEB offsets `0..63`. */
+reorderFrameSlotsByFreq := fn(m: lmir.LmirModule, f: lmir.LmirFn, localOff: mut Map<String, Int>, useCount: Map<String, Int>, zeroInitBytes: Int): Int {
+    mut slotOldOffs: List<Int> = [];
+    mut slotSizeByOff: Map<Int, Int> = [];
+    mut slotAlignByOff: Map<Int, Int> = [];
+    mut slotUsesByOff: Map<Int, Int> = [];
+    var li := 0;
+    loop li < f.localCount {
+        loc := m.locals[f.localStart + li];
+        if localOff.has(loc.name) {
+            off := localOff[loc.name];
+            if off >= zeroInitBytes {
+                sa := typeMemSizeAlign(m, loc.typeId);
+                if not slotSizeByOff.has(off) {
+                    mut slotOldOffs.pushBack(off);
+                    mut slotSizeByOff.set(off, sa.size);
+                    mut slotAlignByOff.set(off, sa.align);
+                    mut slotUsesByOff.set(off, useCount.getOr(loc.name, 0));
+                } else {
+                    if sa.size > slotSizeByOff[off] { mut slotSizeByOff.set(off, sa.size); }
+                    if sa.align > slotAlignByOff[off] { mut slotAlignByOff.set(off, sa.align); }
+                    mut slotUsesByOff.set(off, slotUsesByOff[off] + useCount.getOr(loc.name, 0));
+                }
+            }
+        }
+        li += 1;
+    }
+    if slotOldOffs.length < 2 { return -1; }
+    /* Insertion sort slots by descending (useCount * 64 / max(size, 8)), tie-breaking by smaller size. */
+    var si := 1;
+    loop si < slotOldOffs.length {
+        keyOff := slotOldOffs[si];
+        keyUse := slotUsesByOff[keyOff];
+        keySz := slotSizeByOff[keyOff];
+        var j := si - 1;
+        loop j >= 0 {
+            jOff := slotOldOffs[j];
+            jUse := slotUsesByOff[jOff];
+            jSz := slotSizeByOff[jOff];
+            /* Prefer higher use density (keyUse * jSz > jUse * keySz), then smaller size */
+            lhs := keyUse * (if jSz > 0 { jSz } else { 8 });
+            rhs := jUse * (if keySz > 0 { keySz } else { 8 });
+            better := lhs > rhs or (lhs == rhs and keySz < jSz);
+            if not better { break; }
+            mut slotOldOffs.setAt(j + 1, jOff);
+            j -= 1;
+        }
+        mut slotOldOffs.setAt(j + 1, keyOff);
+        si += 1;
+    }
+    mut newOffByOld: Map<Int, Int> = [];
+    var cur := zeroInitBytes;
+    loop slotOldOffs as oldOff {
+        al := slotAlignByOff[oldOff];
+        sz := slotSizeByOff[oldOff];
+        aligned := wasmTypes.alignUp(cur, al);
+        mut newOffByOld.set(oldOff, aligned);
+        cur = aligned + sz;
+    }
+    mut updated: Map<String, Int> = [];
+    loop localOff as ent {
+        if newOffByOld.has(ent.value) {
+            mut updated.set(ent.key, newOffByOld[ent.value]);
+        } else {
+            mut updated.set(ent.key, ent.value);
+        }
+    }
+    mut localOff.clear();
+    loop updated as uEnt { mut localOff.set(uEnt.key, uEnt.value); }
+    cur
+};
+
+/** Computes the complete shadow-stack `WasmFramePlan` for `f` (skipping liveness pooling when `not enablePool` for fast `-Odev`). */
+pub buildWasmFramePlanWithOpt := fn(m: lmir.LmirModule, f: lmir.LmirFn, enablePool: Bool): WasmFramePlan {
     addrTaken := collectAddrTakenLocals(m, f);
     sroaOvf := collectSroaOvfLocals(m, f, addrTaken);
     writtenParams := collectWrittenNonMutParams(m, f);
@@ -717,25 +792,36 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
         curPos = 0,
         firstPos = [],
         lastPos = [],
+        useCount = [],
         written = [],
         noPool = []
     };
-    mut topTouched: List<String> = [];
-    mut topAddedWr: List<String> = [];
-    if f.bodyBlockId >= 0 {
-        scanFrameBlockLive(m, f.bodyBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
-    }
-    if f.cleanupBlockId >= 0 {
-        scanFrameBlockLive(m, f.cleanupBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
+    if enablePool {
+        mut topTouched: List<String> = [];
+        mut topAddedWr: List<String> = [];
+        if f.bodyBlockId >= 0 {
+            scanFrameBlockLive(m, f.bodyBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
+        }
+        if f.cleanupBlockId >= 0 {
+            scanFrameBlockLive(m, f.cleanupBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
+        }
     }
 
-    mut localOff: Map<String, Int> = [];
+    var mut localOff: Map<String, Int> = [];
     mut paramSpill: Map<String, Int> = [];
     var cursor := 0;
     var zeroInitBytes := 0;
 
     /* 1. Zero-initialized non-param locals first so prologue `memory.fill(fp, 0, zeroInitBytes)` is one op. */
-    order := orderNonParamLocalsByFirstPos(m, f, liveAcc);
+    mut seqOrder: List<Int> = [];
+    if not enablePool {
+        var oli := f.paramCount;
+        loop oli < f.localCount {
+            mut seqOrder.pushBack(oli);
+            oli += 1;
+        }
+    }
+    order := if enablePool { orderNonParamLocalsByFirstPos(m, f, liveAcc) } else { seqOrder };
     loop order as li {
         loc := m.locals[f.localStart + li];
         if sroaOvf.has(loc.name) { continue; }
@@ -789,7 +875,7 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
         if not needSlot { continue; }
         sa := typeMemSizeAlign(m, loc.typeId);
         if sa.size <= 0 { continue; }
-        canPool := isVm and not addrTaken.has(loc.name) and not liveAcc.noPool.has(loc.name) and liveAcc.firstPos.has(loc.name);
+        canPool := enablePool and isVm and not addrTaken.has(loc.name) and not liveAcc.noPool.has(loc.name) and liveAcc.firstPos.has(loc.name);
         if canPool {
             fP := liveAcc.firstPos[loc.name];
             lP := liveAcc.lastPos[loc.name];
@@ -823,20 +909,44 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
             cursor = off + sa.size;
         }
     }
+    if enablePool {
+        newCur := reorderFrameSlotsByFreq(m, f, mut localOff, liveAcc.useCount, zeroInitBytes);
+        if newCur >= 0 { cursor = newCur; }
+    }
 
+    /* Run planBlockTemps ONCE: fast linear placement at localsSize when not pooling; when pooling and small (<=64B), keep temps at 0 else shift by localsSize in O(N). */
     localsSize := if cursor > 0 { wasmTypes.alignUp(cursor, 8) } else { 0 };
-    mut tempAcc := TempPlanAcc {
-        localsSize = localsSize,
-        maxFrameBytes = localsSize,
-        exprTempOffset = [],
-        indirectClsOffset = []
-    };
+    initTempBase := if enablePool and zeroInitBytes == 0 { 0 } else { localsSize };
+    mut tempAcc := TempPlanAcc { localsSize = initTempBase, maxFrameBytes = initTempBase, exprTempOffset = [], indirectClsOffset = [] };
     hasSret := wasmTypes.fnHasSret(m, f);
     if f.bodyBlockId >= 0 { planBlockTemps(m, f.bodyBlockId, hasSret, localOff, sroaOvf, mut tempAcc, 0); }
     if f.cleanupBlockId >= 0 { planBlockTemps(m, f.cleanupBlockId, hasSret, localOff, sroaOvf, mut tempAcc, 0); }
-
-    maxTemp := if tempAcc.maxFrameBytes > localsSize { tempAcc.maxFrameBytes - localsSize } else { 0 };
-    frameSize := if tempAcc.maxFrameBytes > 0 { wasmTypes.alignUp(tempAcc.maxFrameBytes, 16) } else { 0 };
+    maxTemp := if tempAcc.maxFrameBytes > initTempBase { tempAcc.maxFrameBytes - initTempBase } else { 0 };
+    tempsAtZero := enablePool and zeroInitBytes == 0 and maxTemp <= 64;
+    if initTempBase == 0 and not tempsAtZero and localsSize > 0 {
+        mut shExpr: Map<Int, Int> = [];
+        loop tempAcc.exprTempOffset as eEnt { mut shExpr.set(eEnt.key, eEnt.value + localsSize); }
+        mut shCls: Map<Int, Int> = [];
+        loop tempAcc.indirectClsOffset as cEnt { mut shCls.set(cEnt.key, cEnt.value + localsSize); }
+        tempAcc.exprTempOffset = shExpr;
+        tempAcc.indirectClsOffset = shCls;
+        tempAcc.localsSize = localsSize;
+        tempAcc.maxFrameBytes = localsSize + maxTemp;
+    }
+    tempShift := if tempsAtZero and maxTemp > 0 { wasmTypes.alignUp(maxTemp, 16) } else { 0 };
+    if tempShift > 0 {
+        mut shiftedOff: Map<String, Int> = [];
+        loop localOff as ent {
+            mut shiftedOff.set(ent.key, ent.value + tempShift);
+        }
+        localOff = shiftedOff;
+    }
+    rawFrameEnd := if tempsAtZero {
+        if cursor > 0 { cursor + tempShift } else { maxTemp }
+    } else {
+        tempAcc.maxFrameBytes
+    };
+    frameSize := if rawFrameEnd > 0 { wasmTypes.alignUp(rawFrameEnd, 16) } else { 0 };
     WasmFramePlan {
         frameSize = frameSize,
         localsSize = localsSize,
@@ -852,6 +962,11 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
         pooledReuseCount = reuseCount,
         maxTempBytes = maxTemp
     }
+};
+
+/** Computes the complete shadow-stack `WasmFramePlan` for `f` with liveness pooling enabled. */
+pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan {
+    buildWasmFramePlanWithOpt(m, f, true)
 };
 
 /* =========================================================================
@@ -887,6 +1002,16 @@ pub emitFramePrologue := fn(code: mut List<Int>, plan: WasmFramePlan, stackBotto
         wasmRt.wI32(mut code, plan.zeroInitBytes);
         wasmRt.wMemFill(mut code);
     }
+};
+
+/** Outlined shadow-stack prologue calling `__rt_frame_enter(frameSize, zeroInitBytes) -> (savedSp, fp)` (8–10 B vs 28–40 B inline). */
+pub emitFramePrologueOutlined := fn(code: mut List<Int>, plan: WasmFramePlan, frameEnterFn: Int, savedSpLocal: Int, fpLocal: Int): Unit {
+    if not plan.hasStackFrame { return; }
+    wasmRt.wI32(mut code, plan.frameSize);
+    wasmRt.wI32(mut code, plan.zeroInitBytes);
+    wasmRt.wCall(mut code, frameEnterFn);
+    wasmRt.wLSet(mut code, fpLocal);
+    wasmRt.wLSet(mut code, savedSpLocal);
 };
 
 /** Emits shadow-stack epilogue restoring `$__stack_pointer = $__saved_sp`.

@@ -4594,6 +4594,10 @@ tryLowerMetaTypeProp := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
     if mk == .None { mk = lowerTypes.resolveMetaPropKindReadOnly(sess, e.text, false); }
     if mk == .None { return -1; }
     innerAst := m.childIds[lhsNode.childStart];
+    if ctx.erasedTypeParamTdParam.size > 0 {
+        erMetaE := lowerErased.tryLowerErasedTypeMeta(mut mod, ctx, m, innerAst, mk);
+        if erMetaE >= 0 { return erMetaE; }
+    }
     innerTn := m.types[innerAst];
     if innerTn.kind == .Generic and innerTn.targetId >= 0 {
         inBaseIntr := lowerTypes.resolveLowerTypeIntrinsicKey(
@@ -7337,6 +7341,7 @@ lmir := import "./lmir";
 lowerDecl := import "./lower";
 lowerCall := import "./lower-call";
 lowerCoro := import "./lower-coro";
+lowerErased := import "./lower-erased";
 lowerStmt := import "./lower-stmt";
 lowerTypes := import "./lower-types";
 litevm := import "./lvm";

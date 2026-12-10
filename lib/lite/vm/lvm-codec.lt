@@ -172,6 +172,11 @@ opKindToTag := fn(k: LvmOpKind): Int {
         .JumpTable { 71 }
         .PushTypeDesc { 72 }
         .PushVtable { 73 }
+        .TypeDescField { 74 }
+        .ErasedCopy { 75 }
+        .ErasedDrop { 76 }
+        .VtableCall { 77 }
+        .ErasedAlloca { 78 }
     }
 };
 
@@ -250,6 +255,11 @@ tagToOpKind := fn(tag: Int): TagOpKind {
     if tag == 71 { return TagOpKind { ok = true, kind = .JumpTable }; }
     if tag == 72 { return TagOpKind { ok = true, kind = .PushTypeDesc }; }
     if tag == 73 { return TagOpKind { ok = true, kind = .PushVtable }; }
+    if tag == 74 { return TagOpKind { ok = true, kind = .TypeDescField }; }
+    if tag == 75 { return TagOpKind { ok = true, kind = .ErasedCopy }; }
+    if tag == 76 { return TagOpKind { ok = true, kind = .ErasedDrop }; }
+    if tag == 77 { return TagOpKind { ok = true, kind = .VtableCall }; }
+    if tag == 78 { return TagOpKind { ok = true, kind = .ErasedAlloca }; }
     TagOpKind { ok = false, kind = .Nop }
 };
 

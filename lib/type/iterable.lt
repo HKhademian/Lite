@@ -141,7 +141,7 @@ pub impl<T: Type> ListIter<T> as IntrRawIterator<T> {
             return (hasMore = cast<RawBool>(false), value = zeroInit<T>());
         }
         v := self.items.uncheckedGet(self.index);
-        self.index = self.index + 1;
+        self.index = self.index.wrappingAdd(1);
         (hasMore = cast<RawBool>(true), value = v)
     };
 };
@@ -189,7 +189,7 @@ pub impl<T: Type, N: Int> ArrayIter<T, N> as IntrRawIterator<T> {
             return (hasMore = cast<RawBool>(false), value = zeroInit<T>());
         }
         v := self.items.uncheckedGet(self.index);
-        self.index = self.index + 1;
+        self.index = self.index.wrappingAdd(1);
         (hasMore = cast<RawBool>(true), value = v)
     };
 };

@@ -44,7 +44,7 @@ Utf8CacheEntry := record {
     lastCp: Int;
 };
 
-var mut utf8Cache: [Utf8CacheEntry; 16];
+var mut utf8Cache: [Utf8CacheEntry; 64];
 var utf8CacheBase: c.RawArray<c.RawByte, 1>;
 
 strPtrByte := fn(ptr: prim.RawPtr<c.RawByte>, idx: Int): Int #inline(.Hint) {
@@ -58,17 +58,35 @@ strPtrAddr := fn(ptr: prim.RawPtr<c.RawByte>): Int #inline(.Hint) {
 countUtf8Range := fn(ptr: prim.RawPtr<c.RawByte>, n: Int): Int {
     var cnt := 0;
     var i := 0;
+    loop i.wrappingAdd(4) <= n {
+        b0 := strPtrByte(ptr, i);
+        b1 := strPtrByte(ptr, i.wrappingAdd(1));
+        b2 := strPtrByte(ptr, i.wrappingAdd(2));
+        b3 := strPtrByte(ptr, i.wrappingAdd(3));
+        if b0.bitOr(b1).bitOr(b2).bitOr(b3) < 128 {
+            cnt = cnt.wrappingAdd(4);
+        } else {
+            if b0.bitAnd(192) =!= 128 { cnt = cnt.wrappingAdd(1); }
+            if b1.bitAnd(192) =!= 128 { cnt = cnt.wrappingAdd(1); }
+            if b2.bitAnd(192) =!= 128 { cnt = cnt.wrappingAdd(1); }
+            if b3.bitAnd(192) =!= 128 { cnt = cnt.wrappingAdd(1); }
+        }
+        i = i.wrappingAdd(4);
+    }
     loop i < n {
-        if strPtrByte(ptr, i).bitAnd(192) =!= 128 { cnt += 1; }
-        i += 1;
+        if strPtrByte(ptr, i).bitAnd(192) =!= 128 { cnt = cnt.wrappingAdd(1); }
+        i = i.wrappingAdd(1);
     }
     cnt
 };
 
 utf8CacheLookup := fn(ptr: prim.RawPtr<c.RawByte>, bLen: Int): Int {
     addr := strPtrAddr(ptr);
-    fp := strPtrByte(ptr, 0) + strPtrByte(ptr, 1) * 256 + strPtrByte(ptr, bLen / 2) * 65536 + strPtrByte(ptr, bLen - 1) * 16777216;
-    slot := addr.shiftRight(4).bitXor(bLen).bitAnd(15);
+    fp := strPtrByte(ptr, 0)
+    .bitOr(strPtrByte(ptr, 1).shiftLeft(8))
+    .bitOr(strPtrByte(ptr, bLen.shiftRight(1)).shiftLeft(16))
+    .bitOr(strPtrByte(ptr, bLen.wrappingSub(1)).shiftLeft(24));
+    slot := addr.shiftRight(4).bitXor(bLen).bitAnd(63);
     cur := utf8Cache[slot];
     if cur.ptrAddr == addr and cur.byteLen == bLen and cur.fp == fp {
         return slot;
@@ -81,12 +99,23 @@ utf8CacheLookup := fn(ptr: prim.RawPtr<c.RawByte>, bLen: Int): Int {
 utf8AdvanceCp := fn(ptr: prim.RawPtr<c.RawByte>, bLen: Int, startB: Int, startCp: Int, targetCp: Int): Int {
     var b := startB;
     var cp := startCp;
+    loop b.wrappingAdd(4) <= bLen and cp.wrappingAdd(4) <= targetCp {
+        if strPtrByte(ptr, b)
+        .bitOr(strPtrByte(ptr, b.wrappingAdd(1)))
+        .bitOr(strPtrByte(ptr, b.wrappingAdd(2)))
+        .bitOr(strPtrByte(ptr, b.wrappingAdd(3))) < 128 {
+            b = b.wrappingAdd(4);
+            cp = cp.wrappingAdd(4);
+        } else {
+            break;
+        }
+    }
     loop b < bLen {
         if strPtrByte(ptr, b).bitAnd(192) =!= 128 {
             if cp == targetCp { return b; }
-            cp += 1;
+            cp = cp.wrappingAdd(1);
         }
-        b += 1;
+        b = b.wrappingAdd(1);
     }
     if cp == targetCp { bLen } else { -1 }
 };
@@ -95,9 +124,9 @@ utf8RetreatCp := fn(ptr: prim.RawPtr<c.RawByte>, startB: Int, startCp: Int, targ
     var b := startB;
     var cp := startCp;
     loop b > 0 and cp > targetCp {
-        b -= 1;
+        b = b.wrappingSub(1);
         if strPtrByte(ptr, b).bitAnd(192) =!= 128 {
-            cp -= 1;
+            cp = cp.wrappingSub(1);
         }
     }
     if cp == targetCp { b } else { -1 }

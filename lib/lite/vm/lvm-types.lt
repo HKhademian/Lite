@@ -131,6 +131,11 @@ pub LvmOpKind := enum {
     JumpTable;
     PushTypeDesc;
     PushVtable;
+    TypeDescField;
+    ErasedCopy;
+    ErasedDrop;
+    VtableCall;
+    ErasedAlloca;
     Nop;
     Halt;
 };

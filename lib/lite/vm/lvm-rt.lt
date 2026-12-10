@@ -1270,6 +1270,116 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             mut vm.stack.pushBack(valInt(op.intArg));
             vm.pc += 1;
         }
+        .TypeDescField {
+            tdV := popStack(mut vm);
+            tdIdx := tdV.intVal;
+            if tdIdx >= 0 and tdIdx < prog.typeDescs.length {
+                td := prog.typeDescs[tdIdx];
+                if op.intArg == 0 { mut vm.stack.pushBack(valInt(td.byteSize)); }
+                else if op.intArg == 1 { mut vm.stack.pushBack(valInt(td.byteAlign)); }
+                else { mut vm.stack.pushBack(valString(td.typeName)); }
+            } else {
+                mut vm.stack.pushBack(if op.intArg == 2 { valString("") } else { valInt(0) });
+            }
+            vm.pc += 1;
+        }
+        .ErasedAlloca {
+            tdV := popStack(mut vm);
+            tdIdx := tdV.intVal;
+            sz := if tdIdx >= 0 and tdIdx < prog.typeDescs.length and prog.typeDescs[tdIdx].byteSize > 8 { prog.typeDescs[tdIdx].byteSize } else { 8 };
+            addr := lvmMemAlloc(mut vm, sz);
+            mut vm.stack.pushBack(valInt(addr));
+            vm.pc += 1;
+        }
+        .ErasedCopy {
+            srcV := popStack(mut vm);
+            dstV := popStack(mut vm);
+            tdV := popStack(mut vm);
+            tdIdx := tdV.intVal;
+            if tdIdx >= 0 and tdIdx < prog.typeDescs.length {
+                td := prog.typeDescs[tdIdx];
+                if td.copyFnIdx >= 0 and td.copyFnIdx < prog.fns.length {
+                    callee := prog.fns[td.copyFnIdx];
+                    baseSlot := vm.locals.length;
+                    var li := 0;
+                    loop li < callee.localCount {
+                        if li == 0 { mut vm.locals.pushBack(dstV); }
+                        else if li == 1 { mut vm.locals.pushBack(srcV); }
+                        else { mut vm.locals.pushBack(valUnit()); }
+                        li += 1;
+                    }
+                    mut vm.frames.pushBack(LvmFrame { fnId = td.copyFnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1 });
+                    vm.pc = callee.entryPc;
+                } else {
+                    if td.byteSize > 0 { lvmMemCopyBytes(mut vm, dstV.intVal, srcV.intVal, td.byteSize); }
+                    mut vm.stack.pushBack(valUnit());
+                    vm.pc += 1;
+                }
+            } else {
+                mut vm.stack.pushBack(valUnit());
+                vm.pc += 1;
+            }
+        }
+        .ErasedDrop {
+            ptrV := popStack(mut vm);
+            tdV := popStack(mut vm);
+            tdIdx := tdV.intVal;
+            if tdIdx >= 0 and tdIdx < prog.typeDescs.length {
+                td := prog.typeDescs[tdIdx];
+                if td.dropFnIdx >= 0 and td.dropFnIdx < prog.fns.length {
+                    callee := prog.fns[td.dropFnIdx];
+                    baseSlot := vm.locals.length;
+                    var li := 0;
+                    loop li < callee.localCount {
+                        if li == 0 { mut vm.locals.pushBack(ptrV); }
+                        else { mut vm.locals.pushBack(valUnit()); }
+                        li += 1;
+                    }
+                    mut vm.frames.pushBack(LvmFrame { fnId = td.dropFnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1 });
+                    vm.pc = callee.entryPc;
+                } else {
+                    mut vm.stack.pushBack(valUnit());
+                    vm.pc += 1;
+                }
+            } else {
+                mut vm.stack.pushBack(valUnit());
+                vm.pc += 1;
+            }
+        }
+        .VtableCall {
+            nArgs := op.intArg;
+            slot := op.intArg2;
+            mut argsRev: List<LvmVal> = [];
+            var ai := 0;
+            loop ai < nArgs {
+                mut argsRev.pushBack(popStack(mut vm));
+                ai += 1;
+            }
+            vtV := popStack(mut vm);
+            vtIdx := vtV.intVal;
+            var fnIdx := -1;
+            if vtIdx >= 0 and vtIdx < prog.vtables.length {
+                vt := prog.vtables[vtIdx];
+                if slot >= 0 and slot < vt.methodCount {
+                    fnIdx = prog.vtableMethods[vt.methodStart + slot];
+                }
+            }
+            if fnIdx < 0 or fnIdx >= prog.fns.length {
+                vm.halted = true;
+                vm.error = "invalid LVM vtable dispatch";
+                return false;
+            }
+            callee := prog.fns[fnIdx];
+            baseSlot := vm.locals.length;
+            var li := 0;
+            loop li < callee.localCount {
+                if li < nArgs { mut vm.locals.pushBack(argsRev[nArgs - 1 - li]); }
+                else { mut vm.locals.pushBack(valUnit()); }
+                li += 1;
+            }
+            mut vm.frames.pushBack(LvmFrame { fnId = fnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1 });
+            vm.pc = callee.entryPc;
+        }
         .LoadLocal {
             slot := curFrame.baseSlot + op.intArg;
             v := if slot >= 0 and slot < vm.locals.length { vm.locals[slot] } else { valUnit() };
@@ -1449,12 +1559,16 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .Panic {
             vm.panicking = true;
-            if op.intArg == 1 {
+            if op.intArg == 1 or op.intArg == 3 {
                 msgV := popStack(mut vm);
                 vm.error = "compileError: " + msgV.strVal;
             } else if op.strArg =!= "" and (op.strArg =!= "unwind" or vm.error == "") { vm.error = op.strArg; }
             else if vm.error == "" { vm.error = "panic"; }
-            vm.pc += 1;
+            if op.intArg >= 2 {
+                vm.halted = true;
+            } else {
+                vm.pc += 1;
+            }
         }
         .ClearPanic {
             vm.panicking = false;

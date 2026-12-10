@@ -275,6 +275,7 @@ impl<T: Type> List<T> as FromRawListLiteral<T> {
 impl<T: Type> Set<T> as FromRawListLiteral<T> {
     fromRawList := fn(ptr: RawPtr<T>, len: RawInt): Self {
         n := cast<Int>(len);
+        if n <= 0 { return Set<T>.create(); }
         mut out := Set<T>.create();
         var i := 0;
         loop i < n {
@@ -294,6 +295,7 @@ impl<T: Type> Slice<T> as FromRawListLiteral<T> {
 impl<K: Type, V: Type> Map<K, V> as FromRawMapLiteral<K, V> {
     fromRawMap := fn(keys: RawPtr<K>, vals: RawPtr<V>, len: RawInt): Self {
         n := cast<Int>(len);
+        if n <= 0 { return Map<K, V>.create(); }
         mut out := Map<K, V>.create();
         var i := 0;
         loop i < n {

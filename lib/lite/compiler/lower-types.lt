@@ -47,6 +47,7 @@ pub CleanupEntry := record {
     pub ctxOldLocal: String = "";
     pub ctxWriteBackTarget: String = "";
     pub ctxTypeId: Int = -1;
+    pub erasedTdParam: String = "";
 };
 
 /** Lowered local variable slot tracker for a function body. */
@@ -96,6 +97,26 @@ pub OptionRawFns := record {
     pub rawUnwrapFn: String = "";
 };
 
+/** Call-site metadata populated when a generic call resolves to a `.StackErased` / `.BoxedErased` function (Stage 26B.5). */
+pub PendingErasedCall := record {
+    pub active: Bool = false;
+    pub isBoxed: Bool = false;
+    pub concRetTy: Int = -1;
+    pub retIsErased: Bool = false;
+    pub retErasedTp: String = "";
+    pub concParamTys: List<Int> = [];
+    pub paramIsErased: List<Bool> = [];
+    pub paramErasedTps: List<String> = [];
+    pub tdIndices: List<Int> = [];
+    pub tdForwardParams: List<String> = [];
+    pub vtIndices: List<Int> = [];
+    pub vtForwardParams: List<String> = [];
+};
+
+pub emptyPendingErasedCall := fn(): PendingErasedCall {
+    PendingErasedCall { active = false }
+};
+
 pub LowerCtx := record {
     pub target: TargetProfile;
     pub optConfig: optCfg.OptConfig = optCfg.OptConfig.O1;
@@ -107,6 +128,25 @@ pub LowerCtx := record {
     pub vtableIdxByKey: Map<String, Int> = [];
     pub erasedCopyFnByTypeId: Map<Int, String> = [];
     pub erasedDropFnByTypeId: Map<Int, String> = [];
+    pub erasedCanonFnByKey: Map<String, String> = [];
+    pub erasedRetIsErasedByFn: Map<String, Bool> = [];
+    pub erasedParamMaskByFn: Map<String, List<Bool>> = [];
+    pub erasedTpOrderByFn: Map<String, List<String>> = [];
+    pub erasedVtSpecsByFn: Map<String, List<String>> = [];
+    pub erasedTypeParamTdParam: Map<String, String> = [];
+    pub erasedTypeParamVtParam: Map<String, String> = [];
+    pub erasedTypeParamIface: Map<String, String> = [];
+    pub erasedOutParamName: String = "";
+    pub erasedOutParamTp: String = "";
+    pub erasedLocalTpByName: Map<String, String> = [];
+    pub erasedExprTpById: Map<Int, String> = [];
+    pub erasedCopyExprIds: Set<Int> = [];
+    pub pendingErasedCall: PendingErasedCall = PendingErasedCall { active = false };
+    pub erasedListFromRawFn: String = "";
+    pub erasedListSelfTy: Int = -1;
+    pub erasedVtThunkByKey: Map<String, String> = [];
+    pub erasedPrologueAllocaNames: List<String> = [];
+    pub erasedPrologueAllocaTds: List<String> = [];
     pub currentModulePath: String;
     pub curSelfTypeName: String;
     pub curSelfLmirTy: Int;
@@ -196,6 +236,7 @@ pub LowerCtx := record {
     pub pendingExplicitModArgs: List<String> = [];
     pub pendingExplicitIsConst: List<Bool> = [];
     pub pendingExplicitConstVals: List<Int> = [];
+    pub pendingExplicitErasedTps: List<String> = [];
     pub fnFirstParamIsBorrowedRecv: Set<String> = [];
     pub curExpectedPayloadEnumTy: Int;
     pub fnParamTypesPool: List<Int>;
@@ -7874,6 +7915,8 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
     e := mod.exprs[exprId];
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { false }
+        .TypeDescField { mayHaveSideEffectOrPanic(mod, e.lhsId) }
+        .VtableCall or .ErasedAlloca { true }
         .DirectCall {
             if mod.fnIdxByName.has(e.strVal) {
                 callee := mod.fns[mod.fnIdxByName[e.strVal]];
@@ -8379,6 +8422,7 @@ pub isAlwaysSpecializedGeneric := fn(
     hasCfParam: Bool
 ): Bool {
     if hasConstParams or hasModParams or hasCfParam { return true; }
+    if modPath.endsWith("/internal/mem.lt") or modPath.endsWith("/internal/alloc.lt") { return true; }
     if check.declIntrinsicKeyReadOnly(sess, modPath, declId) =!= "" { return true; }
     if astTypeIsMut(gm, gd.typeId) or astTypeIsMut(gm, fnE.typeId) { return true; }
     pol := inlinePolicyOfDecl(sess, modPath, gm, gd);
@@ -8408,7 +8452,7 @@ pub ensureCopyFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
     mut curLocs: List<LowerLocal> = [
         LowerLocal { name = "$dst", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 },
         LowerLocal { name = "$src", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 },
-        LowerLocal { name = "$v", typeId = tyId, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 1 }
+        LowerLocal { name = "srcVal", typeId = tyId, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 1 }
     ];
     ctx.curFnLocals = curLocs;
 
@@ -8416,10 +8460,10 @@ pub ensureCopyFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
     mut lgSrc := lmir.makeExpr(.LocalGet, bytePtrTy); lgSrc.strVal = "$src";
     srcCast := lmir.makeIntrinsicCall(mut mod, .PtrCast, valPtrTy, [lmir.pushExpr(mut mod, lgSrc)]);
     loadedE := lmir.makeIntrinsicCall(mut mod, .PtrLoad, tyId, [srcCast]);
-    mut declV := lmir.makeStmt(.LocalDecl); declV.strVal = "$v"; declV.exprId = loadedE;
+    mut declV := lmir.makeStmt(.LocalDecl); declV.strVal = "srcVal"; declV.exprId = loadedE;
     mut bodyStmts.pushBack(declV);
-    mut lgV := lmir.makeExpr(.LocalGet, tyId); lgV.strVal = "$v";
-    copiedE := emitRecordCopyOpt(mut mod, mut ctx, tyId, lmir.pushExpr(mut mod, lgV), mut bodyStmts, 1, false);
+    mut lgV := lmir.makeExpr(.LocalGet, tyId); lgV.strVal = "srcVal";
+    copiedE := emitRecordCopy(mut mod, mut ctx, tyId, lmir.pushExpr(mut mod, lgV), mut bodyStmts, 1);
     mut lgDst := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst.strVal = "$dst";
     dstCast := lmir.makeIntrinsicCall(mut mod, .PtrCast, valPtrTy, [lmir.pushExpr(mut mod, lgDst)]);
     storeE := lmir.makeIntrinsicCall(mut mod, .PtrStore, 0, [dstCast, copiedE]);

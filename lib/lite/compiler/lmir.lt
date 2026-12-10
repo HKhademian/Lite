@@ -119,6 +119,9 @@ pub LmirExprKind := enum {
     TargetConst;
     TypeDescRef;
     VtableRef;
+    TypeDescField;
+    VtableCall;
+    ErasedAlloca;
 };
 
 /** Typed hardware/memory/control intrinsic opcode stored on `.IntrinsicCall` expressions. */
@@ -605,6 +608,8 @@ pub LmirStmtKind := enum {
     RecoverBlock;
     Nop;
     Switch;
+    ErasedCopy;
+    ErasedDrop;
 };
 
 /** One constant scalar/enum dispatch arm inside an `LmirStmtKind.Switch` statement. */
@@ -1059,6 +1064,9 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
         .AlignOf { "byteAlign=" + e.intVal.toText() }
         .TypeDescRef { "&td#" + e.intVal.toText() }
         .VtableRef { "&vt#" + e.intVal.toText() }
+        .TypeDescField { "td_field(" + formatExpr(m, e.lhsId) + "," + e.intVal.toText() + ")" }
+        .VtableCall { "vt_call(" + formatExpr(m, e.lhsId) + "[" + e.intVal.toText() + "])" }
+        .ErasedAlloca { "erased_alloca(" + formatExpr(m, e.lhsId) + ")" }
         _ { e.kind.name }
     };
     out
@@ -1229,6 +1237,24 @@ appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent
                 }
                 mut b.append(indent);
                 mut b.append("}\n");
+            }
+            .ErasedCopy {
+                mut b.append(indent);
+                mut b.append("erased_copy ");
+                mut b.append(formatExpr(m, s.condId));
+                mut b.append(" ");
+                mut b.append(formatExpr(m, s.targetId));
+                mut b.append(" <- ");
+                mut b.append(formatExpr(m, s.exprId));
+                mut b.append("\n");
+            }
+            .ErasedDrop {
+                mut b.append(indent);
+                mut b.append("erased_drop ");
+                mut b.append(formatExpr(m, s.condId));
+                mut b.append(" ");
+                mut b.append(formatExpr(m, s.targetId));
+                mut b.append("\n");
             }
             _ {
                 mut b.append(indent);
@@ -1512,6 +1538,9 @@ pub lmirExprKindToTag := fn(k: LmirExprKind): Int {
         .PtrDerefMut { 29 }
         .TypeDescRef { 30 }
         .VtableRef { 31 }
+        .TypeDescField { 32 }
+        .VtableCall { 33 }
+        .ErasedAlloca { 34 }
     }
 };
 
@@ -1545,6 +1574,9 @@ tagToLmirExprKind := fn(tag: Int): TagLmirExprKind {
     if tag == 29 { return TagLmirExprKind { ok = true, kind = .PtrDerefMut }; }
     if tag == 30 { return TagLmirExprKind { ok = true, kind = .TypeDescRef }; }
     if tag == 31 { return TagLmirExprKind { ok = true, kind = .VtableRef }; }
+    if tag == 32 { return TagLmirExprKind { ok = true, kind = .TypeDescField }; }
+    if tag == 33 { return TagLmirExprKind { ok = true, kind = .VtableCall }; }
+    if tag == 34 { return TagLmirExprKind { ok = true, kind = .ErasedAlloca }; }
     TagLmirExprKind { ok = false, kind = .UnitConst }
 };
 
@@ -1597,6 +1629,8 @@ pub lmirStmtKindToTag := fn(k: LmirStmtKind): Int {
         .RecoverBlock { 17 }
         .Nop { 18 }
         .Switch { 19 }
+        .ErasedCopy { 20 }
+        .ErasedDrop { 21 }
     }
 };
 
@@ -1620,6 +1654,8 @@ tagToLmirStmtKind := fn(tag: Int): TagLmirStmtKind {
     if tag == 17 { return TagLmirStmtKind { ok = true, kind = .RecoverBlock }; }
     if tag == 18 { return TagLmirStmtKind { ok = true, kind = .Nop }; }
     if tag == 19 { return TagLmirStmtKind { ok = true, kind = .Switch }; }
+    if tag == 20 { return TagLmirStmtKind { ok = true, kind = .ErasedCopy }; }
+    if tag == 21 { return TagLmirStmtKind { ok = true, kind = .ErasedDrop }; }
     TagLmirStmtKind { ok = false, kind = .Nop }
 };
 

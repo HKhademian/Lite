@@ -573,7 +573,15 @@ pub emitCleanupRangeAst := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
             i = i - 1;
             continue;
         }
-        if c.isCtxRestore {
+        if c.erasedTdParam =!= "" {
+            bytePtrTyC := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+            mut lgTdC := lmir.makeExpr(.LocalGet, bytePtrTyC); lgTdC.strVal = c.erasedTdParam;
+            mut lgLocC := lmir.makeExpr(.LocalGet, bytePtrTyC); lgLocC.strVal = c.targetName;
+            mut edC := lmir.makeStmt(.ErasedDrop);
+            edC.condId = lmir.pushExpr(mut mod, lgTdC);
+            edC.targetId = lmir.pushExpr(mut mod, lgLocC);
+            mut outStmts.pushBack(edC);
+        } else if c.isCtxRestore {
             lowerTypes.emitCtxRestoreCleanup(mut mod, c, mut outStmts);
         } else if c.isDrop {
             lowerTypes.emitDropStmtForLocal(mut mod, mut ctx, c.targetName, mut outStmts);
@@ -787,6 +795,19 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             ctx.curExpectedRecordTy = savedRecL;
             ctx.curExpectedResumableAstTy = savedResAstL;
             ctx.curExpectedResumableModPath = savedResModL;
+            if ctx.erasedTypeParamTdParam.size > 0 and d.name =!= "" and d.name =!= "_" {
+                erLocNm := if lowerTypes.findLowerLocal(ctx, d.name).found { d.name + "$s" + ctx.tmpCounter.toText() } else { d.name };
+                if lowerErased.tryLowerErasedLocalDecl(mut mod, mut ctx, m, d, erLocNm, initE, mut outStmts, depth) {
+                    if erLocNm =!= d.name {
+                        ctx.tmpCounter += 1;
+                        mut ctx.scopeRenameKeys.pushBack(d.name);
+                        mut ctx.scopeRenameHad.pushBack(ctx.localRename.has(d.name));
+                        mut ctx.scopeRenamePrev.pushBack(ctx.localRename.getOr(d.name, ""));
+                        mut ctx.localRename.set(d.name, erLocNm);
+                    }
+                    return;
+                }
+            }
             if lTy == 6 { lTy = mod.exprs[initE].typeId; }
             if initE >= 0 and initE < mod.exprs.length and lTy >= 0 and lTy < mod.types.length {
                 initTyD := mod.exprs[initE].typeId;
@@ -826,6 +847,8 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 mut outStmts.pushBack(cp);
             }
         }
+    } else if ctx.erasedTypeParamTdParam.size > 0 and d.name =!= "" and d.name =!= "_" and lowerErased.tryLowerErasedLocalDecl(mut mod, mut ctx, m, d, d.name, -1, mut outStmts, depth) {
+        return;
     } else if not d.isUninit and lTy >= 0 and lTy < mod.types.length {
         lKd := mod.types[lTy].kind;
         if lKd == .Record {
@@ -1415,6 +1438,10 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
     ctx.curExpectedPayloadEnumTy = savedPeRet;
     ctx.curExpectedRecordTy = savedRecRet;
     ctx.curExpectedLitTargetTy = savedLitRet;
+    if ctx.erasedOutParamName =!= "" and valE >= 0 {
+        lowerErased.emitErasedWriteToOut(mut mod, ctx, valE, mut outStmts);
+        valE = -1;
+    }
     if ctx.curFnRetIsMut {
         valE = lowerTypes.wrapMutReturnExpr(mut mod, ctx, valE, ctx.curFnRetTy);
     } else if valE >= 0 and ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length and mod.types[ctx.curFnRetTy].kind == .Record {
@@ -1530,5 +1557,6 @@ intrinsics := import "./intrinsics";
 lmir := import "./lmir";
 lowerDecl := import "./lower";
 lowerCall := import "./lower-call";
+lowerErased := import "./lower-erased";
 lowerExpr := import "./lower-expr";
 lowerTypes := import "./lower-types";

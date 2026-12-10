@@ -375,6 +375,22 @@ pub WasmRtIds := record {
     pub strByteLenFn: Int = -1;
     pub strFromBytesFn: Int = -1;
     pub strSubViewFn: Int = -1;
+    pub litStrFn: Int = -1;
+    pub st16Fn: Int = -1;
+    pub ld16Fn: Int = -1;
+    pub cp24Fn: Int = -1;
+    pub frameEnterFn: Int = -1;
+    pub st16FpFn: Int = -1;
+    pub ld16FpFn: Int = -1;
+    pub cpFn: Int = -1;
+    pub zeroFn: Int = -1;
+    pub cp24FpFn: Int = -1;
+    pub cpFpFn: Int = -1;
+    pub cp24SrcFpFn: Int = -1;
+    pub cpSrcFpFn: Int = -1;
+    pub zeroFpFn: Int = -1;
+    pub cp24DstFpFn: Int = -1;
+    pub cpDstFpFn: Int = -1;
     pub float64ToTextFn: Int = -1;
     pub float32ToTextFn: Int = -1;
     pub memCmpFn: Int = -1;
@@ -688,26 +704,40 @@ pub encodeRtAlloc := fn(): List<Int> {
     wGGet(mut b, WasmGlobalId.HeapPtr); wLTee(mut b, 4);
     wLGet(mut b, 5); wOp(mut b, WasmOpcode.I32Add); wLTee(mut b, 6);
     wOp(mut b, WasmOpcode.MemorySize); mut b.pushBack(0);
+    wLTee(mut b, 7);
     wI32(mut b, 16); wOp(mut b, WasmOpcode.I32Shl);
     wOp(mut b, WasmOpcode.I32GtU);
     wIf(mut b, WasmValType.Void);
-    /* grow needed pages: ((needEnd - memBytes + 65535) >>> 16) + 1 */
+    /* Geometric growth (2x clamped to [32, 512] pages = 2MB..32MB) with exact-fit fallback to avoid 1-page kernel trap storms. */
     wLGet(mut b, 6);
-    wOp(mut b, WasmOpcode.MemorySize); mut b.pushBack(0);
-    wI32(mut b, 16); wOp(mut b, WasmOpcode.I32Shl);
+    wLGet(mut b, 7); wI32(mut b, 16); wOp(mut b, WasmOpcode.I32Shl);
     wOp(mut b, WasmOpcode.I32Sub);
     wI32(mut b, 65535); wOp(mut b, WasmOpcode.I32Add);
     wI32(mut b, 16); wOp(mut b, WasmOpcode.I32ShrU);
     wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add);
+    wLSet(mut b, 3); /* local 3 = neededPages */
+    wLGet(mut b, 7); wLSet(mut b, 8); /* local 8 = growPages */
+    wLGet(mut b, 8); wI32(mut b, 32); wOp(mut b, WasmOpcode.I32LtU);
+    wIf(mut b, WasmValType.Void); wI32(mut b, 32); wLSet(mut b, 8); wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 8); wI32(mut b, 512); wOp(mut b, WasmOpcode.I32GtU);
+    wIf(mut b, WasmValType.Void); wI32(mut b, 512); wLSet(mut b, 8); wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 8); wLGet(mut b, 3); wOp(mut b, WasmOpcode.I32LtU);
+    wIf(mut b, WasmValType.Void); wLGet(mut b, 3); wLSet(mut b, 8); wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 8);
+    wOp(mut b, WasmOpcode.MemoryGrow); mut b.pushBack(0);
+    wI32(mut b, 0); wOp(mut b, WasmOpcode.I32LtS);
+    wIf(mut b, WasmValType.Void);
+    wLGet(mut b, 3);
     wOp(mut b, WasmOpcode.MemoryGrow); mut b.pushBack(0);
     wOp(mut b, WasmOpcode.Drop);
+    wOp(mut b, WasmOpcode.End);
     wOp(mut b, WasmOpcode.End);
     wLGet(mut b, 6); wGSet(mut b, WasmGlobalId.HeapPtr);
     /* Store header [cls, 0] at raw, return raw + 8 */
     wLGet(mut b, 4); wLGet(mut b, 1); wStore32(mut b, 0);
     wLGet(mut b, 4); wI32(mut b, 0); wStore32(mut b, 4);
     wLGet(mut b, 4); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Add);
-    finishBody(6, 0, b)
+    finishBody(8, 0, b)
 };
 
 /** `__lite_free(ptr: i32)`: pushes valid small blocks back onto their class free-list in O(1). */
@@ -913,11 +943,183 @@ pub encodeRtStrSubView := fn(ids: WasmRtIds): List<Int> {
     finishBody(4, 0, b)
 };
 
-/** `__rt_mem_cmp(p1: i32, p2: i32, len: i32) -> i64`: unsigned byte-lexicographical compare returning `-1`, `0`, or `1`. */
+/** `__rt_lit_str(ptr: i32, byteLen: i32) -> (i64, i64)`: packs an ASCII external static string literal in 12 ops. */
+pub encodeRtLitStr := fn(): List<Int> {
+    mut b: List<Int> = [];
+    /* w0 = (u64(byteLen) << 32) | u64(ptr) */
+    wLGet(mut b, 1); wOp(mut b, WasmOpcode.I64ExtendI32U);
+    wI64(mut b, 32); wOp(mut b, WasmOpcode.I64Shl);
+    wLGet(mut b, 0); wOp(mut b, WasmOpcode.I64ExtendI32U);
+    wOp(mut b, WasmOpcode.I64Or);
+    /* w1 = EXT_SIGN_BIT | u64(byteLen) */
+    wLGet(mut b, 1); wOp(mut b, WasmOpcode.I64ExtendI32U);
+    wI64(mut b, EXT_SIGN_BIT); wOp(mut b, WasmOpcode.I64Or);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_st16(w0: i64, w1: i64, ptr: i32)`: stores a 16-byte i64 pair (`String`) at `ptr`. */
+pub encodeRtSt16 := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wLGet(mut b, 2); wLGet(mut b, 0); wStore64(mut b, 0);
+    wLGet(mut b, 2); wLGet(mut b, 1); wStore64(mut b, 8);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_ld16(ptr: i32) -> (i64, i64)`: loads a 16-byte i64 pair (`String`) from `ptr`. */
+pub encodeRtLd16 := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wLGet(mut b, 0); wLoad64(mut b, 0);
+    wLGet(mut b, 0); wLoad64(mut b, 8);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_cp24(dst: i32, src: i32)`: copies 24 bytes (e.g. WASM32 `List<T>` value) with `memory.copy`. */
+pub encodeRtCp24 := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wLGet(mut b, 0); wLGet(mut b, 1); wI32(mut b, 24); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_frame_enter(frameSize: i32, zeroBytes: i32) -> (savedSp: i32, fp: i32)`: outlined overflow-guarded shadow-stack prologue. */
+pub encodeRtFrameEnter := fn(stackBottom: Int): List<Int> {
+    mut b: List<Int> = [];
+    /* Params: 0=frameSize, 1=zeroBytes. Locals (i32): 2=savedSp, 3=fp */
+    wGGet(mut b, .StackPtr);
+    wLTee(mut b, 2);
+    wI32(mut b, stackBottom);
+    wOp(mut b, .I32Sub);
+    wLGet(mut b, 0);
+    wOp(mut b, .I32LtU);
+    wIf(mut b, .Void);
+    wOp(mut b, .Unreachable);
+    wOp(mut b, .End);
+    wLGet(mut b, 2);
+    wLGet(mut b, 0);
+    wOp(mut b, .I32Sub);
+    wLTee(mut b, 3);
+    wGSet(mut b, .StackPtr);
+    wLGet(mut b, 1);
+    wIf(mut b, .Void);
+    wLGet(mut b, 3);
+    wI32(mut b, 0);
+    wLGet(mut b, 1);
+    wMemFill(mut b);
+    wOp(mut b, .End);
+    wLGet(mut b, 2);
+    wLGet(mut b, 3);
+    finishBody(2, 0, b)
+};
+
+/** `__rt_st16_fp(w0: i64, w1: i64, off: i32)`: stores 16B i64 pair at `$__stack_pointer + off` (saves 3B/site). */
+pub encodeRtSt16Fp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 2); wOp(mut b, .I32Add); wLTee(mut b, 2);
+    wLGet(mut b, 0); wStore64(mut b, 0);
+    wLGet(mut b, 2); wLGet(mut b, 1); wStore64(mut b, 8);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_ld16_fp(off: i32) -> (i64, i64)`: loads 16B i64 pair from `$__stack_pointer + off` (saves 3B/site). */
+pub encodeRtLd16Fp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add); wLTee(mut b, 0);
+    wLoad64(mut b, 0);
+    wLGet(mut b, 0); wLoad64(mut b, 8);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_cp(dst: i32, src: i32, sz: i32)`: outlined `memory.copy` helper (2B call vs 4B `0xFC 0x0A 0 0`). */
+pub encodeRtCp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wLGet(mut b, 0); wLGet(mut b, 1); wLGet(mut b, 2); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_zero(ptr: i32, sz: i32)`: outlined zero `memory.fill` helper (2B call vs 5B `i32.const 0; 0xFC 0x0B 0`). */
+pub encodeRtZero := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wLGet(mut b, 0); wI32(mut b, 0); wLGet(mut b, 1); wMemFill(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_cp24_fp(dstOff: i32, srcOff: i32)`: copies 24B between two `$__stack_pointer`-relative frame slots (-6B/site). */
+pub encodeRtCp24Fp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
+    wGGet(mut b, .StackPtr); wLGet(mut b, 1); wOp(mut b, .I32Add);
+    wI32(mut b, 24); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_cp_fp(dstOff: i32, srcOff: i32, sz: i32)`: copies `sz`B between two `$__stack_pointer`-relative frame slots (-6B/site). */
+pub encodeRtCpFp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
+    wGGet(mut b, .StackPtr); wLGet(mut b, 1); wOp(mut b, .I32Add);
+    wLGet(mut b, 2); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_cp24_src_fp(dstPtr: i32, srcOff: i32)`: copies 24B from `$__stack_pointer + srcOff` into `dstPtr` (-3B/site). */
+pub encodeRtCp24SrcFp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wLGet(mut b, 0);
+    wGGet(mut b, .StackPtr); wLGet(mut b, 1); wOp(mut b, .I32Add);
+    wI32(mut b, 24); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_cp_src_fp(dstPtr: i32, srcOff: i32, sz: i32)`: copies `sz`B from `$__stack_pointer + srcOff` into `dstPtr` (-3B/site). */
+pub encodeRtCpSrcFp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wLGet(mut b, 0);
+    wGGet(mut b, .StackPtr); wLGet(mut b, 1); wOp(mut b, .I32Add);
+    wLGet(mut b, 2); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_zero_fp(off: i32, sz: i32)`: zero-fills `sz`B at `$__stack_pointer + off` (-3B/site). */
+pub encodeRtZeroFp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
+    wI32(mut b, 0); wLGet(mut b, 1); wMemFill(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_cp24_dst_fp(dstOff: i32, srcPtr: i32)`: copies 24B from `srcPtr` into `$__stack_pointer + dstOff` (-3B/site). */
+pub encodeRtCp24DstFp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
+    wLGet(mut b, 1);
+    wI32(mut b, 24); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_cp_dst_fp(dstOff: i32, srcPtr: i32, sz: i32)`: copies `sz`B from `srcPtr` into `$__stack_pointer + dstOff` (-3B/site). */
+pub encodeRtCpDstFp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
+    wLGet(mut b, 1);
+    wLGet(mut b, 2); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_mem_cmp(p1: i32, p2: i32, len: i32) -> i64`: unsigned byte-lexicographical compare returning `-1`, `0`, or `1` (8-byte word fast loop). */
 pub encodeRtMemCmp := fn(): List<Int> {
     mut b: List<Int> = [];
     /* Params: 0=p1, 1=p2, 2=len. Locals (i32): 3=i, 4=b1, 5=b2 */
     wI32(mut b, 0); wLSet(mut b, 3);
+    /* Fast 8-byte word skip loop */
+    wBlock(mut b, WasmValType.Void);
+    wLoop(mut b, WasmValType.Void);
+    wLGet(mut b, 3); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Add); wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32GtU); wBrIf(mut b, 1);
+    wLGet(mut b, 0); wLGet(mut b, 3); wOp(mut b, WasmOpcode.I32Add); wLoad64(mut b, 0);
+    wLGet(mut b, 1); wLGet(mut b, 3); wOp(mut b, WasmOpcode.I32Add); wLoad64(mut b, 0);
+    wOp(mut b, WasmOpcode.I64Ne); wBrIf(mut b, 1);
+    wLGet(mut b, 3); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 3);
+    wBr(mut b, 0);
+    wOp(mut b, WasmOpcode.End);
+    wOp(mut b, WasmOpcode.End);
     wBlock(mut b, WasmValType.Void);
     wLoop(mut b, WasmValType.Void);
     wLGet(mut b, 3); wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32GeU); wBrIf(mut b, 1);

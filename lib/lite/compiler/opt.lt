@@ -130,6 +130,8 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     e := m.exprs[exprId];
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { true }
+        .TypeDescField { isSimplePureExpr(m, e.lhsId, depth + 1) }
+        .VtableCall or .ErasedAlloca { false }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             isSimplePureExpr(m, uSub, depth + 1)
@@ -170,6 +172,7 @@ analyzeInlineExpr := fn(
     e := m.exprs[exprId];
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { 1 }
+        .TypeDescField or .ErasedAlloca or .VtableCall { maxNodes + 1 }
         .GlobalGet { 1 }
         .LocalGet {
             var pi := 0;
@@ -410,12 +413,14 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fan
     loop fi < m.fns.length {
         f := m.fns[fi];
         polAllowed := if level == .RequiredOnly {
-            f.inlinePolicy == .Required
+            f.inlinePolicy == .Required or f.inlinePolicy == .Always or f.inlinePolicy == .Hint
         } else if level == .AlwaysOnly {
-            f.inlinePolicy == .Required or f.inlinePolicy == .Always
+            f.inlinePolicy == .Required or f.inlinePolicy == .Always or f.inlinePolicy == .Hint
         } else {
             f.inlinePolicy =!= .Never
         };
+        tinyOnlyPolicy := (level == .RequiredOnly and f.inlinePolicy =!= .Required) or
+            (level == .AlwaysOnly and f.inlinePolicy == .Hint);
         if not f.isExtern and polAllowed and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
             maxParams := match f.inlinePolicy {
                 .Always or .Required { 16 }
@@ -463,10 +468,17 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fan
                         retE := m.stmts[retStmtIdx].exprId;
                         nodes := analyzeInlineExpr(m, f.name, pNames, retE, 0, maxNodes, mut useCounts);
                         cnt := callCounts.getOr(f.name, 0);
-                        fanoutOk := f.inlinePolicy == .Required or
-                            nodes <= INLINE_TINY_LEAF_NODES or
-                            cnt <= fanoutCap or
-                            (nodes * cnt <= costLim);
+                        isRawCmpLeaf := detectRawCmpFn(m, f).ok;
+                        fanoutOk := if isRawCmpLeaf {
+                            false
+                        } else if tinyOnlyPolicy {
+                            nodes <= INLINE_TINY_LEAF_NODES
+                        } else {
+                            f.inlinePolicy == .Required or
+                                nodes <= INLINE_TINY_LEAF_NODES or
+                                cnt <= fanoutCap or
+                                (nodes * cnt <= costLim)
+                        };
                         if nodes <= maxNodes and fanoutOk {
                             mut wrapperRetExpr.set(f.name, retE);
                             mut wrapperFnIdx.set(f.name, fi);
@@ -574,6 +586,8 @@ checkInlineBodyExpr := fn(m: lmir.LmirModule, fnName: String, exprId: Int, allow
     e := m.exprs[exprId];
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef or .LocalGet or .GlobalGet { true }
+        .TypeDescField { checkInlineBodyExpr(m, fnName, e.lhsId, allowTrap, depth + 1) }
+        .VtableCall or .ErasedAlloca { false }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             checkInlineBodyExpr(m, fnName, uSub, allowTrap, depth + 1)
@@ -1315,15 +1329,16 @@ inlineStmtsInBlock := fn(
 };
 
 /** Step 2.1b: Statement-level inlining of `mut`-receiver setters, `mut` value-returning wrappers, non-leaf multi-use getters, and small multi-statement getters (fanout-capped & caller-budgeted except `.Required`). */
-inlineStatementCalls := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fanoutCap: Int, maxCallerStmts: Int): Bool {
+inlineStatementCalls := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fanoutCap: Int, maxCallerStmts: Int, allowTinyWrappers: Bool): Bool {
     mut inlCounter: List<Int> = [0];
-    maxRounds := if level == .RequiredOnly { 2 } else { 6 };
+    maxRounds := if level == .RequiredOnly { if allowTinyWrappers { 3 } else { 2 } } else { 6 };
     alwaysBudget := if level == .Full { INLINE_ALWAYS_COST_BUDGET * 2 } else { INLINE_ALWAYS_COST_BUDGET };
     totalBudget := if level == .Full { INLINE_TOTAL_COST_BUDGET * 2 } else { INLINE_TOTAL_COST_BUDGET };
     var anyEverChanged := false;
     var round := 0;
     loop round < maxRounds {
         requiredOnly := round < 2;
+        tinyWrapperRound := level == .RequiredOnly and not requiredOnly;
         callCounts := countModuleDirectCalls(m);
         mut voidFnIdx: Map<String, Int> = [];
         mut getterFnIdx: Map<String, Int> = [];
@@ -1333,6 +1348,8 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fa
             f := m.fns[fi];
             polOk := if requiredOnly {
                 f.inlinePolicy == .Required
+            } else if tinyWrapperRound {
+                f.inlinePolicy == .Required or f.inlinePolicy == .Always or f.inlinePolicy == .Hint
             } else if level == .AlwaysOnly {
                 f.inlinePolicy == .Required or f.inlinePolicy == .Always
             } else {
@@ -1341,15 +1358,23 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fa
             if not f.isExtern and polOk and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
                 cnt := callCounts.getOr(f.name, 0);
                 if cnt > 0 {
-                    maxParams := match f.inlinePolicy {
-                        .Always or .Required { 16 }
-                        .Hint { 8 }
-                        _ { 4 }
+                    maxParams := if tinyWrapperRound {
+                        8
+                    } else {
+                        match f.inlinePolicy {
+                            .Always or .Required { 16 }
+                            .Hint { 8 }
+                            _ { 4 }
+                        }
                     };
-                    maxStmts := match f.inlinePolicy {
-                        .Always or .Required { 48 }
-                        .Hint { 24 }
-                        _ { 8 }
+                    maxStmts := if tinyWrapperRound {
+                        1
+                    } else {
+                        match f.inlinePolicy {
+                            .Always or .Required { 48 }
+                            .Hint { 24 }
+                            _ { 8 }
+                        }
                     };
                     if f.paramCount <= maxParams {
                         var localsSafe := true;
@@ -1382,6 +1407,8 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fa
                                 isTinyLeafStmt := stCnt == 1 and not blockMayPanicOpt(m, f.bodyBlockId, 0) and isSingleTinyReturnFn(m, f);
                                 fanoutOk := if f.inlinePolicy == .Required {
                                     true
+                                } else if tinyWrapperRound {
+                                    stCnt == 1 and f.localCount <= f.paramCount + 1 and (isVoidCand or isTinyLeafStmt or cnt == 1)
                                 } else if f.inlinePolicy == .Always {
                                     cnt == 1 or (cnt <= fanoutCap and stCnt * cnt <= alwaysBudget)
                                 } else {
@@ -2143,6 +2170,8 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
     e := m.exprs[exprId];
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { 0 }
+        .TypeDescField { exprEffectRank(m, e.lhsId, depth + 1) }
+        .ErasedAlloca or .VtableCall { 3 }
         .GlobalGet { 1 }
         .PtrLoad or .PtrDerefMut {
             sr := exprEffectRank(m, e.lhsId, depth + 1);
@@ -2234,8 +2263,8 @@ blockEffectRank := fn(m: lmir.LmirModule, blkId: Int, mutParamNames: Set<String>
             if r > best { best = r; }
         }
         match s.kind {
-            .PtrStore {
-                if 2 > best { best = 2; }
+            .PtrStore or .ErasedCopy or .ErasedDrop {
+                if 3 > best { best = 3; }
             }
             .LocalSet {
                 if (mutParamNames.has(s.strVal) or not allLocalNames.has(s.strVal)) and 2 > best { best = 2; }
@@ -3640,6 +3669,7 @@ isPureGlobalInitExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     e := m.exprs[exprId];
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef or .EnumInit { true }
+        .TypeDescField or .VtableCall or .ErasedAlloca { false }
         .Unary {
             uSub := if e.rhsId >= 0 { e.rhsId } else { e.lhsId };
             isPureGlobalInitExpr(m, uSub, depth + 1)
@@ -4550,6 +4580,8 @@ isPureLoopBodyExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     e := m.exprs[exprId];
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst or .TypeDescRef or .VtableRef { true }
+        .TypeDescField { isPureLoopBodyExpr(m, e.lhsId, depth + 1) }
+        .VtableCall or .ErasedAlloca { false }
         .Cast or .BitCast or .FieldGet { isPureLoopBodyExpr(m, e.lhsId, depth + 1) }
         .Unary { isPureLoopBodyExpr(m, if e.rhsId >= 0 { e.rhsId } else { e.lhsId }, depth + 1) }
         .IntrinsicCall {
@@ -4708,16 +4740,271 @@ eliminateEmptyCounterLoops := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
+/** True when `m` contains a `.RecoverBlock` or non-entry exported function requiring runtime unwind propagation. */
+moduleNeedsPanicUnwind := fn(m: lmir.LmirModule): Bool {
+    var fi := 0;
+    loop fi < m.fns.length {
+        if m.fns[fi].isExport and m.fns[fi].name =!= lmir.ENTRY_MAIN { return true; }
+        fi += 1;
+    }
+    var si := 0;
+    loop si < m.stmts.length {
+        if m.stmts[si].kind == .RecoverBlock { return true; }
+        si += 1;
+    }
+    false
+};
+
+/** True when `exprId` is a closed pure constant/0-arg-call expression safe to substitute into any caller. */
+isClosedConstRetExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 8 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .UnitConst or .IntConst or .FloatConst or .BoolConst or .StringConst or .EnumInit { true }
+        .Cast or .BitCast { isClosedConstRetExpr(m, e.lhsId, depth + 1) }
+        .IntrinsicCall {
+            if e.intrinsicOp == .PtrNull and e.argCount == 0 { return true; }
+            false
+        }
+        .DirectCall { e.argCount == 0 }
+        .RecordInit or .TupleInit {
+            var i := 0;
+            loop i < e.argCount {
+                if not isClosedConstRetExpr(m, m.childIds[e.argStart + i], depth + 1) { return false; }
+                i += 1;
+            }
+            true
+        }
+        _ { false }
+    }
+};
+
+unwrapOptCasts := fn(m: lmir.LmirModule, startId: Int): Int {
+    var cur := startId;
+    var steps := 0;
+    loop steps < 8 and cur >= 0 and cur < m.exprs.length {
+        ek := m.exprs[cur].kind;
+        if (ek == .Cast or ek == .BitCast) and m.exprs[cur].lhsId >= 0 {
+            cur = m.exprs[cur].lhsId;
+            steps += 1;
+        } else {
+            break;
+        }
+    }
+    cur
+};
+
+/** Returns the inner block ID after unwrapping any single-statement leading `.Block` wrappers. */
+unwrapSingleLeadingBlock := fn(m: lmir.LmirModule, startBlkId: Int): Int {
+    var curId := startBlkId;
+    var depth := 0;
+    loop depth < 8 and curId >= 0 and curId < m.blocks.length {
+        blk := m.blocks[curId];
+        var firstIdx := -1;
+        var si := 0;
+        loop si < blk.stmtCount {
+            if m.stmts[blk.stmtStart + si].kind =!= .Nop {
+                firstIdx = blk.stmtStart + si;
+                break;
+            }
+            si += 1;
+        }
+        if firstIdx >= 0 and m.stmts[firstIdx].kind == .Block and m.stmts[firstIdx].bodyBlockId >= 0 {
+            curId = m.stmts[firstIdx].bodyBlockId;
+            depth += 1;
+        } else {
+            break;
+        }
+    }
+    curId
+};
+
+/** Zero-magic partial evaluation of leading `if (param <= 0) { return <closedExpr>; }` early-return guards at constant-zero call sites. */
+foldConstEarlyReturnCalls := fn(m: mut lmir.LmirModule): Unit {
+    mut paramIdxByFn: Map<String, Int> = [];
+    mut retExprByFn: Map<String, Int> = [];
+    var fi := 0;
+    loop fi < m.fns.length {
+        f := m.fns[fi];
+        if not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 and f.paramCount >= 1 {
+            blk := m.blocks[unwrapSingleLeadingBlock(m, f.bodyBlockId)];
+            var aliasLocal := "";
+            var aliasParamIdx := -1;
+            var matchedIfIdx := -1;
+            var si := 0;
+            loop si < blk.stmtCount {
+                st := m.stmts[blk.stmtStart + si];
+                if st.kind == .Nop {
+                    si += 1;
+                    continue;
+                }
+                if aliasParamIdx < 0 and (st.kind == .LocalDecl or st.kind == .LocalSet) and st.exprId >= 0 and st.exprId < m.exprs.length {
+                    srcId := unwrapOptCasts(m, st.exprId);
+                    if srcId >= 0 and srcId < m.exprs.length and m.exprs[srcId].kind == .LocalGet {
+                        pNm := m.exprs[srcId].strVal;
+                        var pi := 0;
+                        loop pi < f.paramCount {
+                            if m.locals[f.localStart + pi].name == pNm {
+                                aliasLocal = st.strVal;
+                                aliasParamIdx = pi;
+                                break;
+                            }
+                            pi += 1;
+                        }
+                        if aliasParamIdx >= 0 {
+                            si += 1;
+                            continue;
+                        }
+                    }
+                    break;
+                }
+                if st.kind == .If and st.thenBlockId >= 0 and (st.elseBlockId < 0 or m.blocks[st.elseBlockId].stmtCount == 0) {
+                    matchedIfIdx = blk.stmtStart + si;
+                }
+                break;
+            }
+            if matchedIfIdx >= 0 {
+                ifSt := m.stmts[matchedIfIdx];
+                if ifSt.condId >= 0 and ifSt.condId < m.exprs.length {
+                    ce := m.exprs[ifSt.condId];
+                    var condParamIdx := -1;
+                    var checkVarNm := "";
+                    if ce.kind == .Unary and ce.unaryOp == .Not {
+                        subId := if ce.rhsId >= 0 { ce.rhsId } else { ce.lhsId };
+                        if subId >= 0 and subId < m.exprs.length {
+                            se := m.exprs[subId];
+                            if se.kind == .IntrinsicCall and (se.intrinsicOp == .SignedIntLt or se.intrinsicOp == .UnsignedIntLt) and se.argCount == 2 {
+                                sa0Id := unwrapOptCasts(m, m.childIds[se.argStart]);
+                                sa1Id := unwrapOptCasts(m, m.childIds[se.argStart + 1]);
+                                sa0 := m.exprs[sa0Id];
+                                sa1 := m.exprs[sa1Id];
+                                if sa0.kind == .IntConst and sa0.intVal == 0 and sa1.kind == .LocalGet {
+                                    checkVarNm = sa1.strVal;
+                                }
+                            }
+                        }
+                    } else if ce.kind == .IntrinsicCall and ce.intrinsicOp == .IntEq and ce.argCount == 2 {
+                        ea0Id := unwrapOptCasts(m, m.childIds[ce.argStart]);
+                        ea1Id := unwrapOptCasts(m, m.childIds[ce.argStart + 1]);
+                        ea0 := m.exprs[ea0Id];
+                        ea1 := m.exprs[ea1Id];
+                        if ea0.kind == .LocalGet and ea1.kind == .IntConst and ea1.intVal == 0 {
+                            checkVarNm = ea0.strVal;
+                        } else if ea1.kind == .LocalGet and ea0.kind == .IntConst and ea0.intVal == 0 {
+                            checkVarNm = ea1.strVal;
+                        }
+                    }
+                    if checkVarNm =!= "" {
+                        if aliasParamIdx >= 0 and checkVarNm == aliasLocal {
+                            condParamIdx = aliasParamIdx;
+                        } else {
+                            var pi2 := 0;
+                            loop pi2 < f.paramCount {
+                                if m.locals[f.localStart + pi2].name == checkVarNm {
+                                    condParamIdx = pi2;
+                                    break;
+                                }
+                                pi2 += 1;
+                            }
+                        }
+                    }
+                    if condParamIdx >= 0 {
+                        tbBlk := m.blocks[unwrapSingleLeadingBlock(m, ifSt.thenBlockId)];
+                        var retEId := -1;
+                        var firstDeclNm := "";
+                        var firstDeclExpr := -1;
+                        var liveInThen := 0;
+                        var tsi := 0;
+                        loop tsi < tbBlk.stmtCount {
+                            ts := m.stmts[tbBlk.stmtStart + tsi];
+                            if ts.kind == .Nop {
+                                tsi += 1;
+                                continue;
+                            }
+                            liveInThen += 1;
+                            if liveInThen == 1 and ts.kind == .LocalDecl and ts.exprId >= 0 {
+                                firstDeclNm = ts.strVal;
+                                firstDeclExpr = ts.exprId;
+                            }
+                            if ts.kind == .Return and ts.exprId >= 0 { retEId = ts.exprId; }
+                            tsi += 1;
+                        }
+                        if liveInThen == 1 and retEId >= 0 and isClosedConstRetExpr(m, retEId, 0) {
+                            mut paramIdxByFn.set(f.name, condParamIdx);
+                            mut retExprByFn.set(f.name, retEId);
+                        } else if liveInThen == 2 and firstDeclNm =!= "" and firstDeclExpr >= 0 and retEId >= 0 and isClosedConstRetExpr(m, firstDeclExpr, 0) and m.exprs[firstDeclExpr].typeId == f.retTypeId {
+                            re := m.exprs[retEId];
+                            if re.kind == .LocalGet and re.strVal == firstDeclNm {
+                                mut paramIdxByFn.set(f.name, condParamIdx);
+                                mut retExprByFn.set(f.name, firstDeclExpr);
+                            } else if re.kind == .RecordInit and re.typeId == f.retTypeId {
+                                var allFromDecl := re.argCount > 0;
+                                var rai := 0;
+                                loop rai < re.argCount {
+                                    fe := m.exprs[m.childIds[re.argStart + rai]];
+                                    if fe.kind =!= .FieldGet or fe.lhsId < 0 or m.exprs[fe.lhsId].kind =!= .LocalGet or m.exprs[fe.lhsId].strVal =!= firstDeclNm {
+                                        allFromDecl = false;
+                                        break;
+                                    }
+                                    rai += 1;
+                                }
+                                if allFromDecl {
+                                    mut paramIdxByFn.set(f.name, condParamIdx);
+                                    mut retExprByFn.set(f.name, firstDeclExpr);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fi += 1;
+    }
+    if paramIdxByFn.size == 0 { return; }
+    emptyNames: List<String> = [];
+    emptyArgs: List<Int> = [];
+    emptyRen: Map<String, String> = [];
+    var ei := 0;
+    loop ei < m.exprs.length {
+        e := m.exprs[ei];
+        if e.kind == .DirectCall and paramIdxByFn.has(e.strVal) {
+            pIdx := paramIdxByFn[e.strVal];
+            if pIdx >= 0 and pIdx < e.argCount {
+                zArgId := unwrapOptCasts(m, m.childIds[e.argStart + pIdx]);
+                if zArgId >= 0 and zArgId < m.exprs.length and m.exprs[zArgId].kind == .IntConst and m.exprs[zArgId].intVal == 0 {
+                    var allPure := true;
+                    var ai := 0;
+                    loop ai < e.argCount {
+                        aId := m.childIds[e.argStart + ai];
+                        ae := m.exprs[aId];
+                        isNull := ae.kind == .IntrinsicCall and ae.intrinsicOp == .PtrNull and ae.argCount == 0;
+                        if not isNull and not isSimplePureExpr(m, aId, 0) {
+                            allPure = false;
+                            break;
+                        }
+                        ai += 1;
+                    }
+                    if allPure {
+                        cloned := cloneSubstExprWithRename(mut m, emptyNames, emptyArgs, emptyRen, retExprByFn[e.strVal], 0);
+                        mut m.exprs.setAt(ei, cloned);
+                        m.optStats.constFolded += 1;
+                    }
+                }
+            }
+        }
+        ei += 1;
+    }
+};
+
 /** Runs target-agnostic optimization passes over `m` governed by `cfg` (`-Odev`, `-O0`..`-Oz`, and composable CLI knobs). */
 pub optimizeLmirWithConfig := fn(m: mut lmir.LmirModule, cfg: optCfg.OptConfig): Unit {
     isFastDev := cfg.inline == .RequiredOnly and not cfg.constantFold and not cfg.icf;
     if isFastDev {
-        /* Fast dev/debug pipeline (`-Odev`/`-O0`): only required intrinsics, definite-init safety, noPanic, and optional DCE. */
+        /* Fast dev/debug pipeline (`-Odev`/`-O0`): only required intrinsics, definite-init safety, and optional DCE. */
         _w0 := inlineSmallWrappers(mut m, .RequiredOnly, 0);
         simplifyRawCmpOps(mut m);
-        _s0 := inlineStatementCalls(mut m, .RequiredOnly, 0, 0);
+        _s0 := inlineStatementCalls(mut m, .RequiredOnly, 0, 0, false);
         runDefInitAndGuardElision(mut m);
-        propagateNoPanicFixedPoint(mut m);
         if cfg.dce { eliminateDeadLmirFns(mut m); }
         return;
     }
@@ -4725,11 +5012,22 @@ pub optimizeLmirWithConfig := fn(m: mut lmir.LmirModule, cfg: optCfg.OptConfig):
     /* 0a. Known-concrete `dyn Interface` and closure devirtualization + pre-inline unreachable DCE so fanout counts reflect live code only. */
     devirtualizeDynCalls(mut m);
     if cfg.dce { eliminateDeadLmirFns(mut m); }
+    needsPanicUnwind := not cfg.dce or moduleNeedsPanicUnwind(m);
+    if not needsPanicUnwind {
+        var uwi := 0;
+        loop uwi < m.stmts.length {
+            if m.stmts[uwi].kind == .UnwindCheck {
+                mut m.stmts.setAt(uwi, lmir.makeStmt(.Nop));
+                m.optStats.dceRemoved += 1;
+            }
+            uwi += 1;
+        }
+    }
 
     /* 0b. Wrapper, rawCmp folding, and statement-level inlining gated by `cfg.inline` / fanout / caller budget. */
     _w1 := inlineSmallWrappers(mut m, cfg.inline, cfg.inlineFanoutCap);
     simplifyRawCmpOps(mut m);
-    stmtChanged := inlineStatementCalls(mut m, cfg.inline, cfg.inlineFanoutCap, cfg.inlineMaxCallerStmts);
+    stmtChanged := inlineStatementCalls(mut m, cfg.inline, cfg.inlineFanoutCap, cfg.inlineMaxCallerStmts, true);
     if stmtChanged {
         if inlineSmallWrappers(mut m, cfg.inline, cfg.inlineFanoutCap) {
             simplifyRawCmpOps(mut m);
@@ -4739,6 +5037,7 @@ pub optimizeLmirWithConfig := fn(m: mut lmir.LmirModule, cfg: optCfg.OptConfig):
     /* 1. Constant folding + immutable constant-global propagation (second pass only if globals propagated new constants). */
     if cfg.constantFold {
         foldConstants(mut m);
+        foldConstEarlyReturnCalls(mut m);
         propagateConstIntTemps(mut m);
         foldConstOverflowLocals(mut m);
         cfBeforeGlb := m.optStats.constFolded;
@@ -4884,8 +5183,10 @@ pub optimizeLmirWithConfig := fn(m: mut lmir.LmirModule, cfg: optCfg.OptConfig):
         }
     }
 
-    /* 3c. Fixed-point `noPanic` + proven dead `.UnwindCheck` elimination before ICF so identical bodies match cleanly. */
-    runNoPanicAndUnwindElisionFixpoint(mut m);
+    /* 3c. Fixed-point `noPanic` + proven dead `.UnwindCheck` elimination before ICF (skipped when closed-world unwind checks were already stripped). */
+    if needsPanicUnwind {
+        runNoPanicAndUnwindElisionFixpoint(mut m);
+    }
 
     /* 3d. Layer 1 exact structural LMIR ICF (`26A.6`) before final unreachable-fn DCE. */
     dceBeforeIcf := m.optStats.dceRemoved;
@@ -4898,7 +5199,7 @@ pub optimizeLmirWithConfig := fn(m: mut lmir.LmirModule, cfg: optCfg.OptConfig):
     if cfg.dce {
         eliminateDeadLmirFns(mut m);
     }
-    if m.optStats.dceRemoved > dceBeforeIcf or m.fns.length < fnsBeforeDce {
+    if needsPanicUnwind and (m.optStats.dceRemoved > dceBeforeIcf or m.fns.length < fnsBeforeDce) {
         runNoPanicAndUnwindElisionFixpoint(mut m);
     }
 };
@@ -5362,11 +5663,38 @@ icfCanonicalFnKey := fn(m: lmir.LmirModule, f: lmir.LmirFn): String {
     b.build()
 };
 
-/** Cheap structural pre-bucket fingerprint `(retTypeId, paramCount, stmtCount, hasCleanup)` for Layer 1 ICF. */
+/** Fine-grained O(1) structural pre-bucket fingerprint for Layer 1 ICF to avoid serializing unique functions. */
 icfPreBucketFp := fn(m: lmir.LmirModule, f: lmir.LmirFn): Int {
-    stCnt := if f.bodyBlockId >= 0 and f.bodyBlockId < m.blocks.length { m.blocks[f.bodyBlockId].stmtCount } else { 0 };
-    clFlag := if f.cleanupBlockId >= 0 { 1 } else { 0 };
-    f.retTypeId.wrappingMul(131071).wrappingAdd(f.paramCount.wrappingMul(4099)).wrappingAdd(stCnt.wrappingMul(17)).wrappingAdd(clFlag)
+    var h := f.retTypeId.wrappingMul(131071)
+    .wrappingAdd(f.paramCount.wrappingMul(4099))
+    .wrappingAdd(f.localCount.wrappingMul(257))
+    .wrappingAdd(if f.cleanupBlockId >= 0 { 1 } else { 0 });
+    var pi := 0;
+    loop pi < f.paramCount and pi < 8 {
+        h = h.wrappingMul(31).wrappingAdd(m.locals[f.localStart + pi].typeId);
+        pi += 1;
+    }
+    if f.bodyBlockId >= 0 and f.bodyBlockId < m.blocks.length {
+        blk := m.blocks[f.bodyBlockId];
+        var liveStmts := 0;
+        var si := 0;
+        var firstTag := 0;
+        var lastTag := 0;
+        loop si < blk.stmtCount {
+            s := m.stmts[blk.stmtStart + si];
+            if s.kind =!= .Nop {
+                tag := lmir.lmirStmtKindToTag(s.kind);
+                if liveStmts == 0 { firstTag = tag; }
+                lastTag = tag;
+                liveStmts += 1;
+            }
+            si += 1;
+        }
+        h = h.wrappingMul(31).wrappingAdd(liveStmts);
+        h = h.wrappingMul(31).wrappingAdd(firstTag);
+        h = h.wrappingMul(31).wrappingAdd(lastTag);
+    }
+    h
 };
 
 /** Layer 1 exact structural LMIR ICF: pre-buckets by `(retTypeId, paramCount, stmtCount)` before building canonical keys. */

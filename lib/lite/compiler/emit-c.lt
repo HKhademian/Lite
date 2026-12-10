@@ -31,6 +31,7 @@ pub C11Emitter := record {
     pub compactC: optCfg.CFormatMode = .Clean;
     pub preserveNames: Bool = false;
     pub terseLocalByFn: List<Map<String, String>> = [];
+    pub hasRecoverOrUnwind: Bool = true;
 };
 
 isC11Keyword := fn(s: String): Bool {
@@ -321,6 +322,7 @@ emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuild
     mut b.append("#define LT_NOINLINE __attribute__((noinline, unused))\n");
     mut b.append("#define LT_PACKED __attribute__((packed))\n");
     mut b.append("#define LT_MAY_ALIAS __attribute__((__may_alias__))\n");
+    mut b.append("#define LT_ALLOCA(n) __builtin_alloca(n)\n");
     mut b.append("#elif defined(_MSC_VER)\n");
     mut b.append("#define LT_UNUSED\n");
     mut b.append("#define LT_INLINE static __inline\n");
@@ -328,7 +330,8 @@ emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuild
     mut b.append("#define LT_NOINLINE __declspec(noinline)\n");
     mut b.append("#define LT_PACKED\n");
     mut b.append("#define LT_MAY_ALIAS\n");
-    mut b.append("#else\n#define LT_UNUSED\n#define LT_INLINE static inline\n#define LT_ALWAYS_INLINE static inline\n#define LT_NOINLINE\n#define LT_PACKED\n#define LT_MAY_ALIAS\n#endif\n");
+    mut b.append("#define LT_ALLOCA(n) _alloca(n)\n");
+    mut b.append("#else\n#define LT_UNUSED\n#define LT_INLINE static inline\n#define LT_ALWAYS_INLINE static inline\n#define LT_NOINLINE\n#define LT_PACKED\n#define LT_MAY_ALIAS\n#define LT_ALLOCA(n) __builtin_alloca(n)\n#endif\n");
     mut b.append("#if defined(__STDC_NO_THREADS__) || defined(__wasm__)\n");
     mut b.append("#define LT_THREAD_LOCAL static\n");
     mut b.append("#else\n#define LT_THREAD_LOCAL static _Thread_local\n#endif\n");
@@ -765,6 +768,16 @@ pub newC11EmitterWithConfig := fn(m: lmir.LmirModule, libraryMode: Bool, cfg: op
             }
         }
     }
+    var hasRecoverOrUnwind := libraryMode;
+    var rui := 0;
+    loop not hasRecoverOrUnwind and rui < m.stmts.length {
+        rk := m.stmts[rui].kind;
+        if rk == .RecoverBlock or rk == .UnwindCheck {
+            hasRecoverOrUnwind = true;
+            break;
+        }
+        rui += 1;
+    }
     C11Emitter {
         m = m, fnSymByName = fnSymByName, strPoolIdx = strPoolIdx, strPoolVals = strPoolVals,
         liveTypes = liveTypes, liveOvfTypes = liveOvfTypes,
@@ -772,7 +785,7 @@ pub newC11EmitterWithConfig := fn(m: lmir.LmirModule, libraryMode: Bool, cfg: op
         liveHasFloatFma = liveHasFloatFma, liveHasStrFromBytes = liveHasStrFromBytes,
         liveHasFloatToText = liveHasFloatToText, liveHasSyncParkWait = liveHasSyncParkWait,
         libraryMode = libraryMode, compactC = cfg.compactC, preserveNames = cfg.preserveNames,
-        terseLocalByFn = terseLocalByFn
+        terseLocalByFn = terseLocalByFn, hasRecoverOrUnwind = hasRecoverOrUnwind
     }
 };
 
@@ -902,7 +915,7 @@ cFieldTypeId := fn(m: lmir.LmirModule, objTy: Int, fieldName: String, fallbackTy
 C11Emitter.emitMemIntrinsicExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: Bool, stCtx: mut CStmtTempCtx): String {
     m := em.m;
     match e.intrinsicOp {
-        .Trap or .None { return "((void)(lt_panicking = 1))"; }
+        .Trap or .None { return if em.hasRecoverOrUnwind { "((void)(lt_panicking = 1))" } else { "lt_host_panic(NULL, 0u)" }; }
         .PtrNull { return "NULL"; }
         .PtrAdd {
             if e.argCount >= 2 {
@@ -1545,6 +1558,31 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         }
         .TypeDescRef { res = "((void *)(&lt_td_" + e.intVal.toText() + "))"; }
         .VtableRef { res = "((void *)(lt_vt_" + e.intVal.toText() + "))"; }
+        .TypeDescField {
+            tdS := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
+            fldNm := if e.intVal == 0 { "byteSize" } else if e.intVal == 1 { "byteAlign" } else { "typeName" };
+            res = "(((const LtTypeDesc *)(" + tdS + "))->" + fldNm + ")";
+        }
+        .ErasedAlloca {
+            tdS := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
+            res = "LT_ALLOCA((size_t)((((const LtTypeDesc *)(" + tdS + "))->byteSize) > 0 ? (((const LtTypeDesc *)(" + tdS + "))->byteSize) : 1))";
+        }
+        .VtableCall {
+            vtS := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
+            retS := cTypeName(m, e.typeId);
+            mut pTyStrs: List<String> = [];
+            mut argStrs: List<String> = [];
+            var vai := 0;
+            loop vai < e.argCount {
+                vaId := m.childIds[e.argStart + vai];
+                vaTy := m.exprs[vaId].typeId;
+                mut pTyStrs.pushBack(cTypeName(m, vaTy));
+                mut argStrs.pushBack(em.emitExprWithCtx(fnIdx, vaId, true, false, canHoist, mut stCtx));
+                vai += 1;
+            }
+            pSig := if pTyStrs.length == 0 { "void" } else { pTyStrs.join(", ") };
+            res = "((" + retS + " (*)(" + pSig + "))(((const lt_any_fn_t *)(" + vtS + "))[" + e.intVal.toText() + "]))(" + argStrs.join(", ") + ")";
+        }
         .FloatConst { res = if e.strVal =!= "" { e.strVal } else { "0.0" }; }
         .StringConst { res = cPooledStrLitExpr(em, e.strVal, false); }
         .EnumInit {
@@ -1561,12 +1599,12 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
             rhsS := em.emitExprWithCtx(fnIdx, e.rhsId, true, false, canHoist, mut stCtx);
             match e.unaryOp {
                 .Not { res = "(!(" + rhsS + "))"; }
-                .None { res = "((lt_panicking = 1) ? 0 : 0)"; }
+                .None { res = if em.hasRecoverOrUnwind { "((lt_panicking = 1) ? 0 : 0)" } else { "(lt_host_panic(NULL, 0u), 0)" }; }
             }
         }
         .Binary {
             if e.binaryOp == lmir.LmirBinaryOp.None {
-                res = "((lt_panicking = 1) ? 0 : 0)";
+                res = if em.hasRecoverOrUnwind { "((lt_panicking = 1) ? 0 : 0)" } else { "(lt_host_panic(NULL, 0u), 0)" };
             } else {
                 lhs := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
                 rhs := em.emitExprWithCtx(fnIdx, e.rhsId, true, false, false, mut stCtx);
@@ -1875,7 +1913,7 @@ scanBlockLocalRefs := fn(m: lmir.LmirModule, fnIdx: Int, blkId: Int, readLocs: m
             }
         } else {
             if s.exprId >= 0 { scanExprLocalRefs(m, s.exprId, mut readLocs, 0); }
-            if (s.kind == .FieldSet or s.kind == .PtrStore) and s.targetId >= 0 {
+            if (s.kind == .FieldSet or s.kind == .PtrStore or s.kind == .ErasedCopy or s.kind == .ErasedDrop) and s.targetId >= 0 {
                 scanExprLocalRefs(m, s.targetId, mut readLocs, 0);
             }
             if s.condId >= 0 { scanExprLocalRefs(m, s.condId, mut readLocs, 0); }
@@ -2080,6 +2118,21 @@ C11Emitter.emitUnwindCheckStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mu
 C11Emitter.emitPanicOrRecoverStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, s: lmir.LmirStmt, indent: String, recoverLabel: Int, tmpId: mut CTmpCounter): Unit {
     m := em.m;
     if s.kind == .PanicTrap {
+        if not em.hasRecoverOrUnwind and recoverLabel < 0 {
+            if s.strVal =!= "" and s.strVal =!= "trap" {
+                pMsgEsc := quoteCStr(s.strVal + "\n");
+                mut b.append(indent);
+                mut b.append("lt_host_panic(");
+                mut b.append(pMsgEsc);
+                mut b.append(", ");
+                mut b.append((s.strVal.length + 1).toText());
+                mut b.append("u);\n");
+            } else {
+                mut b.append(indent);
+                mut b.append("lt_host_panic(NULL, 0u);\n");
+            }
+            return;
+        }
         if s.bodyBlockId >= 0 {
             em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent, -1, mut tmpId);
         }
@@ -2252,6 +2305,51 @@ C11Emitter.emitSwitchStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.
     }
     tmpId.inSwitchDepth -= 1;
     mut b.append(indent); mut b.append("}\n");
+};
+
+C11Emitter.emitErasedStmt := fn(em: Self, fnIdx: Int, b: mut tb.TextBuilder, s: lmir.LmirStmt, indent: String, tmpId: mut CTmpCounter): Unit {
+    if s.kind == .ErasedCopy {
+        if s.condId >= 0 and s.targetId >= 0 and s.exprId >= 0 {
+            mut preB: tb.TextBuilder;
+            mut postB: tb.TextBuilder;
+            mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
+            tdS := em.emitExprWithCtx(fnIdx, s.condId, true, false, true, mut stCtx);
+            dstS := em.emitExprWithCtx(fnIdx, s.targetId, true, false, true, mut stCtx);
+            srcS := em.emitExprWithCtx(fnIdx, s.exprId, true, false, true, mut stCtx);
+            tmpId.next = stCtx.tmpCounter;
+            mut b.append(stCtx.pre.build());
+            mut b.append(indent);
+            mut b.append("{ const LtTypeDesc *_td = (const LtTypeDesc *)(");
+            mut b.append(tdS);
+            mut b.append("); if (_td->copyFn) { _td->copyFn((");
+            mut b.append(dstS);
+            mut b.append("), (");
+            mut b.append(srcS);
+            mut b.append(")); } else if (_td->byteSize > 0) { lt_memcpy((");
+            mut b.append(dstS);
+            mut b.append("), (");
+            mut b.append(srcS);
+            mut b.append("), (size_t)_td->byteSize); } }\n");
+            mut b.append(stCtx.post.build());
+        }
+        return;
+    }
+    if s.kind == .ErasedDrop and s.condId >= 0 and s.targetId >= 0 {
+        mut preB: tb.TextBuilder;
+        mut postB: tb.TextBuilder;
+        mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
+        tdS := em.emitExprWithCtx(fnIdx, s.condId, true, false, true, mut stCtx);
+        ptrS := em.emitExprWithCtx(fnIdx, s.targetId, true, false, true, mut stCtx);
+        tmpId.next = stCtx.tmpCounter;
+        mut b.append(stCtx.pre.build());
+        mut b.append(indent);
+        mut b.append("{ const LtTypeDesc *_td = (const LtTypeDesc *)(");
+        mut b.append(tdS);
+        mut b.append("); if (_td->dropFn) { _td->dropFn((");
+        mut b.append(ptrS);
+        mut b.append(")); } }\n");
+        mut b.append(stCtx.post.build());
+    }
 };
 
 C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, stmtIdx: Int, indent: String, recoverLabel: Int, tmpId: mut CTmpCounter): Unit {
@@ -2497,6 +2595,7 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                 mut b.append(stCtx.post.build());
             }
         }
+        .ErasedCopy or .ErasedDrop { em.emitErasedStmt(fnIdx, mut b, s, indent, mut tmpId); }
         .UnwindCheck { em.emitUnwindCheckStmt(fnIdx, retTypeId, mut b, s, indent, recoverLabel, mut tmpId); }
         .PanicTrap or .RecoverBlock { em.emitPanicOrRecoverStmt(fnIdx, retTypeId, mut b, s, indent, recoverLabel, mut tmpId); }
         _ { }
