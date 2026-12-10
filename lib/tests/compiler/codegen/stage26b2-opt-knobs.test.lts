@@ -1,0 +1,132 @@
+/* Stage 26B.2 verification: OptConfig knob wiring across C11 (-Wall -Wextra -Werror), Direct .wasm, and LiteVM:
+ * -Odev/-O0/-O1/-O2/-Os/-Oz bit-identical parity, compactC (.Readable/.Clean/.Terse), switchLowering,
+ * single-encode WASM ICF (--icf=on vs --icf=off), and wasmLocalCoalesce (--wasm-coalesce=on). */
+
+progSrc := [
+    "Kind := enum { A; B; C; D; };",
+    "Pair := record<T> { pub x: T; pub y: T; };",
+    "dupFn1 := fn(n: Int): Int { (n * 3) + 7 };",
+    "dupFn2 := fn(n: Int): Int { (n * 3) + 7 };",
+    "score := fn(k: Kind, n: Int): Int {",
+    "    match k {",
+    "        .A { dupFn1(n) }",
+    "        .B { dupFn2(n) + 1 }",
+    "        .C { n * 2 }",
+    "        .D { n - 5 }",
+    "    }",
+    "};",
+    "sumLocals := fn(n: Int): Int {",
+    "    a := n + 1;",
+    "    b := a + 2;",
+    "    c := b + 3;",
+    "    d := c + 4;",
+    "    e := d + 5;",
+    "    f := e + 6;",
+    "    a + b + c + d + e + f",
+    "};",
+    "makeAdder := fn(base: Int): fn(Int): Int {",
+    "    fn(x: Int): Int { base + x }",
+    "};",
+    "p := Pair<Int> { x = score(.A, 10), y = score(.B, 10) };",
+    "add5 := makeAdder(5);",
+    "var total := p.x + p.y + score(.C, 4) + score(.D, 9) + sumLocals(3) + add5(11);",
+    "io.outputLine(total.toText());",
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    ""
+].join("\n");
+
+repoRoot := host.findRepoRoot();
+stdlibDir := path.join(repoRoot, "lib");
+preloadPath := path.join(stdlibDir, "$preload.lt");
+tmpDir := fs.makeTempDir("lite-26b2-") else { "" };
+test.check("makeTempDir ok", tmpDir =!= "");
+entryPath := path.join(tmpDir, "prog.lts");
+_wSrc := fs.writeText(entryPath, progSrc);
+
+ccInfo := host.probeCc();
+test.check("C compiler available", ccInfo.available);
+
+compileAndRunPreset := fn(label: String, cfg: optCfg.OptConfig): (cLen: Int, wasmLen: Int, cOut: String, lvmOut: String, cCode: String) {
+    emptyPkgs: Map<String, String> = [];
+    var mut sessC := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    lmC := lower.lowerProjectWithConfig(mut sessC, entryPath, lower.native64Profile(), true, cfg);
+    test.check(label + " lower C ok: " + lmC.error, lmC.ok);
+    vrC := validate.validateLmir(lmC);
+    test.check(label + " validate C ok", vrC.ok);
+    cRes := emitC.emitCWithConfig(lmC, false, cfg);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cRun := host.compileAndRunC(cRes.code, ccInfo.cc, "");
+    test.checkInt(label + " C -Werror compile+run: " + cRun.stderr, 0, cRun.status);
+
+    var mut sessW := check.newMultiRootCheckSession(tmpDir, stdlibDir, emptyPkgs, preloadPath);
+    lmW := lower.lowerProjectWithConfig(mut sessW, entryPath, lower.wasm32Profile(), true, cfg);
+    test.check(label + " lower WASM ok: " + lmW.error, lmW.ok);
+    wOpts := emitWasm.WasmEmitOptions {
+        stackSizeBytes = emitWasm.DEFAULT_WASM_STACK_SIZE,
+        icf = cfg.icf,
+        wasmLocalCoalesce = cfg.wasmLocalCoalesce
+    };
+    wRes := emitWasm.emitWasmWithOptions(lmW, wOpts);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok and wRes.bytes.length > 16);
+
+    prog := litevm.compileLmirToLvm(lmC);
+    test.check(label + " lvm compile ok: " + prog.error, prog.ok);
+    lvmRes := litevm.runLvm(prog, lmir.ENTRY_MAIN, [], 2000000, []);
+    test.check(label + " lvm run ok: " + lvmRes.error, lvmRes.ok);
+    test.checkText(label + " C vs LVM stdout parity", cRun.stdout, lvmRes.stdout);
+    (cLen = cRes.code.length, wasmLen = wRes.bytes.length, cOut = cRun.stdout, lvmOut = lvmRes.stdout, cCode = cRes.code)
+};
+
+rDev := compileAndRunPreset("Odev", optCfg.OptConfig.Odev);
+rO0 := compileAndRunPreset("O0", optCfg.OptConfig.O0);
+rO1 := compileAndRunPreset("O1", optCfg.OptConfig.O1);
+rO2 := compileAndRunPreset("O2", optCfg.OptConfig.O2);
+rOs := compileAndRunPreset("Os", optCfg.OptConfig.Os);
+rOz := compileAndRunPreset("Oz", optCfg.OptConfig.Oz);
+
+test.checkText("O0 == Odev stdout", rDev.cOut, rO0.cOut);
+test.checkText("O1 == Odev stdout", rDev.cOut, rO1.cOut);
+test.checkText("O2 == Odev stdout", rDev.cOut, rO2.cOut);
+test.checkText("Os == Odev stdout", rDev.cOut, rOs.cOut);
+test.checkText("Oz == Odev stdout", rDev.cOut, rOz.cOut);
+
+/* Verify compactC (.Readable vs .Clean vs .Terse) */
+rReadable := compileAndRunPreset("Readable", optCfg.OptConfig { ...optCfg.OptConfig.O1, compactC = .Readable });
+rTerse := compileAndRunPreset("Terse", optCfg.OptConfig { ...optCfg.OptConfig.O1, compactC = .Terse });
+test.check("Terse C is smaller than Readable C", rTerse.cLen < rReadable.cLen);
+test.check("Terse C uses compact v0 local identifiers", rTerse.cCode.contains("v0"));
+test.check("Odev preserves readable function symbol names", rDev.cCode.contains("lt_fn_score"));
+
+/* Verify switchLowering=false falls back to if/else while preserving parity */
+rNoSw := compileAndRunPreset("NoSwitch", optCfg.OptConfig { ...optCfg.OptConfig.O1, switchLowering = false });
+test.checkText("NoSwitch parity", rO1.cOut, rNoSw.cOut);
+test.check("O1 emits C switch for enum match", rO1.cCode.contains("switch ((int64_t)("));
+test.check("NoSwitch omits enum match C switch", rNoSw.cCode.split("switch ((int64_t)(").length < rO1.cCode.split("switch ((int64_t)(").length);
+
+/* Verify WASM ICF (--icf=on <= --icf=off) and wasmLocalCoalesce=on */
+rIcfOff := compileAndRunPreset("IcfOff", optCfg.OptConfig { ...optCfg.OptConfig.O1, icf = false });
+rIcfOn := compileAndRunPreset("IcfOn", optCfg.OptConfig { ...optCfg.OptConfig.O1, icf = true });
+test.check("WASM icf=on <= icf=off bytes", rIcfOn.wasmLen <= rIcfOff.wasmLen);
+
+rCoal := compileAndRunPreset("WasmCoal", optCfg.OptConfig { ...optCfg.OptConfig.O1, wasmLocalCoalesce = true });
+test.checkText("WasmCoal parity", rO1.cOut, rCoal.cOut);
+
+_rm := fs.remove(tmpDir);
+test.done("stage26b2-opt-knobs");
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+{ Int } := import "type/int";
+{ Map } := import "type/map";
+{ String } := import "type/string";

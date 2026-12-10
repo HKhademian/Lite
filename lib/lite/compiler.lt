@@ -48,14 +48,13 @@ compileWithSession := fn(
     wasmStackSize: Int = 0,
     optConfig: optCfg.OptConfig = optCfg.OptConfig.O1
 ): CompileResult {
-    _opt := optConfig;
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
     prof := match target {
         .Wasm or .Wat or .Wit or .Pkg { lower.wasm32Profile() }
         .C or .Lvm or .H or .Lti { if freestanding { lower.native64FreestandingProfile() } else { lower.native64Profile() } }
     };
-    lm := lower.lowerProject(mut sess, targetPath, prof, true);
+    lm := lower.lowerProjectWithConfig(mut sess, targetPath, prof, true, optConfig);
     if not lm.ok {
         return CompileResult { ok = false, output = "", bytes = emptyBytes, error = lm.error, modules = sess.modulePaths };
     }
@@ -66,20 +65,28 @@ compileWithSession := fn(
     mods := sess.modulePaths;
     match target {
         .C {
-            cRes := emitC.emitC(lm, false);
+            cRes := emitC.emitCWithConfig(lm, false, optConfig);
             CompileResult { ok = cRes.ok, output = cRes.code, bytes = emptyBytes, error = cRes.error, modules = mods }
         }
         .H {
-            cRes := emitC.emitC(lm, true);
+            cRes := emitC.emitCWithConfig(lm, true, optConfig);
             CompileResult { ok = cRes.ok, output = cRes.header, bytes = emptyBytes, error = cRes.error, modules = mods }
         }
         .Wasm {
-            wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = if wasmStackSize > 0 { wasmStackSize } else { emitWasm.DEFAULT_WASM_STACK_SIZE } };
+            wOpts := emitWasm.WasmEmitOptions {
+                stackSizeBytes = if wasmStackSize > 0 { wasmStackSize } else { emitWasm.DEFAULT_WASM_STACK_SIZE },
+                icf = optConfig.icf,
+                wasmLocalCoalesce = optConfig.wasmLocalCoalesce
+            };
             wRes := emitWasm.emitWasmWithOptions(lm, wOpts);
             CompileResult { ok = wRes.ok, output = "", bytes = wRes.bytes, error = wRes.error, modules = mods }
         }
         .Wat {
-            wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = if wasmStackSize > 0 { wasmStackSize } else { emitWasm.DEFAULT_WASM_STACK_SIZE } };
+            wOpts := emitWasm.WasmEmitOptions {
+                stackSizeBytes = if wasmStackSize > 0 { wasmStackSize } else { emitWasm.DEFAULT_WASM_STACK_SIZE },
+                icf = optConfig.icf,
+                wasmLocalCoalesce = optConfig.wasmLocalCoalesce
+            };
             wat := emitWasm.emitWatWithOptions(lm, wOpts);
             CompileResult { ok = wat =!= "", output = wat, bytes = emptyBytes, error = "", modules = mods }
         }

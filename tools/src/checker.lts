@@ -593,6 +593,7 @@ run := fn(rawArgs: List<String>): Unit {
             io.outputLine(outJson);
             io.exit(0);
         }
+        var effOptCfg := optCfg.OptConfig.O1;
         if optCliFlags.length > 0 {
             emptyOptMap: Map<String, optCfg.OptConfig> = [];
             projP := if targetCtx.ok { targetCtx.project.optPresets } else { emptyOptMap };
@@ -602,10 +603,11 @@ run := fn(rawArgs: List<String>): Unit {
                 io.errorLine("lite check: " + optApp.error);
                 io.exit(2);
             }
+            effOptCfg = optApp.config;
         }
         if dumpLmir {
             prof := if targetProfile == "native64" { lower.native64Profile() } else { lower.wasm32Profile() };
-            lm := lower.lowerProject(mut sess, target, prof, true);
+            lm := lower.lowerProjectWithConfig(mut sess, target, prof, true, effOptCfg);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);
@@ -628,12 +630,12 @@ run := fn(rawArgs: List<String>): Unit {
             emitWasm.DEFAULT_WASM_STACK_SIZE
         };
         if emitMode == "wat" {
-            lm := lower.lowerProject(mut sess, target, lower.wasm32Profile(), true);
+            lm := lower.lowerProjectWithConfig(mut sess, target, lower.wasm32Profile(), true, effOptCfg);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);
             }
-            watText := emitWasm.emitWatWithOptions(lm, emitWasm.WasmEmitOptions { stackSizeBytes = effWasmStack });
+            watText := emitWasm.emitWatWithOptions(lm, emitWasm.WasmEmitOptions { stackSizeBytes = effWasmStack, icf = effOptCfg.icf, wasmLocalCoalesce = effOptCfg.wasmLocalCoalesce });
             if outFile =!= "" {
                 wr := fs.writeText(outFile, watText);
                 if not (match wr { .ok(_) { true } .err(_) { false } }) {
@@ -646,12 +648,12 @@ run := fn(rawArgs: List<String>): Unit {
             io.exit(0);
         }
         if emitMode == "wasm" {
-            lm := lower.lowerProject(mut sess, target, lower.wasm32Profile(), true);
+            lm := lower.lowerProjectWithConfig(mut sess, target, lower.wasm32Profile(), true, effOptCfg);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);
             }
-            wRes := emitWasm.emitWasmWithOptions(lm, emitWasm.WasmEmitOptions { stackSizeBytes = effWasmStack });
+            wRes := emitWasm.emitWasmWithOptions(lm, emitWasm.WasmEmitOptions { stackSizeBytes = effWasmStack, icf = effOptCfg.icf, wasmLocalCoalesce = effOptCfg.wasmLocalCoalesce });
             if not wRes.ok {
                 io.errorLine(wRes.error);
                 io.exit(2);
@@ -711,7 +713,7 @@ run := fn(rawArgs: List<String>): Unit {
         }
         if emitMode == "c" or emitMode == "h" or emitMode == "lti" or emitMode == "wit" or emitMode == "pkg" {
             prof := if emitMode == "wit" or emitMode == "pkg" { lower.wasm32Profile() } else { lower.native64Profile() };
-            lm := lower.lowerProject(mut sess, target, prof, true);
+            lm := lower.lowerProjectWithConfig(mut sess, target, prof, true, effOptCfg);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);

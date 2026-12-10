@@ -98,6 +98,7 @@ pub OptionRawFns := record {
 
 pub LowerCtx := record {
     pub target: TargetProfile;
+    pub optConfig: optCfg.OptConfig = optCfg.OptConfig.O1;
     pub currentModulePath: String;
     pub curSelfTypeName: String;
     pub curSelfLmirTy: Int;
@@ -8091,6 +8092,7 @@ path := import "core/path";
 { String } := import "type/string";
 { UnsignedInt64 } := import "type/uint";
 { Unit } := import "type/unit";
+optCfg := import "../internal/opt-config";
 ast := import "./ast";
 check := import "./check";
 intrinsics := import "./intrinsics";

@@ -164,7 +164,7 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     var mut sess := check.newMultiRootCheckSession(projectRoot, absStdlib, pkgRoots, effPreload);
-    lm := lower.lowerProject(mut sess, absSource, lower.native64Profile(), optRun);
+    lm := lower.lowerProjectWithConfig(mut sess, absSource, lower.native64Profile(), true, optApplied.config);
     if not lm.ok {
         io.errorLine("lite-compile-lvm: " + lm.error);
         io.exit(2);

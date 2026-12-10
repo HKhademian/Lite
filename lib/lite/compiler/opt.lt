@@ -400,15 +400,23 @@ pub checkAlwaysInlineCycles := fn(m: lmir.LmirModule): String {
 };
 
 /** Step 2.1: Inline small single-return `#intrinsic` and operator/interface wrapper functions directly in LiteMIR. */
-inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
+inlineSmallWrappers := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fanoutCap: Int): Bool {
     callCounts := countModuleDirectCalls(m);
     mut wrapperRetExpr: Map<String, Int> = [];
     mut wrapperFnIdx: Map<String, Int> = [];
     mut wrapperRetExprSet: Set<Int> = [];
+    costLim := if level == .Full { 192 } else { 96 };
     var fi := 0;
     loop fi < m.fns.length {
         f := m.fns[fi];
-        if not f.isExtern and f.inlinePolicy =!= .Never and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
+        polAllowed := if level == .RequiredOnly {
+            f.inlinePolicy == .Required
+        } else if level == .AlwaysOnly {
+            f.inlinePolicy == .Required or f.inlinePolicy == .Always
+        } else {
+            f.inlinePolicy =!= .Never
+        };
+        if not f.isExtern and polAllowed and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
             maxParams := match f.inlinePolicy {
                 .Always or .Required { 16 }
                 .Hint { 8 }
@@ -457,8 +465,8 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
                         cnt := callCounts.getOr(f.name, 0);
                         fanoutOk := f.inlinePolicy == .Required or
                             nodes <= INLINE_TINY_LEAF_NODES or
-                            cnt <= INLINE_FANOUT_CAP or
-                            (nodes * cnt <= 96);
+                            cnt <= fanoutCap or
+                            (nodes * cnt <= costLim);
                         if nodes <= maxNodes and fanoutOk {
                             mut wrapperRetExpr.set(f.name, retE);
                             mut wrapperFnIdx.set(f.name, fi);
@@ -470,8 +478,9 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
         }
         fi += 1;
     }
-    if wrapperFnIdx.size == 0 { return; }
+    if wrapperFnIdx.size == 0 { return false; }
 
+    var anyInlined := false;
     var round := 0;
     loop round < 4 {
         var inlinedThisRound := 0;
@@ -535,8 +544,10 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
             ei += 1;
         }
         if inlinedThisRound == 0 { break; }
+        anyInlined = true;
         round += 1;
     }
+    anyInlined
 };
 
 /** Returns true when `exprId` is an addressable caller lvalue (`LocalGet`, `GlobalGet`, or `FieldGet` chain rooted in one). */
@@ -1304,10 +1315,14 @@ inlineStmtsInBlock := fn(
 };
 
 /** Step 2.1b: Statement-level inlining of `mut`-receiver setters, `mut` value-returning wrappers, non-leaf multi-use getters, and small multi-statement getters (fanout-capped & caller-budgeted except `.Required`). */
-inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
+inlineStatementCalls := fn(m: mut lmir.LmirModule, level: optCfg.InlineLevel, fanoutCap: Int, maxCallerStmts: Int): Bool {
     mut inlCounter: List<Int> = [0];
+    maxRounds := if level == .RequiredOnly { 2 } else { 6 };
+    alwaysBudget := if level == .Full { INLINE_ALWAYS_COST_BUDGET * 2 } else { INLINE_ALWAYS_COST_BUDGET };
+    totalBudget := if level == .Full { INLINE_TOTAL_COST_BUDGET * 2 } else { INLINE_TOTAL_COST_BUDGET };
+    var anyEverChanged := false;
     var round := 0;
-    loop round < 6 {
+    loop round < maxRounds {
         requiredOnly := round < 2;
         callCounts := countModuleDirectCalls(m);
         mut voidFnIdx: Map<String, Int> = [];
@@ -1316,7 +1331,14 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
         var fi := 0;
         loop fi < m.fns.length {
             f := m.fns[fi];
-            if not f.isExtern and f.inlinePolicy =!= .Never and (not requiredOnly or f.inlinePolicy == .Required) and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
+            polOk := if requiredOnly {
+                f.inlinePolicy == .Required
+            } else if level == .AlwaysOnly {
+                f.inlinePolicy == .Required or f.inlinePolicy == .Always
+            } else {
+                f.inlinePolicy =!= .Never
+            };
+            if not f.isExtern and polOk and f.retTypeId =!= 5 and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
                 cnt := callCounts.getOr(f.name, 0);
                 if cnt > 0 {
                     maxParams := match f.inlinePolicy {
@@ -1361,11 +1383,11 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
                                 fanoutOk := if f.inlinePolicy == .Required {
                                     true
                                 } else if f.inlinePolicy == .Always {
-                                    cnt == 1 or (cnt <= INLINE_FANOUT_CAP and stCnt * cnt <= INLINE_ALWAYS_COST_BUDGET)
+                                    cnt == 1 or (cnt <= fanoutCap and stCnt * cnt <= alwaysBudget)
                                 } else {
                                     isTinyLeafStmt or
                                         (cnt == 1 and stCnt <= 12) or
-                                        (cnt <= INLINE_FANOUT_CAP and stCnt * cnt <= INLINE_TOTAL_COST_BUDGET)
+                                        (cnt <= fanoutCap and stCnt * cnt <= totalBudget)
                                 };
                                 if fanoutOk {
                                     if isVoidCand {
@@ -1384,7 +1406,7 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
             fi += 1;
         }
         if voidFnIdx.size == 0 and getterFnIdx.size == 0 and mutGetterFnIdx.size == 0 {
-            if requiredOnly {
+            if requiredOnly and maxRounds > 2 {
                 round = 2;
                 continue;
             }
@@ -1395,7 +1417,7 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
         loop cfi < m.fns.length {
             cf := m.fns[cfi];
             if not cf.isExtern and cf.bodyBlockId >= 0 {
-                if not requiredOnly and countBlockStmts(m, cf.bodyBlockId, 0) >= INLINE_MAX_CALLER_STMTS {
+                if not requiredOnly and maxCallerStmts > 0 and countBlockStmts(m, cf.bodyBlockId, 0) >= maxCallerStmts {
                     cfi += 1;
                     continue;
                 }
@@ -1420,8 +1442,9 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
             }
             cfi += 1;
         }
+        if anyChanged { anyEverChanged = true; }
         if not anyChanged {
-            if requiredOnly {
+            if requiredOnly and maxRounds > 2 {
                 round = 2;
                 continue;
             }
@@ -1429,6 +1452,7 @@ inlineStatementCalls := fn(m: mut lmir.LmirModule): Unit {
         }
         round += 1;
     }
+    anyEverChanged
 };
 
 /** Step 2.2 helpers: collect LocalGet reads inside an expression tree. */
@@ -4668,40 +4692,67 @@ eliminateEmptyCounterLoops := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
-/** Runs target-agnostic optimization passes over `m`: devirtualization, wrapper/statement inlining, constant folding, definite-init, branch/temp DCE, fixed-point no-panic propagation, generalized copy+drop elision, and post-inline unreachable function DCE. */
-pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
-    /* 0a. Known-concrete `dyn Interface` and closure devirtualization (Step 2.4.1) + pre-inline unreachable DCE so fanout counts reflect live code only. */
+/** Runs target-agnostic optimization passes over `m` governed by `cfg` (`-Odev`, `-O0`..`-Oz`, and composable CLI knobs). */
+pub optimizeLmirWithConfig := fn(m: mut lmir.LmirModule, cfg: optCfg.OptConfig): Unit {
+    isFastDev := cfg.inline == .RequiredOnly and not cfg.constantFold and not cfg.icf;
+    if isFastDev {
+        /* Fast dev/debug pipeline (`-Odev`/`-O0`): only required intrinsics, definite-init safety, noPanic, and optional DCE. */
+        _w0 := inlineSmallWrappers(mut m, .RequiredOnly, 0);
+        simplifyRawCmpOps(mut m);
+        _s0 := inlineStatementCalls(mut m, .RequiredOnly, 0, 0);
+        runDefInitAndGuardElision(mut m);
+        propagateNoPanicFixedPoint(mut m);
+        if cfg.dce { eliminateDeadLmirFns(mut m); }
+        return;
+    }
+
+    /* 0a. Known-concrete `dyn Interface` and closure devirtualization + pre-inline unreachable DCE so fanout counts reflect live code only. */
     devirtualizeDynCalls(mut m);
-    eliminateDeadLmirFns(mut m);
+    if cfg.dce { eliminateDeadLmirFns(mut m); }
 
-    /* 0b. Small #intrinsic, operator/interface wrapper, rawCmp folding, and statement-level inlining (Step 2.1 + O3.2 + 26A.4) */
-    inlineSmallWrappers(mut m);
+    /* 0b. Wrapper, rawCmp folding, and statement-level inlining gated by `cfg.inline` / fanout / caller budget. */
+    _w1 := inlineSmallWrappers(mut m, cfg.inline, cfg.inlineFanoutCap);
     simplifyRawCmpOps(mut m);
-    inlineStatementCalls(mut m);
-    inlineSmallWrappers(mut m);
-    simplifyRawCmpOps(mut m);
+    stmtChanged := inlineStatementCalls(mut m, cfg.inline, cfg.inlineFanoutCap, cfg.inlineMaxCallerStmts);
+    if stmtChanged {
+        if inlineSmallWrappers(mut m, cfg.inline, cfg.inlineFanoutCap) {
+            simplifyRawCmpOps(mut m);
+        }
+    }
 
-    /* 1. Expanded constant folding + immutable constant-global propagation + overflow-local folding (Step 2.4.2 + Plan 14 Step Q5.1) */
-    foldConstants(mut m);
-    propagateConstIntTemps(mut m);
-    foldConstOverflowLocals(mut m);
-    propagateConstGlobals(mut m);
-    foldConstants(mut m);
-    propagateConstIntTemps(mut m);
-    foldConstOverflowLocals(mut m);
-    foldLoopIndexOverflow(mut m);
-    foldConstants(mut m);
+    /* 1. Constant folding + immutable constant-global propagation (second pass only if globals propagated new constants). */
+    if cfg.constantFold {
+        foldConstants(mut m);
+        propagateConstIntTemps(mut m);
+        foldConstOverflowLocals(mut m);
+        cfBeforeGlb := m.optStats.constFolded;
+        propagateConstGlobals(mut m);
+        if m.optStats.constFolded > cfBeforeGlb {
+            foldConstants(mut m);
+            propagateConstIntTemps(mut m);
+            foldConstOverflowLocals(mut m);
+        }
+        cfBeforeLoop := m.optStats.constFolded;
+        foldLoopIndexOverflow(mut m);
+        if m.optStats.constFolded > cfBeforeLoop {
+            foldConstants(mut m);
+        }
+    }
 
-    /* 2. Structured definite-initialization analysis, zero-init elision, and static $alive_* guard removal (Step 2.2) */
+    /* 2. Structured definite-initialization analysis, zero-init elision, and static $alive_* guard removal. */
     runDefInitAndGuardElision(mut m);
 
-    /* 2b. Constant-condition branch folding, empty-block cleanup, dead devirt temp DCE, and empty counter-loop DCE (Step 2.4.2 + 26A.5) */
-    foldConstBranchesAndDeadTemps(mut m);
-    eliminateEmptyCounterLoops(mut m);
+    /* 2b. Constant-condition branch folding, dead devirt temp DCE, and empty counter-loop DCE. */
+    if cfg.constantFold or cfg.dce {
+        foldConstBranchesAndDeadTemps(mut m);
+    }
+    if cfg.dce {
+        eliminateEmptyCounterLoops(mut m);
+    }
 
-    /* 2c. True recursive fixed-point `noPanic`, `[no-suspend]`, and `LmirEffect` call-graph propagation */
+    /* 2c. True recursive fixed-point `noPanic`, `[no-suspend]`, and `LmirEffect` call-graph propagation. */
     propagateNoPanicFixedPoint(mut m);
-    propagateNoSuspendFixedPoint(mut m);
+    if cfg.noSuspendElision { propagateNoSuspendFixedPoint(mut m); }
     propagateEffectFixedPoint(mut m);
 
     /* 3. Block-level passes: Generalized last-use Copy+Drop -> Move elision, No-panic UnwindCheck removal, and DCE (Step 2.3) */
@@ -4796,34 +4847,49 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     }
 
     /* 3b. Elide redundant state-machine loop scaffolding on proven `[no-suspend]` resumable functions (`Plan 7 C3.5`). */
-    var nsf := 0;
-    loop nsf < m.fns.length {
-        fNs := m.fns[nsf];
-        if fNs.noSuspend and not fNs.isExtern and fNs.bodyBlockId >= 0 and (fNs.name.startsWith("CoroFrame$") or fNs.name.startsWith("CoroBlock$")) and fNs.name.endsWith(".resume") {
-            bNs := m.blocks[fNs.bodyBlockId];
-            if bNs.stmtCount >= 1 {
-                firstIdx := bNs.stmtStart;
-                firstS := m.stmts[firstIdx];
-                if firstS.kind == .Loop and firstS.bodyBlockId >= 0 and not blockContainsContinue(m, firstS.bodyBlockId, 0) {
-                    mut unwrapped := lmir.makeStmt(.Block);
-                    unwrapped.bodyBlockId = firstS.bodyBlockId;
-                    mut m.stmts.setAt(firstIdx, unwrapped);
-                    m.optStats.dceRemoved += 1;
+    if cfg.noSuspendElision {
+        var nsf := 0;
+        loop nsf < m.fns.length {
+            fNs := m.fns[nsf];
+            if fNs.noSuspend and not fNs.isExtern and fNs.bodyBlockId >= 0 and (fNs.name.startsWith("CoroFrame$") or fNs.name.startsWith("CoroBlock$")) and fNs.name.endsWith(".resume") {
+                bNs := m.blocks[fNs.bodyBlockId];
+                if bNs.stmtCount >= 1 {
+                    firstIdx := bNs.stmtStart;
+                    firstS := m.stmts[firstIdx];
+                    if firstS.kind == .Loop and firstS.bodyBlockId >= 0 and not blockContainsContinue(m, firstS.bodyBlockId, 0) {
+                        mut unwrapped := lmir.makeStmt(.Block);
+                        unwrapped.bodyBlockId = firstS.bodyBlockId;
+                        mut m.stmts.setAt(firstIdx, unwrapped);
+                        m.optStats.dceRemoved += 1;
+                    }
                 }
             }
+            nsf += 1;
         }
-        nsf += 1;
     }
 
     /* 3c. Fixed-point `noPanic` + proven dead `.UnwindCheck` elimination before ICF so identical bodies match cleanly. */
     runNoPanicAndUnwindElisionFixpoint(mut m);
 
     /* 3d. Layer 1 exact structural LMIR ICF (`26A.6`) before final unreachable-fn DCE. */
-    foldIdenticalLmirFns(mut m);
+    dceBeforeIcf := m.optStats.dceRemoved;
+    if cfg.icf {
+        foldIdenticalLmirFns(mut m);
+    }
 
-    /* 4. Post-inlining unreachable LMIR function DCE (`Z5.1`) and post-DCE `noPanic` refinement. */
-    eliminateDeadLmirFns(mut m);
-    runNoPanicAndUnwindElisionFixpoint(mut m);
+    /* 4. Post-inlining unreachable LMIR function DCE (`Z5.1`) and post-DCE `noPanic` refinement only when functions folded/removed. */
+    fnsBeforeDce := m.fns.length;
+    if cfg.dce {
+        eliminateDeadLmirFns(mut m);
+    }
+    if m.optStats.dceRemoved > dceBeforeIcf or m.fns.length < fnsBeforeDce {
+        runNoPanicAndUnwindElisionFixpoint(mut m);
+    }
+};
+
+/** Runs target-agnostic optimization passes over `m` using the default `-O1` preset (`OptConfig.O1`). */
+pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
+    optimizeLmirWithConfig(mut m, optCfg.OptConfig.O1);
 };
 
 exprMayPanicOpt := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
@@ -5280,10 +5346,27 @@ icfCanonicalFnKey := fn(m: lmir.LmirModule, f: lmir.LmirFn): String {
     b.build()
 };
 
-/** Layer 1 exact structural LMIR ICF: folds identical non-root internal functions and rewrites all LMIR references. */
+/** Cheap structural pre-bucket fingerprint `(retTypeId, paramCount, stmtCount, hasCleanup)` for Layer 1 ICF. */
+icfPreBucketFp := fn(m: lmir.LmirModule, f: lmir.LmirFn): Int {
+    stCnt := if f.bodyBlockId >= 0 and f.bodyBlockId < m.blocks.length { m.blocks[f.bodyBlockId].stmtCount } else { 0 };
+    clFlag := if f.cleanupBlockId >= 0 { 1 } else { 0 };
+    f.retTypeId.wrappingMul(131071).wrappingAdd(f.paramCount.wrappingMul(4099)).wrappingAdd(stCnt.wrappingMul(17)).wrappingAdd(clFlag)
+};
+
+/** Layer 1 exact structural LMIR ICF: pre-buckets by `(retTypeId, paramCount, stmtCount)` before building canonical keys. */
 foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
     var round := 0;
     loop round < 2 {
+        mut fpCounts: Map<Int, Int> = [];
+        var fpi := 0;
+        loop fpi < m.fns.length {
+            ff := m.fns[fpi];
+            if not ff.isExtern and not ff.isIntrinsic and ff.bodyBlockId >= 0 {
+                fp := icfPreBucketFp(m, ff);
+                mut fpCounts.set(fp, fpCounts.getOr(fp, 0) + 1);
+            }
+            fpi += 1;
+        }
         mut canonByKey: Map<String, String> = [];
         mut remap: Map<String, String> = [];
         /* First pass: register root functions as preferred canonical targets so non-roots fold onto roots when identical. */
@@ -5291,7 +5374,7 @@ foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
         loop fi0 < m.fns.length {
             f := m.fns[fi0];
             isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
-            if isRoot and not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 {
+            if isRoot and not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 and fpCounts.getOr(icfPreBucketFp(m, f), 0) >= 2 {
                 key := icfCanonicalFnKey(m, f);
                 if key =!= "" and not canonByKey.has(key) {
                     mut canonByKey.set(key, f.name);
@@ -5304,7 +5387,7 @@ foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
         loop fi1 < m.fns.length {
             f := m.fns[fi1];
             isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
-            if not isRoot and f.bodyBlockId >= 0 {
+            if not isRoot and f.bodyBlockId >= 0 and fpCounts.getOr(icfPreBucketFp(m, f), 0) >= 2 {
                 key := icfCanonicalFnKey(m, f);
                 if key =!= "" {
                     if canonByKey.has(key) {
@@ -5352,5 +5435,6 @@ tb := import "core/text-builder";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+optCfg := import "../internal/opt-config";
 intrinsics := import "./intrinsics";
 lmir := import "./lmir";

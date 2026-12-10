@@ -323,6 +323,8 @@ pub WasmEmitter := record {
     pub dataBytes: List<Int>;
     pub staticBase: Int;
     pub stackSizeBytes: Int = 1048576;
+    pub icf: Bool = true;
+    pub wasmLocalCoalesce: Bool = false;
     pub staticGlobalsBase: Int = 0;
     pub staticGlobalsSize: Int = 0;
     pub globalMemAddrByName: Map<String, Int> = [];
@@ -371,6 +373,8 @@ pub newWasmEmitterWithOptions := fn(opts: WasmEmitOptions): WasmEmitter {
         dataBytes = emptyDataBytes,
         staticBase = wasmRt.RT_STATIC_BASE,
         stackSizeBytes = wasmTypes.normalizeWasmStackSize(opts.stackSizeBytes),
+        icf = opts.icf,
+        wasmLocalCoalesce = opts.wasmLocalCoalesce,
         stackTop = 65536,
         heapBase = 65536,
         rtIds = wasmRt.WasmRtIds {
@@ -394,6 +398,13 @@ WasmDest := record {
     kind: Int;      /* 0 = $__fp + off, 1 = $__sret + off, 2 = static abs addr `off`, 3 = local `baseLocal + off` */
     baseLocal: Int;
     offset: Int;
+};
+
+WasmFnReloc := record {
+    byteOff: Int;
+    byteLen: Int;
+    targetFnId: Int;
+    isSigned: Bool;
 };
 
 WasmEmitFnState := record {
@@ -420,6 +431,7 @@ WasmEmitFnState := record {
     uwPadIdByKey: Map<String, Int>;
     uwPadStmtIds: List<Int>;
     uwPadNextIds: List<Int>;
+    relocs: List<WasmFnReloc> = [];
 };
 
 wasmScratchLocal := fn(st: mut WasmEmitFnState, name: String, wt1: WasmValType, wt2: WasmValType): Int {
@@ -1304,7 +1316,7 @@ touchLiveLocal := fn(acc: mut LivenessAcc, nm: String, isWrite: Bool, touched: m
 };
 
 scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
-    if exprId < 0 or exprId >= m.exprs.length or depth > 64 { return; }
+    if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
     e := m.exprs[exprId];
     match e.kind {
         .LocalGet {
@@ -1361,7 +1373,7 @@ undoWrittenKeys := fn(acc: mut LivenessAcc, keys: List<String>): Unit {
 };
 
 scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
-    if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
+    if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
     loop si < blk.stmtCount {
@@ -1468,6 +1480,10 @@ scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touc
         };
         si += 1;
     }
+    if blk.resultExprId >= 0 {
+        acc.curPos += 1;
+        scanExprLive(m, blk.resultExprId, mut acc, mut touched, mut addedWr, 0);
+    }
 };
 
 /* =========================================================================
@@ -1552,7 +1568,7 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
         pi += 1;
     }
 
-    doPool := f.bodyBlockId >= 0 and (f.localCount - f.paramCount) > 32;
+    doPool := ctx.wasmLocalCoalesce and f.bodyBlockId >= 0 and (f.localCount - f.paramCount) >= 2;
     mut liveAcc := LivenessAcc {
         curPos = 0,
         firstPos = [],
@@ -1564,6 +1580,9 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
         mut topTouched: List<String> = [];
         mut topAddedWr: List<String> = [];
         scanBlockLive(m, f.bodyBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
+        if f.cleanupBlockId >= 0 {
+            scanBlockLive(m, f.cleanupBlockId, mut liveAcc, mut topTouched, mut topAddedWr, 0);
+        }
     }
 
     /* Order non-parameter locals by firstPos for linear-scan slot reuse (flat head/next bucket sort) */
@@ -1630,7 +1649,7 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
             wt1 = if sc >= 1 { vts[0] } else { WasmValType.I32 };
             wt2 = if sc >= 2 { vts[1] } else { WasmValType.Void };
         }
-        canPool := doPool and (sc == 1 or sc == 2) and liveAcc.firstPos.has(loc.name) and not liveAcc.noPool.has(loc.name) and not loc.name.startsWith("$alive_");
+        canPool := doPool and (sc == 1 or sc == 2) and not loc.needsZeroInit and liveAcc.firstPos.has(loc.name) and not liveAcc.noPool.has(loc.name) and not loc.name.startsWith("$alive_");
         var assignedId: WasmLocalId = -1;
         if canPool {
             fP := liveAcc.firstPos[loc.name];
@@ -1692,6 +1711,20 @@ emitLocalSet := fn(code: mut List<Int>, slot: WasmLocalSlot): Unit {
 emitI32Const := fn(code: mut List<Int>, v: Int): Unit {
     emitOp(mut code, .I32Const); /* 0x41 */
     pushS32Leb(mut code, v);
+};
+
+emitCallReloc := fn(st: mut WasmEmitFnState, code: mut List<Int>, targetFnId: Int): Unit {
+    emitOp(mut code, .Call);
+    off := code.length;
+    pushU32Leb(mut code, targetFnId);
+    mut st.relocs.pushBack(WasmFnReloc { byteOff = off, byteLen = code.length - off, targetFnId = targetFnId, isSigned = false });
+};
+
+emitFnIdxConstReloc := fn(st: mut WasmEmitFnState, code: mut List<Int>, targetFnId: Int): Unit {
+    emitOp(mut code, .I32Const);
+    off := code.length;
+    pushS32Leb(mut code, targetFnId);
+    mut st.relocs.pushBack(WasmFnReloc { byteOff = off, byteLen = code.length - off, targetFnId = targetFnId, isSigned = true });
 };
 
 emitI64Const := fn(code: mut List<Int>, v: Int): Unit {
@@ -2399,13 +2432,13 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
         }
         .StrBytesPtr {
             _ := emitAddrOfIntrinsic(ctx, m, mut st, mut code, exprId, e);
-            emitOp(mut code, .Call); pushU32Leb(mut code, ctx.rtIds.strBytesPtrFn);
+            emitCallReloc(mut st, mut code, ctx.rtIds.strBytesPtrFn);
             return true;
         }
         .StrByteLen {
             if e.argCount >= 1 {
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.rtIds.strByteLenFn);
+                emitCallReloc(mut st, mut code, ctx.rtIds.strByteLenFn);
                 return true;
             }
         }
@@ -2414,7 +2447,7 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
                 if primaryValType(m, m.childIds[e.argStart + 1]) == WasmValType.I32 { emitOp(mut code, .I64ExtendI32S); }
-                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.rtIds.strFromBytesFn);
+                emitCallReloc(mut st, mut code, ctx.rtIds.strFromBytesFn);
                 return true;
             }
         }
@@ -2425,7 +2458,7 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
                 if primaryValType(m, m.childIds[e.argStart + 1]) == WasmValType.I32 { emitOp(mut code, .I64ExtendI32S); }
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
                 if primaryValType(m, m.childIds[e.argStart + 2]) == WasmValType.I32 { emitOp(mut code, .I64ExtendI32S); }
-                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.rtIds.strSubViewFn);
+                emitCallReloc(mut st, mut code, ctx.rtIds.strSubViewFn);
                 return true;
             }
         }
@@ -2434,8 +2467,8 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
                 a0 := m.childIds[e.argStart];
                 emitExpr(ctx, m, mut st, mut code, a0);
                 if primaryValType(m, a0) == WasmValType.F32 { emitOp(mut code, .F64PromoteF32); }
-                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.rtIds.float64ToTextFn);
-                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.rtIds.strFromSliceFn);
+                emitCallReloc(mut st, mut code, ctx.rtIds.float64ToTextFn);
+                emitCallReloc(mut st, mut code, ctx.rtIds.strFromSliceFn);
                 return true;
             }
         }
@@ -2444,8 +2477,8 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
                 a0 := m.childIds[e.argStart];
                 emitExpr(ctx, m, mut st, mut code, a0);
                 if primaryValType(m, a0) == WasmValType.F64 { emitOp(mut code, .F32DemoteF64); }
-                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.rtIds.float32ToTextFn);
-                emitOp(mut code, .Call); pushU32Leb(mut code, ctx.rtIds.strFromSliceFn);
+                emitCallReloc(mut st, mut code, ctx.rtIds.float32ToTextFn);
+                emitCallReloc(mut st, mut code, ctx.rtIds.strFromSliceFn);
                 return true;
             }
         }
@@ -2494,8 +2527,7 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
                 emitExpr(ctx, m, mut st, mut code, a1);
                 emitExpr(ctx, m, mut st, mut code, a2);
                 if primaryValType(m, a2) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
-                emitOp(mut code, .Call);
-                pushU32Leb(mut code, ctx.rtIds.memCmpFn);
+                emitCallReloc(mut st, mut code, ctx.rtIds.memCmpFn);
                 return true;
             }
         }
@@ -3709,8 +3741,7 @@ emitWasmDirectCallCore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmE
             }
             ai += 1;
         }
-        emitOp(mut code, .Call); /* 0x10 call */
-        pushU32Leb(mut code, ctx.fnWasmIdByName[e.strVal]);
+        emitCallReloc(mut st, mut code, ctx.fnWasmIdByName[e.strVal]);
         if calleeHasSret {
             return;
         }
@@ -3836,7 +3867,7 @@ emitHeapEnvInit := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSt
         fi += 1;
     }
     emitI32Const(mut code, allocBytes);
-    emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_ALLOC]);
+    emitCallReloc(mut st, mut code, ctx.fnWasmIdByName[FN_ALLOC]);
     if nArgs == 0 { return; }
     tmpPtr := wasmScratchPtr(mut st);
     tmpSrc := wasmScratchPtr2(mut st);
@@ -4289,13 +4320,13 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                 emitI32Const(mut code, 0);
             }
             emitI32Const(mut code, 8);
-            emitOp(mut code, .Call); pushU32Leb(mut code, ctx.fnWasmIdByName[FN_ALLOC]);
+            emitCallReloc(mut st, mut code, ctx.fnWasmIdByName[FN_ALLOC]);
             clsLocId := wasmScratchPtr(mut st);
             envLocId := wasmScratchPtr2(mut st);
             emitOp(mut code, .LocalSet); pushU32Leb(mut code, clsLocId);
             emitOp(mut code, .LocalSet); pushU32Leb(mut code, envLocId);
             emitOp(mut code, .LocalGet); pushU32Leb(mut code, clsLocId);
-            emitI32Const(mut code, fnIdx);
+            emitFnIdxConstReloc(mut st, mut code, fnIdx);
             emitOp(mut code, .I32Store); mut code.pushBack(2); pushU32Leb(mut code, 0);
             emitOp(mut code, .LocalGet); pushU32Leb(mut code, clsLocId);
             emitOp(mut code, .LocalGet); pushU32Leb(mut code, envLocId);
@@ -5482,8 +5513,8 @@ encodeStringAbiThunk := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn,
     b
 };
 
-/** Encodes a single defined LMIR function body as a WASM Code section entry. */
-WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>): List<Int> {
+/** Encodes a single defined LMIR function body as a WASM Code section entry, capturing fn-id relocations for `kindTag == 0`. */
+WasmEmitter.encodeFnBodyWithRelocs := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>, outRelocs: mut List<WasmFnReloc>): List<Int> {
     if def.kindTag == 1 { return wasmRt.encodeRtAlloc(); }
     if def.kindTag == 2 { return wasmRt.encodeRtFree(); }
     if def.kindTag == 3 { return wasmRt.encodeRtStrToSlice(); }
@@ -5646,8 +5677,22 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
             ri += 1;
         }
     }
+    hdrLen := body.length;
+    var rli := 0;
+    loop rli < st.relocs.length {
+        var rel := st.relocs[rli];
+        rel.byteOff += hdrLen;
+        mut outRelocs.pushBack(rel);
+        rli += 1;
+    }
     appendBytes(mut body, insns);
     body
+};
+
+/** Encodes a single defined LMIR function body as a WASM Code section entry. */
+WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>): List<Int> {
+    mut ignoredRelocs: List<WasmFnReloc> = [];
+    ctx.encodeFnBodyWithRelocs(m, def, mut errs, mut ignoredRelocs)
 };
 
 /* =========================================================================
@@ -5813,72 +5858,252 @@ encodeConstBssGlobalInitBytes := fn(ctx: WasmEmitter, m: lmir.LmirModule, g: lmi
     out
 };
 
-/** Computes a deterministic 64-bit FNV-1a hash over `(typeId, bodyBytes)` for Layer 2 WASM-body ICF bucketing. */
-wasmBodyHash := fn(typeId: Int, body: List<Int>): Int {
+/** Computes a deterministic 64-bit FNV-1a template hash over `(typeId, body)` with relocation immediate bytes masked out. */
+wasmBodyTemplateHash := fn(typeId: Int, body: List<Int>, relocs: List<WasmFnReloc>): Int {
     var h := 1469598103934665603.wrappingAdd(typeId.wrappingMul(1099511628211));
-    h = h.bitXor(body.length).wrappingMul(1099511628211);
-    var i := 0;
-    loop i < body.length {
-        h = h.bitXor(body[i]).wrappingMul(1099511628211);
-        i += 1;
+    h = h.bitXor(relocs.length).wrappingMul(1099511628211);
+    var pos := 0;
+    var ri := 0;
+    loop ri < relocs.length {
+        r := relocs[ri];
+        segLen := r.byteOff - pos;
+        h = h.bitXor(segLen).wrappingMul(1099511628211);
+        var i := pos;
+        loop i < r.byteOff {
+            h = h.bitXor(body[i]).wrappingMul(1099511628211);
+            i += 1;
+        }
+        h = h.bitXor(if r.isSigned { 257 } else { 256 }).wrappingMul(1099511628211);
+        pos = r.byteOff + r.byteLen;
+        ri += 1;
+    }
+    tailLen := body.length - pos;
+    h = h.bitXor(tailLen).wrappingMul(1099511628211);
+    var j := pos;
+    loop j < body.length {
+        h = h.bitXor(body[j]).wrappingMul(1099511628211);
+        j += 1;
     }
     h
 };
 
-/** Exact byte-for-byte equality check between two encoded WASM function bodies. */
-wasmBodyBytesEqual := fn(a: List<Int>, b: List<Int>): Bool {
-    if a.length =!= b.length { return false; }
-    var i := 0;
-    loop i < a.length {
-        if a[i] =!= b[i] { return false; }
-        i += 1;
+/** Resolves an initial WASM function ID through `canonDefIdx` (returning `-1` for direct self-recursion). */
+resolveIcfRelocTarget := fn(
+    origWasmId: Int,
+    selfDefIdx: Int,
+    canonDefIdx: List<Int>,
+    wasmIdToDefIdx: Map<Int, Int>,
+    defs: List<WasmDefFnEntry>
+): Int {
+    if not wasmIdToDefIdx.has(origWasmId) { return origWasmId; }
+    var cur := wasmIdToDefIdx[origWasmId];
+    loop canonDefIdx[cur] =!= cur {
+        cur = canonDefIdx[cur];
+    }
+    if cur == selfDefIdx { return -1; }
+    defs[cur].wasmFnId
+};
+
+/** Combines precomputed `templateHash` with canonicalized relocation targets for one ICF round. */
+wasmIcfRoundHash := fn(
+    templateHash: Int,
+    selfDefIdx: Int,
+    relocs: List<WasmFnReloc>,
+    canonDefIdx: List<Int>,
+    wasmIdToDefIdx: Map<Int, Int>,
+    defs: List<WasmDefFnEntry>
+): Int {
+    var h := templateHash;
+    var ri := 0;
+    loop ri < relocs.length {
+        tgt := resolveIcfRelocTarget(relocs[ri].targetFnId, selfDefIdx, canonDefIdx, wasmIdToDefIdx, defs);
+        h = h.bitXor(tgt).wrappingMul(1099511628211);
+        ri += 1;
+    }
+    h
+};
+
+/** Exact structural equality between two encoded WASM bodies comparing literal segments between relocs + canonicalized targets. */
+wasmBodyTemplateEqual := fn(
+    aIdx: Int,
+    bIdx: Int,
+    bodyA: List<Int>,
+    relocsA: List<WasmFnReloc>,
+    bodyB: List<Int>,
+    relocsB: List<WasmFnReloc>,
+    canonDefIdx: List<Int>,
+    wasmIdToDefIdx: Map<Int, Int>,
+    defs: List<WasmDefFnEntry>
+): Bool {
+    if relocsA.length =!= relocsB.length { return false; }
+    var posA := 0;
+    var posB := 0;
+    var ri := 0;
+    loop ri < relocsA.length {
+        rA := relocsA[ri];
+        rB := relocsB[ri];
+        if rA.isSigned =!= rB.isSigned { return false; }
+        tA := resolveIcfRelocTarget(rA.targetFnId, aIdx, canonDefIdx, wasmIdToDefIdx, defs);
+        tB := resolveIcfRelocTarget(rB.targetFnId, bIdx, canonDefIdx, wasmIdToDefIdx, defs);
+        if tA =!= tB { return false; }
+        segA := rA.byteOff - posA;
+        segB := rB.byteOff - posB;
+        if segA =!= segB { return false; }
+        var k := 0;
+        loop k < segA {
+            if bodyA[posA + k] =!= bodyB[posB + k] { return false; }
+            k += 1;
+        }
+        posA = rA.byteOff + rA.byteLen;
+        posB = rB.byteOff + rB.byteLen;
+        ri += 1;
+    }
+    tailA := bodyA.length - posA;
+    tailB := bodyB.length - posB;
+    if tailA =!= tailB { return false; }
+    var k := 0;
+    loop k < tailA {
+        if bodyA[posA + k] =!= bodyB[posB + k] { return false; }
+        k += 1;
     }
     true
+};
+
+/** Single-pass linear cursor splice patching minimal LEB128 fn-id immediates for a surviving `kindTag == 0` body. */
+wasmSpliceBodyRelocs := fn(body: List<Int>, relocs: List<WasmFnReloc>, oldToNew: Map<Int, Int>): List<Int> {
+    var anyChanged := false;
+    var ci := 0;
+    loop ci < relocs.length {
+        r := relocs[ci];
+        if remapWasmId(oldToNew, r.targetFnId) =!= r.targetFnId {
+            anyChanged = true;
+            break;
+        }
+        ci += 1;
+    }
+    if not anyChanged { return body; }
+    mut out: List<Int> = List<Int>.withCapacity(body.length);
+    var pos := 0;
+    var ri := 0;
+    loop ri < relocs.length {
+        r := relocs[ri];
+        var k := pos;
+        loop k < r.byteOff {
+            mut out.pushBack(body[k]);
+            k += 1;
+        }
+        newId := remapWasmId(oldToNew, r.targetFnId);
+        if r.isSigned { pushS32Leb(mut out, newId); } else { pushU32Leb(mut out, newId); }
+        pos = r.byteOff + r.byteLen;
+        ri += 1;
+    }
+    var t := pos;
+    loop t < body.length {
+        mut out.pushBack(body[t]);
+        t += 1;
+    }
+    out
 };
 
 remapWasmId := fn(oldToNew: Map<Int, Int>, id: Int): Int {
     if id >= 0 and oldToNew.has(id) { oldToNew[id] } else { id }
 };
 
-/** Layer 2 exact WASM-body ICF: folds non-exported LMIR functions with identical `(typeId, encodedBytes)` and re-encodes cleanly. */
+remapAllWasmRtIds := fn(rt: mut wasmRt.WasmRtIds, oldToNew: Map<Int, Int>): Unit {
+    rt.allocFn = remapWasmId(oldToNew, rt.allocFn);
+    rt.freeFn = remapWasmId(oldToNew, rt.freeFn);
+    rt.strToSliceFn = remapWasmId(oldToNew, rt.strToSliceFn);
+    rt.strToSlotFn = remapWasmId(oldToNew, rt.strToSlotFn);
+    rt.strFromSliceFn = remapWasmId(oldToNew, rt.strFromSliceFn);
+    rt.strBytesPtrFn = remapWasmId(oldToNew, rt.strBytesPtrFn);
+    rt.strByteLenFn = remapWasmId(oldToNew, rt.strByteLenFn);
+    rt.strFromBytesFn = remapWasmId(oldToNew, rt.strFromBytesFn);
+    rt.strSubViewFn = remapWasmId(oldToNew, rt.strSubViewFn);
+    rt.float64ToTextFn = remapWasmId(oldToNew, rt.float64ToTextFn);
+    rt.float32ToTextFn = remapWasmId(oldToNew, rt.float32ToTextFn);
+    rt.memCmpFn = remapWasmId(oldToNew, rt.memCmpFn);
+    rt.listGrowFn = remapWasmId(oldToNew, rt.listGrowFn);
+    rt.hashStrFn = remapWasmId(oldToNew, rt.hashStrFn);
+    rt.hashI64Fn = remapWasmId(oldToNew, rt.hashI64Fn);
+    rt.mapSiRehashFn = remapWasmId(oldToNew, rt.mapSiRehashFn);
+    rt.mapSiFindFn = remapWasmId(oldToNew, rt.mapSiFindFn);
+    rt.mapSsRehashFn = remapWasmId(oldToNew, rt.mapSsRehashFn);
+    rt.mapSsFindFn = remapWasmId(oldToNew, rt.mapSsFindFn);
+    rt.mapIiRehashFn = remapWasmId(oldToNew, rt.mapIiRehashFn);
+    rt.mapIiFindFn = remapWasmId(oldToNew, rt.mapIiFindFn);
+    rt.mapIsRehashFn = remapWasmId(oldToNew, rt.mapIsRehashFn);
+    rt.mapIsFindFn = remapWasmId(oldToNew, rt.mapIsFindFn);
+};
+
+/** Layer 2 single-encode exact WASM-body ICF with relocation patching (skips completely when `not ctx.icf`). */
 WasmEmitter.runBodyIcf := fn(ctx: mut Self, m: lmir.LmirModule, fnErrors: mut List<String>): List<List<Int>> {
-    mut finalBodies: List<List<Int>> = [];
+    if not ctx.icf {
+        mut directBodies: List<List<Int>> = [];
+        loop ctx.defs as def {
+            mut directBodies.pushBack(ctx.encodeFnBody(m, def, mut fnErrors));
+        }
+        return directBodies;
+    }
+
+    /* 1. Single-encode every `kindTag == 0` LMIR body ONCE while recording fn-id relocations. */
+    nDefs := ctx.defs.length;
+    mut rawBodies: List<List<Int>> = [];
+    mut rawRelocs: List<List<WasmFnReloc>> = [];
+    mut templateHashes: List<Int> = [];
+    mut canonDefIdx: List<Int> = [];
+    mut wasmIdToDefIdx: Map<Int, Int> = [];
+    emptyBytes: List<Int> = [];
+    emptyRelocs: List<WasmFnReloc> = [];
+    var encI := 0;
+    loop encI < nDefs {
+        def := ctx.defs[encI];
+        mut canonDefIdx.pushBack(encI);
+        mut wasmIdToDefIdx.set(def.wasmFnId, encI);
+        if def.kindTag == 0 {
+            mut rels: List<WasmFnReloc> = [];
+            body := ctx.encodeFnBodyWithRelocs(m, def, mut fnErrors, mut rels);
+            mut templateHashes.pushBack(wasmBodyTemplateHash(def.typeId, body, rels));
+            mut rawBodies.pushBack(body);
+            mut rawRelocs.pushBack(rels);
+        } else {
+            mut templateHashes.pushBack(0);
+            mut rawBodies.pushBack(emptyBytes);
+            mut rawRelocs.pushBack(emptyRelocs);
+        }
+        encI += 1;
+    }
+    if fnErrors.length > 0 { return rawBodies; }
+
+    /* 2. Run fixed-point ICF rounds strictly over `(typeId, templateHash, resolvedRelocs)` — ZERO re-encoding! */
+    var totalFolds := 0;
+    emptyBucket: List<Int> = [];
     var round := 0;
     loop round < 5 {
-        mut bodies: List<List<Int>> = [];
-        loop ctx.defs as def {
-            mut bodies.pushBack(ctx.encodeFnBody(m, def, mut fnErrors));
-        }
-        if fnErrors.length > 0 { return bodies; }
-
         mut buckets: Map<Int, List<Int>> = [];
-        mut foldTargetDefIdx: Map<Int, Int> = [];
-        emptyBucket: List<Int> = [];
-        /* Register exported LMIR functions first as preferred canonical targets. */
+        var newFolds := 0;
         var di0 := 0;
-        loop di0 < ctx.defs.length {
+        loop di0 < nDefs {
             d := ctx.defs[di0];
-            if d.kindTag == 0 and d.isExport {
-                h := wasmBodyHash(d.typeId, bodies[di0]);
+            if d.kindTag == 0 and d.isExport and canonDefIdx[di0] == di0 {
+                h := wasmIcfRoundHash(templateHashes[di0], di0, rawRelocs[di0], canonDefIdx, wasmIdToDefIdx, ctx.defs);
                 mut list: List<Int> = if buckets.has(h) { buckets[h] } else { emptyBucket };
                 mut list.pushBack(di0);
                 mut buckets.set(h, list);
             }
             di0 += 1;
         }
-        /* Match non-exported LMIR functions against existing canonical targets with exact `(typeId, bytes)` equality. */
         var di1 := 0;
-        loop di1 < ctx.defs.length {
+        loop di1 < nDefs {
             d := ctx.defs[di1];
-            if d.kindTag == 0 and not d.isExport {
-                h := wasmBodyHash(d.typeId, bodies[di1]);
+            if d.kindTag == 0 and not d.isExport and canonDefIdx[di1] == di1 {
+                h := wasmIcfRoundHash(templateHashes[di1], di1, rawRelocs[di1], canonDefIdx, wasmIdToDefIdx, ctx.defs);
                 var matchedIdx := -1;
                 if buckets.has(h) {
                     cands := buckets[h];
                     var ci := 0;
                     loop ci < cands.length {
                         candIdx := cands[ci];
-                        if ctx.defs[candIdx].typeId == d.typeId and wasmBodyBytesEqual(bodies[di1], bodies[candIdx]) {
+                        if ctx.defs[candIdx].typeId == d.typeId and wasmBodyTemplateEqual(di1, candIdx, rawBodies[di1], rawRelocs[di1], rawBodies[candIdx], rawRelocs[candIdx], canonDefIdx, wasmIdToDefIdx, ctx.defs) {
                             matchedIdx = candIdx;
                             break;
                         }
@@ -5886,7 +6111,8 @@ WasmEmitter.runBodyIcf := fn(ctx: mut Self, m: lmir.LmirModule, fnErrors: mut Li
                     }
                 }
                 if matchedIdx >= 0 {
-                    mut foldTargetDefIdx.set(di1, matchedIdx);
+                    mut canonDefIdx.setAt(di1, matchedIdx);
+                    newFolds += 1;
                 } else {
                     mut list: List<Int> = if buckets.has(h) { buckets[h] } else { emptyBucket };
                     mut list.pushBack(di1);
@@ -5895,75 +6121,106 @@ WasmEmitter.runBodyIcf := fn(ctx: mut Self, m: lmir.LmirModule, fnErrors: mut Li
             }
             di1 += 1;
         }
-        if foldTargetDefIdx.size == 0 {
-            return bodies;
+        totalFolds += newFolds;
+        if newFolds == 0 { break; }
+        /* Path-compress canonDefIdx so subsequent rounds & compaction resolve in 1 hop. */
+        var pi := 0;
+        loop pi < nDefs {
+            var root := canonDefIdx[pi];
+            loop canonDefIdx[root] =!= root { root = canonDefIdx[root]; }
+            mut canonDefIdx.setAt(pi, root);
+            pi += 1;
         }
-        /* Compact surviving defs and compute `oldWasmId -> newWasmId` remap. */
-        mut oldToNew: Map<Int, Int> = [];
-        var ii := 0;
-        loop ii < ctx.imports.length {
-            mut oldToNew.set(ii, ii);
-            ii += 1;
-        }
-        mut keptDefs: List<WasmDefFnEntry> = [];
-        var nextId := ctx.imports.length;
-        var kdi := 0;
-        loop kdi < ctx.defs.length {
-            if not foldTargetDefIdx.has(kdi) {
-                var kd := ctx.defs[kdi];
-                mut oldToNew.set(kd.wasmFnId, nextId);
-                kd.wasmFnId = nextId;
-                mut keptDefs.pushBack(kd);
-                nextId += 1;
-            }
-            kdi += 1;
-        }
-        loop foldTargetDefIdx as fe {
-            dupOldId := ctx.defs[fe.key].wasmFnId;
-            canonOldId := ctx.defs[fe.value].wasmFnId;
-            mut oldToNew.set(dupOldId, oldToNew[canonOldId]);
-        }
-        var uki := 0;
-        loop uki < keptDefs.length {
-            var kd := keptDefs[uki];
-            if kd.thunkTargetFnId >= 0 {
-                kd.thunkTargetFnId = remapWasmId(oldToNew, kd.thunkTargetFnId);
-                mut keptDefs.setAt(uki, kd);
-            }
-            uki += 1;
-        }
-        ctx.defs = keptDefs;
-        /* Update `fnWasmIdByName`, static closure data cells, and `rtIds`. */
-        mut newFnByName: Map<String, WasmFnId> = [];
-        loop ctx.fnWasmIdByName as fne {
-            mut newFnByName.set(fne.key, remapWasmId(oldToNew, fne.value));
-        }
-        ctx.fnWasmIdByName = newFnByName;
-        mut newStaticCells: Map<Int, Int> = [];
-        loop ctx.staticFnCellByWasmId as sce {
-            newWId := remapWasmId(oldToNew, sce.key);
-            ptr := sce.value;
-            off := ptr - ctx.staticBase;
-            if off >= 0 and off + 3 < ctx.dataBytes.length {
-                mut ctx.dataBytes.setAt(off, newWId % 256);
-                mut ctx.dataBytes.setAt(off + 1, (newWId / 256) % 256);
-                mut ctx.dataBytes.setAt(off + 2, (newWId / 65536) % 256);
-                mut ctx.dataBytes.setAt(off + 3, (newWId / 16777216) % 256);
-            }
-            if not newStaticCells.has(newWId) {
-                mut newStaticCells.set(newWId, ptr);
-            }
-        }
-        ctx.staticFnCellByWasmId = newStaticCells;
-        ctx.rtIds.allocFn = remapWasmId(oldToNew, ctx.rtIds.allocFn);
-        ctx.rtIds.freeFn = remapWasmId(oldToNew, ctx.rtIds.freeFn);
-        ctx.rtIds.strToSliceFn = remapWasmId(oldToNew, ctx.rtIds.strToSliceFn);
-        ctx.rtIds.strToSlotFn = remapWasmId(oldToNew, ctx.rtIds.strToSlotFn);
-        ctx.rtIds.strFromSliceFn = remapWasmId(oldToNew, ctx.rtIds.strFromSliceFn);
         round += 1;
     }
-    loop ctx.defs as def {
-        mut finalBodies.pushBack(ctx.encodeFnBody(m, def, mut fnErrors));
+
+    /* 3. Fast path when 0 folds occurred: encode non-LMIR helpers once and return directly. */
+    if totalFolds == 0 {
+        var ri0 := 0;
+        loop ri0 < nDefs {
+            if ctx.defs[ri0].kindTag =!= 0 {
+                mut rawBodies.setAt(ri0, ctx.encodeFnBody(m, ctx.defs[ri0], mut fnErrors));
+            }
+            ri0 += 1;
+        }
+        return rawBodies;
+    }
+
+    /* 4. Compact surviving defs, remap all ID tables + static closure cells + rtIds, and splice LEB128 relocs ONCE! */
+    mut oldToNew: Map<Int, Int> = [];
+    var ii := 0;
+    loop ii < ctx.imports.length {
+        mut oldToNew.set(ii, ii);
+        ii += 1;
+    }
+    mut keptDefs: List<WasmDefFnEntry> = [];
+    mut keptOrigIdx: List<Int> = [];
+    var nextId := ctx.imports.length;
+    var kdi := 0;
+    loop kdi < nDefs {
+        if canonDefIdx[kdi] == kdi {
+            var kd := ctx.defs[kdi];
+            mut oldToNew.set(kd.wasmFnId, nextId);
+            kd.wasmFnId = nextId;
+            mut keptDefs.pushBack(kd);
+            mut keptOrigIdx.pushBack(kdi);
+            nextId += 1;
+        }
+        kdi += 1;
+    }
+    var fdi := 0;
+    loop fdi < nDefs {
+        if canonDefIdx[fdi] =!= fdi {
+            dupOldId := ctx.defs[fdi].wasmFnId;
+            canonOldId := ctx.defs[canonDefIdx[fdi]].wasmFnId;
+            mut oldToNew.set(dupOldId, oldToNew[canonOldId]);
+        }
+        fdi += 1;
+    }
+    var uki := 0;
+    loop uki < keptDefs.length {
+        var kd := keptDefs[uki];
+        if kd.thunkTargetFnId >= 0 {
+            kd.thunkTargetFnId = remapWasmId(oldToNew, kd.thunkTargetFnId);
+            mut keptDefs.setAt(uki, kd);
+        }
+        uki += 1;
+    }
+    ctx.defs = keptDefs;
+    mut newFnByName: Map<String, WasmFnId> = [];
+    loop ctx.fnWasmIdByName as fne {
+        mut newFnByName.set(fne.key, remapWasmId(oldToNew, fne.value));
+    }
+    ctx.fnWasmIdByName = newFnByName;
+    mut newStaticCells: Map<Int, Int> = [];
+    loop ctx.staticFnCellByWasmId as sce {
+        newWId := remapWasmId(oldToNew, sce.key);
+        ptr := sce.value;
+        off := ptr - ctx.staticBase;
+        if off >= 0 and off + 3 < ctx.dataBytes.length {
+            mut ctx.dataBytes.setAt(off, newWId % 256);
+            mut ctx.dataBytes.setAt(off + 1, (newWId / 256) % 256);
+            mut ctx.dataBytes.setAt(off + 2, (newWId / 65536) % 256);
+            mut ctx.dataBytes.setAt(off + 3, (newWId / 16777216) % 256);
+        }
+        if not newStaticCells.has(newWId) {
+            mut newStaticCells.set(newWId, ptr);
+        }
+    }
+    ctx.staticFnCellByWasmId = newStaticCells;
+    remapAllWasmRtIds(mut ctx.rtIds, oldToNew);
+
+    mut finalBodies: List<List<Int>> = [];
+    var ki := 0;
+    loop ki < ctx.defs.length {
+        def := ctx.defs[ki];
+        origI := keptOrigIdx[ki];
+        if def.kindTag == 0 {
+            mut finalBodies.pushBack(wasmSpliceBodyRelocs(rawBodies[origI], rawRelocs[origI], oldToNew));
+        } else {
+            mut finalBodies.pushBack(ctx.encodeFnBody(m, def, mut fnErrors));
+        }
+        ki += 1;
     }
     finalBodies
 };

@@ -145,14 +145,19 @@ run := fn(rawArgs: List<String>): Unit {
 
     var mut sess := check.newMultiRootCheckSession(projectRoot, absStdlib, pkgRoots, effPreload);
     prof := if isWasi { lower.wasiProfile() } else { lower.wasm32Profile() };
-    lm := lower.lowerProject(mut sess, absSource, prof, optRun);
+    lm := lower.lowerProjectWithConfig(mut sess, absSource, prof, true, optApplied.config);
     if not lm.ok {
         io.errorLine("lite-compile-wasm: " + lm.error);
         io.exit(2);
     }
 
+    wOpts := emitWasm.WasmEmitOptions {
+        stackSizeBytes = emitWasm.DEFAULT_WASM_STACK_SIZE,
+        icf = optApplied.config.icf,
+        wasmLocalCoalesce = optApplied.config.wasmLocalCoalesce
+    };
     if emitWat {
-        wat := emitWasm.emitWat(lm);
+        wat := emitWasm.emitWatWithOptions(lm, wOpts);
         if outPath =!= "" {
             wr := fs.writeText(outPath, wat);
             if not (match wr { .ok(_) { true } .err(_) { false } }) {
@@ -165,7 +170,7 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(0);
     }
 
-    wRes := emitWasm.emitWasm(lm);
+    wRes := emitWasm.emitWasmWithOptions(lm, wOpts);
     if not wRes.ok {
         io.errorLine("lite-compile-wasm: " + wRes.error);
         io.exit(2);

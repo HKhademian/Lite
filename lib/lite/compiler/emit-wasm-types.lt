@@ -26,11 +26,13 @@ pub WasmTypeRepr := record {
 /** Configurable Direct `.wasm` codegen options (`stackSizeBytes` defaults to 1 MiB = 16 Wasm pages). */
 pub WasmEmitOptions := record {
     pub stackSizeBytes: Int = 1048576;
+    pub icf: Bool = true;
+    pub wasmLocalCoalesce: Bool = false;
 };
 
 /** Returns default `WasmEmitOptions` (`1 MiB` Shadow Stack matching Rust & Zig `wasm32` defaults). */
 pub defaultWasmEmitOptions := fn(): WasmEmitOptions {
-    WasmEmitOptions { stackSizeBytes = DEFAULT_WASM_STACK_SIZE }
+    WasmEmitOptions { stackSizeBytes = DEFAULT_WASM_STACK_SIZE, icf = true, wasmLocalCoalesce = false }
 };
 
 /** Rounds `v` up to the next multiple of `align` (when `align > 1`). */

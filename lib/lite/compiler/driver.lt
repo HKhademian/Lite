@@ -668,7 +668,7 @@ runSourceFormatOrDump := fn(cfg: DriverConfig, target: String): Unit {
 };
 
 /** Runs per-stage microsecond timing instrumentation for `--timings-only`. */
-runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.TargetProfile, outFile: String): Unit {
+runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.TargetProfile, optConfig: optCfg.OptConfig, wasmStackSize: Int, outFile: String): Unit {
     srcForLex := fs.readText(target) else { "" };
     t0 := time.monotonicNs();
     _lrT := lexer.tokenize(srcForLex);
@@ -682,15 +682,16 @@ runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.T
         io.errorLine(chkT.error);
         io.exit(2);
     }
-    var mut lmT := lower.lowerProject(mut sess, target, prof, false);
+    var mut lmT := lower.lowerProjectWithConfig(mut sess, target, prof, false, optConfig);
     t4 := time.monotonicNs();
     if not lmT.ok {
         io.errorLine(lmT.error);
         io.exit(2);
     }
-    opt.optimizeLmir(mut lmT);
+    opt.optimizeLmirWithConfig(mut lmT, optConfig);
     t5 := time.monotonicNs();
-    wT := emitWasm.emitWasm(lmT);
+    wOptsT := emitWasm.WasmEmitOptions { stackSizeBytes = wasmStackSize, icf = optConfig.icf, wasmLocalCoalesce = optConfig.wasmLocalCoalesce };
+    wT := emitWasm.emitWasmWithOptions(lmT, wOptsT);
     t6 := time.monotonicNs();
     if not wT.ok {
         io.errorLine(wT.error);
@@ -707,8 +708,8 @@ runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.T
 };
 
 /** Dispatches final artifact emission for a lowered `LmirModule`. */
-emitCompiledModule := fn(lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: String, libraryFlag: Bool, target: String, outFile: String, wasmStackSize: Int): Unit {
-    wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = wasmStackSize };
+emitCompiledModule := fn(lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: String, libraryFlag: Bool, target: String, outFile: String, wasmStackSize: Int, optConfig: optCfg.OptConfig): Unit {
+    wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = wasmStackSize, icf = optConfig.icf, wasmLocalCoalesce = optConfig.wasmLocalCoalesce };
     match emitFmt {
         .Wasm {
             wRes := emitWasm.emitWasmWithOptions(lm, wOpts);
@@ -720,7 +721,7 @@ emitCompiledModule := fn(lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: Str
         }
         .Wat { writeTextOutput(outFile, emitWasm.emitWatWithOptions(lm, wOpts)); }
         .C {
-            cRes := emitC.emitC(lm, libraryFlag);
+            cRes := emitC.emitCWithConfig(lm, libraryFlag, optConfig);
             if not cRes.ok {
                 io.errorLine(cRes.error);
                 io.exit(2);
@@ -841,7 +842,7 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
 
     optResolved := resolveDriverOptConfig(cfg.optCliFlags, effProject, effStdlib, effPreload);
-    _optConfig := optResolved.config;
+    optConfig := optResolved.config;
     _optPresetName := optResolved.presetName;
 
     var mut sess := check.newMultiRootCheckSession(effProject, effStdlib, cfg.pkgRoots, effPreload);
@@ -868,7 +869,7 @@ pub run := fn(rawArgs: List<String>): Unit {
     else { lower.native64Profile() };
 
     if cfg.timingsOnlyFlag {
-        runTimingsOnly(mut sess, target, prof, cfg.outFile);
+        runTimingsOnly(mut sess, target, prof, optConfig, cfg.wasmStackSize, cfg.outFile);
         return;
     }
 
@@ -896,7 +897,7 @@ pub run := fn(rawArgs: List<String>): Unit {
         return;
     }
 
-    lm := lower.lowerProject(mut sess, target, prof, not cfg.dumpLmirPreFlag);
+    lm := lower.lowerProjectWithConfig(mut sess, target, prof, not cfg.dumpLmirPreFlag, optConfig);
     if not lm.ok {
         io.errorLine(lm.error);
         io.exit(2);
@@ -936,7 +937,7 @@ pub run := fn(rawArgs: List<String>): Unit {
         runLvmProgramAndPrint(litevm.compileLmirToLvm(lm), cfg.lvmFn, cfg.lvmGas);
         return;
     }
-    emitCompiledModule(lm, emitFmt, emitMode, cfg.libraryFlag, target, cfg.outFile, cfg.wasmStackSize);
+    emitCompiledModule(lm, emitFmt, emitMode, cfg.libraryFlag, target, cfg.outFile, cfg.wasmStackSize, optConfig);
 };
 
 fs := import "core/file";

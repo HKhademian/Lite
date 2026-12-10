@@ -1995,7 +1995,11 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         declM.strVal = tmpName;
         mut outStmts.pushBack(declM);
     }
-    swTry := tryBuildMatchSwitchStmt(mut mod, hasSubj, subj, subjTy, subjLocalName, armConds, armBlks, armHasWild, armPreBlks);
+    swTry := if ctx.optConfig.switchLowering {
+        tryBuildMatchSwitchStmt(mut mod, hasSubj, subj, subjTy, subjLocalName, armConds, armBlks, armHasWild, armPreBlks)
+    } else {
+        (ok = false, stmt = lmir.makeStmt(.Nop))
+    };
     if swTry.ok {
         if hasConstSubjVal {
             var matchedBlk := swTry.stmt.elseBlockId;

@@ -7975,8 +7975,8 @@ lowerModIfaceDefaults := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
     }
 };
 
-/** Checks, lowers, and optionally optimizes `entryPath` into a complete `lmir.LmirModule`. */
-pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: TargetProfile, runOpts: Bool): lmir.LmirModule {
+/** Checks, lowers, and optionally optimizes `entryPath` governed by `cfg` (`-Odev`, `-O0`..`-Oz`, composable knobs). */
+pub lowerProjectWithConfig := fn(sess: mut check.CheckSession, entryPath: String, target: TargetProfile, runOpts: Bool, cfg: optCfg.OptConfig): lmir.LmirModule {
     normEntryPass1 := check.normalizeVirtualPath(entryPath);
     targetChanged := sess.targetOs =!= target.os or sess.targetArch =!= target.arch or
         sess.targetPtrBits =!= target.ptrBits or sess.targetWordBits =!= target.wordBits or
@@ -8004,6 +8004,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         sess.modulePaths = filtMods;
     }
     var mut ctx := makeInitialLowerCtx(sess, entryPath, normEntryPass1, target);
+    ctx.optConfig = cfg;
 
     scanModuleImportsAndMeta(mut ctx, sess, normEntryPass1);
     propagateModuleAliases(mut ctx, sess);
@@ -8031,9 +8032,14 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     }
 
     if runOpts {
-        opt.optimizeLmir(mut mod);
+        opt.optimizeLmirWithConfig(mut mod, cfg);
     }
     mod
+};
+
+/** Checks, lowers, and optionally optimizes `entryPath` using the default `-O1` preset (`OptConfig.O1`). */
+pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: TargetProfile, runOpts: Bool): lmir.LmirModule {
+    lowerProjectWithConfig(mut sess, entryPath, target, runOpts, optCfg.OptConfig.O1)
 };
 
 { Bool } := import "type/bool";
@@ -8043,6 +8049,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+optCfg := import "../internal/opt-config";
 ast := import "./ast";
 check := import "./check";
 intrinsics := import "./intrinsics";

@@ -28,6 +28,9 @@ pub C11Emitter := record {
     pub liveHasFloatToText: Bool = false;
     pub liveHasSyncParkWait: Bool = false;
     pub libraryMode: Bool;
+    pub compactC: optCfg.CFormatMode = .Clean;
+    pub preserveNames: Bool = false;
+    pub terseLocalByFn: List<Map<String, String>> = [];
 };
 
 isC11Keyword := fn(s: String): Bool {
@@ -511,7 +514,16 @@ cExprRootIsConstPtrParam := fn(m: lmir.LmirModule, fnIdx: Int, exprId: Int): Boo
     false
 };
 
-emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, sym: String, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
+C11Emitter.localIdent := fn(em: Self, fnIdx: Int, name: String): String {
+    if em.compactC == .Terse and fnIdx >= 0 and fnIdx < em.terseLocalByFn.length {
+        tm := em.terseLocalByFn[fnIdx];
+        if tm.has(name) { return tm[name]; }
+    }
+    cLocalIdent(name)
+};
+
+emitFnSignature := fn(em: C11Emitter, fnIdx: Int, f: lmir.LmirFn, sym: String, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
+    m := em.m;
     if f.isExtern and f.externMod == "lite_host" and not isPublicDecl {
         mut b.append("static LT_UNUSED ");
     } else if not isPublicDecl and not f.isExport and not f.isExtern {
@@ -543,7 +555,7 @@ emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, sym: String, b: mut tb
                 mut b.append(cTypeName(m, loc.typeId));
                 mut b.append(" ");
             }
-            mut b.append(cLocalIdent(loc.name));
+            mut b.append(if isPublicDecl or f.isExtern { cLocalIdent(loc.name) } else { em.localIdent(fnIdx, loc.name) });
             pi += 1;
         }
     }
@@ -588,8 +600,8 @@ markLiveC11Type := fn(m: lmir.LmirModule, startTid: Int, liveTypes: mut Set<Int>
     }
 };
 
-/** Constructs a `C11Emitter` pass for `m` with live-only symbol mapping, deduplicated non-SSO string pool, and type reachability. */
-pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
+/** Constructs a `C11Emitter` pass for `m` governed by `cfg` (`compactC`, `preserveNames`, live symbol/type reachability). */
+pub newC11EmitterWithConfig := fn(m: lmir.LmirModule, libraryMode: Bool, cfg: optCfg.OptConfig): C11Emitter {
     mut fnSymByName: Map<String, String> = [];
     mut strPoolIdx: Map<String, Int> = [];
     mut strPoolVals: List<String> = [];
@@ -598,6 +610,7 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
     mut blkWork: List<Int> = [];
     mut visitedBlks: Set<Int> = [];
     mut exprWork: List<Int> = [];
+    mut terseLocalByFn: List<Map<String, String>> = [];
     var liveHasClosures := false;
     var liveHasSimd := false;
     var liveHasSimdSqrt := false;
@@ -609,7 +622,8 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
     var nextCompactFnId := 0;
     loop m.fns as f {
         if not f.isIntrinsic {
-            isCompactInternal := not f.isExtern and not f.isExport and f.name =!= "$main" and (f.name.contains("$") or f.name.contains("."));
+            isCompactInternal := not cfg.preserveNames and not f.isExtern and not f.isExport and f.name =!= "$main" and
+                (cfg.compactC == .Terse or f.name.contains("$") or f.name.contains("."));
             sym := if isCompactInternal {
                 cid := nextCompactFnId;
                 nextCompactFnId += 1;
@@ -618,6 +632,20 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
                 cFnSymbol(f)
             };
             mut fnSymByName.set(f.name, sym);
+        }
+        if cfg.compactC == .Terse {
+            mut lMap: Map<String, String> = [];
+            if not f.isExtern and not f.isIntrinsic {
+                var tli := 0;
+                loop tli < f.localCount {
+                    lNm := m.locals[f.localStart + tli].name;
+                    if not lMap.has(lNm) {
+                        mut lMap.set(lNm, "v" + tli.toText());
+                    }
+                    tli += 1;
+                }
+            }
+            mut terseLocalByFn.pushBack(lMap);
         }
         markLiveC11Type(m, f.fnTypeId, mut liveTypes);
         markLiveC11Type(m, f.retTypeId, mut liveTypes);
@@ -740,8 +768,15 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
         liveTypes = liveTypes, liveOvfTypes = liveOvfTypes,
         liveHasClosures = liveHasClosures, liveHasSimd = liveHasSimd, liveHasSimdSqrt = liveHasSimdSqrt,
         liveHasFloatFma = liveHasFloatFma, liveHasStrFromBytes = liveHasStrFromBytes,
-        liveHasFloatToText = liveHasFloatToText, liveHasSyncParkWait = liveHasSyncParkWait, libraryMode = libraryMode
+        liveHasFloatToText = liveHasFloatToText, liveHasSyncParkWait = liveHasSyncParkWait,
+        libraryMode = libraryMode, compactC = cfg.compactC, preserveNames = cfg.preserveNames,
+        terseLocalByFn = terseLocalByFn
     }
+};
+
+/** Constructs a `C11Emitter` pass for `m` using the default `-O1` preset (`OptConfig.O1`). */
+pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
+    newC11EmitterWithConfig(m, libraryMode, optCfg.OptConfig.O1)
 };
 
 cPooledStrLitExpr := fn(em: C11Emitter, raw: String, isStaticInit: Bool): String {
@@ -766,9 +801,9 @@ C11Emitter.emitTypeDefs := fn(em: Self, b: mut tb.TextBuilder): Unit {
     emitCTypeDefs(em.m, em.liveTypes, mut b);
 };
 
-C11Emitter.emitFnSignature := fn(em: Self, f: lmir.LmirFn, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
+C11Emitter.emitFnSignature := fn(em: Self, fnIdx: Int, f: lmir.LmirFn, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
     sym := if em.fnSymByName.has(f.name) { em.fnSymByName[f.name] } else { cFnSymbol(f) };
-    emitFnSignature(em.m, f, sym, mut b, isPublicDecl);
+    emitFnSignature(em, fnIdx, f, sym, mut b, isPublicDecl);
 };
 
 /** Emits a standalone strict ISO C11 `.h` header for public `#export`/`#extern` symbols. */
@@ -779,11 +814,14 @@ pub C11Emitter.emitHeader := fn(em: Self): String {
     mut b.append("#ifndef LITE_GENERATED_H\n#define LITE_GENERATED_H\n\n");
     mut b.append("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n");
     em.emitTypeDefs(mut b);
-    loop m.fns as f {
+    var hfi := 0;
+    loop hfi < m.fns.length {
+        f := m.fns[hfi];
         if not f.isIntrinsic and (f.isExport or (f.isExtern and f.externMod =!= "lite_host")) {
-            em.emitFnSignature(f, mut b, true);
+            em.emitFnSignature(hfi, f, mut b, true);
             mut b.append(";\n");
         }
+        hfi += 1;
     }
     mut b.append("\n#endif /* LITE_GENERATED_H */\n");
     b.build()
@@ -1395,10 +1433,10 @@ C11Emitter.emitCallExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: 
                             argS := em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx);
                             mut args.pushBack("(&((" + cTypeName(m, pTy) + "[1]){ " + argS + " }[0]))");
                         } else {
-                            mut args.pushBack(cLocalIdent(ae.strVal));
+                            mut args.pushBack(em.localIdent(fnIdx, ae.strVal));
                         }
                     } else {
-                        mut args.pushBack("(&" + cLocalIdent(ae.strVal) + ")");
+                        mut args.pushBack("(&" + em.localIdent(fnIdx, ae.strVal) + ")");
                     }
                 } else if ae.kind == .GlobalGet {
                     mut args.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
@@ -1439,8 +1477,8 @@ C11Emitter.emitCallExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: 
             mut pTyStrs.pushBack(cTypeName(m, aTy) + " *");
             ae := m.exprs[aId];
             if ae.kind == .LocalGet {
-                if cLocalIsPtrParam(m, fnIdx, ae.strVal) { mut argStrs.pushBack(cLocalIdent(ae.strVal)); }
-                else { mut argStrs.pushBack("(&" + cLocalIdent(ae.strVal) + ")"); }
+                if cLocalIsPtrParam(m, fnIdx, ae.strVal) { mut argStrs.pushBack(em.localIdent(fnIdx, ae.strVal)); }
+                else { mut argStrs.pushBack("(&" + em.localIdent(fnIdx, ae.strVal) + ")"); }
             } else if ae.kind == .GlobalGet {
                 mut argStrs.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
             } else if ae.kind == .PtrDerefMut {
@@ -1484,8 +1522,8 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         }
         .LocalGet {
             res = if cTypeName(m, e.typeId) == "void" { "((void)0)" }
-            else if cLocalIsPtrParam(m, fnIdx, e.strVal) { "(*" + cLocalIdent(e.strVal) + ")" }
-            else { cLocalIdent(e.strVal) };
+            else if cLocalIsPtrParam(m, fnIdx, e.strVal) { "(*" + em.localIdent(fnIdx, e.strVal) + ")" }
+            else { em.localIdent(fnIdx, e.strVal) };
         }
         .GlobalGet { res = "lt_g_" + sanitizeIdent(e.strVal); }
         .Unary {
@@ -1554,7 +1592,7 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         }
         .FieldGet {
             if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .LocalGet and cLocalIsPtrParam(m, fnIdx, m.exprs[e.lhsId].strVal) {
-                res = "(" + cLocalIdent(m.exprs[e.lhsId].strVal) + "->" + sanitizeIdent(e.strVal) + ")";
+                res = "(" + em.localIdent(fnIdx, m.exprs[e.lhsId].strVal) + "->" + sanitizeIdent(e.strVal) + ")";
             } else {
                 recv := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
                 opSep := if cIsEnvPtrType(m, m.exprs[e.lhsId].typeId) { "->" } else { "." };
@@ -1567,25 +1605,28 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         }
         .Cast or .BitCast {
             dstS := cTypeName(m, e.typeId);
-            lhsS := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
-            if dstS == "void" {
-                res = "((void)(" + lhsS + "))";
+            lhsTy := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId].typeId } else { -1 };
+            if dstS =!= "void" and lhsTy >= 0 and lhsTy == e.typeId {
+                res = em.emitExprWithCtx(fnIdx, e.lhsId, wrapBinParens, false, canHoist, mut stCtx);
             } else {
-                lhsTy := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId].typeId } else { -1 };
-                dstComp := e.typeId >= 0 and e.typeId < m.types.length and (m.types[e.typeId].kind == .Record or m.types[e.typeId].kind == .Array or m.types[e.typeId].kind == .Tuple or m.types[e.typeId].kind == .Simd or m.types[e.typeId].kind == .SimdBus or m.types[e.typeId].kind == .Union);
-                lhsComp := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .Record or m.types[lhsTy].kind == .Array or m.types[lhsTy].kind == .Tuple or m.types[lhsTy].kind == .Simd or m.types[lhsTy].kind == .SimdBus or m.types[lhsTy].kind == .Union);
-                if lhsTy >= 0 and lhsTy == e.typeId { res = "(" + lhsS + ")"; }
-                else if dstComp and lhsComp {
-                    srcS := cTypeName(m, lhsTy);
-                    res = if srcS == dstS { "(" + lhsS + ")" } else { "((union { " + srcS + " s; " + dstS + " d; }){ .s = (" + lhsS + ") }).d" };
+                lhsS := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
+                if dstS == "void" {
+                    res = "((void)(" + lhsS + "))";
                 } else {
-                    dstIsPtr := dstS == "void *";
-                    lhsIsPtr := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .RawPtr or m.types[lhsTy].kind == .Any);
-                    dstTdC := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
-                    if (dstTdC.kind == .SignedBits or dstTdC.kind == .UnsignedBits) and dstTdC.bitSize > 0 and dstTdC.bitSize < 8 {
-                        res = "((" + dstS + ")(" + cNarrowMaskExpr(lhsS, dstTdC.bitSize, dstTdC.kind == .SignedBits) + "))";
+                    dstComp := e.typeId >= 0 and e.typeId < m.types.length and (m.types[e.typeId].kind == .Record or m.types[e.typeId].kind == .Array or m.types[e.typeId].kind == .Tuple or m.types[e.typeId].kind == .Simd or m.types[e.typeId].kind == .SimdBus or m.types[e.typeId].kind == .Union);
+                    lhsComp := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .Record or m.types[lhsTy].kind == .Array or m.types[lhsTy].kind == .Tuple or m.types[lhsTy].kind == .Simd or m.types[lhsTy].kind == .SimdBus or m.types[lhsTy].kind == .Union);
+                    if dstComp and lhsComp {
+                        srcS := cTypeName(m, lhsTy);
+                        res = if srcS == dstS { "(" + lhsS + ")" } else { "((union { " + srcS + " s; " + dstS + " d; }){ .s = (" + lhsS + ") }).d" };
                     } else {
-                        res = if dstIsPtr =!= lhsIsPtr { "((" + dstS + ")(intptr_t)(" + lhsS + "))" } else { "((" + dstS + ")(" + lhsS + "))" };
+                        dstIsPtr := dstS == "void *";
+                        lhsIsPtr := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .RawPtr or m.types[lhsTy].kind == .Any);
+                        dstTdC := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
+                        if (dstTdC.kind == .SignedBits or dstTdC.kind == .UnsignedBits) and dstTdC.bitSize > 0 and dstTdC.bitSize < 8 {
+                            res = "((" + dstS + ")(" + cNarrowMaskExpr(lhsS, dstTdC.bitSize, dstTdC.kind == .SignedBits) + "))";
+                        } else {
+                            res = if dstIsPtr =!= lhsIsPtr { "((" + dstS + ")(intptr_t)(" + lhsS + "))" } else { "((" + dstS + ")(" + lhsS + "))" };
+                        }
                     }
                 }
             }
@@ -1700,8 +1741,20 @@ cBlockHasUnwindOrPanic := fn(m: lmir.LmirModule, blkId: Int): Bool {
     false
 };
 
-cNextIndent := fn(indent: String): String {
-    if indent.length >= 8 { indent } else { indent + " " }
+cNextIndent := fn(mode: optCfg.CFormatMode, indent: String): String {
+    match mode {
+        .Terse { "" }
+        .Readable { if indent.length >= 24 { indent } else { indent + "    " } }
+        .Clean { if indent.length >= 8 { indent } else { indent + " " } }
+    }
+};
+
+cBodyIndent := fn(mode: optCfg.CFormatMode): String {
+    match mode {
+        .Terse { "" }
+        .Readable { "    " }
+        .Clean { "  " }
+    }
 };
 
 cBlockHasNonNopStmt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
@@ -2040,7 +2093,7 @@ C11Emitter.emitPanicOrRecoverStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b:
         mut b.append(": ;\n");
     }
     if s.elseBlockId >= 0 {
-        innerInd := cNextIndent(indent);
+        innerInd := cNextIndent(em.compactC, indent);
         mut b.append(indent);
         mut b.append("if (lt_panicking) {\n");
         mut b.append(innerInd);
@@ -2055,7 +2108,7 @@ C11Emitter.emitPanicOrRecoverStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b:
 C11Emitter.emitIfStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, startStmtIdx: Int, indent: String, recoverLabel: Int, tmpId: mut CTmpCounter): Unit {
     m := em.m;
     s0 := m.stmts[startStmtIdx];
-    innerInd := cNextIndent(indent);
+    innerInd := cNextIndent(em.compactC, indent);
     mut preB: tb.TextBuilder;
     mut postB: tb.TextBuilder;
     mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
@@ -2108,8 +2161,8 @@ C11Emitter.emitIfStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Text
 /** Emits C11 native `switch` statement, grouping cases that target the same arm block. */
 C11Emitter.emitSwitchStmt := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, s: lmir.LmirStmt, indent: String, recoverLabel: Int, tmpId: mut CTmpCounter): Unit {
     m := em.m;
-    caseInd := cNextIndent(indent);
-    bodyInd := cNextIndent(caseInd);
+    caseInd := cNextIndent(em.compactC, indent);
+    bodyInd := cNextIndent(em.compactC, caseInd);
     mut preB: tb.TextBuilder;
     mut postB: tb.TextBuilder;
     mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
@@ -2203,8 +2256,8 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                     tmpId.next = stCtx.tmpCounter;
                     mut b.append(stCtx.pre.build());
                     lhsS := if isGlb { "lt_g_" + sanitizeIdent(s.strVal) }
-                    else if s.kind == .LocalSet and cLocalIsPtrParam(m, fnIdx, s.strVal) { "*" + cLocalIdent(s.strVal) }
-                    else { cLocalIdent(s.strVal) };
+                    else if s.kind == .LocalSet and cLocalIsPtrParam(m, fnIdx, s.strVal) { "*" + em.localIdent(fnIdx, s.strVal) }
+                    else { em.localIdent(fnIdx, s.strVal) };
                     if lhsS =!= rhsS {
                         mut b.append(indent);
                         mut b.append(lhsS);
@@ -2222,7 +2275,7 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                 mut postB: tb.TextBuilder;
                 mut stCtx := CStmtTempCtx { pre = preB, post = postB, indent = indent, tmpCounter = tmpId.next, active = true };
                 lhsObj := if s.targetId < m.exprs.length and m.exprs[s.targetId].kind == .LocalGet and cLocalIsPtrParam(m, fnIdx, m.exprs[s.targetId].strVal) {
-                    cLocalIdent(m.exprs[s.targetId].strVal) + "->"
+                    em.localIdent(fnIdx, m.exprs[s.targetId].strVal) + "->"
                 } else {
                     em.emitExprWithCtx(fnIdx, s.targetId, true, false, true, mut stCtx) + (if cIsEnvPtrType(m, objTy) { "->" } else { "." })
                 };
@@ -2272,7 +2325,7 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                 }
             } else {
                 mut b.append(indent); mut b.append("{\n");
-                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, cNextIndent(indent), recoverLabel, mut tmpId);
+                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, cNextIndent(em.compactC, indent), recoverLabel, mut tmpId);
                 mut b.append(indent); mut b.append("}\n");
                 bLblSfx := sanitizeIdent(s.label);
                 mut b.append(indent); mut b.append("if (0) { goto lt_brk_"); mut b.append(bLblSfx); mut b.append("; }\n");
@@ -2294,7 +2347,7 @@ C11Emitter.emitStmtRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.Tex
                 l
             } else { "" };
             tmpId.loopBreakLbl = if hasLbl { "lt_brk_" + lblSfx } else { swBrkLbl };
-            innerInd := cNextIndent(indent);
+            innerInd := cNextIndent(em.compactC, indent);
             mut b.append(indent); mut b.append("for (;;) {\n");
             if hasLbl {
                 mut b.append(innerInd);
@@ -3939,13 +3992,16 @@ emitC11LiteHostRuntime := fn(b: mut tb.TextBuilder, needs: C11RuntimeNeeds, libr
     mut b.append("\n");
 };
 
-emitFnLocalDecls := fn(m: lmir.LmirModule, f: lmir.LmirFn, readLocs: Set<String>, writtenLocs: Set<String>, b: mut tb.TextBuilder): Unit {
+emitFnLocalDecls := fn(em: C11Emitter, fnIdx: Int, f: lmir.LmirFn, readLocs: Set<String>, writtenLocs: Set<String>, b: mut tb.TextBuilder): Unit {
+    m := em.m;
+    ind := cBodyIndent(em.compactC);
     var pi := 0;
     loop pi < f.paramCount {
         loc := m.locals[f.localStart + pi];
         if cTypeName(m, loc.typeId) =!= "void" and not readLocs.has(loc.name) and not writtenLocs.has(loc.name) {
-            mut b.append("  (void)");
-            mut b.append(cLocalIdent(loc.name));
+            mut b.append(ind);
+            mut b.append("(void)");
+            mut b.append(em.localIdent(fnIdx, loc.name));
             mut b.append(";\n");
         }
         pi += 1;
@@ -3959,10 +4015,10 @@ emitFnLocalDecls := fn(m: lmir.LmirModule, f: lmir.LmirFn, readLocs: Set<String>
         isRead := readLocs.has(loc.name);
         isWritten := writtenLocs.has(loc.name);
         if lCTy =!= "void" and (isRead or isWritten) {
-            id := cLocalIdent(loc.name);
+            id := em.localIdent(fnIdx, loc.name);
             z := cZeroInitForType(m, loc.typeId);
             if not isRead or lCTy.contains("*") {
-                mut b.append("  ");
+                mut b.append(ind);
                 mut b.append(lCTy);
                 mut b.append(" ");
                 mut b.append(id);
@@ -3991,10 +4047,10 @@ emitFnLocalDecls := fn(m: lmir.LmirModule, f: lmir.LmirFn, readLocs: Set<String>
         items := groupedByTy[ty];
         var idx := 0;
         loop idx < items.length {
-            mut b.append("  ");
+            mut b.append(ind);
             mut b.append(ty);
             mut b.append(" ");
-            var lineLen := 3 + ty.length;
+            var lineLen := ind.length + 1 + ty.length;
             var first := true;
             loop idx < items.length {
                 it := items[idx];
@@ -4083,15 +4139,20 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     }
     if m.globals.length > 0 { mut b.append("\n"); }
 
-    loop m.fns as f {
+    var fwdIdx := 0;
+    loop fwdIdx < m.fns.length {
+        f := m.fns[fwdIdx];
         if not f.isIntrinsic and not (f.isExtern and f.externMod == "lite_host") {
-            em.emitFnSignature(f, mut b, false);
+            em.emitFnSignature(fwdIdx, f, mut b, false);
             mut b.append(";\n");
         }
+        fwdIdx += 1;
     }
     mut b.append("\n");
     if needs.hasLiteHost { emitC11LiteHostRuntime(mut b, needs, libraryMode); }
 
+    bodyInd := cBodyIndent(em.compactC);
+    fnSep := if em.compactC == .Terse { "}\n" } else { "}\n\n" };
     var hasCMain := false;
     var fnIdx := 0;
     loop fnIdx < m.fns.length {
@@ -4101,22 +4162,24 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
             continue;
         }
         if cFnSymbol(f) == "main" { hasCMain = true; }
-        em.emitFnSignature(f, mut b, false);
+        em.emitFnSignature(fnIdx, f, mut b, false);
         mut b.append(" {\n");
         if f.name.startsWith("$__enum_name_") and f.paramCount == 1 and f.retTypeId == 4 and f.bodyBlockId >= 0 {
             mut enNames: List<String> = [];
             if collectEnumNameLeaves(m, f.bodyBlockId, mut enNames, 0) and enNames.length > 0 {
-                tagIdent := cLocalIdent(m.locals[f.localStart].name);
-                mut b.append("    static const lt_str lt_en_tbl["); mut b.append(enNames.length.toText()); mut b.append("] = {\n");
+                tagIdent := em.localIdent(fnIdx, m.locals[f.localStart].name);
+                mut b.append(bodyInd); mut b.append("static const lt_str lt_en_tbl["); mut b.append(enNames.length.toText()); mut b.append("] = {\n");
                 var eni := 0;
                 loop eni < enNames.length {
-                    mut b.append("        "); mut b.append(cStrLitExpr(enNames[eni], true));
+                    mut b.append(bodyInd); mut b.append(cStrLitExpr(enNames[eni], true));
                     if eni + 1 < enNames.length { mut b.append(","); }
                     mut b.append("\n"); eni += 1;
                 }
-                mut b.append("    };\n    return ((uint64_t)"); mut b.append(tagIdent);
+                mut b.append(bodyInd); mut b.append("};\n");
+                mut b.append(bodyInd); mut b.append("return ((uint64_t)"); mut b.append(tagIdent);
                 mut b.append(" < (uint64_t)"); mut b.append(enNames.length.toText());
-                mut b.append("u) ? lt_en_tbl["); mut b.append(tagIdent); mut b.append("] : LT_EMPTY_STR;\n}\n\n");
+                mut b.append("u) ? lt_en_tbl["); mut b.append(tagIdent); mut b.append("] : LT_EMPTY_STR;\n");
+                mut b.append(fnSep);
                 fnIdx += 1; continue;
             }
         }
@@ -4124,9 +4187,9 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         mut writtenLocs: Set<String> = [];
         if f.bodyBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, f.bodyBlockId, mut readLocs, mut writtenLocs, 0); }
         if f.cleanupBlockId >= 0 { scanBlockLocalRefs(m, fnIdx, f.cleanupBlockId, mut readLocs, mut writtenLocs, 0); }
-        emitFnLocalDecls(m, f, readLocs, writtenLocs, mut b);
-        if f.bodyBlockId >= 0 { _usedExitLbl := em.emitBlockStmts(fnIdx, f.retTypeId, mut b, f.bodyBlockId, "  "); }
-        mut b.append("}\n\n");
+        emitFnLocalDecls(em, fnIdx, f, readLocs, writtenLocs, mut b);
+        if f.bodyBlockId >= 0 { _usedExitLbl := em.emitBlockStmts(fnIdx, f.retTypeId, mut b, f.bodyBlockId, bodyInd); }
+        mut b.append(fnSep);
         fnIdx += 1;
     }
 
@@ -4138,6 +4201,11 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         }
     }
     CEmitResult { ok = true, error = "", code = b.build(), header = hdr }
+};
+
+/** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header) governed by `cfg`. */
+pub emitCWithConfig := fn(m: lmir.LmirModule, libraryMode: Bool, cfg: optCfg.OptConfig): CEmitResult {
+    newC11EmitterWithConfig(m, libraryMode, cfg).emit()
 };
 
 /** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header) from `m`. */
@@ -4153,4 +4221,5 @@ tb := import "core/text-builder";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+optCfg := import "../internal/opt-config";
 lmir := import "./lmir";
