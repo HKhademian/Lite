@@ -2290,6 +2290,105 @@ test('play-stage preserves persisted op-list canvas across empty frames, increme
   assert.deepEqual([lastBlit[20], lastBlit[21], lastBlit[22], lastBlit[23]], [0, 0, 0, 0]);
 });
 
+test('surface drawGlyphs renders integer-snapped crisp glyphs that fit ui/im HUD & button bounds (INC-20261210-06)', async () => {
+  const out = join(root, 'dist', 'site');
+  const runtimeUrl = pathToFileURL(join(out, 'playground', 'wasm-runtime.js')).href;
+  const rt = await import(runtimeUrl) as {
+    measureSurfaceText: (txt: string, sz: number) => { width: number; height: number; scale: number };
+  };
+
+  // Integer scaling & crisp height invariants across sz = 8..14
+  assert.deepEqual(rt.measureSurfaceText('A', 8), { width: 3, height: 5, scale: 1 });
+  for (const sz of [9, 10, 11, 12]) {
+    assert.deepEqual(rt.measureSurfaceText('A', sz), { width: 5, height: 7, scale: 1 });
+    assert.deepEqual(rt.measureSurfaceText(':', sz), { width: 1, height: 7, scale: 1 });
+  }
+  assert.deepEqual(rt.measureSurfaceText('A', 14), { width: 10, height: 14, scale: 2 });
+
+  // Verify real ui/im HUD, button, toggle, and hint strings fit strictly inside their container inner widths
+  const layoutBudgets: ReadonlyArray<readonly [string, number, number]> = [
+    ['VOXEL TANK ARENA 3D', 10, 176],
+    ['WAVE 2   SCORE 0', 11, 176],
+    ['WASD: Drive  Mouse+Click/Space: Fire', 8, 176],
+    ['Restart [Space]', 10, 114],
+    ['STAR TUNNEL RACER', 10, 166],
+    ['SCORE 120   x1', 11, 166],
+    ['SHIELD', 8, 40],
+    ['Play Again [Space]', 10, 114],
+    ['Mesh: Dodecahedron', 10, 128],
+    ['[X] Pause Orbit [Space]', 10, 128],
+    ['Reset Cam', 10, 52],
+  ];
+  for (const [text, sz, maxW] of layoutBudgets) {
+    const m = rt.measureSurfaceText(text, sz);
+    assert(m.width > 0 && m.width <= maxW, `expected "${text}" @ sz=${String(sz)} (${String(m.width)}px) <= ${String(maxW)}px`);
+  }
+
+  // End-to-end Direct WASM ui/im render check: zero vertical overlap, zero button overflow, 1px crisp colon
+  const src = [
+    'color := import "gfx/color";',
+    'surf := import "gfx/surface";',
+    'ui := import "ui/im";',
+    'win := surf.Surface.open("HUD Crisp Check", 320, 200);',
+    'var mut u := ui.UiState.new();',
+    'win.run(fn(inp: surf.FrameInput): Bool {',
+    '    win.clear(color.Color.BLACK);',
+    '    mut u.beginFrame(win, inp);',
+    '    mut u.panel(win, surf.Rect.of(10.0, 10.0, 184.0, 74.0), "VOXEL TANK ARENA 3D");',
+    '    u.label(win, "WAVE 2   SCORE 0", 18.0, 28.0, 11.0);',
+    '    _ := mut u.button(win, 401, surf.Rect.of(176.0, 152.0, 128.0, 24.0), "Play Again [Space]");',
+    '    win.drawText(":", surf.Point.of(20.0, 120.0), 10.0, color.Color.WHITE);',
+    '    mut u.endFrame();',
+    '    false',
+    '});',
+    'win.close();',
+  ].join('\n');
+  const compiled = await compileLiteWithWasm({ source: src, file: 'hud-crisp.lts', emit: 'wasm', opt: 'Odev' });
+  assert.equal(compiled.ok, true, compiled.stderr);
+  const runRes = await runLiteWasm(compiled.bytes!, { interactiveSurface: true });
+  assert.equal(runRes.ok, true, runRes.error || runRes.stderr);
+  const frame = runRes.play ? runRes.play.frame() : runRes.staticFrame;
+  if (runRes.play) runRes.play.stop();
+  assert(frame !== null && frame.rgba instanceof Uint8Array);
+  const rgba = frame.rgba;
+  const isBright = (x: number, y: number): boolean => {
+    const off = (y * frame.width + x) * 4;
+    return rgba[off]! > 150 || rgba[off + 1]! > 150 || rgba[off + 2]! > 150;
+  };
+
+  // Title (y=18..24) and WAVE label (y=30..36) must be cleanly separated by empty rows 25..29
+  let titleBright = 0;
+  let gapBright = 0;
+  let labelBright = 0;
+  for (let x = 18; x < 190; x += 1) {
+    for (let y = 18; y <= 24; y += 1) if (isBright(x, y)) titleBright += 1;
+    for (let y = 25; y <= 29; y += 1) if (isBright(x, y)) gapBright += 1;
+    for (let y = 30; y <= 36; y += 1) if (isBright(x, y)) labelBright += 1;
+  }
+  assert(titleBright > 50, `expected rendered panel title pixels, got ${String(titleBright)}`);
+  assert.equal(gapBright, 0, `expected zero vertical overlap between title and WAVE label, got ${String(gapBright)} pixels in gap rows 25..29`);
+  assert(labelBright > 40, `expected rendered WAVE label pixels, got ${String(labelBright)}`);
+
+  // Button "Play Again [Space]" inside Rect(176, 152, 128, 24) must have zero text overflow past x=302
+  let btnInnerBright = 0;
+  let btnOverflowBright = 0;
+  for (let y = 154; y <= 174; y += 1) {
+    for (let x = 182; x <= 302; x += 1) if (isBright(x, y)) btnInnerBright += 1;
+    for (let x = 305; x < 320; x += 1) if (isBright(x, y)) btnOverflowBright += 1;
+  }
+  assert(btnInnerBright > 40, `expected rendered button label pixels, got ${String(btnInnerBright)}`);
+  assert.equal(btnOverflowBright, 0, `expected zero button text overflow past right border, got ${String(btnOverflowBright)} pixels`);
+
+  // Standalone ":" at (20, 120), sz=10 must render as exactly 2 crisp 1x1 pixels (zero fractional floor..ceil bloat)
+  let colonPixels = 0;
+  for (let y = 119; y <= 132; y += 1) {
+    for (let x = 19; x <= 26; x += 1) {
+      if (isBright(x, y)) colonPixels += 1;
+    }
+  }
+  assert.equal(colonPixels, 2, `expected crisp 2-pixel colon at sz=10, got ${String(colonPixels)} pixels`);
+});
+
 test('academy-state runtime initializes window.LiteAcademy and aggregates progress', () => {
   const storage = new Map<string, string>([
     ['lite-learn-progress-v1', JSON.stringify({ 'learn.a': true, 'learn.b': false })],

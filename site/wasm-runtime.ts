@@ -66,13 +66,13 @@ export function decodeWasmString(memory, ptr, len) {
 }
 
 const GLYPH_5X7 = {
-  ' ': [0,0,0,0,0], '!': [0,0,95,0,0], '"': [0,7,0,7,0], '#': [20,127,20,127,20],
+  ' ': [], '!': [0,0,95,0,0], '"': [0,7,0,7,0], '#': [20,127,20,127,20],
   '$': [36,42,127,42,18], '%': [35,19,8,100,98], '&': [54,73,85,34,80], "'": [0,5,3,0,0],
   '(': [0,28,34,65,0], ')': [0,65,34,28,0], '*': [20,8,62,8,20], '+': [8,8,62,8,8],
-  ',': [0,80,48,0,0], '-': [8,8,8,8,8], '.': [0,96,96,0,0], '/': [32,16,8,4,2],
+  ',': [0,64,48,0,0], '-': [8,8,8,8,8], '.': [0,0,64,0,0], '/': [32,16,8,4,2],
   '0': [62,81,73,69,62], '1': [0,66,127,64,0], '2': [66,97,81,73,70], '3': [33,65,69,75,49],
   '4': [24,20,18,127,16], '5': [39,69,69,69,57], '6': [60,74,73,73,48], '7': [1,113,9,5,3],
-  '8': [54,73,73,73,54], '9': [6,73,73,41,30], ':': [0,54,54,0,0], ';': [0,86,54,0,0],
+  '8': [54,73,73,73,54], '9': [6,73,73,41,30], ':': [0,0,36,0,0], ';': [0,64,36,0,0],
   '<': [8,20,34,65,0], '=': [20,20,20,20,20], '>': [0,65,34,20,8], '?': [2,1,81,9,6],
   '@': [50,73,121,65,62],
   'A': [126,17,17,17,126], 'B': [127,73,73,73,54], 'C': [62,65,65,65,34], 'D': [127,65,65,34,28],
@@ -85,6 +85,64 @@ const GLYPH_5X7 = {
   '[': [0,127,65,65,0], ']': [0,65,65,127,0], '^': [4,2,1,2,4], '_': [64,64,64,64,64],
   '|': [0,0,127,0,0], '~': [8,4,8,16,8],
 };
+
+const GLYPH_3X5 = {
+  ' ': [], '!': [23], '"': [3,0,3], '#': [10,31,10,31,10],
+  '$': [18,21,31,21,9], '%': [17,8,4,2,17], '&': [10,21,21,8,20], "'": [3],
+  '(': [14,17], ')': [17,14], '*': [10,4,10], '+': [4,14,4],
+  ',': [16,8], '-': [4,4,4], '.': [16], '/': [16,12,3],
+  '0': [31,17,31], '1': [18,31,16], '2': [29,21,23], '3': [21,21,31],
+  '4': [7,4,31], '5': [23,21,29], '6': [31,21,29], '7': [1,1,31],
+  '8': [31,21,31], '9': [23,21,31], ':': [10], ';': [16,10],
+  '<': [4,10,17], '=': [10,10,10], '>': [17,10,4], '?': [1,21,7],
+  '@': [14,17,21,23],
+  'A': [30,5,30], 'B': [31,21,10], 'C': [14,17,17], 'D': [31,17,14],
+  'E': [31,21,17], 'F': [31,5,1], 'G': [14,17,21,29], 'H': [31,4,31],
+  'I': [17,31,17], 'J': [8,16,15], 'K': [31,4,27], 'L': [31,16,16],
+  'M': [31,2,4,2,31], 'N': [31,2,4,31], 'O': [14,17,14], 'P': [31,5,2],
+  'Q': [14,17,25,22], 'R': [31,5,26], 'S': [18,21,9], 'T': [1,31,1],
+  'U': [31,16,31], 'V': [15,16,15], 'W': [15,16,12,16,15], 'X': [27,4,27],
+  'Y': [3,28,3], 'Z': [25,21,19],
+  '[': [31,17], ']': [17,31], '^': [2,1,2], '_': [16,16,16],
+  '|': [31], '~': [4,2,4,2],
+};
+
+function trimGlyphCols(cols) {
+  let first = 0;
+  let last = cols.length - 1;
+  while (first <= last && cols[first] === 0) first += 1;
+  while (last >= first && cols[last] === 0) last -= 1;
+  return first <= last ? [first, last] : null;
+}
+
+export function measureSurfaceText(txt, sz) {
+  const s = String(txt ?? '');
+  if (!s) return { width: 0, height: 0, scale: 1 };
+  const sizeNum = Number(sz);
+  const compact = sizeNum <= 8.5;
+  const table = compact ? GLYPH_3X5 : GLYPH_5X7;
+  const rows = compact ? 5 : 7;
+  const scale = compact ? 1 : Math.max(1, Math.floor(sizeNum / 7));
+  const spaceAdv = (compact ? 2 : 3) * scale;
+  const gap = scale;
+  let cx = 0;
+  let lastGap = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i].toUpperCase();
+    if (ch === ' ') {
+      cx += spaceAdv;
+      lastGap = 0;
+      continue;
+    }
+    const cols = table[ch] || table['?'];
+    const span = cols ? trimGlyphCols(cols) : null;
+    if (span) {
+      cx += (span[1] - span[0] + 1) * scale + gap;
+      lastGap = gap;
+    }
+  }
+  return { width: Math.max(0, cx - lastGap), height: rows * scale, scale };
+}
 
 function createMemVfs(cwd, initialFiles) {
   const fileMap = new Map();
@@ -379,23 +437,44 @@ function createLiteHost(opts) {
   };
   const drawGlyphs = (s, txt, px, py, sz, r, g, b, a) => {
     if (!s || !txt || a <= 0) return;
-    const scale = Math.max(1, Number(sz) / 7);
-    const stepX = 6 * scale;
-    let cx = px;
+    const sizeNum = Number(sz);
+    const compact = sizeNum <= 8.5;
+    const table = compact ? GLYPH_3X5 : GLYPH_5X7;
+    const rows = compact ? 5 : 7;
+    const scale = compact ? 1 : Math.max(1, Math.floor(sizeNum / 7));
+    const glyphH = rows * scale;
+    const reqH = Math.max(glyphH, Math.round(sizeNum));
+    const oy = Math.round(Number(py)) + Math.floor((reqH - glyphH) / 2);
+    const spaceAdv = (compact ? 2 : 3) * scale;
+    const gap = scale;
+    let cx = Math.round(Number(px));
     for (let i = 0; i < txt.length; i += 1) {
       const ch = txt[i].toUpperCase();
-      const cols = GLYPH_5X7[ch] || (ch === ' ' ? null : GLYPH_5X7['?']);
-      if (cols) {
-        for (let col = 0; col < 5; col += 1) {
+      if (ch === ' ') {
+        cx += spaceAdv;
+        continue;
+      }
+      const cols = table[ch] || table['?'];
+      const span = cols ? trimGlyphCols(cols) : null;
+      if (span) {
+        const firstCol = span[0];
+        const lastCol = span[1];
+        for (let col = firstCol; col <= lastCol; col += 1) {
           const bits = cols[col];
-          for (let row = 0; row < 7; row += 1) {
+          const gx = cx + (col - firstCol) * scale;
+          for (let row = 0; row < rows; row += 1) {
             if ((bits & (1 << row)) !== 0) {
-              fillRectPx(s, cx + col * scale, py + row * scale, Math.max(1, scale), Math.max(1, scale), r, g, b, a);
+              const gy = oy + row * scale;
+              for (let sy = 0; sy < scale; sy += 1) {
+                for (let sx = 0; sx < scale; sx += 1) {
+                  blendPixel(s, gx + sx, gy + sy, r, g, b, a);
+                }
+              }
             }
           }
         }
+        cx += (lastCol - firstCol + 1) * scale + gap;
       }
-      cx += stepX;
     }
   };
   if (stateOut) {
