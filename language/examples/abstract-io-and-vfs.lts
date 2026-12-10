@@ -1,13 +1,4 @@
-/* Small-step example: abstract `FileSystem` (`MemoryFileSystem`), `SyncWriter`, and scoped `context (defaultOut = mut ...)`. */
-
-fs := import "core/file";
-io := import "core/io";
-stream := import "core/stream";
-tb := import "core/text-builder";
-writer := import "core/writer";
-{ Error } := import "type/error";
-{ String } := import "type/string";
-{ Unit } := import "type/unit";
+/** Small-step example: abstract `FileSystem` (`MemoryFileSystem`), `SyncWriter`, and scoped `context (defaultOut = mut ...)`. */
 
 writeReport := fn(store: mut fs.FileSystem, path: String, sink: mut stream.SyncWriter): Unit ! Error {
     mut store.writeText(path, "lite-io")!;
@@ -24,3 +15,12 @@ context (defaultOut = mut captured) {
     io.output("captured=" + (bw.toText() else { "" }));
 }
 io.outputLine(captured.build(), mem.kindOf("/note.txt") == .File);
+
+fs := import "core/file";
+io := import "core/io";
+stream := import "core/stream";
+tb := import "core/text-builder";
+writer := import "core/writer";
+{ Error } := import "type/error";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

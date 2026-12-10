@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../examples/abstract-io-and-vfs.lts",
-    "hash": "sha256:0aebfe01240c6a7d0ac3efdfa4842e0bfc1b33c43d276a17699d740b0f934c60"
+    "hash": "sha256:c8f3c64226ff0053e61c7a51b98d634a8335e6505f0bd44dc57259bca001b63d"
   },
   "features": [
     "feature.io.reporting.report-values",

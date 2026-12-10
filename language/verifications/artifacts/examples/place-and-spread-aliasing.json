@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../examples/place-and-spread-aliasing.lts",
-    "hash": "sha256:6de7f1da1d30b1b98db866f07e36e18224c3e208b7859d1d2531699043ae2b7a"
+    "hash": "sha256:45154f909e254b011803f081cade455361dc855de3b2f83cf345224323e35a5f"
   },
   "features": [
     "feature.types.aliases.transparent-aliases",

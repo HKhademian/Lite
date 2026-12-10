@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../examples/async-sync-fanout.lts",
-    "hash": "sha256:156d4d85a698cc7f21bbb45c6b856e69f790580af4096e4e18e004b44d0d3979"
+    "hash": "sha256:15b1113dca31037d7e37abb549e453d85ca2c2abc1eafdb187e01197ccd480cf"
   },
   "features": [
     "feature.io.reporting.report-values"

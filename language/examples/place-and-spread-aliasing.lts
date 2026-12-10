@@ -1,4 +1,4 @@
-/* Small-step example: zero-cost place & spread aliasing (`alias`), `field as local`, and nominal `RecordPat`. */
+/** Small-step example: zero-cost place & spread aliasing (`alias`), `field as local`, and nominal `RecordPat`. */
 
 User := record {
     name: String;

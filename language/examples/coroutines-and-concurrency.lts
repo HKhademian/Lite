@@ -1,13 +1,4 @@
-/* Runnable example: Stackless coroutines, cold flows, structured concurrency combinators, and native OS poll timers. */
-
-io := import "core/io";
-flow := import "core/flow";
-hostIo := import "core/host-io";
-{ Int } := import "type/int";
-{ Bool } := import "type/bool";
-{ String } := import "type/string";
-{ List } := import "type/list";
-{ Gen, TaskWait } := import "type/resumable";
+/** Runnable example: stackless coroutines, cold flows, structured concurrency combinators, and native OS poll timers. */
 
 /* 1. Stackless generator coroutine (zero heap allocation, union-overlapped child frames) */
 countdown := fn(start: Int): Gen<Int, Int> {
@@ -72,3 +63,12 @@ timerTask := async fn(driver: hostIo.HostDriver): Int {
 };
 val := sync timerTask(drv);
 io.outputLine("sync_val=" + val.toText() + " nowMs=" + drv.nowMs.toText());
+
+flow := import "core/flow";
+hostIo := import "core/host-io";
+io := import "core/io";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Gen, TaskWait } := import "type/resumable";
+{ String } := import "type/string";
