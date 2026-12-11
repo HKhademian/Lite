@@ -751,12 +751,12 @@
       "id": "systems",
       "order": 8,
       "title": "Track 8 — Modern Systems: Slices, Interfaces, Fallibles & Comptime",
-      "summary": "Zero-copy Slice<T> & splitAt, #packed Option<T> & Simd/SoA, nominal interfaces & lexical contexts, unions & T! fallibles, comptime & structural records.",
+      "summary": "Zero-copy SliceView/SliceMut & splitAtMut, #Packed Option<T> & Simd/SoA, nominal interfaces & lexical contexts, unions & T! fallibles, comptime & structural records.",
       "lessons": [
         {
           "id": "learn.systems.slices.slices-simd-and-layout",
           "slug": "slices-simd-and-layout",
-          "title": "Slices, splitAt, #packed Option, SIMD & SoA",
+          "title": "Slices, splitAtMut, #Packed Option, SIMD & SoA",
           "kind": "lesson",
           "domain": "systems",
           "subGroup": "slices",
@@ -767,9 +767,10 @@
           "stdin": "",
           "args": [],
           "teaches": [
-            "Slice<T>",
-            "splitAt",
-            "#packed",
+            "SliceView<T>",
+            "SliceMut<T>",
+            "splitAtMut",
+            "#Packed",
             "Option<T>",
             "Simd<T, N>",
             "SoA<R>",

@@ -3157,7 +3157,7 @@
     {
       "id": "drills.systems.slices.slice-split-disjoint",
       "slug": "slice-split-disjoint",
-      "title": "Disjoint Mutable Slices via splitAt(mid)",
+      "title": "Disjoint Mutable Slices via splitAtMut(mid)",
       "mode": "drill",
       "belt": "amber",
       "domain": "systems",
@@ -3168,7 +3168,7 @@
       "brokenStarterSyntax": false,
       "expectedStarterFailure": "wrong-output",
       "hints": [
-        "Split `mut view := mut xs[0..n];` at `n :/ 2` using `(left, right) := mut view.splitAt(mid);`.",
+        "Split `mut view := mut xs[0..n];` (`[mut Int]` / `SliceMut<Int>`) at `n :/ 2` using `(mut left, mut right) := mut view.splitAtMut(mid);`.",
         "Update both slices in place inside a `do { ... }` block before reading `xs`."
       ],
       "relatedDocs": [

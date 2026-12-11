@@ -57,7 +57,7 @@ Lite keeps one coherent language across three progressive tiers:
   [Runnable Examples](lite://repo/language/examples/README.md).
 - **Master (Systems Experts — Zero Magic, Zero `'a`):** Explore Lite's pure-Lite
   standard library (`List`, `Map`, `Set`, `SoA` built over `lib/lite/intrinsic/`
-  with zero hidden compiler runtime), Zero-`'a` systems safety (`Slice<T>`,
+  with zero hidden compiler runtime), Zero-`'a` systems safety (`SliceView<T>` / `SliceMut<T>`,
   `= ?` definite initialization, and three parameter modes—read-only, `mut`, and
   `var`, with no `out` keyword per Topic 037), layout control (`#Packed`,
   `#align(N)`, `#Overlap`, `Simd<T, N>`, `SoA<R>`), `--freestanding` builds,

@@ -1,10 +1,10 @@
 # Borrowed contiguous slices
 
-Status: **baseline implemented in Phase 7 (2026-11-26) and updated in Phase 11 & Phase 18 (2026-11-27): non-escaping `Slice<T>` views over addressable `List<T>`, byte-aligned and bit-packed `[T; N]` (`Bool`, `Int1..4`, `UnsignedInt1..4`), and nested `Slice<T>`, plus read-only `String.bytes()`, `(left, right) := mut s.splitAt(mid)` (including non-byte-aligned bit splits), `.toList()`, and compile-time borrow/escape enforcement**. Provisional `$getSlice` / `$getMutSlice` hooks were retired in Phase 11 in favor of [type/indexable](lite://module/type/indexable) `Index` / `Range`.
+Status: **shipped in Wave 17A (Topic 036 `#8` / `P0-A12`, replacing legacy `Slice<T>`): symmetric `#NoEscape` borrowed slices `SliceView<T>` (`[T]`, read-only) and `SliceMut<T>` (`[mut T]`, defaulting to `alias mut SliceMut<T>`, writable) over addressable `List<T>`, byte-aligned and bit-packed `[T; N]` (`Bool`, `Int1..4`, `UnsignedInt1..4`), and nested slices, plus read-only `String.bytes()` (`SliceView<Byte>`), `SliceMut<T>.asView()`, `s.splitAt(mid)` (read-only) and `(mut left, mut right) := mut s.splitAtMut(mid)` (disjoint mutable, including non-byte-aligned bit splits), `.toList()`, and compile-time `#NoEscape` / borrow / exclusivity enforcement**. Provisional `$getSlice` / `$getMutSlice` hooks were retired in Phase 11 in favor of [type/indexable](lite://module/type/indexable) `Index` / `Range`.
 
 ## A view, not another element allocation
 
-`Slice<T>` uses [temporary generic notation](lite://doc/generic-notation). The future generic review will determine its source spelling; this view proposal does not select angle-bracket application syntax.
+`SliceView<T>` (`[T]`) and `SliceMut<T>` (`[mut T]`) are symmetric `#NoEscape` borrowed slice records in [`type/slice`](lite://module/type/slice). Bare `Slice<T>` is retired under Lite's symmetric-naming policy.
 
 A slice describes a contiguous region of initialized elements owned elsewhere. The intended representation is an address plus an element count, with ownership/lifetime facts checked separately; exact ABI and alias enforcement are open. Creating or copying a permitted slice view does not copy its elements, allocate a new element buffer, or transfer the source's ownership.
 
@@ -34,11 +34,9 @@ An operation such as summing or rendering that only traverses elements should re
 
 ## Mut and var describe different effects
 
-Under the proposal, values: mut `Slice<T>` would permit allowed writes into the viewed elements. Such access must come from a writable source through an explicit grant. The exact mutable-view formation syntax remains open; ordinary read-only slicing must not grant it.
+Under Wave 17A (Topic 036 `#8`), read-only and mutable slice views are distinct `#NoEscape` types with symmetric sugar: `[T]` (`SliceView<T>`) provides read-only access, while `[mut T]` (an access-qualified contract alias defaulting to `alias mut SliceMut<T>`) permits in-place writes into viewed elements through an explicit `mut` slice formation (`mut seq[a..b]`). Ordinary read-only slicing (`seq[a..b]`) produces `[T]` (`SliceView<T>`) and can never manufacture writable access; convert a mutable slice to a read-only view explicitly via `s.asView()`. Disjoint mutable splitting uses `(mut left, mut right) := mut s.splitAtMut(mid);` (while `s.splitAt(mid)` splits read-only views).
 
-A var-qualified `Slice<T>` parameter instead permits replacement of the caller's slice descriptor under the selected caller-location contract. That can select a different view but does not itself permit writes into the original elements. Similarly, local var view permits rebinding the local view. These do not resize its underlying owner.
-
-Mutable view alias rules need an explicit decision. Do not silently import Rust exclusivity or promise that arbitrary copied writable views are safe under all future ownership models.
+A `var`-qualified slice binding (`var view: [T]`) permits rebinding the local descriptor to another view without mutating viewed elements or resizing the underlying owner. Compile-time borrow exclusivity rejects overlapping mutable/shared aliases such as `f(s, mut s)`.
 
 ## Lifetime and invalidation
 
@@ -55,7 +53,7 @@ The recommended conservative rule rejects this structural mutation while view re
 
 ## Initialized bounds and emptiness
 
-Ordinary slices expose initialized elements only. Spare capacity in a list and reserved-but-unwritten array slots need a construction/output view with a different contract. They must not be passed as readable `Slice<T>` merely because their storage exists.
+Ordinary slices expose initialized elements only. Spare capacity in a list and reserved-but-unwritten array slots need a construction/output view with a different contract. They must not be passed as readable `SliceView<T>` merely because their storage exists.
 
 Empty slices should be valid values with length zero rather than public null states. Indexing or slicing checks logical bounds through the selected direct positional operations and typed faults; only the precise fault type and scope remain open. A length-zero view must not permit element reads.
 
@@ -63,8 +61,8 @@ The checked-operation page keeps fallible Result indexing as history. The select
 
 ## Keep the base view small
 
-Recommend contiguous views only in the initial core. Reverse/step adapters may use iterators or a later strided-view abstraction rather than silently making copies or changing Slice's layout. A type-level known extent `Slice<T, N>` may later preserve static length proofs, but is not an owning `Array<T, N>`.
+Recommend contiguous views only in the initial core. Reverse/step adapters may use iterators or a later strided-view abstraction rather than silently making copies or changing slice layout. A future static-extent view may preserve compile-time length proofs, but is not an owning `Array<T, N>`.
 
-Do not automatically treat String as `Slice<Byte>` or as grapheme-indexable by this decision. Element and string indexing have distinct contracts.
+Do not automatically treat `String` as `SliceView<Byte>` or as grapheme-indexable by this decision (`String.bytes()` explicitly yields `SliceView<Byte>`). Element and string indexing have distinct contracts.
 
 Related: [sequence families](lite://doc/sequence-types), [arrays](lite://doc/arrays), [lists](lite://doc/lists), [caller grants](lite://doc/caller-mutation-grants), [reserved storage](lite://doc/reserved-storage), and [reference comparison](lite://doc/sequence-types-comparison).
