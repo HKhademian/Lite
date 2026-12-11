@@ -679,6 +679,49 @@ WasmEmitter.prepareStringsAndGlobals := fn(ctx: mut Self, m: lmir.LmirModule): U
         ei += 1;
     }
 
+    mut strUseCount: Map<String, Int> = [];
+    var sei := 0;
+    loop sei < m.exprs.length {
+        se := m.exprs[sei];
+        if se.kind == .StringConst and se.strVal =!= "" {
+            mut strUseCount.set(se.strVal, strUseCount.getOr(se.strVal, 0) + 1);
+        }
+        sei += 1;
+    }
+    mut strCands: List<String> = [];
+    mut strCandCnts: List<Int> = [];
+    loop strUseCount as scEnt {
+        uLen := scEnt.key.utf8Encode().length;
+        isExtAscii := scEnt.key.length > 14 and uLen == scEnt.key.length;
+        minUses := if isExtAscii { 12 } else if uLen <= 1 { 12 } else if uLen <= 2 { 8 } else if uLen <= 3 { 6 } else if uLen <= 7 { 5 } else { 3 };
+        if scEnt.value >= minUses and not ctx.strConstGlobalByVal.has(scEnt.key) {
+            mut strCands.pushBack(scEnt.key);
+            mut strCandCnts.pushBack(scEnt.value);
+        }
+    }
+    /* Sort promoted string globals by descending use count BEFORE `m.globals` so the top ~60 pairs get 1-byte ULEB global indices (< 128). */
+    var sci := 1;
+    loop sci < strCands.length {
+        ks := strCands[sci];
+        kc := strCandCnts[sci];
+        var sj := sci - 1;
+        loop sj >= 0 and strCandCnts[sj] < kc {
+            mut strCands.setAt(sj + 1, strCands[sj]);
+            mut strCandCnts.setAt(sj + 1, strCandCnts[sj]);
+            sj -= 1;
+        }
+        mut strCands.setAt(sj + 1, ks);
+        mut strCandCnts.setAt(sj + 1, kc);
+        sci += 1;
+    }
+    loop strCands as scKey {
+        pk := packWasmStringConst(ctx, scKey);
+        gIdx := ctx.globalTypes.length;
+        mut ctx.globalTypes.pushBack(WasmValType.I64); mut ctx.globalInitConsts.pushBack(pk.w0); mut ctx.globalFloatInits.pushBack("0.0");
+        mut ctx.globalTypes.pushBack(WasmValType.I64); mut ctx.globalInitConsts.pushBack(pk.w1); mut ctx.globalFloatInits.pushBack("0.0");
+        mut ctx.strConstGlobalByVal.set(scKey, gIdx);
+    }
+
     addrTakenGlbs := wasmFrame.collectModuleAddrTakenGlobals(m);
     var gi := 0;
     loop gi < m.globals.length {
@@ -718,49 +761,6 @@ WasmEmitter.prepareStringsAndGlobals := fn(ctx: mut Self, m: lmir.LmirModule): U
             mut ctx.globalIdByName.set(g.name, gIdx);
         }
         gi += 1;
-    }
-
-    mut strUseCount: Map<String, Int> = [];
-    var sei := 0;
-    loop sei < m.exprs.length {
-        se := m.exprs[sei];
-        if se.kind == .StringConst and se.strVal =!= "" {
-            mut strUseCount.set(se.strVal, strUseCount.getOr(se.strVal, 0) + 1);
-        }
-        sei += 1;
-    }
-    mut strCands: List<String> = [];
-    mut strCandCnts: List<Int> = [];
-    loop strUseCount as scEnt {
-        uLen := scEnt.key.utf8Encode().length;
-        isExtAscii := scEnt.key.length > 14 and uLen == scEnt.key.length;
-        minUses := if isExtAscii { 12 } else if uLen <= 1 { 12 } else if uLen <= 2 { 8 } else if uLen <= 3 { 6 } else if uLen <= 7 { 5 } else { 3 };
-        if scEnt.value >= minUses and not ctx.strConstGlobalByVal.has(scEnt.key) {
-            mut strCands.pushBack(scEnt.key);
-            mut strCandCnts.pushBack(scEnt.value);
-        }
-    }
-    /* Sort promoted string globals by descending use count so the top ~62 pairs get 1-byte ULEB global indices (< 128). */
-    var sci := 1;
-    loop sci < strCands.length {
-        ks := strCands[sci];
-        kc := strCandCnts[sci];
-        var sj := sci - 1;
-        loop sj >= 0 and strCandCnts[sj] < kc {
-            mut strCands.setAt(sj + 1, strCands[sj]);
-            mut strCandCnts.setAt(sj + 1, strCandCnts[sj]);
-            sj -= 1;
-        }
-        mut strCands.setAt(sj + 1, ks);
-        mut strCandCnts.setAt(sj + 1, kc);
-        sci += 1;
-    }
-    loop strCands as scKey {
-        pk := packWasmStringConst(ctx, scKey);
-        gIdx := ctx.globalTypes.length;
-        mut ctx.globalTypes.pushBack(WasmValType.I64); mut ctx.globalInitConsts.pushBack(pk.w0); mut ctx.globalFloatInits.pushBack("0.0");
-        mut ctx.globalTypes.pushBack(WasmValType.I64); mut ctx.globalInitConsts.pushBack(pk.w1); mut ctx.globalFloatInits.pushBack("0.0");
-        mut ctx.strConstGlobalByVal.set(scKey, gIdx);
     }
 
     dataEnd := ctx.staticBase + ctx.dataBytes.length;
@@ -1027,48 +1027,6 @@ WasmEmitter.finalizeLinearMemoryLayout := fn(ctx: mut Self, m: lmir.LmirModule):
 
     /* 2. Reserve static `.bss` region for `.ValueMem` globals and `addrTaken` scalar/pair globals */
     addrTakenGlobals := wasmFrame.collectModuleAddrTakenGlobals(m);
-    mut strUseCount: Map<String, Int> = [];
-    var sei := 0;
-    loop sei < m.exprs.length {
-        se := m.exprs[sei];
-        if se.kind == .StringConst and se.strVal =!= "" {
-            mut strUseCount.set(se.strVal, strUseCount.getOr(se.strVal, 0) + 1);
-        }
-        sei += 1;
-    }
-    mut strCands: List<String> = [];
-    mut strCandCnts: List<Int> = [];
-    loop strUseCount as scEnt {
-        uLen := scEnt.key.utf8Encode().length;
-        isExtAscii := scEnt.key.length > 14 and uLen == scEnt.key.length;
-        minUses := if isExtAscii { 12 } else if uLen <= 1 { 12 } else if uLen <= 2 { 8 } else if uLen <= 3 { 6 } else if uLen <= 7 { 5 } else { 3 };
-        if scEnt.value >= minUses and not ctx.strConstGlobalByVal.has(scEnt.key) {
-            mut strCands.pushBack(scEnt.key);
-            mut strCandCnts.pushBack(scEnt.value);
-        }
-    }
-    /* Sort promoted string globals by descending use count so the top ~62 pairs get 1-byte ULEB global indices (< 128). */
-    var sci := 1;
-    loop sci < strCands.length {
-        ks := strCands[sci];
-        kc := strCandCnts[sci];
-        var sj := sci - 1;
-        loop sj >= 0 and strCandCnts[sj] < kc {
-            mut strCands.setAt(sj + 1, strCands[sj]);
-            mut strCandCnts.setAt(sj + 1, strCandCnts[sj]);
-            sj -= 1;
-        }
-        mut strCands.setAt(sj + 1, ks);
-        mut strCandCnts.setAt(sj + 1, kc);
-        sci += 1;
-    }
-    loop strCands as scKey {
-        pk := packWasmStringConst(ctx, scKey);
-        gIdx := ctx.globalTypes.length;
-        mut ctx.globalTypes.pushBack(WasmValType.I64); mut ctx.globalInitConsts.pushBack(pk.w0); mut ctx.globalFloatInits.pushBack("0.0");
-        mut ctx.globalTypes.pushBack(WasmValType.I64); mut ctx.globalInitConsts.pushBack(pk.w1); mut ctx.globalFloatInits.pushBack("0.0");
-        mut ctx.strConstGlobalByVal.set(scKey, gIdx);
-    }
 
     bakeWasmRodataMetaTables(mut ctx, m);
 
@@ -4208,7 +4166,7 @@ emitRecordInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
         if isAllZeroWasmExpr(m, m.childIds[e.argStart + zi], 0) { zeroCnt += 1; }
         zi += 1;
     }
-    preZeroed := (nArgs < td.fieldCount or td.fieldCount == 0 or zeroCnt >= 3) and sz > 0;
+    preZeroed := (nArgs < td.fieldCount or td.fieldCount == 0 or zeroCnt >= 2 or zeroCnt == nArgs) and sz > 0;
     if preZeroed {
         emitPushDestAddr(mut code, dest, 0);
         if st.rtZeroFn >= 0 {
@@ -6369,6 +6327,37 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
                 continue;
             }
         }
+        /* 0c. Redundant unsigned byte/halfword mask after load8_u/load16_u or constant i32.and */
+        if (cur.op == 45 or cur.op == 47) and k + 2 < n and insns[k + 1].op == 65 and insns[k + 1].relocIdx < 0 and insns[k + 2].op == 113 {
+            wantMask := if cur.op == 45 { 255 } else { 65535 };
+            if insns[k + 1].arg1 == wantMask {
+                emitRawDecodedInsn(code, cur, mut out, mut relocs);
+                k += 3;
+                continue;
+            }
+        }
+        if cur.op == 65 and cur.relocIdx < 0 and k + 2 < n and insns[k + 1].op == 65 and insns[k + 1].relocIdx < 0 and insns[k + 2].op == 113 {
+            folded := cur.arg1.bitAnd(insns[k + 1].arg1);
+            if folded == 0 and k + 3 < n and insns[k + 3].op == 70 {
+                mut out.pushBack(69); /* 0x45 i32.eqz */
+                k += 4;
+                continue;
+            }
+            emitI32Const(mut out, folded);
+            k += 3;
+            continue;
+        }
+        /* 0d. i32.const 0; i32.eq -> i32.eqz (-2 B), i64.const 0; i64.eq -> i64.eqz (-2 B) */
+        if cur.op == 65 and cur.relocIdx < 0 and cur.arg1 == 0 and k + 1 < n and insns[k + 1].op == 70 {
+            mut out.pushBack(69); /* 0x45 i32.eqz */
+            k += 2;
+            continue;
+        }
+        if cur.op == 66 and cur.relocIdx < 0 and cur.endOff == cur.startOff + 2 and code[cur.startOff + 1] == 0 and k + 1 < n and insns[k + 1].op == 81 {
+            mut out.pushBack(80); /* 0x50 i64.eqz */
+            k += 2;
+            continue;
+        }
         /* 1. local.set X; local.get X -> local.tee X */
         if cur.op == 33 and k + 1 < n and insns[k + 1].op == 32 and cur.arg1 == insns[k + 1].arg1 {
             mut out.pushBack(34); /* 0x22 local.tee */
@@ -6396,7 +6385,12 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
                 mut out.pushBack(ld.op);
                 pushU32Leb(mut out, ld.arg1);
                 pushU32Leb(mut out, ld.arg2 + accOff);
-                k = nextK + 1;
+                /* Also elide immediately following redundant mask (`i32.load8_u; i32.const 255; i32.and` / `load16_u; 65535; and`). */
+                if (ld.op == 45 or ld.op == 47) and nextK + 2 < n and insns[nextK + 1].op == 65 and insns[nextK + 1].relocIdx < 0 and insns[nextK + 2].op == 113 and insns[nextK + 1].arg1 == (if ld.op == 45 { 255 } else { 65535 }) {
+                    k = nextK + 3;
+                } else {
+                    k = nextK + 1;
+                }
                 continue;
             }
             if nextK < n and insns[nextK].op == 253 and insns[nextK].arg1 == 0 and insns[nextK].arg2 + accOff < 2147483647 {

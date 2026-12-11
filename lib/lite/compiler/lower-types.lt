@@ -6334,8 +6334,80 @@ pub lowerEnumToName := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr:
     lmir.pushExpr(mut mod, dc)
 };
 
+/** Builds the LMIR literal expression for variant `ci` of value-backed enum `td`. */
+makeEnumCaseValExpr := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, td: lmir.LmirType, ci: Int, isStrBacked: Bool, isFloatBacked: Bool, isBoolBacked: Bool): Int {
+    hasMap := ctx.enumValStartByName.has(td.name);
+    vStart := ctx.enumValStartByName.getOr(td.name, 0);
+    vCnt := ctx.enumValCountByName.getOr(td.name, 0);
+    fld := mod.fields[td.fieldStart + ci];
+    if isStrBacked {
+        caseStr := if hasMap and ci < vCnt { ctx.enumCaseStrValsPool[vStart + ci] } else { fld.name };
+        mut sConst := lmir.makeExpr(.StringConst, 4);
+        sConst.strVal = caseStr;
+        return lmir.pushExpr(mut mod, sConst);
+    }
+    if isFloatBacked {
+        caseFStr := if hasMap and ci < vCnt { ctx.enumCaseFloatStrValsPool[vStart + ci] } else { ci.toText() + ".0" };
+        mut fConst := lmir.makeExpr(.FloatConst, 3);
+        fConst.strVal = caseFStr;
+        return lmir.pushExpr(mut mod, fConst);
+    }
+    if isBoolBacked {
+        caseValB := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
+        mut bConst := lmir.makeExpr(.BoolConst, 1);
+        bConst.boolVal = caseValB =!= 0;
+        return lmir.pushExpr(mut mod, bConst);
+    }
+    caseVal := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
+    mut iConst := lmir.makeExpr(.IntConst, 2);
+    iConst.intVal = caseVal;
+    iConst.strVal = caseVal.toText();
+    lmir.pushExpr(mut mod, iConst)
+};
+
 pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr: Int, enumTyId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     td := mod.types[enumTyId];
+    isStrBacked := ctx.enumIsStrBacked.has(td.name);
+    isFloatBacked := ctx.enumIsFloatBacked.has(td.name);
+    isBoolBacked := ctx.enumIsBoolBacked.has(td.name);
+    outTy := if isStrBacked { 4 } else if isFloatBacked { 3 } else if isBoolBacked { 1 } else { 2 };
+
+    /* Fast-path 1: constant `.EnumInit` folds directly to its backing literal (zero locals/branches). */
+    if enumExpr >= 0 and enumExpr < mod.exprs.length and mod.exprs[enumExpr].kind == .EnumInit {
+        ciConst := mod.exprs[enumExpr].intVal;
+        if ciConst >= 0 and ciConst < td.fieldCount {
+            return makeEnumCaseValExpr(mut mod, ctx, td, ciConst, isStrBacked, isFloatBacked, isBoolBacked);
+        }
+    }
+
+    /* Fast-path 2: identity or constant-offset Int-backed enum (`caseVal == ci + delta`) lowers to 1 scalar cast/add. */
+    if not isStrBacked and not isFloatBacked and not isBoolBacked and td.fieldCount > 0 {
+        hasMap := ctx.enumValStartByName.has(td.name);
+        vStart := ctx.enumValStartByName.getOr(td.name, 0);
+        vCnt := ctx.enumValCountByName.getOr(td.name, 0);
+        firstVal := if hasMap and vCnt > 0 { ctx.enumCaseValsPool[vStart] } else { 0 };
+        var isLinear := true;
+        var li := 0;
+        loop li < td.fieldCount {
+            cv := if hasMap and li < vCnt { ctx.enumCaseValsPool[vStart + li] } else { li };
+            if cv =!= li + firstVal {
+                isLinear = false;
+                break;
+            }
+            li += 1;
+        }
+        if isLinear {
+            mut cCast := lmir.makeExpr(.Cast, 2);
+            cCast.lhsId = enumExpr;
+            castId := lmir.pushExpr(mut mod, cCast);
+            if firstVal == 0 { return castId; }
+            mut dConst := lmir.makeExpr(.IntConst, 2);
+            dConst.intVal = firstVal;
+            dConst.strVal = firstVal.toText();
+            return lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [castId, lmir.pushExpr(mut mod, dConst)]);
+        }
+    }
+
     tmpVal := "$eu_" + ctx.tmpCounter.toText();
     tmpOut := "$ev_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
@@ -6348,10 +6420,6 @@ pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr
     dsV.exprId = enumExpr;
     mut outStmts.pushBack(dsV);
 
-    isStrBacked := ctx.enumIsStrBacked.has(td.name);
-    isFloatBacked := ctx.enumIsFloatBacked.has(td.name);
-    isBoolBacked := ctx.enumIsBoolBacked.has(td.name);
-    outTy := if isStrBacked { 4 } else if isFloatBacked { 3 } else if isBoolBacked { 1 } else { 2 };
     mut ctx.curFnLocals.pushBack(LowerLocal {
         name = tmpOut, typeId = outTy, isMut = true,
         hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
@@ -6379,61 +6447,36 @@ pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr
     dsI.exprId = initExpr;
     mut outStmts.pushBack(dsI);
 
-    hasMap := ctx.enumValStartByName.has(td.name);
-    vStart := ctx.enumValStartByName.getOr(td.name, 0);
-    vCnt := ctx.enumValCountByName.getOr(td.name, 0);
-    var curElse := -1;
-    var ci := td.fieldCount - 1;
-    loop ci >= 0 {
-        fld := mod.fields[td.fieldStart + ci];
-        var valExprId := -1;
-        if isStrBacked {
-            caseStr := if hasMap and ci < vCnt { ctx.enumCaseStrValsPool[vStart + ci] } else { fld.name };
-            mut sConst := lmir.makeExpr(.StringConst, 4);
-            sConst.strVal = caseStr;
-            valExprId = lmir.pushExpr(mut mod, sConst);
-        } else if isFloatBacked {
-            caseFStr := if hasMap and ci < vCnt { ctx.enumCaseFloatStrValsPool[vStart + ci] } else { ci.toText() + ".0" };
-            mut fConst := lmir.makeExpr(.FloatConst, 3);
-            fConst.strVal = caseFStr;
-            valExprId = lmir.pushExpr(mut mod, fConst);
-        } else if isBoolBacked {
-            caseValB := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
-            mut bConst := lmir.makeExpr(.BoolConst, 1);
-            bConst.boolVal = caseValB =!= 0;
-            valExprId = lmir.pushExpr(mut mod, bConst);
-        } else {
-            caseVal := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
-            mut iConst := lmir.makeExpr(.IntConst, 2);
-            iConst.intVal = caseVal;
-            iConst.strVal = caseVal.toText();
-            valExprId = lmir.pushExpr(mut mod, iConst);
+    /* Fast-path 3: emit structured `.Switch` instead of an N-deep nested `.If` ladder. */
+    if td.fieldCount >= 2 {
+        mut swCases: List<lmir.LmirSwitchCase> = [];
+        var ciS := 0;
+        loop ciS < td.fieldCount {
+            valExprId := makeEnumCaseValExpr(mut mod, ctx, td, ciS, isStrBacked, isFloatBacked, isBoolBacked);
+            mut setS := lmir.makeStmt(.LocalSet);
+            setS.strVal = tmpOut;
+            setS.exprId = valExprId;
+            armBlk := lmir.pushBlock(mut mod, [setS], -1);
+            mut swCases.pushBack(lmir.LmirSwitchCase { caseVal = ciS, blockId = armBlk });
+            ciS += 1;
         }
-        mut setS := lmir.makeStmt(.LocalSet);
-        setS.strVal = tmpOut;
-        setS.exprId = valExprId;
-        thenBlk := lmir.pushBlock(mut mod, [setS], -1);
-        if curElse < 0 {
-            curElse = thenBlk;
-        } else {
-            mut lgV := lmir.makeExpr(.LocalGet, enumTyId);
-            lgV.strVal = tmpVal;
-            mut eConst := lmir.makeExpr(.EnumInit, enumTyId);
-            eConst.intVal = ci;
-            eConst.strVal = td.name + "." + fld.name;
-            cond := emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, lgV), "==", lmir.pushExpr(mut mod, eConst));
-            mut ifS := lmir.makeStmt(.If);
-            ifS.condId = cond;
-            ifS.thenBlockId = thenBlk;
-            ifS.elseBlockId = curElse;
-            curElse = lmir.pushBlock(mut mod, [ifS], -1);
-        }
-        ci = ci - 1;
-    }
-    if curElse >= 0 {
-        mut blkS := lmir.makeStmt(.Block);
-        blkS.bodyBlockId = curElse;
-        mut outStmts.pushBack(blkS);
+        cSpan := lmir.pushSwitchCases(mut mod, swCases);
+        mut lgSw := lmir.makeExpr(.LocalGet, enumTyId);
+        lgSw.strVal = tmpVal;
+        mut castSw := lmir.makeExpr(.Cast, 2);
+        castSw.lhsId = lmir.pushExpr(mut mod, lgSw);
+        mut swS := lmir.makeStmt(.Switch);
+        swS.condId = lmir.pushExpr(mut mod, castSw);
+        swS.caseStart = cSpan.start;
+        swS.caseCount = cSpan.count;
+        swS.elseBlockId = -1;
+        mut outStmts.pushBack(swS);
+    } else if td.fieldCount == 1 {
+        valExpr0 := makeEnumCaseValExpr(mut mod, ctx, td, 0, isStrBacked, isFloatBacked, isBoolBacked);
+        mut setS0 := lmir.makeStmt(.LocalSet);
+        setS0.strVal = tmpOut;
+        setS0.exprId = valExpr0;
+        mut outStmts.pushBack(setS0);
     }
     mut lgRes := lmir.makeExpr(.LocalGet, outTy);
     lgRes.strVal = tmpOut;
@@ -7276,6 +7319,7 @@ pub lowerEnumFromValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumTy
     inTy := if isStrBacked { 4 } else if isBoolBacked { 1 } else if valExprTy >= 0 and valExprTy < mod.types.length and (mod.types[valExprTy].kind == .SignedBits or mod.types[valExprTy].kind == .UnsignedBits or mod.types[valExprTy].kind == .FloatBits or valExprTy == 2 or valExprTy == 3) { valExprTy } else if isFloatBacked { 3 } else { 2 };
     tmpIn := "$efv_" + ctx.tmpCounter.toText();
     tmpOut := "$efo_" + ctx.tmpCounter.toText();
+    tmpIdx := "$efi_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
     mut ctx.curFnLocals.pushBack(LowerLocal {
         name = tmpIn, typeId = inTy, isMut = false,
@@ -7300,54 +7344,135 @@ pub lowerEnumFromValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumTy
     hasMap := ctx.enumValStartByName.has(td.name);
     vStart := ctx.enumValStartByName.getOr(td.name, 0);
     vCnt := ctx.enumValCountByName.getOr(td.name, 0);
-    var curElse := -1;
-    var ci := td.fieldCount - 1;
-    loop ci >= 0 {
-        fld := mod.fields[td.fieldStart + ci];
-        mut lgIn := lmir.makeExpr(.LocalGet, inTy); lgIn.strVal = tmpIn;
-        inRef := lmir.pushExpr(mut mod, lgIn);
-        var cond := -1;
-        if isStrBacked {
-            caseStr := if hasMap and ci < vCnt { ctx.enumCaseStrValsPool[vStart + ci] } else { fld.name };
-            mut sConst := lmir.makeExpr(.StringConst, 4); sConst.strVal = caseStr;
-            cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, sConst));
-        } else if isFloatBacked {
-            caseFStr := if hasMap and ci < vCnt { ctx.enumCaseFloatStrValsPool[vStart + ci] } else { ci.toText() + ".0" };
-            mut fConst := lmir.makeExpr(.FloatConst, 3); fConst.strVal = caseFStr;
-            cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, fConst));
-        } else if isBoolBacked {
-            caseValB := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
-            mut bConst := lmir.makeExpr(.BoolConst, 1); bConst.boolVal = caseValB =!= 0;
-            cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, bConst));
-        } else {
-            caseVal := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
-            mut iConst := lmir.makeExpr(.IntConst, 2); iConst.intVal = caseVal; iConst.strVal = caseVal.toText();
-            cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, iConst));
+    inIsSignedInt := not isStrBacked and not isFloatBacked and not isBoolBacked and (inTy == 2 or (inTy >= 0 and inTy < mod.types.length and mod.types[inTy].kind == .SignedBits));
+
+    /* Fast-path 1: linear Int-backed enum (`caseVal == ci + firstVal`) -> single O(1) range check + 1 rawSome call. */
+    if inIsSignedInt and td.fieldCount > 0 {
+        firstVal := if hasMap and vCnt > 0 { ctx.enumCaseValsPool[vStart] } else { 0 };
+        var isLinear := true;
+        var li := 0;
+        loop li < td.fieldCount {
+            cv := if hasMap and li < vCnt { ctx.enumCaseValsPool[vStart + li] } else { li };
+            if cv =!= li + firstVal {
+                isLinear = false;
+                break;
+            }
+            li += 1;
         }
-        mut eConst := lmir.makeExpr(.EnumInit, enumTyId);
-        eConst.intVal = ci;
-        eConst.strVal = td.name + "." + fld.name;
-        eConstId := lmir.pushExpr(mut mod, eConst);
-        var someExprId := zeroExprForLmirType(mut mod, optTy);
-        if optRaw.found and optRaw.rawSomeFn =!= "" {
-            someArgs := lmir.pushChildren(mut mod, [eConstId]);
-            mut someDc := lmir.makeExpr(.DirectCall, optTy);
-            someDc.strVal = optRaw.rawSomeFn; someDc.argStart = someArgs.start; someDc.argCount = someArgs.count;
-            someExprId = lmir.pushExpr(mut mod, someDc);
+        if isLinear {
+            mut lgIn1 := lmir.makeExpr(.LocalGet, inTy); lgIn1.strVal = tmpIn;
+            inRef1 := if inTy == 2 { lmir.pushExpr(mut mod, lgIn1) } else {
+                mut c64 := lmir.makeExpr(.Cast, 2); c64.lhsId = lmir.pushExpr(mut mod, lgIn1); lmir.pushExpr(mut mod, c64)
+            };
+            mut loC := lmir.makeExpr(.IntConst, 2); loC.intVal = firstVal; loC.strVal = firstVal.toText();
+            mut hiC := lmir.makeExpr(.IntConst, 2); hiC.intVal = firstVal + td.fieldCount; hiC.strVal = (firstVal + td.fieldCount).toText();
+            cLo := emitPrimitiveCompare(mut mod, inRef1, ">=", lmir.pushExpr(mut mod, loC));
+            cHi := emitPrimitiveCompare(mut mod, inRef1, "<", lmir.pushExpr(mut mod, hiC));
+            mut condAnd := lmir.makeExpr(.Binary, 1); condAnd.binaryOp = .And; condAnd.op = "and"; condAnd.lhsId = cLo; condAnd.rhsId = cHi;
+            tagIntE := if firstVal == 0 {
+                inRef1
+            } else {
+                mut loC2 := lmir.makeExpr(.IntConst, 2); loC2.intVal = firstVal; loC2.strVal = firstVal.toText();
+                lmir.makeIntrinsicCall(mut mod, .IntSubWrap, 2, [inRef1, lmir.pushExpr(mut mod, loC2)])
+            };
+            mut eCast := lmir.makeExpr(.Cast, enumTyId); eCast.lhsId = tagIntE;
+            eCastId := lmir.pushExpr(mut mod, eCast);
+            var someE1 := zeroExprForLmirType(mut mod, optTy);
+            if optRaw.found and optRaw.rawSomeFn =!= "" {
+                sArgs1 := lmir.pushChildren(mut mod, [eCastId]);
+                mut sDc1 := lmir.makeExpr(.DirectCall, optTy); sDc1.strVal = optRaw.rawSomeFn; sDc1.argStart = sArgs1.start; sDc1.argCount = sArgs1.count;
+                someE1 = lmir.pushExpr(mut mod, sDc1);
+            }
+            mut setS1 := lmir.makeStmt(.LocalSet); setS1.strVal = tmpOut; setS1.exprId = someE1;
+            mut ifS1 := lmir.makeStmt(.If); ifS1.condId = lmir.pushExpr(mut mod, condAnd); ifS1.thenBlockId = lmir.pushBlock(mut mod, [setS1], -1); ifS1.elseBlockId = -1;
+            mut outStmts.pushBack(ifS1);
+            mut lgRes1 := lmir.makeExpr(.LocalGet, optTy); lgRes1.strVal = tmpOut;
+            return lmir.pushExpr(mut mod, lgRes1);
         }
-        mut setS := lmir.makeStmt(.LocalSet); setS.strVal = tmpOut; setS.exprId = someExprId;
-        thenBlk := lmir.pushBlock(mut mod, [setS], -1);
-        mut ifS := lmir.makeStmt(.If);
-        ifS.condId = cond;
-        ifS.thenBlockId = thenBlk;
-        ifS.elseBlockId = curElse;
-        curElse = lmir.pushBlock(mut mod, [ifS], -1);
-        ci = ci - 1;
     }
-    if curElse >= 0 {
-        mut blkS := lmir.makeStmt(.Block); blkS.bodyBlockId = curElse;
-        mut outStmts.pushBack(blkS);
+
+    /* Fast-path 2 & 3: compute matched variant index `tmpIdx` (`-1` = none) via `.Switch` (Int) or compact ladder, then call `rawSome` ONCE. */
+    mut ctx.curFnLocals.pushBack(LowerLocal {
+        name = tmpIdx, typeId = 2, isMut = true,
+        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+    });
+    mut negOne := lmir.makeExpr(.IntConst, 2); negOne.intVal = -1; negOne.strVal = "-1";
+    mut dsIdx := lmir.makeStmt(.LocalDecl); dsIdx.strVal = tmpIdx; dsIdx.exprId = lmir.pushExpr(mut mod, negOne);
+    mut outStmts.pushBack(dsIdx);
+
+    if inIsSignedInt and td.fieldCount >= 2 {
+        mut swCases: List<lmir.LmirSwitchCase> = [];
+        mut seenCaseVals: Set<Int> = [];
+        var ciS := 0;
+        loop ciS < td.fieldCount {
+            caseVal := if hasMap and ciS < vCnt { ctx.enumCaseValsPool[vStart + ciS] } else { ciS };
+            if not seenCaseVals.has(caseVal) {
+                mut seenCaseVals.add(caseVal);
+                mut icArm := lmir.makeExpr(.IntConst, 2); icArm.intVal = ciS; icArm.strVal = ciS.toText();
+                mut setArm := lmir.makeStmt(.LocalSet); setArm.strVal = tmpIdx; setArm.exprId = lmir.pushExpr(mut mod, icArm);
+                mut swCases.pushBack(lmir.LmirSwitchCase { caseVal = caseVal, blockId = lmir.pushBlock(mut mod, [setArm], -1) });
+            }
+            ciS += 1;
+        }
+        cSpan := lmir.pushSwitchCases(mut mod, swCases);
+        mut lgInS := lmir.makeExpr(.LocalGet, inTy); lgInS.strVal = tmpIn;
+        swCond := if inTy == 2 { lmir.pushExpr(mut mod, lgInS) } else {
+            mut c64S := lmir.makeExpr(.Cast, 2); c64S.lhsId = lmir.pushExpr(mut mod, lgInS); lmir.pushExpr(mut mod, c64S)
+        };
+        mut swS := lmir.makeStmt(.Switch); swS.condId = swCond; swS.caseStart = cSpan.start; swS.caseCount = cSpan.count; swS.elseBlockId = -1;
+        mut outStmts.pushBack(swS);
+    } else {
+        var curElse := -1;
+        var ci := td.fieldCount - 1;
+        loop ci >= 0 {
+            fld := mod.fields[td.fieldStart + ci];
+            mut lgIn := lmir.makeExpr(.LocalGet, inTy); lgIn.strVal = tmpIn;
+            inRef := lmir.pushExpr(mut mod, lgIn);
+            var cond := -1;
+            if isStrBacked {
+                caseStr := if hasMap and ci < vCnt { ctx.enumCaseStrValsPool[vStart + ci] } else { fld.name };
+                mut sConst := lmir.makeExpr(.StringConst, 4); sConst.strVal = caseStr;
+                cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, sConst));
+            } else if isFloatBacked {
+                caseFStr := if hasMap and ci < vCnt { ctx.enumCaseFloatStrValsPool[vStart + ci] } else { ci.toText() + ".0" };
+                mut fConst := lmir.makeExpr(.FloatConst, 3); fConst.strVal = caseFStr;
+                cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, fConst));
+            } else if isBoolBacked {
+                caseValB := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
+                mut bConst := lmir.makeExpr(.BoolConst, 1); bConst.boolVal = caseValB =!= 0;
+                cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, bConst));
+            } else {
+                caseVal := if hasMap and ci < vCnt { ctx.enumCaseValsPool[vStart + ci] } else { ci };
+                mut iConst := lmir.makeExpr(.IntConst, 2); iConst.intVal = caseVal; iConst.strVal = caseVal.toText();
+                cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, iConst));
+            }
+            mut icIdx := lmir.makeExpr(.IntConst, 2); icIdx.intVal = ci; icIdx.strVal = ci.toText();
+            mut setI := lmir.makeStmt(.LocalSet); setI.strVal = tmpIdx; setI.exprId = lmir.pushExpr(mut mod, icIdx);
+            mut ifS := lmir.makeStmt(.If); ifS.condId = cond; ifS.thenBlockId = lmir.pushBlock(mut mod, [setI], -1); ifS.elseBlockId = curElse;
+            curElse = lmir.pushBlock(mut mod, [ifS], -1);
+            ci = ci - 1;
+        }
+        if curElse >= 0 {
+            mut blkS := lmir.makeStmt(.Block); blkS.bodyBlockId = curElse;
+            mut outStmts.pushBack(blkS);
+        }
     }
+
+    mut lgIdx := lmir.makeExpr(.LocalGet, 2); lgIdx.strVal = tmpIdx;
+    lgIdxId := lmir.pushExpr(mut mod, lgIdx);
+    mut zeroC := lmir.makeExpr(.IntConst, 2); zeroC.intVal = 0; zeroC.strVal = "0";
+    hitCond := emitPrimitiveCompare(mut mod, lgIdxId, ">=", lmir.pushExpr(mut mod, zeroC));
+    mut eCast2 := lmir.makeExpr(.Cast, enumTyId); eCast2.lhsId = lgIdxId;
+    eCast2Id := lmir.pushExpr(mut mod, eCast2);
+    var someE2 := zeroExprForLmirType(mut mod, optTy);
+    if optRaw.found and optRaw.rawSomeFn =!= "" {
+        sArgs2 := lmir.pushChildren(mut mod, [eCast2Id]);
+        mut sDc2 := lmir.makeExpr(.DirectCall, optTy); sDc2.strVal = optRaw.rawSomeFn; sDc2.argStart = sArgs2.start; sDc2.argCount = sArgs2.count;
+        someE2 = lmir.pushExpr(mut mod, sDc2);
+    }
+    mut setOut2 := lmir.makeStmt(.LocalSet); setOut2.strVal = tmpOut; setOut2.exprId = someE2;
+    mut ifHit := lmir.makeStmt(.If); ifHit.condId = hitCond; ifHit.thenBlockId = lmir.pushBlock(mut mod, [setOut2], -1); ifHit.elseBlockId = -1;
+    mut outStmts.pushBack(ifHit);
     mut lgRes := lmir.makeExpr(.LocalGet, optTy); lgRes.strVal = tmpOut;
     lmir.pushExpr(mut mod, lgRes)
 };

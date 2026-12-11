@@ -5420,6 +5420,11 @@ pub optimizeLmirWithConfig := fn(m: mut lmir.LmirModule, cfg: optCfg.OptConfig):
         runNoPanicAndUnwindElisionFixpoint(mut m);
     }
 
+    /* 3c2. Propagate immutable all-zero composite/scalar locals directly into uses so C11 & WASM emit bulk zero-init (`Stage 17B.2`). */
+    if cfg.dce {
+        propagateAllZeroLocals(mut m);
+    }
+
     /* 3d. Layer 1 exact structural LMIR ICF (`26A.6`) before final unreachable-fn DCE. */
     dceBeforeIcf := m.optStats.dceRemoved;
     if cfg.icf {
@@ -5924,10 +5929,323 @@ icfPreBucketFp := fn(m: lmir.LmirModule, f: lmir.LmirFn): Int {
     h
 };
 
+/** Returns `true` when `exprId` is pure and evaluates to all-bits-zero across C11 and Direct `.wasm`. */
+isAllZeroLmirExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 6 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .UnitConst { true }
+        .IntConst { e.intVal == 0 }
+        .BoolConst { not e.boolVal }
+        .EnumInit { e.intVal == 0 }
+        .StringConst { e.strVal == "" }
+        .FloatConst { e.strVal == "0" or e.strVal == "0.0" }
+        .IntrinsicCall { e.intrinsicOp == .PtrNull and e.argCount == 0 }
+        .Cast or .BitCast { isAllZeroLmirExpr(m, e.lhsId, depth + 1) }
+        .RecordInit {
+            if e.typeId < 0 or e.typeId >= m.types.length or m.types[e.typeId].isOverlap or m.types[e.typeId].name.startsWith("$Env_") { return false; }
+            var i := 0;
+            loop i < e.argCount {
+                if not isAllZeroLmirExpr(m, m.childIds[e.argStart + i], depth + 1) { return false; }
+                i += 1;
+            }
+            true
+        }
+        _ { false }
+    }
+};
+
+/** Marks all `LocalGet` names in `exprId` as disqualified (used for `DropCall`/`CopyCall` arguments). */
+collectAllLocalGetsExpr := fn(m: lmir.LmirModule, exprId: Int, disq: mut Set<String>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 32 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .LocalGet and e.strVal =!= "" { mut disq.add(e.strVal); }
+    if e.lhsId >= 0 { collectAllLocalGetsExpr(m, e.lhsId, mut disq, depth + 1); }
+    if e.rhsId >= 0 { collectAllLocalGetsExpr(m, e.rhsId, mut disq, depth + 1); }
+    if e.extraId >= 0 { collectAllLocalGetsExpr(m, e.extraId, mut disq, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        collectAllLocalGetsExpr(m, m.childIds[e.argStart + ai], mut disq, depth + 1);
+        ai += 1;
+    }
+};
+
+/** Marks locals whose address/mutability/place is taken in `exprId` and counts `LocalGet` uses. */
+collectZeroPropDisqualExpr := fn(
+    m: lmir.LmirModule, exprId: Int, disq: mut Set<String>, useCount: mut Map<String, Int>, depth: Int
+): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 32 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .LocalGet and e.strVal =!= "" {
+        mut useCount.set(e.strVal, useCount.getOr(e.strVal, 0) + 1);
+    }
+    if e.kind == .IntrinsicCall and (e.intrinsicOp == .AddrOf or e.intrinsicOp == .ArrayDataPtr or e.intrinsicOp == .ArrayDataPtrMut) and e.argCount >= 1 {
+        rNm := placeRootLocalName(m, m.childIds[e.argStart], 0);
+        if rNm =!= "" { mut disq.add(rNm); }
+    }
+    if e.kind == .DirectCall and m.fnIdxByName.has(e.strVal) {
+        cf := m.fns[m.fnIdxByName[e.strVal]];
+        var ai := 0;
+        loop ai < e.argCount and ai < cf.paramCount {
+            if m.locals[cf.localStart + ai].isMut {
+                aNm := placeRootLocalName(m, m.childIds[e.argStart + ai], 0);
+                if aNm =!= "" { mut disq.add(aNm); }
+            }
+            ai += 1;
+        }
+    }
+    if e.kind == .DirectCall and not m.fnIdxByName.has(e.strVal) {
+        var ai := 0;
+        loop ai < e.argCount {
+            aNm := placeRootLocalName(m, m.childIds[e.argStart + ai], 0);
+            if aNm =!= "" { mut disq.add(aNm); }
+            ai += 1;
+        }
+    }
+    if e.lhsId >= 0 { collectZeroPropDisqualExpr(m, e.lhsId, mut disq, mut useCount, depth + 1); }
+    if e.rhsId >= 0 { collectZeroPropDisqualExpr(m, e.rhsId, mut disq, mut useCount, depth + 1); }
+    if e.extraId >= 0 { collectZeroPropDisqualExpr(m, e.extraId, mut disq, mut useCount, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        collectZeroPropDisqualExpr(m, m.childIds[e.argStart + ai], mut disq, mut useCount, depth + 1);
+        ai += 1;
+    }
+};
+
+/** Marks mutated/dropped/copied locals, counts `LocalDecl` occurrences, and records candidate zero decls across blocks. */
+collectZeroPropDisqualBlock := fn(
+    m: lmir.LmirModule,
+    blkId: Int,
+    allowDecl: Bool,
+    disq: mut Set<String>,
+    useCount: mut Map<String, Int>,
+    declCount: mut Map<String, Int>,
+    declStmtByName: mut Map<String, Int>,
+    depth: Int
+): Unit {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        sIdx := blk.stmtStart + si;
+        s := m.stmts[sIdx];
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
+        if s.kind == .LocalSet or s.kind == .DropCall or s.kind == .CopyCall {
+            if s.strVal =!= "" { mut disq.add(s.strVal); }
+            if (s.kind == .DropCall or s.kind == .CopyCall) and s.exprId >= 0 {
+                collectAllLocalGetsExpr(m, s.exprId, mut disq, 0);
+            }
+        } else if s.kind == .LocalDecl and s.strVal =!= "" {
+            c := declCount.getOr(s.strVal, 0) + 1;
+            mut declCount.set(s.strVal, c);
+            if allowDecl and c == 1 {
+                mut declStmtByName.set(s.strVal, sIdx);
+            } else {
+                mut disq.add(s.strVal);
+            }
+        } else if s.kind == .FieldSet {
+            rNm := placeRootLocalName(m, s.targetId, 0);
+            if rNm =!= "" { mut disq.add(rNm); }
+        }
+        if s.exprId >= 0 { collectZeroPropDisqualExpr(m, s.exprId, mut disq, mut useCount, 0); }
+        if s.targetId >= 0 { collectZeroPropDisqualExpr(m, s.targetId, mut disq, mut useCount, 0); }
+        if s.condId >= 0 { collectZeroPropDisqualExpr(m, s.condId, mut disq, mut useCount, 0); }
+        if s.thenBlockId >= 0 {
+            collectZeroPropDisqualBlock(m, s.thenBlockId, allowDecl, mut disq, mut useCount, mut declCount, mut declStmtByName, depth + 1);
+        }
+        if s.elseBlockId >= 0 {
+            collectZeroPropDisqualBlock(m, s.elseBlockId, allowDecl, mut disq, mut useCount, mut declCount, mut declStmtByName, depth + 1);
+        }
+        if s.bodyBlockId >= 0 {
+            collectZeroPropDisqualBlock(m, s.bodyBlockId, allowDecl, mut disq, mut useCount, mut declCount, mut declStmtByName, depth + 1);
+        }
+        if s.cleanupBlockId >= 0 {
+            collectZeroPropDisqualBlock(m, s.cleanupBlockId, false, mut disq, mut useCount, mut declCount, mut declStmtByName, depth + 1);
+        }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                collectZeroPropDisqualBlock(
+                    m, m.switchCases[s.caseStart + sci].blockId, allowDecl, mut disq, mut useCount, mut declCount, mut declStmtByName, depth + 1
+                );
+                sci += 1;
+            }
+        }
+        si += 1;
+    }
+    if blk.resultExprId >= 0 { collectZeroPropDisqualExpr(m, blk.resultExprId, mut disq, mut useCount, 0); }
+};
+
+/** Substitutes `LocalGet(name)` references in `exprId` using `zeroMap` (`name -> allZeroExprId`). */
+substZeroExpr := fn(m: mut lmir.LmirModule, exprId: Int, zeroMap: Map<String, Int>, depth: Int): Int {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 32 { return exprId; }
+    var e := m.exprs[exprId];
+    if e.kind == .LocalGet and zeroMap.has(e.strVal) {
+        return zeroMap[e.strVal];
+    }
+    var chg := false;
+    if e.lhsId >= 0 {
+        nl := substZeroExpr(mut m, e.lhsId, zeroMap, depth + 1);
+        if nl =!= e.lhsId {
+            e.lhsId = nl;
+            chg = true;
+        }
+    }
+    if e.rhsId >= 0 {
+        nr := substZeroExpr(mut m, e.rhsId, zeroMap, depth + 1);
+        if nr =!= e.rhsId {
+            e.rhsId = nr;
+            chg = true;
+        }
+    }
+    if e.extraId >= 0 {
+        nx := substZeroExpr(mut m, e.extraId, zeroMap, depth + 1);
+        if nx =!= e.extraId {
+            e.extraId = nx;
+            chg = true;
+        }
+    }
+    var ai := 0;
+    loop ai < e.argCount {
+        oldA := m.childIds[e.argStart + ai];
+        newA := substZeroExpr(mut m, oldA, zeroMap, depth + 1);
+        if newA =!= oldA { mut m.childIds.setAt(e.argStart + ai, newA); }
+        ai += 1;
+    }
+    if chg { mut m.exprs.setAt(exprId, e); }
+    exprId
+};
+
+/** Substitutes `LocalGet(name)` references across all statements in `blkId`. */
+substZeroBlock := fn(m: mut lmir.LmirModule, blkId: Int, zeroMap: Map<String, Int>, depth: Int): Unit {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        sIdx := blk.stmtStart + si;
+        var s := m.stmts[sIdx];
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
+        var chg := false;
+        if s.exprId >= 0 {
+            ne := substZeroExpr(mut m, s.exprId, zeroMap, 0);
+            if ne =!= s.exprId {
+                s.exprId = ne;
+                chg = true;
+            }
+        }
+        if s.targetId >= 0 {
+            nt := substZeroExpr(mut m, s.targetId, zeroMap, 0);
+            if nt =!= s.targetId {
+                s.targetId = nt;
+                chg = true;
+            }
+        }
+        if s.condId >= 0 {
+            nc := substZeroExpr(mut m, s.condId, zeroMap, 0);
+            if nc =!= s.condId {
+                s.condId = nc;
+                chg = true;
+            }
+        }
+        if chg { mut m.stmts.setAt(sIdx, s); }
+        if s.thenBlockId >= 0 { substZeroBlock(mut m, s.thenBlockId, zeroMap, depth + 1); }
+        if s.elseBlockId >= 0 { substZeroBlock(mut m, s.elseBlockId, zeroMap, depth + 1); }
+        if s.bodyBlockId >= 0 { substZeroBlock(mut m, s.bodyBlockId, zeroMap, depth + 1); }
+        if s.cleanupBlockId >= 0 { substZeroBlock(mut m, s.cleanupBlockId, zeroMap, depth + 1); }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                substZeroBlock(mut m, m.switchCases[s.caseStart + sci].blockId, zeroMap, depth + 1);
+                sci += 1;
+            }
+        }
+        si += 1;
+    }
+    if blk.resultExprId >= 0 {
+        nRes := substZeroExpr(mut m, blk.resultExprId, zeroMap, 0);
+        if nRes =!= blk.resultExprId {
+            var uBlk := m.blocks[blkId];
+            uBlk.resultExprId = nRes;
+            mut m.blocks.setAt(blkId, uBlk);
+        }
+    }
+};
+
+/** Propagates immutable all-zero single-decl locals directly into their uses so C11 and WASM emit compact bulk zero-init. */
+propagateAllZeroLocals := fn(m: mut lmir.LmirModule): Unit {
+    var fi := 0;
+    loop fi < m.fns.length {
+        f := m.fns[fi];
+        if f.isExtern or f.isIntrinsic or f.bodyBlockId < 0 {
+            fi += 1;
+            continue;
+        }
+        mut baseDisq: Set<String> = [];
+        mut locTyByName: Map<String, Int> = [];
+        mut locNeedsDrop: Set<String> = [];
+        var li := 0;
+        loop li < f.localCount and (f.localStart + li) < m.locals.length {
+            loc := m.locals[f.localStart + li];
+            mut locTyByName.set(loc.name, loc.typeId);
+            if li < f.paramCount or loc.isMut { mut baseDisq.add(loc.name); }
+            if loc.needsDrop { mut locNeedsDrop.add(loc.name); }
+            li += 1;
+        }
+        var round := 0;
+        loop round < 4 {
+            mut disq: Set<String> = [];
+            loop baseDisq as bd { mut disq.add(bd); }
+            mut useCount: Map<String, Int> = [];
+            mut declCount: Map<String, Int> = [];
+            mut declStmtByName: Map<String, Int> = [];
+            collectZeroPropDisqualBlock(m, f.bodyBlockId, true, mut disq, mut useCount, mut declCount, mut declStmtByName, 0);
+            if f.cleanupBlockId >= 0 {
+                collectZeroPropDisqualBlock(m, f.cleanupBlockId, false, mut disq, mut useCount, mut declCount, mut declStmtByName, 0);
+            }
+            mut cleanMap: Map<String, Int> = [];
+            mut nopIdxs: List<Int> = [];
+            var l2 := f.paramCount;
+            loop l2 < f.localCount and (f.localStart + l2) < m.locals.length {
+                nm := m.locals[f.localStart + l2].name;
+                if not disq.has(nm) and declCount.getOr(nm, 0) == 1 and declStmtByName.has(nm) {
+                    sIdx := declStmtByName[nm];
+                    s := m.stmts[sIdx];
+                    if s.kind == .LocalDecl and s.exprId >= 0 and s.exprId < m.exprs.length and isAllZeroLmirExpr(m, s.exprId, 0) {
+                        if locTyByName.getOr(nm, -1) == m.exprs[s.exprId].typeId {
+                            uses := useCount.getOr(nm, 0);
+                            isScalar := m.exprs[s.exprId].kind =!= .RecordInit;
+                            if uses <= 1 or (isScalar and not locNeedsDrop.has(nm)) {
+                                mut cleanMap.set(nm, s.exprId);
+                                mut nopIdxs.pushBack(sIdx);
+                            }
+                        }
+                    }
+                }
+                l2 += 1;
+            }
+            if cleanMap.size == 0 { break; }
+            loop nopIdxs as ni {
+                mut m.stmts.setAt(ni, lmir.makeStmt(.Nop));
+            }
+            substZeroBlock(mut m, f.bodyBlockId, cleanMap, 0);
+            if f.cleanupBlockId >= 0 { substZeroBlock(mut m, f.cleanupBlockId, cleanMap, 0); }
+            m.optStats.dceRemoved += cleanMap.size;
+            round += 1;
+        }
+        fi += 1;
+    }
+};
+
 /** Layer 1 exact structural LMIR ICF: pre-buckets by `(retTypeId, paramCount, stmtCount)` before building canonical keys. */
 foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
     var round := 0;
-    loop round < 2 {
+    loop round < 3 {
         mut fpCounts: Map<Int, Int> = [];
         var fpi := 0;
         loop fpi < m.fns.length {
@@ -5944,7 +6262,7 @@ foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
         var fi0 := 0;
         loop fi0 < m.fns.length {
             f := m.fns[fi0];
-            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
+            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
             if isRoot and not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 and fpCounts.getOr(icfPreBucketFp(m, f), 0) >= 2 {
                 key := icfCanonicalFnKey(m, f);
                 if key =!= "" and not canonByKey.has(key) {
@@ -5957,7 +6275,7 @@ foldIdenticalLmirFns := fn(m: mut lmir.LmirModule): Unit {
         var fi1 := 0;
         loop fi1 < m.fns.length {
             f := m.fns[fi1];
-            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or (not f.name.contains("$") and not f.name.contains(".")) or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
+            isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or f.isExtern or f.isIntrinsic or f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
             if not isRoot and f.bodyBlockId >= 0 and fpCounts.getOr(icfPreBucketFp(m, f), 0) >= 2 {
                 key := icfCanonicalFnKey(m, f);
                 if key =!= "" {

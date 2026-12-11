@@ -203,40 +203,44 @@ cZeroCompoundInit := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
     tyStr := cTypeName(m, typeId);
     if td.kind == .String { return "LT_EMPTY_STR"; }
     if td.kind == .Record and td.name.startsWith("$Env_") { return "NULL"; }
-    if td.kind == .Record or td.kind == .Tuple or td.kind == .Union {
-        if td.fieldCount > 0 {
-            var pickIdx := 0;
-            if td.isOverlap {
-                var bestSz := -1;
-                var fi := 0;
-                loop fi < td.fieldCount {
-                    fTid := m.fields[td.fieldStart + fi].typeId;
-                    fSz := if fTid >= 0 and fTid < m.types.length { m.types[fTid].byteSize } else { 0 };
-                    if fSz > bestSz {
-                        bestSz = fSz;
-                        pickIdx = fi;
-                    }
-                    fi += 1;
-                }
-            }
-            fld := m.fields[td.fieldStart + pickIdx];
-            fCty := cTypeName(m, fld.typeId);
-            fVal := if fCty == "void" { "0" } else { cZeroCompoundInit(m, fld.typeId, depth + 1) };
-            return "((" + tyStr + "){ ." + sanitizeIdent(fld.name) + " = " + fVal + " })";
-        }
-        return "((" + tyStr + "){0})";
-    }
-    if td.kind == .Array {
-        if td.fieldCount > 0 {
-            fld := m.fields[td.fieldStart];
-            return "((" + tyStr + "){ ." + sanitizeIdent(fld.name) + " = " + cZeroCompoundInit(m, fld.typeId, depth + 1) + " })";
-        }
-        if td.arrayLen > 0 and td.elemTypeId >= 0 {
-            return "((" + tyStr + "){ ._data = { " + cZeroCompoundInit(m, td.elemTypeId, depth + 1) + " } })";
-        }
+    if td.kind == .Record or td.kind == .Tuple or td.kind == .Union or td.kind == .Array {
         return "((" + tyStr + "){0})";
     }
     cZeroInitForType(m, typeId)
+};
+
+/** Returns `true` when LMIR expression `exprId` is pure and evaluates to all-bits-zero in C11. */
+isAllZeroCExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 6 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .UnitConst { true }
+        .IntConst { e.intVal == 0 }
+        .BoolConst { not e.boolVal }
+        .EnumInit { e.intVal == 0 }
+        .StringConst { e.strVal == "" }
+        .FloatConst { e.strVal == "0" or e.strVal == "0.0" }
+        .IntrinsicCall { e.intrinsicOp == .PtrNull and e.argCount == 0 }
+        .Cast or .BitCast { isAllZeroCExpr(m, e.lhsId, depth + 1) }
+        .RecordInit {
+            if e.typeId < 0 or e.typeId >= m.types.length or m.types[e.typeId].isOverlap or cIsEnvPtrType(m, e.typeId) { return false; }
+            var i := 0;
+            loop i < e.argCount {
+                if not isAllZeroCExpr(m, m.childIds[e.argStart + i], depth + 1) { return false; }
+                i += 1;
+            }
+            true
+        }
+        .ArrayInit {
+            var i := 0;
+            loop i < e.argCount {
+                if not isAllZeroCExpr(m, m.childIds[e.argStart + i], depth + 1) { return false; }
+                i += 1;
+            }
+            true
+        }
+        _ { false }
+    }
 };
 
 emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b: mut tb.TextBuilder): Unit {
@@ -699,7 +703,7 @@ pub newC11EmitterWithConfig := fn(m: lmir.LmirModule, libraryMode: Bool, cfg: op
             sym := if isCompactInternal {
                 cid := nextCompactFnId;
                 nextCompactFnId += 1;
-                "lt_f" + cid.toText()
+                (if cfg.compactC == .Terse { "f" } else { "lt_f" }) + cid.toText()
             } else {
                 cFnSymbol(f)
             };
@@ -1783,14 +1787,19 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                 var fi := 0;
                 loop fi < td.fieldCount {
                     fld := m.fields[td.fieldStart + fi];
-                    rawValS := if fi < e.argCount { em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + fi], true, false, canHoist, mut stCtx) } else { cZeroCompoundInit(m, fld.typeId, 0) };
-                    valS := if cTypeName(m, fld.typeId) == "void" {
-                        if rawValS == "((void)0)" or rawValS == "(void)0" { "0" } else { "((void)(" + rawValS + "), 0)" }
-                    } else { rawValS };
-                    mut inits.pushBack("." + sanitizeIdent(fld.name) + " = " + valS);
+                    if fi < e.argCount {
+                        argId := m.childIds[e.argStart + fi];
+                        if not isAllZeroCExpr(m, argId, 0) {
+                            rawValS := em.emitExprWithCtx(fnIdx, argId, true, false, canHoist, mut stCtx);
+                            valS := if cTypeName(m, fld.typeId) == "void" {
+                                if rawValS == "((void)0)" or rawValS == "(void)0" { "0" } else { "((void)(" + rawValS + "), 0)" }
+                            } else { rawValS };
+                            mut inits.pushBack("." + sanitizeIdent(fld.name) + " = " + valS);
+                        }
+                    }
                     fi += 1;
                 }
-                res = "((" + tyStr + "){" + inits.join(", ") + "})";
+                res = if inits.length == 0 { "((" + tyStr + "){0})" } else { "((" + tyStr + "){" + inits.join(", ") + "})" };
             } else { res = cZeroCompoundInit(m, e.typeId, 0); }
         }
         .FieldGet {
@@ -1821,7 +1830,13 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                     lhsComp := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .Record or m.types[lhsTy].kind == .Array or m.types[lhsTy].kind == .Tuple or m.types[lhsTy].kind == .Simd or m.types[lhsTy].kind == .SimdBus or m.types[lhsTy].kind == .Union);
                     if dstComp and lhsComp {
                         srcS := cTypeName(m, lhsTy);
-                        res = if srcS == dstS { "(" + lhsS + ")" } else { "((union { " + srcS + " s; " + dstS + " d; }){ .s = (" + lhsS + ") }).d" };
+                        res = if isAllZeroCExpr(m, e.lhsId, 0) {
+                            "((" + dstS + "){0})"
+                        } else if srcS == dstS {
+                            "(" + lhsS + ")"
+                        } else {
+                            "((union { " + srcS + " s; " + dstS + " d; }){ .s = (" + lhsS + ") }).d"
+                        };
                     } else {
                         dstIsPtr := dstS == "void *";
                         lhsIsPtr := lhsTy >= 0 and lhsTy < m.types.length and (m.types[lhsTy].kind == .RawPtr or m.types[lhsTy].kind == .Any);
@@ -4240,6 +4255,10 @@ emitFnLocalDecls := fn(em: C11Emitter, fnIdx: Int, f: lmir.LmirFn, readLocs: Set
         }
         pi += 1;
     }
+    isTerse := em.compactC == .Terse;
+    eqStr := if isTerse { "=" } else { " = " };
+    commaStr := if isTerse { "," } else { ", " };
+    maxDeclLine := if isTerse { 240 } else { 118 };
     mut typeOrder: List<String> = [];
     mut groupedByTy: Map<String, List<String>> = [];
     var li := f.paramCount;
@@ -4250,21 +4269,22 @@ emitFnLocalDecls := fn(em: C11Emitter, fnIdx: Int, f: lmir.LmirFn, readLocs: Set
         isWritten := writtenLocs.has(loc.name);
         if lCTy =!= "void" and (isRead or isWritten) {
             id := em.localIdent(fnIdx, loc.name);
-            z := cZeroInitForType(m, loc.typeId);
+            rawZ := cZeroInitForType(m, loc.typeId);
+            z := if isTerse and rawZ == "false" { "0" } else { rawZ };
             if not isRead or lCTy.contains("*") {
                 mut b.append(ind);
                 mut b.append(lCTy);
                 mut b.append(" ");
                 mut b.append(id);
-                mut b.append(" = ");
+                mut b.append(eqStr);
                 mut b.append(z);
                 if not isRead {
-                    mut b.append("; (void)");
+                    mut b.append(";(void)");
                     mut b.append(id);
                 }
                 mut b.append(";\n");
             } else {
-                entry := id + " = " + z;
+                entry := id + eqStr + z;
                 if not groupedByTy.has(lCTy) {
                     mut typeOrder.pushBack(lCTy);
                     mut emptyL: List<String> = [];
@@ -4288,10 +4308,10 @@ emitFnLocalDecls := fn(em: C11Emitter, fnIdx: Int, f: lmir.LmirFn, readLocs: Set
             var first := true;
             loop idx < items.length {
                 it := items[idx];
-                if not first and lineLen + 2 + it.length > 118 { break; }
+                if not first and lineLen + commaStr.length + it.length > maxDeclLine { break; }
                 if not first {
-                    mut b.append(", ");
-                    lineLen += 2;
+                    mut b.append(commaStr);
+                    lineLen += commaStr.length;
                 }
                 mut b.append(it);
                 lineLen += it.length;
