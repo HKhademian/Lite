@@ -10,14 +10,14 @@ loop i < n {
 leftDelta := io.inputInt();
 rightDelta := io.inputInt();
 
-addDelta := fn(s: mut Slice<Int>, delta: Int): Unit {
+addDelta := fn(s: [mut Int], delta: Int): Unit {
     loop mut s { .item += delta; }
 };
 
 mid := n :/ 2;
 do {
     mut view := mut xs[0..n];
-    (left, right) := mut view.splitAt(mid);
+    (mut left, mut right) := mut view.splitAtMut(mid);
     addDelta(mut left, leftDelta);
     addDelta(mut right, rightDelta);
 }

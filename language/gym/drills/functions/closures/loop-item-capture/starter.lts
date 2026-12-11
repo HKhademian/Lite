@@ -2,7 +2,7 @@ io := import "core/io";
 
 var sharedCurrent := 0;
 
-makeCounter := fn(start: Int, step: Int): fn(): Int {
+makeCounter := fn(start: Int, step: Int): #Escaping fn(): Int {
     sharedCurrent = start;
     fn(): Int {
         sharedCurrent += step;

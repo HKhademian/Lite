@@ -1,10 +1,13 @@
 io := import "core/io";
 
-makeCounter := fn(start: Int, step: Int): fn(): Int {
-    var current := start;
+mut states: List<Int> = [];
+
+makeCounter := fn(start: Int, step: Int): #Escaping fn(): Int {
+    idx := states.length;
+    mut states.pushBack(start);
     fn(): Int {
-        current += step;
-        current
+        states[idx] += step;
+        states[idx]
     }
 };
 

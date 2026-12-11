@@ -21,7 +21,7 @@ var mut pipe := pipeline();
 mut yielded: List<Int> = [];
 var finalVal := 0;
 loop true {
-    step := mut pipe.resume(Unit);
+    step := mut pipe.resume(());
     if step.isDone {
         finalVal = step.done;
         break;

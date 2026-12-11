@@ -52,6 +52,7 @@ digitValue := fn(text: String): Int {
         _ {
             io.errorLine("expected a decimal digit");
             io.exit(2);
+            0
         }
     }
 }

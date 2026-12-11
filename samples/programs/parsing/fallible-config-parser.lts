@@ -33,7 +33,7 @@ validatePort := fn(port: Int): Int ! ConfigErr {
 
 buildEntry := fn(key: String, rawPort: Int): (name: String, port: Int)! {
     if key == "" {
-        return .err(ConfigErr.EmptyKey);
+        return .err(ConfigErr.EmptyKey.toError());
     }
     p := validatePort(rawPort)!;
     (=key, port = p)
