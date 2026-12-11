@@ -1,0 +1,372 @@
+/** Wave 17A Stage 17A.5 verification:
+    1. P0-B03: `boxValueToInterface` Copy / move-clear + `$Env_Box_` `hasDrop`
+    2. P0-B04: `.UnwindCheck` & move-clear on indirect closure and `dyn Interface` calls
+    3. P0-B05: `match` pattern bindings & guards strictly inside match branch + `Never` arm `resTy`
+    4. P0-B06 residual & P2-03: overwrite-drop & move-clear on field assign, compound assign, `break val`, `return @tag val`, `!`, `else`, `if .Some(x) := opt`
+    5. P1-05, P1-06, P1-07: ambient `context(...)` early-exit restore, labeled `break @outer`/`continue @outer` cleanups, discarded move-only temps & `_ := x`
+    6. P0-B07, P1-11, P2-02: coroutine `CoroBlock$` move-only capture, `ImplCoroDrop` `finally` frame reload, suspending `s.v = await f()`, short-circuit `false and (await f())`, labeled `break @outer`
+    7. P1-13: hardened `validateLmir` (0 `LmirTypeKind.Any`, rejects undeclared `LocalGet` & `Any`)
+    8. P0-W1675-1 & P1-W1675-1: `--generics=boxed-erased` reassigned local ASan double-free fix & unused move-only `Drop` generic params across all 4 strategies × all 3 backends */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17a-5-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+runAll3Cfg := fn(label: String, src: String, expOut: String, cfg: optCfg.OptConfig): Unit {
+    virt := path.join(root, "__w17a5_" + label + ".lts");
+
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProjectWithConfig(mut sessC, virt, lower.native64Profile(), true, cfg);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccRes := proc.run(ccBin, ["-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt(label + " C ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    if ccRes.status == 0 {
+        cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt(label + " C run ok: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " C stdout", expOut, cRun.stdout);
+    }
+
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProjectWithConfig(mut sessW, virt, lower.wasm32Profile(), true, cfg);
+    test.check(label + " Wasm lower ok: " + lmW.error, lmW.ok);
+    vW := validate.validateLmir(lmW);
+    test.check(label + " Wasm validate ok: " + vW.errors.join("; "), vW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(label + " Wasm run ok: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " Wasm stdout", expOut, wRun.stdout);
+
+    progV := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LiteVM compile ok: " + progV.error, progV.ok);
+    vmRun := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 10000000, []);
+    test.check(label + " LiteVM run ok: " + vmRun.error, vmRun.ok);
+    test.checkText(label + " LiteVM stdout", expOut, vmRun.stdout);
+};
+
+/* ============================================================================
+ * 1. Ownership, Unwind, Match Guards, Context, Labeled Break, Discarded Temps
+ * ============================================================================ */
+ownSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Option } := import \"type/option\";",
+    "{ Drop } := import \"type/ops\";",
+    "",
+    "var log := \"\";",
+    "appendLog := fn(s: String): Unit { log = log + s; };",
+    "Track := record { pub id: Int; };",
+    "impl Track as Drop {",
+    "    drop := fn(self: mut Self): Unit { log = log + \"D\" + self.id.toText() + \",\"; };",
+    "};",
+    "makeTrack := fn(id: Int): Track { Track { id = id } };",
+    "Holder := record { pub t: Track; };",
+    "",
+    "/* P0-B03: dyn Interface boxing move-clear */",
+    "Showable := interface { show: fn(Self): Int; };",
+    "impl Track as Showable { show := fn(self: Self): Int { self.id * 10 }; };",
+    "callShow := fn(s: Showable): Int { s.show() };",
+    "",
+    "/* P0-B04: indirect closure & dyn call unwind cleanups */",
+    "Boomer := interface { boom: fn(Self): Int; };",
+    "Bomb := record { pub k: Int; };",
+    "triggerPanic := fn(d: Int): Int { 100 / d };",
+    "impl Bomb as Boomer { boom := fn(self: Self): Int { if self.k == 0 { return triggerPanic(0); } self.k }; };",
+    "runIndirectPanic := fn(cb: fn(): Int): Int {",
+    "    defer { appendLog(\"IND_DEF,\"); };",
+    "    cb()",
+    "};",
+    "runDynPanic := fn(b: Boomer): Int {",
+    "    defer { appendLog(\"DYN_DEF,\"); };",
+    "    b.boom()",
+    "};",
+    "",
+    "/* P0-B05: match pattern bindings + guard strictly inside branch + Never arm resTy */",
+    "var guardCalls := 0;",
+    "checkGuard := fn(v: Int): Bool { guardCalls += 1; v > 10 };",
+    "matchTest := fn(opt: Option<Int>, abortOnNone: Bool): Int {",
+    "    match opt {",
+    "        .Some(v) if checkGuard(v) { v + 100 }",
+    "        .Some(v) { v }",
+    "        .None { if abortOnNone { return -1; } 0 }",
+    "    }",
+    "};",
+    "",
+    "/* P1-05: ambient context early-exit restoration */",
+    "context tagCtx := 1;",
+    "readTagCtx := fn() context(tagCtx: Int): Int { tagCtx };",
+    "earlyCtx := fn() context(tagCtx: Int): Int {",
+    "    context (tagCtx = 99) {",
+    "        if tagCtx == 99 { return tagCtx; }",
+    "    }",
+    "    0",
+    "};",
+    "",
+    "/* P1-06: labeled break @outer cleaning up inner defers & Drop locals */",
+    "labeledBreakTest := fn(): Unit {",
+    "    @outer loop 0..3 as i {",
+    "        tOut := makeTrack(10 + i);",
+    "        _ := tOut.id;",
+    "        loop 0..3 as j {",
+    "            defer { appendLog(\"IN\" + j.toText() + \",\"); };",
+    "            if j == 1 { break @outer; }",
+    "        }",
+    "    }",
+    "};",
+    "",
+    "run := fn(): Unit {",
+    "    /* 1a. P0-B03: move-only Track boxed into Showable -> caller must NOT double-drop */",
+    "    tBox := makeTrack(7);",
+    "    sv := callShow(tBox);",
+    "    io.outputLine(\"b03=\" + sv.toText() + \",\" + log);",
+    "    log = \"\";",
+    "",
+    "    /* 1b. P0-B04: indirect & dyn unwind */",
+    "    _r1 := try { runIndirectPanic(fn(): Int { triggerPanic(0) }) } else { -1 };",
+    "    _r2 := try { runDynPanic(Bomb { k = 0 }) } else { -2 };",
+    "    io.outputLine(\"b04=\" + log);",
+    "    log = \"\";",
+    "",
+    "    /* 1c. P0-B05: guard NOT called on .None; Never arm doesn't corrupt resTy */",
+    "    m0 := matchTest(.None, false);",
+    "    g0 := guardCalls;",
+    "    m1 := matchTest(.Some(5), false);",
+    "    m2 := matchTest(.Some(20), false);",
+    "    m3 := matchTest(.None, true);",
+    "    io.outputLine(\"b05=\" + m0.toText() + \",\" + g0.toText() + \",\" + m1.toText() + \",\" + m2.toText() + \",\" + m3.toText() + \",\" + guardCalls.toText());",
+    "",
+    "    /* 1d. P0-B06 field overwrite-drop + P1-07 discarded temps & _ := x + P2-03 compound assign */",
+    "    {",
+    "        mut h := Holder { t = makeTrack(1) };",
+    "        h.t = makeTrack(2);",
+    "        makeTrack(3);",
+    "        _ := makeTrack(4);",
+    "        var s := \"ab\";",
+    "        s += \"cd\";",
+    "        io.outputLine(\"s=\" + s + \",hid=\" + h.t.id.toText());",
+    "    }",
+    "    io.outputLine(\"b06=\" + log);",
+    "    log = \"\";",
+    "",
+    "    /* 1e. P1-05 context early-exit restore */",
+    "    c1 := earlyCtx();",
+    "    io.outputLine(\"ctx=\" + c1.toText() + \",\" + readTagCtx().toText());",
+    "",
+    "    /* 1f. P1-06 labeled break @outer */",
+    "    labeledBreakTest();",
+    "    io.outputLine(\"brk=\" + log);",
+    "};",
+    "run();"
+].join("\n") + "\n";
+
+ownExp := "b03=70,\nb04=IND_DEF,DYN_DEF,\nb05=0,0,5,120,-1,2\ns=abcd,hid=2\nb06=D1,D3,D4,D2,\nctx=99,1\nbrk=IN0,IN1,D10,\n";
+runAll3Cfg("middle_end_own", ownSrc, ownExp, optCfg.OptConfig.O1);
+
+/* ============================================================================
+ * 2. P0-B07 / P1-11 Coroutines: CoroBlock$ move-only capture, ImplCoroDrop finally
+ *    frame reload, suspending s.v = await f(), short-circuit and, labeled break
+ * ============================================================================ */
+coroSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ Drop } := import \"type/ops\";",
+    "{ TaskWait } := import \"core/task\";",
+    "",
+    "var clog := \"\";",
+    "appendClog := fn(s: String): Unit { clog = clog + s; };",
+    "Guard := record { pub n: Int; };",
+    "impl Guard as Drop { drop := fn(self: mut Self): Unit { clog = clog + \"G\" + self.n.toText() + \",\"; }; };",
+    "Box := record { pub v: Int; };",
+    "",
+    "oneTask := async fn(v: Int): Int { yield TaskWait.YieldNow; v };",
+    "sideTask := async fn(): Bool { clog = clog + \"SIDE,\"; yield TaskWait.YieldNow; true };",
+    "",
+    "/* ImplCoroDrop finally reloading frame local x on early drop */",
+    "finGen := gen fn(seed: Int): Int {",
+    "    x := seed + 5;",
+    "    {",
+    "        yield x;",
+    "        yield x + 1;",
+    "    } finally {",
+    "        appendClog(\"FIN\" + x.toText() + \",\");",
+    "    }",
+    "};",
+    "",
+    "/* Suspending field assign s.v = await f() + short-circuit false and (await sideTask()) */",
+    "fieldAndShort := async fn(): Int {",
+    "    var mut b := Box { v = 0 };",
+    "    b.v = (oneTask(42)).await;",
+    "    ok := false and (sideTask()).await;",
+    "    if ok { -1 } else { b.v }",
+    "};",
+    "",
+    "/* Labeled break @outer inside gen */",
+    "labGen := gen fn(): Int {",
+    "    @outer loop 0..3 as i {",
+    "        loop 0..3 as j {",
+    "            yield i * 10 + j;",
+    "            if j == 1 { break @outer; }",
+    "        }",
+    "    }",
+    "};",
+    "",
+    "runCoro := fn(): Unit {",
+    "    /* 2a. CoroBlock$ move-only capture -> dropped exactly once! */",
+    "    {",
+    "        g0 := Guard { n = 7 };",
+    "        cb := gen { yield g0.n; };",
+    "        loop cb as v { clog = clog + \"Y\" + v.toText() + \",\"; }",
+    "    }",
+    "    io.outputLine(\"cb=\" + clog);",
+    "    clog = \"\";",
+    "",
+    "    /* 2b. Early drop of finGen runs finally with reloaded frame local x=15 */",
+    "    var fFirst := 0;",
+    "    {",
+    "        fg := finGen(10);",
+    "        loop fg as v { fFirst = v; break; }",
+    "    }",
+    "    io.outputLine(\"fin=\" + fFirst.toText() + \",\" + clog);",
+    "    clog = \"\";",
+    "",
+    "    /* 2c. Suspending field assign + short-circuit and */",
+    "    mut ft := fieldAndShort();",
+    "    var fRes := 0;",
+    "    loop true {",
+    "        st := mut ft.resume(0);",
+    "        if st.isDone { fRes = st.done; break; }",
+    "    }",
+    "    io.outputLine(\"fs=\" + fRes.toText() + \",\" + clog);",
+    "    clog = \"\";",
+    "",
+    "    /* 2d. Labeled break @outer in gen */",
+    "    var lsum := 0;",
+    "    lg := labGen();",
+    "    loop lg as v { lsum = lsum * 100 + v + 1; }",
+    "    io.outputLine(\"lab=\" + lsum.toText());",
+    "};",
+    "runCoro();"
+].join("\n") + "\n";
+
+coroExp := "cb=Y7,G7,\nfin=15,FIN15,\nfs=42,\nlab=102\n";
+runAll3Cfg("coro_fixes", coroSrc, coroExp, optCfg.OptConfig.O1);
+
+/* ============================================================================
+ * 3. P0-W1675-1 (--generics=boxed-erased reassigned local ASan double-free)
+ *    & P1-W1675-1 (Unused move-only Drop generic params) across ALL 4 strategies
+ * ============================================================================ */
+genErSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Drop } := import \"type/ops\";",
+    "",
+    "var dlog := \"\";",
+    "Track := record { pub id: Int; };",
+    "impl Track as Drop { drop := fn(self: mut Self): Unit { dlog = dlog + \"T\" + self.id.toText() + \",\"; }; };",
+    "",
+    "/* P0-W1675-1: reassign owned erased local `cur` from borrowed param `alt` */",
+    "reassignErased := fn<T: Type>(seed: T, alt: T, pickAlt: Bool): T {",
+    "    var cur: T := seed;",
+    "    if pickAlt {",
+    "        cur = alt;",
+    "    }",
+    "    cur",
+    "};",
+    "",
+    "/* P1-W1675-1: unused move-only Drop generic params */",
+    "pickSecond := fn<T: Type>(a: T, b: T): T { b };",
+    "chooseVal := fn<T: Type>(flag: Bool, a: T, b: T): T { if flag { a } else { b } };",
+    "",
+    "runGen := fn(): Unit {",
+    "    s1 := reassignErased<String>(\"alpha\", \"beta\", true);",
+    "    s2 := reassignErased<String>(\"alpha\", \"beta\", false);",
+    "    l1 := reassignErased<List<Int>>([1, 2], [3, 4, 5], true);",
+    "    io.outputLine(s1 + \",\" + s2 + \",\" + l1.length.toText() + \",\" + l1[2].toText());",
+    "",
+    "    {",
+    "        k1 := pickSecond<Track>(Track { id = 1 }, Track { id = 2 });",
+    "        k2 := chooseVal<Track>(true, Track { id = 3 }, Track { id = 4 });",
+    "        io.outputLine(\"keep=\" + k1.id.toText() + \",\" + k2.id.toText() + \";mid=\" + dlog);",
+    "    }",
+    "    io.outputLine(\"end=\" + dlog);",
+    "};",
+    "runGen();"
+].join("\n") + "\n";
+
+genErExp := "beta,alpha,3,5\nkeep=2,3;mid=T1,T4,\nend=T1,T4,T3,T2,\n";
+
+runAll3Cfg("gen_mono", genErSrc, genErExp, optCfg.OptConfig { generics = .Mono });
+runAll3Cfg("gen_abishare", genErSrc, genErExp, optCfg.OptConfig { generics = .AbiShare });
+runAll3Cfg("gen_stackerased", genErSrc, genErExp, optCfg.OptConfig { generics = .StackErased });
+runAll3Cfg("gen_boxederased", genErSrc, genErExp, optCfg.OptConfig { generics = .BoxedErased });
+
+/* ============================================================================
+ * 4. P1-13 Hardened validateLmir negative checks (reject Any & undeclared LocalGet)
+ * ============================================================================ */
+{
+    var mut badM := lmir.newLmirModule("bad_any.lts", "macos", "arm64", 64, 128);
+    mut badLoc := lmir.makeExpr(.LocalGet, 2); badLoc.strVal = "no_such_local";
+    mut retBad := lmir.makeStmt(.Return); retBad.exprId = lmir.pushExpr(mut badM, badLoc);
+    blkBad := lmir.pushBlock(mut badM, [retBad], -1);
+    _fBad := lmir.pushFn(mut badM, lmir.LmirFn {
+        name = "main", fnTypeId = -1, retTypeId = 6, paramStart = 0, paramCount = 0,
+        localStart = 0, localCount = 0, bodyBlockId = blkBad, cleanupBlockId = -1,
+        noPanic = true, noSuspend = true, inlinePolicy = .Default, effect = .Pure,
+        isExport = false, exportName = "", isExtern = false, externMod = "", externName = "",
+        isIntrinsic = false, intrinsicName = ""
+    });
+    vBad := validate.validateLmir(badM);
+    test.check("validateLmir rejects Any & undeclared LocalGet", not vBad.ok);
+    badErrStr := vBad.errors.join(" | ");
+    test.check("validateLmir mentions LmirTypeKind.Any (got: " + badErrStr + ")", badErrStr.contains("LmirTypeKind.Any"));
+    test.check("validateLmir mentions undeclared LocalGet (got: " + badErrStr + ")", badErrStr.contains("undeclared LocalGet"));
+}
+
+_rm := fs.remove(wsDir);
+test.done("wave17a-stage5-middle-end-ownership-validate");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

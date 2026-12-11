@@ -841,6 +841,77 @@ pub tryLowerErasedLocalDecl := fn(
     true
 };
 
+/** Handles reassignment (`cur = alt;`) to an erased local under `.BoxedErased` (clones borrowed `LtBox*` & drops old box — `P0-W1675-1`) and `.StackErased` (drops old slot & copies in place). */
+pub tryLowerErasedAssign := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    targetNm: String,
+    rhsExprId: Int,
+    outStmts: mut List<lmir.LmirStmt>,
+    depth: Int,
+): Bool {
+    if ctx.erasedTypeParamTdParam.size == 0 or not ctx.erasedLocalTpByName.has(targetNm) { return false; }
+    tpName := ctx.erasedLocalTpByName[targetNm];
+    if not ctx.erasedTypeParamTdParam.has(tpName) { return false; }
+    tdParam := ctx.erasedTypeParamTdParam[tpName];
+    bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
+    /* Self-assignment `x = x` is a no-op */
+    if rhsExprId >= 0 and rhsExprId < mod.exprs.length and mod.exprs[rhsExprId].kind == .LocalGet and mod.exprs[rhsExprId].strVal == targetNm {
+        return true;
+    }
+    if ctx.optConfig.generics == .BoxedErased {
+        var newBoxId := -1;
+        if rhsExprId >= 0 and ctx.erasedOwnedBoxExprIds.has(rhsExprId) {
+            newBoxId = rhsExprId;
+        } else {
+            mut lgTdB := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdB.strVal = tdParam;
+            tdIdB := lmir.pushExpr(mut mod, lgTdB);
+            srcPay := erasedPayloadPtr(mut mod, ctx, rhsExprId);
+            needCopyB := ctx.erasedCopyExprIds.has(rhsExprId) or (rhsExprId >= 0 and rhsExprId < mod.exprs.length and mod.exprs[rhsExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[rhsExprId].strVal));
+            newBoxId = emitLtBoxNewCall(mut mod, mut ctx, tdIdB, srcPay, needCopyB);
+        }
+        tmpNm := "$eab_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
+            name = tmpNm, typeId = bytePtrTy, isMut = false,
+            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+        });
+        mut dsT := lmir.makeStmt(.LocalDecl); dsT.strVal = tmpNm; dsT.exprId = newBoxId;
+        mut outStmts.pushBack(dsT);
+        mut lgOld := lmir.makeExpr(.LocalGet, bytePtrTy); lgOld.strVal = targetNm;
+        dropSp := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgOld)]);
+        mut dcDrop := lmir.makeExpr(.DirectCall, 0);
+        dcDrop.strVal = "__lt_box_drop"; dcDrop.argStart = dropSp.start; dcDrop.argCount = dropSp.count;
+        mut evDrop := lmir.makeStmt(.ExprEval); evDrop.exprId = lmir.pushExpr(mut mod, dcDrop);
+        mut outStmts.pushBack(evDrop);
+        mut lgNew := lmir.makeExpr(.LocalGet, bytePtrTy); lgNew.strVal = tmpNm;
+        mut ls := lmir.makeStmt(.LocalSet); ls.strVal = targetNm; ls.exprId = lmir.pushExpr(mut mod, lgNew);
+        mut outStmts.pushBack(ls);
+        return true;
+    }
+    /* .StackErased: drop old value in-place, then copy/move new value into targetNm's ErasedAlloca slot. */
+    mut lgDst1 := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst1.strVal = targetNm;
+    mut lgTd1 := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd1.strVal = tdParam;
+    mut ed := lmir.makeStmt(.ErasedDrop);
+    ed.condId = lmir.pushExpr(mut mod, lgTd1); ed.targetId = lmir.pushExpr(mut mod, lgDst1);
+    mut outStmts.pushBack(ed);
+    mut lgDst2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst2.strVal = targetNm;
+    dstId := lmir.pushExpr(mut mod, lgDst2);
+    srcPtr := if mod.exprs[rhsExprId].typeId == bytePtrTy { rhsExprId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [rhsExprId]) };
+    if ctx.erasedCopyExprIds.has(rhsExprId) or (mod.exprs[rhsExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[rhsExprId].strVal)) {
+        mut lgTd2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd2.strVal = tdParam;
+        mut ec := lmir.makeStmt(.ErasedCopy);
+        ec.condId = lmir.pushExpr(mut mod, lgTd2); ec.targetId = dstId; ec.exprId = srcPtr;
+        mut outStmts.pushBack(ec);
+    } else {
+        szId := emitErasedByteSizeExpr(mut mod, ctx, tpName);
+        mut evMc := lmir.makeStmt(.ExprEval);
+        evMc.exprId = lmir.makeIntrinsicCall(mut mod, .MemCopy, 0, [dstId, srcPtr, szId]);
+        mut outStmts.pushBack(evMc);
+    }
+    true
+};
+
 /** Intercepts `mem.{ptrOffset,ptrAdd,dropInPlace,ptrLoad,copyValue,ptrStore}<T>` and `x.ifaceMethod(...)` inside an active `.StackErased` body. */
 pub tryLowerErasedMemOrIfaceCall := fn(
     mod: mut lmir.LmirModule,
@@ -1150,9 +1221,17 @@ pub tryPrepareErasedFnCall := fn(
 
     mut keyParts: List<String> = [];
     loop tpNames as tp {
-        if erasedSet.has(tp) { mut keyParts.pushBack("$er"); }
-        else if nextTP.has(tp) { mut keyParts.pushBack("t" + nextTP[tp].toText()); }
-        else { return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = ""); }
+        if erasedSet.has(tp) {
+            /* P1-W1675-1: Keep move-only Drop concrete args monomorphized so callee owns & drops unused params identically across all 4 strategies. */
+            if nextTP.has(tp) and lowerTypes.isLmirTypeMoveOnly(mod, ctx, nextTP[tp], 0) {
+                return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = "");
+            }
+            mut keyParts.pushBack("$er");
+        } else if nextTP.has(tp) {
+            mut keyParts.pushBack("t" + nextTP[tp].toText());
+        } else {
+            return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = "");
+        }
     }
     erKey := "erfn:" + rawGfMod + "#" + gdDeclId.toText() + ":" + keyParts.join("_");
     canonFn := lowerTypes.mangleSymbolForMod(ctx, rawGfMod, gd.name + "$er$" + keyParts.join("_"), false);

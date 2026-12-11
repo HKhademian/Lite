@@ -6052,6 +6052,43 @@ pub isOwnedTempExpr := fn(mod: lmir.LmirModule, ctx: LowerCtx, exprId: Int): Boo
 };
 
 /** If `exprId` is an untracked owned temporary of a `Drop` type, pins it to a local and schedules LIFO drop at statement end. */
+/** Registers ANY discarded drop-bearing expression temp (including move-only `Drop` temps) for drop at statement end (`P1-07`). */
+pub registerDiscardedStmtTempDrop := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    if ctx.inUnwindCleanup or exprId < 0 or exprId >= mod.exprs.length { return exprId; }
+    eTy := mod.exprs[exprId].typeId;
+    if eTy <= 0 or not isOwnedTempExpr(mod, ctx, exprId) { return exprId; }
+    if not typeHasDrop(mod, ctx, eTy, 0) { return exprId; }
+    e := mod.exprs[exprId];
+    if e.kind == .LocalGet {
+        var li := ctx.curFnLocals.length - 1;
+        loop li >= 0 {
+            if ctx.curFnLocals[li].name == e.strVal {
+                var mut uLoc := ctx.curFnLocals[li];
+                uLoc.needsDrop = true;
+                mut ctx.curFnLocals.setAt(li, uLoc);
+                break;
+            }
+            li -= 1;
+        }
+        mut ctx.stmtTempDrops.pushBack(e.strVal);
+        return exprId;
+    }
+    tdNm := "$tdrop_" + ctx.tmpCounter.toText();
+    ctx.tmpCounter += 1;
+    mut ctx.curFnLocals.pushBack(LowerLocal {
+        name = tdNm, typeId = eTy, isMut = false,
+        hasInitGuard = false, needsDrop = true, defInit = true, scopeDepth = depth
+    });
+    mut dsTd := lmir.makeStmt(.LocalDecl);
+    dsTd.strVal = tdNm;
+    dsTd.exprId = exprId;
+    mut outStmts.pushBack(dsTd);
+    mut ctx.stmtTempDrops.pushBack(tdNm);
+    mut lgTd := lmir.makeExpr(.LocalGet, eTy);
+    lgTd.strVal = tdNm;
+    lmir.pushExpr(mut mod, lgTd)
+};
+
 pub registerStmtTempDrop := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if ctx.inUnwindCleanup or exprId < 0 or exprId >= mod.exprs.length { return exprId; }
     eTy := mod.exprs[exprId].typeId;
@@ -7288,61 +7325,6 @@ pub coerceTupleExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy:
     lmir.pushExpr(mut mod, ri)
 };
 
-/** Lowers `(ok: Bool, text: String, error: String)` host calls cleanly via `okCall` + `txtCall` + `errCall`. */
-pub mkHostOkTextErrTuple := fn(mod: mut lmir.LmirModule, okExpr: Int, txtFnNm: String, txtExtNm: String, errFnNm: String, errExtNm: String): Int {
-    txtE := mkHostCall(mut mod, txtFnNm, txtExtNm, [], 4, []);
-    errE := mkHostCall(mut mod, errFnNm, errExtNm, [], 4, []);
-    rtKey := "$Tup#ok:1;text:4;error:4;";
-    var rtTy := if mod.typeIdxByKey.has(rtKey) { mod.typeIdxByKey[rtKey] } else { -1 };
-    if rtTy < 0 {
-        mut flds: List<lmir.LmirField> = [
-            lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-            lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
-            lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
-        ];
-        fSpan := lmir.pushFields(mut mod, flds);
-        rtTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsReadTextRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey);
-    }
-    aSp := lmir.pushChildren(mut mod, [okExpr, txtE, errE]);
-    mut ri := lmir.makeExpr(.RecordInit, rtTy); ri.strVal = mod.types[rtTy].name; ri.argStart = aSp.start; ri.argCount = aSp.count;
-    lmir.pushExpr(mut mod, ri)
-};
-
-/** Lowers `(ok: Bool, error: String)` host calls. */
-pub mkHostOkErrTuple := fn(mod: mut lmir.LmirModule, okExpr: Int, errExpr: Int): Int {
-    okKey := "$Tup#ok:1;error:4;";
-    var okTy := if mod.typeIdxByKey.has(okKey) { mod.typeIdxByKey[okKey] } else { -1 };
-    if okTy < 0 {
-        mut flds: List<lmir.LmirField> = [
-            lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-            lmir.LmirField { name = "error", typeId = 4, byteOffset = 8, bitOffset = 64 }
-        ];
-        fSpan := lmir.pushFields(mut mod, flds);
-        okTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$OkErrRes", bitSize = 192, byteSize = 24, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, okKey);
-    }
-    aSp := lmir.pushChildren(mut mod, [okExpr, errExpr]);
-    mut ri := lmir.makeExpr(.RecordInit, okTy); ri.strVal = mod.types[okTy].name; ri.argStart = aSp.start; ri.argCount = aSp.count;
-    lmir.pushExpr(mut mod, ri)
-};
-
-/** Lowers `(ok: Bool, path: String, error: String)` host calls. */
-pub mkHostOkPathErrTuple := fn(mod: mut lmir.LmirModule, okExpr: Int, txtExpr: Int, errExpr: Int): Int {
-    rtKey := "$Tup#ok:1;path:4;error:4;";
-    var rtTy := if mod.typeIdxByKey.has(rtKey) { mod.typeIdxByKey[rtKey] } else { -1 };
-    if rtTy < 0 {
-        mut flds: List<lmir.LmirField> = [
-            lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-            lmir.LmirField { name = "path", typeId = 4, byteOffset = 8, bitOffset = 64 },
-            lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
-        ];
-        fSpan := lmir.pushFields(mut mod, flds);
-        rtTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsPathRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey);
-    }
-    aSp := lmir.pushChildren(mut mod, [okExpr, txtExpr, errExpr]);
-    mut ri := lmir.makeExpr(.RecordInit, rtTy); ri.strVal = mod.types[rtTy].name; ri.argStart = aSp.start; ri.argCount = aSp.count;
-    lmir.pushExpr(mut mod, ri)
-};
-
 /** Emits context write-back + outer slot restoration for one `isCtxRestore` `CleanupEntry`. */
 pub emitCtxRestoreCleanup := fn(mod: mut lmir.LmirModule, c: CleanupEntry, outStmts: mut List<lmir.LmirStmt>): Unit {
     if c.ctxWriteBackTarget =!= "" and c.ctxTypeId >= 0 {
@@ -7474,7 +7456,7 @@ pub ensureBoxEnvTypeId := fn(mod: mut lmir.LmirModule, innerTy: Int): Int {
         kind = .Record, name = "$Env_Box_" + innerTy.toText(),
         bitSize = sz * 8, byteSize = sz, byteAlign = aln,
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        hasDrop = tTd.hasDrop, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
         arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
         }, key)
 };
@@ -7538,6 +7520,10 @@ pub boxValueToInterface := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, expPT
         mut bc := lmir.makeExpr(.BoolConst, 1);
         bc.boolVal = false;
         boxValExpr = lmir.pushExpr(mut mod, bc);
+    } else if isLmirTypeMoveOnly(mod, ctx, gotATy, 0) {
+        markLocalMovedIfGuarded(mut mod, ctx, boxValExpr, mut outStmts);
+    } else if typeHasCustomCopy(mod, ctx, gotATy, 0) {
+        boxValExpr = emitRecordCopy(mut mod, mut ctx, gotATy, boxValExpr, mut outStmts, depth);
     }
     bEnvArgs := lmir.pushChildren(mut mod, [boxValExpr]);
     mut bRi := lmir.makeExpr(.RecordInit, envBoxTy);
@@ -7691,9 +7677,9 @@ pub lowerPrefixSugarResumableType := fn(
 
 /** Interns the erased `$DynCoro_<y>_<in>_<r>` handle `{ alive: Bool, step: fn(In): Step, drop: fn(): Unit }` for open runtime-selected `AsyncReader`/`AsyncWriter` & `Task<R>` values. */
 pub ensureDynCoroTypeId := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, yTy: Int, inTy: Int, rTy: Int): Int {
-    yS := if yTy <= 0 { 2 } else { yTy };
-    inS := if inTy <= 0 { 2 } else { inTy };
-    rS := if rTy <= 0 { 2 } else { rTy };
+    yS := if yTy <= 0 or yTy == 6 { 2 } else { yTy };
+    inS := if inTy <= 0 or inTy == 6 { 2 } else { inTy };
+    rS := if rTy <= 0 or rTy == 6 { 2 } else { rTy };
     dKey := "$DynCoro#" + yS.toText() + "," + inS.toText() + "," + rS.toText();
     if mod.typeIdxByKey.has(dKey) { return mod.typeIdxByKey[dKey]; }
     stepTy := ensureRawStepTupleType(mut mod, yTy, rTy);

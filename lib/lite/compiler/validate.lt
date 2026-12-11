@@ -296,6 +296,130 @@ collectLiveExprs := fn(m: lmir.LmirModule): List<Bool> {
     liveExprs
 };
 
+/** Validates per-function local declaration completeness, zero `LmirTypeKind.Any` (`6`) in live IR, and Return/LocalSet/FieldSet/DirectCall invariants (`P1-13`). */
+validateExprInFn := fn(
+    m: lmir.LmirModule,
+    fnLoc: String,
+    fnLocals: Set<String>,
+    exprId: Int,
+    errors: mut List<String>,
+    depth: Int
+): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 96 or errors.length >= MAX_VALIDATION_ERRORS { return; }
+    e := m.exprs[exprId];
+    if e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .Any {
+        addError(mut errors, fnLoc + " expr[" + exprId.toText() + "]: forbidden LmirTypeKind.Any (" + e.kind.name + ")");
+    }
+    if e.kind == .LocalGet and not fnLocals.has(e.strVal) {
+        addError(mut errors, fnLoc + " expr[" + exprId.toText() + "]: undeclared LocalGet \"" + e.strVal + "\"");
+    }
+    if e.kind == .DirectCall and e.strVal =!= "" and m.fnIdxByName.has(e.strVal) {
+        cf := m.fns[m.fnIdxByName[e.strVal]];
+        if not cf.isExtern and not cf.isIntrinsic and e.argCount =!= cf.paramCount {
+            addError(mut errors, fnLoc + " expr[" + exprId.toText() + "]: DirectCall \"" + e.strVal + "\" arity mismatch (got " + e.argCount.toText() + ", expected " + cf.paramCount.toText() + ")");
+        }
+    }
+    if e.lhsId >= 0 { validateExprInFn(m, fnLoc, fnLocals, e.lhsId, mut errors, depth + 1); }
+    if e.rhsId >= 0 { validateExprInFn(m, fnLoc, fnLocals, e.rhsId, mut errors, depth + 1); }
+    if e.extraId >= 0 { validateExprInFn(m, fnLoc, fnLocals, e.extraId, mut errors, depth + 1); }
+    if spanValid(e.argStart, e.argCount, m.childIds.length) {
+        var ai := 0;
+        loop ai < e.argCount and errors.length < MAX_VALIDATION_ERRORS {
+            validateExprInFn(m, fnLoc, fnLocals, m.childIds[e.argStart + ai], mut errors, depth + 1);
+            ai += 1;
+        }
+    }
+};
+
+validateBlockInFn := fn(
+    m: lmir.LmirModule,
+    f: lmir.LmirFn,
+    fnLoc: String,
+    fnLocals: Set<String>,
+    globalNames: Set<String>,
+    blockId: Int,
+    visited: mut Set<Int>,
+    errors: mut List<String>,
+    depth: Int
+): Unit {
+    if blockId < 0 or blockId >= m.blocks.length or depth > 96 or errors.length >= MAX_VALIDATION_ERRORS { return; }
+    if visited.has(blockId) { return; }
+    mut visited.add(blockId);
+    blk := m.blocks[blockId];
+    if not spanValid(blk.stmtStart, blk.stmtCount, m.stmts.length) { return; }
+    var si := 0;
+    loop si < blk.stmtCount and errors.length < MAX_VALIDATION_ERRORS {
+        s := m.stmts[blk.stmtStart + si];
+        if s.exprId >= 0 { validateExprInFn(m, fnLoc, fnLocals, s.exprId, mut errors, 0); }
+        if s.condId >= 0 { validateExprInFn(m, fnLoc, fnLocals, s.condId, mut errors, 0); }
+        if s.targetId >= 0 and s.kind =!= .UnwindCheck { validateExprInFn(m, fnLoc, fnLocals, s.targetId, mut errors, 0); }
+        if s.kind == .LocalSet and s.strVal =!= "" and not fnLocals.has(s.strVal) and not globalNames.has(s.strVal) {
+            addError(mut errors, fnLoc + ": LocalSet to undeclared \"" + s.strVal + "\"");
+        }
+        if s.kind == .FieldSet and (s.targetId < 0 or s.targetId >= m.exprs.length) {
+            addError(mut errors, fnLoc + ": FieldSet missing targetId");
+        }
+        if s.kind == .Return and f.retTypeId > 0 and s.exprId < 0 and s.label == "" {
+            addError(mut errors, fnLoc + ": non-void function Return missing exprId");
+        }
+        if s.thenBlockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.thenBlockId, mut visited, mut errors, depth + 1); }
+        if s.bodyBlockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.bodyBlockId, mut visited, mut errors, depth + 1); }
+        if s.elseBlockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.elseBlockId, mut visited, mut errors, depth + 1); }
+        if s.cleanupBlockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.cleanupBlockId, mut visited, mut errors, depth + 1); }
+        if s.kind == .Switch and spanValid(s.caseStart, s.caseCount, m.switchCases.length) {
+            var sci := 0;
+            loop sci < s.caseCount {
+                sc := m.switchCases[s.caseStart + sci];
+                if sc.blockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, sc.blockId, mut visited, mut errors, depth + 1); }
+                sci += 1;
+            }
+        }
+        si += 1;
+    }
+};
+
+validateFnTypesAndLocals := fn(m: lmir.LmirModule, errors: mut List<String>): Unit {
+    mut globalNames: Set<String> = [];
+    var gi := 0;
+    loop gi < m.globals.length and errors.length < MAX_VALIDATION_ERRORS {
+        g := m.globals[gi];
+        mut globalNames.add(g.name);
+        if g.typeId >= 0 and g.typeId < m.types.length and m.types[g.typeId].kind == .Any {
+            addError(mut errors, "global " + g.name + ": forbidden LmirTypeKind.Any");
+        }
+        gi += 1;
+    }
+    var fi := 0;
+    loop fi < m.fns.length and errors.length < MAX_VALIDATION_ERRORS {
+        f := m.fns[fi];
+        if not f.isExtern and not f.isIntrinsic {
+            if f.retTypeId >= 0 and f.retTypeId < m.types.length and m.types[f.retTypeId].kind == .Any {
+                addError(mut errors, "fn " + f.name + ": forbidden LmirTypeKind.Any return type");
+            }
+            mut fnLocals: Set<String> = [];
+            if spanValid(f.localStart, f.localCount, m.locals.length) {
+                var li := 0;
+                loop li < f.localCount {
+                    loc := m.locals[f.localStart + li];
+                    mut fnLocals.add(loc.name);
+                    if loc.typeId >= 0 and loc.typeId < m.types.length and m.types[loc.typeId].kind == .Any {
+                        addError(mut errors, "fn " + f.name + " local \"" + loc.name + "\": forbidden LmirTypeKind.Any");
+                    }
+                    li += 1;
+                }
+            }
+            mut visFn: Set<Int> = [];
+            if f.bodyBlockId >= 0 {
+                validateBlockInFn(m, f, "fn " + f.name, fnLocals, globalNames, f.bodyBlockId, mut visFn, mut errors, 0);
+            }
+            if f.cleanupBlockId >= 0 {
+                validateBlockInFn(m, f, "fn " + f.name + ".cleanup", fnLocals, globalNames, f.cleanupBlockId, mut visFn, mut errors, 0);
+            }
+        }
+        fi += 1;
+    }
+};
+
 /** Validates `.rodata` `typeDescs` and `vtables` metadata tables (Stage 26B.4). */
 validateMetaTables := fn(m: lmir.LmirModule, errors: mut List<String>): Unit {
     var tdiV := 0;
@@ -467,6 +591,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     }
 
     validateMetaTables(m, mut errors);
+    validateFnTypesAndLocals(m, mut errors);
 
     mut visitedBlocks: Set<Int> = [];
     var fi := 0;
