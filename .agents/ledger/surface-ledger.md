@@ -130,10 +130,15 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
   - Layer-0 `arrayDataPtrView` (`lib/lite/intrinsic/containers.lt`) & `IndexGetView` (`lib/lite/intrinsic/index.lt`); `0` retired public names (`Arena`/`ArenaSlice`/`Span`/`Pool`/`Lru*`/`String.replace`/`IndexGet`) remaining in `lib/type/` or `lib/ds/`, `0` leftover transient legacy strings in `lib/lite/compiler/`.
   - `P0-W17B-1..6` (`a4d0a692`) & `P0-MUT-ARG-MOVE` (`106a7a82` + `a9349625`) closed; **Sections 17 (`17a–d`, incl. `RawIterator` absence guard) & 18 CI guards 100% intact.**
 
+### `[POST-17C]` Track A (`69f2e845..d55c24c1`, `+0` Surface) + `Wave 17D` (`Topic 038` Part 1 Compiler Demagic, `d55c24c1..bfbc7a44`) — `VERIFIED & APPROVED`
+- **`[POST-17C]` Track A (`69f2e845..d55c24c1`):** `DX Worker 001` content landing (`38` files, `Topic 040` C/D truth sync, `custom-protocols.lts` split into 3 micro-examples, handbook/docs cleanup, `44/44` site tests PASS, **`+0` public surface**).
+- **`Wave 17D` Public Surface / Section 17 (`d55c24c1..bfbc7a44`):** **Exact Owner-ratified `+10` `IntrinsicId`s → `265` leaf / `274` total** (`Op.Cast`, `Meta.{GetAttr,ListAttrOf,Attrs}`, `Attr.NoPanic`, `Sugar.{IndexGetMut,AsView,AsMutView,CollectBuilder,HasLength}`), `LMIR_VERSION` `v4 → v5`, `parser.lt` contextual keywords `32 → 28`, `$preload.lt` + `lib/$preload.lt` updated (`mut SliceMutSugar` watchpoint closed + `CollectBuilder`).
+- **CI Gates & Approved Stdlib Soundness Fixes:** Sections `17a–d + 18 + 19a–c` live-verified PASS (`zero-magic-audit.test.lts`); approved `1fa7293d` (`lib/gfx/framebuffer.lt` `SurfaceBackend.{getWidth,getHeight}` Law-0 fix) & `bfbc7a44` (`lib/gfx/canvas.lt` `canvas.start` `#Escaping` + `canvasLastDraw` rAF fix). Non-blocking `Wave 17E` follow-up: sync `samples/$preload.lt` & `language/$preload.lt` parity.
+
 ---
 
 ## `Sugar.*` Density Health Gauge (Standing Governance Metric)
 
-Tracked alongside the Section 17 `IntrinsicId` ratchet (`255` leaf / `264` entries as of `Wave 17C` @ `d6722f8e`):
-- Tracks sugar interfaces/defaults against concrete stdlib helpers and monitors pre-Wave-18 vs. Wave `17D`–`20C` planned `IntrinsicId` budget (`+15` pre-Wave-18 [`17D +10`, `17E +3`, `17F +1`, `17H +1` Owner-ratified `Attr.TailRec`] / `+26` post-Wave-18 [`19A +11`, `19B +8`, `19C +2`, `20A +1`, `20B +3`, `20C +1`] = `+41` remaining planned after `Wave 17A`'s net `+4` & `-8` Owner-ratified trims).
+Tracked alongside the Section 17 `IntrinsicId` ratchet (`265` leaf / `274` entries as of `Wave 17D` @ `bfbc7a44`):
+- Tracks sugar interfaces/defaults against concrete stdlib helpers and monitors pre-Wave-18 vs. post-Wave-18 remaining planned `IntrinsicId` budget after `Wave 17D` (`+10` landed): **`+8` pre-Wave-18** (`17E +3`, `17F +1`, `17G +0`, `17H +1` `Attr.TailRec`, `17I +2` `Sugar.{CallableView,CallableMut}`, `17J +1` `Sugar.CallableMove`, `17K +0`) / **`+28` post-Wave-18** (`19A +11`, `19B +8`, `19C +2`, `19D +0`, `20A +1`, `20B +3`, `20C +1`, `20D +2` `Meta.{MemberOf,MemberType}`) = **`+36` remaining planned** (`0` pending Owner ratifications).
 - Enforced alongside the **3-Set `IntrinsicId` Triage Gate** and **1-Method Intrinsic Interface Rule** in [decisions.md](file:///Users/ho/Projects/LiteScript/.agents/ledger/decisions.md).
