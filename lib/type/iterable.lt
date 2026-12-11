@@ -13,9 +13,6 @@ pub Iterator := alias<T: Type> IntrIterator<T, Option<T>>;
 /** Value container or generator capable of producing an `Iterator<T>` cursor `I`. */
 pub Iterable := alias<T: Type, I: Type<Iterator<T>>> IntrIterable<T, I, Option<T>>;
 
-/** Low-level compiler-dispatched iteration contract yielding `(hasMore, value)` without `Option<T>`. */
-pub RawIterator := alias<T: Type> IntrRawIterator<T>;
-
 /** Private Approach B bridge connecting pure-Lite `Iterator<T>` to compiler-dispatched `RawIterator<T>`. */
 impl<T: Type> Iterator<T> as IntrRawIterator<T> {
     rawNext := fn(

@@ -59,8 +59,8 @@ pub emptyPackagePolicy := fn(pkgName: String, rootDir: String, isRootProject: Bo
 /** Normalizes slashes and removes trailing `/` from a package root directory. */
 pub normalizeRootDir := fn(raw: String): String {
     if raw == "" { return ""; }
-    var s := raw.replace("\\", "/");
-    loop s.contains("//") { s = s.replace("//", "/"); }
+    var s := raw.replaceAll("\\", "/");
+    loop s.contains("//") { s = s.replaceAll("//", "/"); }
     if s.length > 1 and s.endsWith("/") {
         s = s.slice(0, s.length - 1);
     }
@@ -71,7 +71,7 @@ pub normalizeRootDir := fn(raw: String): String {
 
 /** Normalizes a package-relative path or glob pattern across POSIX and Windows separators, collapsing `.` and `..`. */
 pub normalizeRelPath := fn(raw: String): String {
-    s := raw.trim().replace("\\", "/");
+    s := raw.trim().replaceAll("\\", "/");
     parts := s.split("/");
     mut stack: List<String> = [];
     loop parts as seg {
@@ -303,7 +303,7 @@ relPathUnderPolicyRoot := fn(modPath: String, rootDir: String, isRootProject: Bo
     relPath: String,
     matchLen: Int
 ) {
-    cleanModRaw := stripInlineModSuffix(modPath).replace("\\", "/");
+    cleanModRaw := stripInlineModSuffix(modPath).replaceAll("\\", "/");
     isAbsMod := cleanModRaw.startsWith("/");
     collapsedMod := normalizeRelPath(cleanModRaw);
     normMod := if isAbsMod { "/" + collapsedMod } else { collapsedMod };

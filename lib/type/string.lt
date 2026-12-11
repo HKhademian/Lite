@@ -1258,9 +1258,16 @@ pub String.replaceAll := fn(source: Self, needle: Self, replacement: Self): Self
     cur[0]
 };
 
-/** Alias for `replaceAll`. */
-pub String.replace := fn(source: Self, needle: Self, replacement: Self): Self {
-    source.replaceAll(needle, replacement)
+/** Replaces the first occurrence of non-empty `needle` in `source` with `replacement`. */
+pub String.replaceFirst := fn(source: Self, needle: Self, replacement: Self): Self {
+    needleLen := needle.length;
+    if needleLen == 0 { return source; }
+    hit := source.indexOf(needle, 0);
+    if hit < 0 { return source; }
+    srcLen := source.length;
+    prefix := if hit > 0 { source.slice(0, hit) } else { "" };
+    suffix := if hit + needleLen < srcLen { source.slice(hit + needleLen, srcLen) } else { "" };
+    prefix + replacement + suffix
 };
 
 pub impl String as Scalar {};
@@ -1337,12 +1344,13 @@ pub impl String as Defaultable {
 alloc := import "core/internal/alloc";
 c := import "lite/intrinsic/containers";
 mem := import "lite/intrinsic/mem";
+{ RawComparable } := import "lite/intrinsic/ops";
 prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { RangeExclusive, RangeFrom, RangeFull, RangeInclusive, RangeToExclusive, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
-{ Plus, IndexGetView, Ordering, Equatable, Comparable, RawComparable, Cloneable, Defaultable, Scalar } := import "./ops";
+{ Plus, IndexGetView, Ordering, Equatable, Comparable, Cloneable, Defaultable, Scalar } := import "./ops";
 sliceLib := import "./slice";
 { Byte } := import "./uint";
 { Unit } := import "./unit";

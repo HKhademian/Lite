@@ -10,7 +10,7 @@ test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() 
 wsDir := (tmpRes else { "" });
 
 jsonStr := fn(s: String): String {
-    "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    "\"" + s.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"") + "\""
 };
 
 srcFull := "sysFdWrite := fn(fd: Int, src: RawPtr<Byte>, len: Int): Int #extern(\"lite_host\", \"sys_fd_write\");\n" +

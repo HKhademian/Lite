@@ -1,7 +1,7 @@
 /** Generates `/gym/` index, drill/workout dojo page bodies, payloads, and search entries (`site/gym-pages.ts`). */
 
 escapeHtml := siteTools.escapeSiteHtml;
-mut gymMetaCache := lru.LruString.create(1024);
+mut gymMetaCache := lru.Lru<String, String>.create(1024);
 
 beltLabel := fn(belt: String): String {
     if belt == "amber" { "Amber Belt" }

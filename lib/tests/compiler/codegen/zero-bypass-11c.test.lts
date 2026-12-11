@@ -130,7 +130,7 @@ strFmtSrc := [
     "cps := \"Aé🌍\".toCodePoints();",
     "rebuilt := String.fromCodePoints(cps);",
     "parts := \"one::two::three\".split(\"::\");",
-    "rep := \"aba-aba\".replace(\"aba\", \"XYZ\");",
+    "rep := \"aba-aba\".replaceAll(\"aba\", \"XYZ\");",
     "io.outputLine(\"codec\", bs.length, cast<Int>(bs[0]), rebuilt.ok, rebuilt.text, parts.join(\"|\"), rep);",
     "",
     "/* Zero-bypass Formattable/Debug across scalars, enum, Option, Unit, Range*, containers */",

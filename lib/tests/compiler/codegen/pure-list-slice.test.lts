@@ -72,7 +72,7 @@ src := [
     "cps := \"AB\".toCodePoints();",
     "rebuilt := String.fromCodePoints(cps);",
     "parts := \"a,b,c\".split(\",\");",
-    "rep := \"foo-bar-foo\".replace(\"foo\", \"baz\");",
+    "rep := \"foo-bar-foo\".replaceAll(\"foo\", \"baz\");",
     "io.outputLine(\"str=\" + bs.length.toText() + \":\" + cast<Int>(bs[0]).toText() + \":\" + cast<Int>(bs[2]).toText() + \"|\" + rebuilt.text + \"|\" + parts.join(\"|\") + \"|\" + rep);",
     ""
 ].join("\n");

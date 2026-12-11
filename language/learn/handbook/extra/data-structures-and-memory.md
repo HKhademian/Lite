@@ -21,7 +21,7 @@ io.outputLine(p.isAlive(h1), p.get(h2).unwrapOr(-1), p.count);
 ## String Interning & O(1) LRU Caches (`ds/intern`, `ds/lru`)
 
 - [ds/intern](lite://module/ds/intern) deduplicates repeated strings into `distinct` `SymbolId` values (`SymbolId.INVALID` sentinel) inside a nominal `Interner` (`intern`, `find`, `resolve`, `stats`)—used inside Lite's own site validator for fast symbol comparisons.
-- [ds/lru](lite://module/ds/lru) implements bounded-capacity generic O(1) least-recently-used caches (`Lru<K, V>`, with `LruString`, `LruInt`, and `IntLru` aliases) featuring strict recency tracking, eviction reporting (`LruEviction<K, V>`), and hit/miss counters (`LruStats`):
+- [ds/lru](lite://module/ds/lru) implements bounded-capacity generic O(1) least-recently-used caches (`Lru<K, V>`) featuring strict recency tracking, eviction reporting (`LruEviction<K, V>`), and hit/miss counters (`LruStats`):
 
 ```lite
 io := import "core/io";
@@ -32,7 +32,7 @@ mut tbl := intern.Interner.create();
 idA := mut tbl.intern("alpha");
 idB := mut tbl.intern("alpha");
 
-mut cache := lru.LruString.create(2);
+mut cache := lru.Lru<String, String>.create(2);
 _e1 := mut cache.put("a", "one");
 _e2 := mut cache.put("b", "two");
 ev := mut cache.put("c", "three");

@@ -283,7 +283,7 @@ pub buildWasmWebHtml := fn(titleText: String, wasmBase64: String, runtimeJs: Str
     mut out.append("<pre id=\"lite-err\" class=\"lite-err\"></pre>\n");
     mut out.append("<script type=\"module\">\n");
     if runtimeJs =!= "" {
-        safeRuntime := runtimeJs.replace("</script", "<\\/script");
+        safeRuntime := runtimeJs.replaceAll("</script", "<\\/script");
         mut out.append(safeRuntime);
         mut out.append("\n");
     }

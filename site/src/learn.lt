@@ -1,7 +1,7 @@
 /** Generates `/learn/` index, lesson/tutorial page bodies, payloads, and search entries (`site/learn-pages.ts`). */
 
 escapeHtml := siteTools.escapeSiteHtml;
-mut learnMetaCache := lru.LruString.create(1024);
+mut learnMetaCache := lru.Lru<String, String>.create(1024);
 
 envMetaLabel := fn(env: String): String {
     if env == "play" { "Lite Play" } else if env == "cli" { "CLI / Host OS" } else { "Browser + CLI" }

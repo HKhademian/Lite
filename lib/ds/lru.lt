@@ -32,15 +32,6 @@ pub Lru := record<K: Type<Equatable, Hashable>, V: Type> {
     evictions: Int;
 }
 
-/** Bounded-capacity `String -> String` LRU cache alias. */
-pub LruString := alias Lru<String, String>;
-
-/** Bounded-capacity `String -> Int` LRU cache alias. */
-pub LruInt := alias Lru<String, Int>;
-
-/** Bounded-capacity `Int -> Int` LRU cache alias. */
-pub IntLru := alias Lru<Int, Int>;
-
 lruUnlink := fn<K: Type<Equatable, Hashable>, V: Type>(c: mut Lru<K, V>, idx: Int): Unit {
     p := c.prev[idx];
     n := c.next[idx];

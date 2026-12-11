@@ -713,6 +713,7 @@ pub SignedInt64.wideningMul := fn(self: Self, rhs: Self): (lo: Self, hi: Self) #
 cont := import "lite/intrinsic/containers";
 mem := import "lite/intrinsic/mem";
 { Type } := import "lite/intrinsic/meta";
+{ RawComparable } := import "lite/intrinsic/ops";
 prim := import "lite/intrinsic/primitives";
 scalarOps := import "type/internal/scalar-ops";
 { Bool } := import "./bool";
@@ -723,7 +724,6 @@ scalarOps := import "type/internal/scalar-ops";
     SignedNumber,
     Equatable,
     Comparable,
-    RawComparable,
     Plus,
     Minus,
     Mul,

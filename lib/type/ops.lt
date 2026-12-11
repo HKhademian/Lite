@@ -6,8 +6,17 @@ pub Equatable := alias IntrEquatable<Bool>;
 /** Total-ordering comparison contract (`<`, `<=`, `>`, `>=`) bound to pure-Lite `Ordering`. */
 pub Comparable := alias IntrComparable<Ordering>;
 
-/** Low-level 4-state comparison contract (`-1` Less, `0` Equal, `1` Greater, `2` Unordered/NaN). */
-pub RawComparable := alias IntrRawComparable;
+/** Truncating-toward-zero division contract (`/`, `/=`). */
+pub TruncDiv := alias<Rhs: Type, Out: Type> IntrDiv<Rhs, Out>;
+
+/** Truncating-toward-zero remainder contract (`%`, `%=`). */
+pub TruncRem := alias<Rhs: Type, Out: Type> IntrRem<Rhs, Out>;
+
+/** Shorthand alias for `TruncDiv` (`/`, `/=`). */
+pub Div := alias<Rhs: Type, Out: Type> TruncDiv<Rhs, Out>;
+
+/** Shorthand alias for `TruncRem` (`%`, `%=`). */
+pub Rem := alias<Rhs: Type, Out: Type> TruncRem<Rhs, Out>;
 
 /** Private Approach B bridge connecting pure-Lite `Ordering` to compiler-dispatched `RawComparable`. */
 impl Comparable as IntrRawComparable {
@@ -115,7 +124,7 @@ pub impl Bool as Comparable {
     cmp := fn(self: Self, other: Self): Ordering #inline(.Hint) { scalarOps.boolCmp(self, other) };
 };
 
-pub impl Bool as RawComparable {
+pub impl Bool as IntrRawComparable {
     rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Hint) { scalarOps.boolRawCmp(self, other) };
 };
 
@@ -148,7 +157,7 @@ pub impl Floating as Comparable {
     };
 };
 
-pub impl Floating as RawComparable {
+pub impl Floating as IntrRawComparable {
     rawCmp := fn(self: Self, other: Self): prim.RawInt #inline(.Hint) {
         scalarOps.floatRawCmp<Type<Self>.bitSize>(
             cast<prim.FloatBits<Type<Self>.bitSize>>(self),
@@ -221,8 +230,14 @@ pub impl Floating as Neg<Self> {
 pub { IndexGetView, IndexModify } := import "lite/intrinsic/index";
 { IndexSet as IntrIndexSet } := import "lite/intrinsic/index";
 { Type } := import "lite/intrinsic/meta";
-pub { Plus, Minus, Mul, Div, FloorDiv, Rem, FloorRem, Pow, Neg } := import "lite/intrinsic/ops";
-{ Equatable as IntrEquatable, Comparable as IntrComparable, RawComparable as IntrRawComparable } := import "lite/intrinsic/ops";
+pub { Plus, Minus, Mul, FloorDiv, FloorRem, Pow, Neg } := import "lite/intrinsic/ops";
+{
+    Div as IntrDiv,
+    Rem as IntrRem,
+    Equatable as IntrEquatable,
+    Comparable as IntrComparable,
+    RawComparable as IntrRawComparable
+} := import "lite/intrinsic/ops";
 prim := import "lite/intrinsic/primitives";
 scalarOps := import "type/internal/scalar-ops";
 { Bool } := import "./bool";

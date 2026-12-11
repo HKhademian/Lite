@@ -108,8 +108,8 @@ functionalSrc :=
     "mut t1.clear();\n" +
     "io.outputLine(\"internClear\", t1.count, t1.has(\"alpha\"), t1.hasId(idA), t2.has(\"alpha\"));\n" +
     "\n" +
-    "/* 4. ds/lru: generic O(1) bounded LRU<K, V> (LruString, LruInt, IntLru) */\n" +
-    "mut c: lru.LruString = lru.LruString.create(3);\n" +
+    "/* 4. ds/lru: generic O(1) bounded LRU<K, V> */\n" +
+    "mut c: lru.Lru<String, String> = lru.Lru<String, String>.create(3);\n" +
     "_p1 := mut c.put(\"a\", \"1\");\n" +
     "_p2 := mut c.put(\"b\", \"2\");\n" +
     "_p3 := mut c.put(\"c\", \"3\");\n" +
@@ -122,7 +122,7 @@ functionalSrc :=
     "ev2 := mut c.evictOldest();\n" +
     "io.outputLine(\"lruTextRm\", rmOk, ev2.evicted, ev2.key, c.count);\n" +
     "\n" +
-    "mut ci: lru.LruInt = lru.Lru<String, Int>.create(2);\n" +
+    "mut ci: lru.Lru<String, Int> = lru.Lru<String, Int>.create(2);\n" +
     "_pi1 := mut ci.put(\"x\", 10);\n" +
     "_pi2 := mut ci.put(\"y\", 20);\n" +
     "_gi := mut ci.get(\"x\");\n" +
@@ -130,7 +130,7 @@ functionalSrc :=
     "giMiss := mut ci.get(\"y\");\n" +
     "io.outputLine(\"lruInt\", evi.evicted, evi.key, evi.value, giMiss.isSome(), ci.count);\n" +
     "\n" +
-    "mut ck: lru.IntLru = lru.IntLru.create(2);\n" +
+    "mut ck: lru.Lru<Int, Int> = lru.Lru<Int, Int>.create(2);\n" +
     "_pk1 := mut ck.put(100, 1);\n" +
     "_pk2 := mut ck.put(200, 2);\n" +
     "_gk := mut ck.get(100);\n" +
@@ -199,7 +199,7 @@ if ccInfo.available {
         "    _s1 := mut it.intern(\"sym_\" + (ic % 16).toText());\n" +
         "    if (ic % 50) == 49 { mut it.clear(); }\n" +
         "}\n" +
-        "mut lc := lru.IntLru.create(32);\n" +
+        "mut lc := lru.Lru<Int, Int>.create(32);\n" +
         "loop 0..5000 as lk {\n" +
         "    _ev := mut lc.put(lk, lk * 2);\n" +
         "}\n" +

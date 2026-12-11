@@ -16,7 +16,7 @@ var mut stores: List<MemStore> = [];
 /** Normalizes a virtual path for `MemoryFileSystem` lookup (`/`-separated, leading `/`). */
 pub normMemPath := fn(raw: String): String {
     if raw == "" or raw == "/" or raw == "." { return "/"; }
-    parts := raw.replace("\\", "/").split("/");
+    parts := raw.replaceAll("\\", "/").split("/");
     mut out: List<String> = [];
     loop parts as seg {
         if seg == "" or seg == "." { continue; }
