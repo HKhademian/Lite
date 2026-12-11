@@ -160,4 +160,4 @@ See [`type/resumable`](lite://module/type/resumable), [`type/syncable`](lite://m
 
 ## Next Chapter
 
-Continue to [Standard Abstract I/O & Contexts](lite://repo/language/learn/handbook/io/standard-abstract-io-and-contexts.md).
+Continue to [Standard Abstract I/O & Contexts](lite://handbook/standard-abstract-io-and-contexts).

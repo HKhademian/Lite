@@ -133,7 +133,10 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
         "language/learn/handbook/types/unions-fallibles-and-errors.md",
         "language/learn/handbook/types/interfaces-contexts-and-overloading.md",
         "language/learn/handbook/types/slices-simd-and-layout.md",
-        "language/learn/handbook/execution/comptime-defaults-and-variance.md"
+        "language/learn/handbook/execution/comptime-defaults-and-variance.md",
+        "language/learn/handbook/modules/inline-parameterized-and-comptime-modules.md",
+        "language/learn/handbook/execution/resumables-async-and-flows.md",
+        "language/learn/handbook/io/standard-abstract-io-and-contexts.md"
     ];
     hbSlugs: List<String> = [
         "overview-and-setup", "bindings-and-mutability", "numbers-operators-and-strings",
@@ -142,7 +145,9 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
         "graphics-surfaces-and-play", "math-vectors-and-matrices",
         "data-structures-and-memory", "native-c11-and-optimization",
         "unions-fallibles-and-errors", "interfaces-contexts-and-overloading",
-        "slices-simd-and-layout", "comptime-defaults-and-variance"
+        "slices-simd-and-layout", "comptime-defaults-and-variance",
+        "inline-parameterized-and-comptime-modules", "resumables-async-and-flows",
+        "standard-abstract-io-and-contexts"
     ];
     hbNavs: List<String> = [
         "1. Overview & Setup", "2. Bindings & Mutability", "3. Numbers, Operators & Strings",
@@ -151,24 +156,29 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
         "8. Graphics, Surfaces & Lite Play", "9. Math, Vectors, Matrices & Grids",
         "10. Data Structures & Memory Pools", "11. Native C11, Optimization & Tooling",
         "12. Unions, Fallibles & Errors", "13. Interfaces, Contexts & Overloading",
-        "14. Slices, SIMD, SoA & Layout", "15. Comptime, Defaults & Variance"
+        "14. Slices, SIMD, SoA & Layout", "15. Comptime, Defaults & Variance",
+        "16. Inline, Parameterized & Comptime Modules", "17. Resumables, Async & Flows",
+        "18. Standard Abstract I/O & Contexts"
     ];
     hbSums: List<String> = [
-        "Explicit imports, dual-target TS & C11 toolchain, ./bin/lite commands, file kinds, and nestable comments.",
+        "Explicit imports, 3-backend C11/Direct WASM/LiteVM toolchain, ./bin/lite commands, file kinds, and nestable comments.",
         "Immutable := defaults, zero-value storage, reserved = ?, var updates, and mut lists.",
         "Int8..Int64, Float/Float32, / % vs :/ :%, **, =!=, chained comparisons, type/string, math/scalar, and math/random.",
         "Expression if/else, subjectless match, sequence loops, .index/.count/.value/.collected, then, @tag, and finally.",
         "Unnamed/named/mixed tuples, records, enums, [T; N] arrays, List<T>, Map<K, V>, Set<T>, and type aliases.",
         "Final-item block values, DCE pruning, parallel wiring, execution trace safety, self, and closures.",
-        "Namespace imports, public symbols, library modules, and core/io streams.",
+        "Namespace imports, public symbols, library modules, and core/io streams, readers, and writers.",
         "gfx/canvas, gfx/surface desktop windows, gfx/color, media/audio, gfx/board, core/timer, and ./bin/lite play.",
         "math/scalar, math/random, Vec<T, N> and Vec2..4 math/vector, math/matrix transforms, math/geom primitives, and ds/grid.",
         "ds/arena, ds/pool, ds/intern, ds/lru, ds/ring, ds/deque, ds/heap, ds/bitset, ds/sparse, ds/spatial, data/json, and data/csv.",
-        "Dual-target TS & C11 parity, 3-generation self-hosting, ./bin/lite build, -O0..-O3/-Os, and ./bin/lite ignite.",
+        "3-backend C11, Direct WASM & LiteVM parity, 3-generation self-hosting, ./bin/lite build, and -Odev/-O0..-O3/-Os/-Oz.",
         "Plain A | B unions, flow narrowing, Option<T>, T ! E / T!, postfix ! propagation, and else(err) recovery.",
         "Nominal interface/impl, owner patterns, comptime properties, adaptive dispatch, lexical context(...)/$context.lt, and overloading.",
         "Non-escaping SliceView<T>/SliceMut<T>, splitAt/splitAtMut, bit-packed slices, #Packed/#Align, Float niches, Simd<T, N>, SoA<R>, and Rc<T>.",
-        "Portable comptime { ... }, Stage-1 .lt init, unified alias, parameter defaults with ?:, and callable variance."
+        "Portable comptime { ... }, Stage-1 .lt init, unified alias, parameter defaults with ?:, and callable variance.",
+        "Inline module { ... }, { ... } := alias delegation, parameterized module<...>, Module<Contract>, distinct cloning, and comptime if.",
+        "Stackless gen/async/flow resumables, yield, .await, sync, CancelScope, Task/Gen/Flow sugar, and cooperative scheduling.",
+        "Abstract core/io Reader/Writer/Stream interfaces, lexical context(...) injection, $context.lt, and testable pure I/O."
     ];
 
     mut metaSrcs: List<String> = [];
@@ -449,7 +459,9 @@ handbookPartName := fn(chIdx: Int): String {
     else if chIdx <= 5 { "Data & Execution" }
     else if chIdx == 6 { "Modules & I/O" }
     else if chIdx <= 9 { "Extra Libraries" }
-    else { "Native & Tooling" }
+    else if chIdx == 10 { "Native & Tooling" }
+    else if chIdx <= 14 { "Types & Systems" }
+    else { "Modules, Resumables & I/O" }
 };
 
 estimateReadMinutes := fn(html: String): Int {
@@ -541,6 +553,14 @@ renderDocsSidebar := fn(
                 mut treeOut.append("<p class=\"hb-part-label\">Data &amp; Execution</p>\n        ");
             } else if hi == 6 {
                 mut treeOut.append("<p class=\"hb-part-label\">Modules &amp; I/O</p>\n        ");
+            } else if hi == 7 {
+                mut treeOut.append("<p class=\"hb-part-label\">Extra Libraries</p>\n        ");
+            } else if hi == 10 {
+                mut treeOut.append("<p class=\"hb-part-label\">Native &amp; Tooling</p>\n        ");
+            } else if hi == 11 {
+                mut treeOut.append("<p class=\"hb-part-label\">Types &amp; Systems</p>\n        ");
+            } else if hi == 15 {
+                mut treeOut.append("<p class=\"hb-part-label\">Modules, Resumables &amp; I/O</p>\n        ");
             }
 
             tOut := hbOuts[hi];
@@ -1207,7 +1227,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
     mut singleBodyOut: tb.TextBuilder;
     mut singleBodyOut.append("<div class=\"portal-layout\" id=\"top\">\n  ");
     mut singleBodyOut.append(renderDocsSidebar("handbook", "docs/handbook/single-page.html", hbOuts, hbNavs, hbSlugs, hbSums, hbSubChIdx, hbSubIds, hbSubTexts, hbSubLabels, emptyStrs, emptyStrs, emptyStrs, emptyStrs, emptyBools));
-    mut singleBodyOut.append("\n  <article class=\"md-prose\">\n    <div class=\"portal-mobile-bar\">\n      <button class=\"btn\" type=\"button\" data-drawer-toggle=\"sidebar\">Chapters &amp; Topics</button>\n      <button class=\"btn\" type=\"button\" data-drawer-toggle=\"toc\">Chapters Jump</button>\n    </div>\n    <div class=\"hb-kicker-bar\">\n      <nav class=\"hb-breadcrumbs\" aria-label=\"Breadcrumb\">\n        <a href=\"../\">Docs</a>\n        <span aria-hidden=\"true\">&rsaquo;</span>\n        <a href=\"overview-and-setup.html\">Handbook</a>\n        <span aria-hidden=\"true\">&rsaquo;</span>\n        <span class=\"hb-kicker-chapter\">Single-Page View</span>\n      </nav>\n      <div class=\"docs-badge-row\"><span class=\"status-pill status-pill-shipped\">100% Runnable in TS</span></div>\n    </div>\n    <h1>The Lite Handbook (Single-Page Edition)</h1>\n    <p class=\"hero-lead\">All " + hbCount.toText() + " Handbook chapters on one page for reading, searching, or printing.</p>\n    ");
+    mut singleBodyOut.append("\n  <article class=\"md-prose\">\n    <div class=\"portal-mobile-bar\">\n      <button class=\"btn\" type=\"button\" data-drawer-toggle=\"sidebar\">Chapters &amp; Topics</button>\n      <button class=\"btn\" type=\"button\" data-drawer-toggle=\"toc\">Chapters Jump</button>\n    </div>\n    <div class=\"hb-kicker-bar\">\n      <nav class=\"hb-breadcrumbs\" aria-label=\"Breadcrumb\">\n        <a href=\"../\">Docs</a>\n        <span aria-hidden=\"true\">&rsaquo;</span>\n        <a href=\"overview-and-setup.html\">Handbook</a>\n        <span aria-hidden=\"true\">&rsaquo;</span>\n        <span class=\"hb-kicker-chapter\">Single-Page View</span>\n      </nav>\n      <div class=\"docs-badge-row\"><span class=\"status-pill status-pill-shipped\">100% Verified (WASM · C11 · LiteVM)</span></div>\n    </div>\n    <h1>The Lite Handbook (Single-Page Edition)</h1>\n    <p class=\"hero-lead\">All " + hbCount.toText() + " Handbook chapters on one page for reading, searching, or printing.</p>\n    ");
     mut singleBodyOut.append(chBlocksOut.build());
     mut singleBodyOut.append("\n  </article>\n  <aside class=\"portal-toc\" aria-label=\"Chapters\">\n    <p class=\"portal-toc-title\">Chapters</p>\n    <ul>\n      ");
     mut singleBodyOut.append(singleTocOut.build());

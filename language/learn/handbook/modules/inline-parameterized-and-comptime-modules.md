@@ -158,4 +158,4 @@ See [comptime-if-modules.lts](lite://repo/language/examples/comptime-if-modules.
 
 ## Next Chapter
 
-Continue to [Resumables, Async & Flows](lite://repo/language/learn/handbook/execution/resumables-async-and-flows.md).
+Continue to [Resumables, Async & Flows](lite://handbook/resumables-async-and-flows).

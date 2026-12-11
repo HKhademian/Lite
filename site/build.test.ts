@@ -246,6 +246,9 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
     'docs/handbook/interfaces-contexts-and-overloading.html',
     'docs/handbook/slices-simd-and-layout.html',
     'docs/handbook/comptime-defaults-and-variance.html',
+    'docs/handbook/inline-parameterized-and-comptime-modules.html',
+    'docs/handbook/resumables-async-and-flows.html',
+    'docs/handbook/standard-abstract-io-and-contexts.html',
     'docs/design/overview.html',
     'docs/design/start-here.html',
     'docs/proposals/LP-0001-operation-specific-panic-recovery.html',
@@ -267,13 +270,22 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert(docsIndex.includes('href="design/spec-overview.html">Specification</a>'));
   assert(docsIndex.includes('href="../tools/#cli">CLI reference</a>'));
   const languageReference = readFileSync(join(out, 'docs/reference.html'), 'utf8');
-  assert.equal(languageReference.match(/class="portal-card reference-chapter"/g)?.length, 15);
+  assert.equal(languageReference.match(/class="portal-card reference-chapter"/g)?.length, 18);
   assert(languageReference.includes('href="handbook/numbers-operators-and-strings.html#utf-8-round-trip"'));
+  assert(languageReference.includes('href="handbook/inline-parameterized-and-comptime-modules.html"'));
+  assert(languageReference.includes('href="handbook/resumables-async-and-flows.html"'));
+  assert(languageReference.includes('href="handbook/standard-abstract-io-and-contexts.html"'));
   const handbookSingle = readFileSync(join(out, 'docs/handbook/single-page.html'), 'utf8');
   assert(handbookSingle.includes('The Lite Handbook (Single-Page Edition)'));
-  assert(handbookSingle.includes('All 15 Handbook chapters on one page'));
+  assert(handbookSingle.includes('All 18 Handbook chapters on one page'));
   assert(handbookSingle.includes('id="chapter-bindings-and-mutability"'));
+  assert(handbookSingle.includes('id="chapter-inline-parameterized-and-comptime-modules"'));
+  assert(handbookSingle.includes('id="chapter-resumables-async-and-flows"'));
+  assert(handbookSingle.includes('id="chapter-standard-abstract-io-and-contexts"'));
   assert(handbookSingle.includes('Continue to <a href="#chapter-bindings-and-mutability"'));
+  assert(handbookSingle.includes('Continue to <a href="#chapter-inline-parameterized-and-comptime-modules"'));
+  assert(handbookSingle.includes('Continue to <a href="#chapter-resumables-async-and-flows"'));
+  assert(handbookSingle.includes('Continue to <a href="#chapter-standard-abstract-io-and-contexts"'));
   assert(handbookSingle.includes('#h5-nominal-record-types--field-shorthand'));
   assert(handbookSingle.includes('data-play-href="../../playground/?piece=bindings-and-mutability-0"'));
   const bindingsHbHtml = readFileSync(join(out, 'docs/handbook/bindings-and-mutability.html'), 'utf8');
@@ -3127,11 +3139,19 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
   }
 
   let checkedLibraryCount = 0;
+  const newHandbookChapterCounts = new Map<string, number>([
+    ['language/learn/handbook/modules/inline-parameterized-and-comptime-modules.md', 0],
+    ['language/learn/handbook/execution/resumables-async-and-flows.md', 0],
+    ['language/learn/handbook/io/standard-abstract-io-and-contexts.md', 0],
+  ]);
   const dedupIndex = new Map<string, number>();
   const itemTaskIndex: Array<{ label: string; taskIdx: number }> = [];
   for (const item of library) {
     if (item.badge === 'Reject Case' || item.badge === 'Drill') continue;
     checkedLibraryCount += 1;
+    if (newHandbookChapterCounts.has(item.file)) {
+      newHandbookChapterCounts.set(item.file, (newHandbookChapterCounts.get(item.file) ?? 0) + 1);
+    }
     const hasExtra = item.extraModules !== undefined && Object.keys(item.extraModules).length > 0;
     const dedupKey = createHash('sha256')
       .update(item.source)
@@ -3179,6 +3199,9 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
     await closeCompilePool();
   }
   assert(checkedLibraryCount >= 280, `expected >= 280 compiled library items, got ${checkedLibraryCount}`);
+  for (const [chapterPath, count] of newHandbookChapterCounts) {
+    assert(count >= 4, `expected >= 4 compiled \`\`\`lite snippets from ${chapterPath}, got ${String(count)}`);
+  }
 });
 
 test('resolveSiteWorkerCount honors LITE_SITE_WORKERS clamping (1..4) and default cap', () => {

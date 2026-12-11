@@ -64,4 +64,4 @@ Try [Comptime & Structural Records](lite://play/comptime-and-records) and the [v
 
 ## Next Chapter
 
-Continue to [Inline, Parameterized & Comptime Modules](lite://repo/language/learn/handbook/modules/inline-parameterized-and-comptime-modules.md).
+Continue to [Inline, Parameterized & Comptime Modules](lite://handbook/inline-parameterized-and-comptime-modules).
