@@ -515,9 +515,10 @@ compileCastAndFloatIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, 
         .FloatToSignedInt or .FloatToUnsignedInt {
             if e.argCount >= 1 {
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
-                mut ops.pushBack(makeOp(.CastToInt));
-                if e.intrinsicOp == .FloatToSignedInt { emitLvmSignExtendBits(mut ops, dstBits); }
-                else { emitLvmMaskBits(mut ops, dstBits); }
+                mut cOp := makeOp(.CastToInt);
+                cOp.intArg = dstBits;
+                cOp.strArg = if e.intrinsicOp == .FloatToUnsignedInt { "fu" } else { "fs" };
+                mut ops.pushBack(cOp);
             } else { mut ops.pushBack(makeOp(.PushInt)); }
             true
         }
@@ -760,6 +761,38 @@ compileRecordInitToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut Li
     mut ops.pushBack(op);
 };
 
+compileLvmCastExpr := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, e: lmir.LmirExpr): Unit {
+    compileExprToLvm(m, fCtx, mut ops, e.lhsId);
+    if e.typeId < 0 or e.typeId >= m.types.length { return; }
+    dk := m.types[e.typeId].kind;
+    lhsTyC := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId].typeId } else { -1 };
+    lhsHasTd := lhsTyC >= 0 and lhsTyC < m.types.length;
+    if dk == .FloatBits {
+        mut cf := makeOp(.CastToFloat);
+        if e.kind == .Cast and lhsHasTd and m.types[lhsTyC].kind == .UnsignedBits {
+            srcB := lvmTypeBits(m, lhsTyC);
+            emitLvmMaskBits(mut ops, srcB);
+            if srcB >= 64 { cf.intArg = 1; }
+        }
+        mut ops.pushBack(cf);
+        if m.types[e.typeId].bitSize <= 32 {
+            mut f32Op := makeOp(.BitCast);
+            f32Op.intArg = 5;
+            mut ops.pushBack(f32Op);
+        }
+    } else if dk == .SignedBits or dk == .UnsignedBits {
+        mut cOp := makeOp(.CastToInt);
+        cOp.intArg = m.types[e.typeId].bitSize;
+        isFromFlt := e.kind == .Cast and lhsHasTd and m.types[lhsTyC].kind == .FloatBits;
+        cOp.strArg = if isFromFlt {
+            if dk == .SignedBits { "fs" } else { "fu" }
+        } else {
+            if dk == .SignedBits { "s" } else { "u" }
+        };
+        mut ops.pushBack(cOp);
+    } else if dk == .Bool { mut ops.pushBack(makeOp(.CastToBool)); }
+};
+
 compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, exprId: Int): Unit {
     if exprId < 0 or exprId >= m.exprs.length {
         mut ops.pushBack(makeOp(.PushUnit));
@@ -929,20 +962,7 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                 mut op := makeOp(.GetField); op.intArg = fIdx; op.strArg = e.strVal; mut ops.pushBack(op);
             }
         }
-        .Cast or .BitCast {
-            compileExprToLvm(m, fCtx, mut ops, e.lhsId);
-            if e.typeId >= 0 and e.typeId < m.types.length {
-                dk := m.types[e.typeId].kind;
-                if dk == .FloatBits { mut ops.pushBack(makeOp(.CastToFloat)); }
-                else if dk == .SignedBits or dk == .UnsignedBits {
-                    mut cOp := makeOp(.CastToInt);
-                    cOp.intArg = m.types[e.typeId].bitSize;
-                    cOp.strArg = if dk == .SignedBits { "s" } else { "u" };
-                    mut ops.pushBack(cOp);
-                }
-                else if dk == .Bool { mut ops.pushBack(makeOp(.CastToBool)); }
-            }
-        }
+        .Cast or .BitCast { compileLvmCastExpr(m, fCtx, mut ops, e); }
         .PtrLoad or .PtrDerefMut {
             compileExprToLvm(m, fCtx, mut ops, e.lhsId);
             ml := lvmMemLayoutForType(m, e.typeId);

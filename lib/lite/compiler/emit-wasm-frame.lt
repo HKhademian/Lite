@@ -653,6 +653,12 @@ planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDir
         childCur = planExprTempWithDest(m, aId, childCur, childDirect, mut acc, depth + 1);
         ai += 1;
     }
+    if (e.kind == .FieldGet or e.kind == .PtrDerefMut) and wasmTypes.isValueMemType(m, e.typeId) {
+        return childCur;
+    }
+    if e.kind == .IntrinsicCall and isAddrTakingIntrinsicOp(e.intrinsicOp) {
+        return childCur;
+    }
     afterSelf
 };
 

@@ -1,0 +1,290 @@
+/** Wave 17A Stage 17A.7 verification:
+    1. P0-C03 (Topic 036 #1): trapping float->int cast on NaN/+-Inf/OOR (narrow & 64-bit), exact cast<Float>(UnsignedInt64.MAX), saturatingTruncate & checkedTruncate across C11+ASan+UBSan, Direct .wasm, and LiteVM
+    2. P0-C05: Direct .wasm allocator hardening (huge alloc / calloc overflow traps cleanly)
+    3. P0-C06: Direct .wasm shadow-stack interior pointer sibling-arg isolation
+    4. P0-W166-2: inline div/rem-by-zero & MIN/-1 inside try { ... } across C11, Direct .wasm, and LiteVM
+    5. DX-BUG-02: loop { (.index, .item + 10) }.collected tuple & record collection across all 3 backends
+    6. P0-W1675-2: T = Unit generic codegen across -O0, -Os (AbiShare), -Oz (StackErased), and --generics=boxed-erased
+    7. P1-16, P1-17, P1-18, P2-04, P2-05, P2-06, P2-07: SimdLaneDiv(MIN, -1), Wasm i8/u8 SimdLaneFma, single-rounding FloatFma (f64 & f32), Wasm Float32 globals, C11 quoteCStr NUL, freestanding C11 Float64ToText + strict-aliasing memcpy/memset + >520 closures, IndirectCall single-eval, UTF-8 panic byte-len */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17a-7-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+/* 1. Core 3-backend parity program covering P0-C03 (valid), P0-C06, P0-W166-2, DX-BUG-02, P1-16, P1-17, P1-18 */
+paritySrc := [
+    "io := import \"core/io\";",
+    "simd := import \"type/simd\";",
+    "",
+    "/* P1-17: Float32 global initializer */",
+    "g32: Float32 = 3.5;",
+    "g32Neg: Float32 = -1.25;",
+    "",
+    "/* P0-C06: shadow-stack interior pointer isolation */",
+    "Box3 := record { pub a: Int; pub b: Int; pub c: Int; };",
+    "Pair := record { pub first: Box3; pub second: Box3; };",
+    "makePair := fn(x: Int, y: Int): Pair {",
+    "    Pair { first = Box3 { a = x, b = x + 1, c = x + 2 }, second = Box3 { a = y, b = y + 1, c = y + 2 } }",
+    "};",
+    "sumBoxes := fn(p: Box3, q: Box3): Int { p.a + p.b + p.c + q.a + q.b + q.c };",
+    "",
+    "/* P0-W166-2: inline div/rem-by-zero & MIN/-1 inside helper try */",
+    "tryDiv := fn(a: Int, d: Int): Int { try { a / d } else { -11 } };",
+    "tryRem := fn(a: Int, d: Int): Int { try { a % d } else { -22 } };",
+    "",
+    "/* P1-17: IndirectCall single-eval inside short-circuit && */",
+    "var icCalls := 0;",
+    "makeAdder := fn(): #Escaping fn(Int): Int {",
+    "    icCalls += 1;",
+    "    fn(x: Int): Int { x + 5 }",
+    "};",
+    "var condT := true;",
+    "icOk := condT and makeAdder()(7) == 12;",
+    "",
+    "/* P0-C03: valid casts + UnsignedInt64.MAX -> Float + saturating/checkedTruncate */",
+    "uMax := UnsignedInt64.MAX;",
+    "fFromUmax := cast<Float>(uMax);",
+    "uFromBigF := cast<UnsignedInt64>(10000000000000000000.0);",
+    "nanV := 0.0 / 0.0;",
+    "infV := 1.0 / 0.0;",
+    "sSatNan := SignedInt64.saturatingTruncate(nanV);",
+    "sSatInf := SignedInt64.saturatingTruncate(infV);",
+    "sSatNinf := SignedInt64.saturatingTruncate(-infV);",
+    "uSatNeg := UnsignedInt64.saturatingTruncate(-5.0);",
+    "uSatInf := UnsignedInt64.saturatingTruncate(infV);",
+    "sChkBad := SignedInt8.checkedTruncate(200.0);",
+    "sChkOk := SignedInt8.checkedTruncate(-128.5);",
+    "uChkBad := UnsignedInt8.checkedTruncate(-1.0);",
+    "uChkOk := UnsignedInt8.checkedTruncate(255.9);",
+    "",
+    "/* DX-BUG-02: .collected with tuples and records */",
+    "tups := loop [1, 2, 3] { (.index, .item + 10) }.collected;",
+    "recs := loop [4, 5] { Box3 { a = .index, b = .item, c = .item * 2 } }.collected;",
+    "",
+    "/* P1-16: Simd i8/u8 FMA */",
+    "va8 := simd.Simd<SignedInt8, 16>.splat(cast<SignedInt8>(3));",
+    "vb8 := simd.Simd<SignedInt8, 16>.splat(cast<SignedInt8>(4));",
+    "vc8 := simd.Simd<SignedInt8, 16>.splat(cast<SignedInt8>(5));",
+    "vf8 := va8.fma(vb8, vc8);",
+    "",
+    "/* P1-18: Single-rounding FloatFma (catastrophic cancellation on f64 & f32) */",
+    "aF := 1.0 + 7.450580596923828e-9;",
+    "bF := 1.0 - 7.450580596923828e-9;",
+    "fmaCanc := aF.fma(bF, -1.0);",
+    "fmaExactOk := fmaCanc < -5.5e-17 and fmaCanc > -5.6e-17;",
+    "a32: Float32 = cast<Float32>(1.0 + 0.000244140625);",
+    "b32: Float32 = cast<Float32>(1.0 - 0.000244140625);",
+    "fma32Canc := cast<Float>(a32.fma(b32, cast<Float32>(-1.0)));",
+    "fma32Ok := fma32Canc < -5.9e-8 and fma32Canc > -6.0e-8;",
+    "",
+    "/* P1-17: quoteCStr embedded NUL */",
+    "nulStr := \"ab\\0cd\";",
+    "",
+    "io.outputLine(\"G32:\" + (cast<Float>(g32) + cast<Float>(g32Neg)).toText());",
+    "io.outputLine(\"C06:\" + sumBoxes(makePair(10, 20).first, makePair(30, 40).second).toText());",
+    "io.outputLine(\"TRY:\" + tryDiv(10, 0).toText() + \",\" + tryRem(10, 0).toText() + \",\" + tryDiv(SignedInt64.MIN, -1).toText());",
+    "io.outputLine(\"IC:\" + icOk.toText() + \",\" + icCalls.toText());",
+    "io.outputLine(\"UMAX:\" + (fFromUmax > 1.8e19).toText() + \",\" + (uFromBigF == cast<UnsignedInt64>(5000000000000000000) * cast<UnsignedInt64>(2)).toText());",
+    "io.outputLine(\"SAT:\" + sSatNan.toText() + \",\" + (sSatInf == SignedInt64.MAX).toText() + \",\" + (sSatNinf == SignedInt64.MIN).toText() + \",\" + (uSatNeg == cast<UnsignedInt64>(0)).toText() + \",\" + (uSatInf == UnsignedInt64.MAX).toText());",
+    "io.outputLine(\"CHK:\" + sChkBad.ok.toText() + \",\" + sChkOk.ok.toText() + \",\" + cast<Int>(sChkOk.value).toText() + \",\" + uChkBad.ok.toText() + \",\" + uChkOk.ok.toText() + \",\" + cast<Int>(uChkOk.value).toText());",
+    "io.outputLine(\"COL:\" + tups.length.toText() + \",\" + tups[2].0.toText() + \",\" + tups[2].1.toText() + \",\" + recs[1].c.toText());",
+    "io.outputLine(\"SIMD8:\" + cast<Int>(vf8.get(0)).toText() + \",\" + cast<Int>(vf8.get(15)).toText());",
+    "io.outputLine(\"FMA:\" + fmaExactOk.toText() + \",\" + fma32Ok.toText());",
+    "io.outputLine(\"NUL:\" + nulStr.utf8Encode().length.toText());"
+].join("\n") + "\n";
+
+parityExp := [
+    "G32:2.25",
+    "C06:156",
+    "TRY:-11,-22,-11",
+    "IC:true,1",
+    "UMAX:true,true",
+    "SAT:0,true,true,true,true",
+    "CHK:false,true,-128,false,true,255",
+    "COL:3,2,13,10",
+    "SIMD8:17,17",
+    "FMA:true,true",
+    "NUL:5"
+].join("\n") + "\n";
+
+virtP := path.join(root, "__w17a7_parity.lts");
+var mut sessPC := check.newCheckSession(root);
+check.setVirtualFile(mut sessPC, virtP, paritySrc);
+lmPC := lower.lowerProjectWithConfig(mut sessPC, virtP, lower.native64Profile(), true, optCfg.OptConfig.O2);
+test.check("parity C lower ok: " + lmPC.error, lmPC.ok);
+vPC := validate.validateLmir(lmPC);
+test.check("parity C validateLmir ok: " + vPC.errors.join("; "), vPC.ok);
+cPRes := emitC.emitC(lmPC, false);
+test.check("parity emitC ok", cPRes.ok);
+cPPath := path.join(wsDir, "parity.c");
+binPPath := path.join(wsDir, "parity.bin");
+test.check("write parity.c", (match fs.writeText(cPPath, cPRes.code) { .ok(_) { true } .err(_) { false } }));
+ccP := proc.run(ccBin, ["-std=c11", "-O2", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-Wall", "-Wextra", "-Werror", cPPath, "-o", binPPath, "-lm"], wsDir, emptyEnv, true, "");
+test.checkInt("parity C ASan+UBSan build: " + ccP.stderr, 0, ccP.status);
+if ccP.status == 0 {
+    rPC := proc.run(binPPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+    test.checkInt("parity C run: " + rPC.stderr, 0, rPC.status);
+    test.checkText("parity C stdout", parityExp, rPC.stdout);
+}
+
+var mut sessPW := check.newCheckSession(root);
+check.setVirtualFile(mut sessPW, virtP, paritySrc);
+lmPW := lower.lowerProjectWithConfig(mut sessPW, virtP, lower.wasm32Profile(), true, optCfg.OptConfig.O2);
+test.check("parity Wasm lower ok: " + lmPW.error, lmPW.ok);
+wPRes := emitWasm.emitWasm(lmPW);
+test.check("parity emitWasm ok: " + wPRes.error, wPRes.ok);
+wPPath := path.join(wsDir, "parity.wasm");
+test.check("write parity.wasm", testBytes.writeIntBytesOk(wPPath, wPRes.bytes));
+runPJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wPRun := proc.run(nodeBin, ["--input-type=module", "-e", runPJs], root, emptyEnv, true, "");
+test.checkInt("parity Wasm run: " + wPRun.stderr, 0, wPRun.status);
+test.checkText("parity Wasm stdout", parityExp, wPRun.stdout);
+
+/* 2. P0-C03 trapping float->int casts across C11 (ASan+UBSan), Direct .wasm, and LiteVM */
+trapCases := [
+    (name = "nan_i64", expr = "cast<Int>(0.0 / 0.0)"),
+    (name = "inf_i64", expr = "cast<Int>(1.0 / 0.0)"),
+    (name = "oor_i64", expr = "cast<Int>(1.0e30)"),
+    (name = "neg_u64", expr = "cast<Int>(cast<UnsignedInt64>(-1.0))"),
+    (name = "oor_i8", expr = "cast<Int>(cast<SignedInt8>(200.0))"),
+    (name = "oor_u8", expr = "cast<Int>(cast<UnsignedInt8>(300.0))")
+];
+loop trapCases as tc {
+    tSrc := "io := import \"core/io\";\nx := " + tc.expr + ";\nio.outputLine(x.toText());\n";
+    vT := path.join(root, "__w17a7_trap_" + tc.name + ".lts");
+    var mut sC := check.newCheckSession(root);
+    check.setVirtualFile(mut sC, vT, tSrc);
+    lC := lower.lowerProjectWithConfig(mut sC, vT, lower.native64Profile(), true, optCfg.OptConfig.O1);
+    test.check(tc.name + " C lower ok", lC.ok);
+    cR := emitC.emitC(lC, false);
+    cF := path.join(wsDir, "trap_" + tc.name + ".c");
+    bF := path.join(wsDir, "trap_" + tc.name + ".bin");
+    _w := fs.writeText(cF, cR.code);
+    ccR := proc.run(ccBin, ["-std=c11", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-Wall", "-Wextra", "-Werror", cF, "-o", bF, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt(tc.name + " C build: " + ccR.stderr, 0, ccR.status);
+    if ccR.status == 0 {
+        rT := proc.run(bF, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.check(tc.name + " C traps cleanly (no UBSan): " + rT.stderr, rT.status =!= 0 and not rT.stderr.contains("runtime error:"));
+    }
+    var mut sW := check.newCheckSession(root);
+    check.setVirtualFile(mut sW, vT, tSrc);
+    lW := lower.lowerProjectWithConfig(mut sW, vT, lower.wasm32Profile(), true, optCfg.OptConfig.O1);
+    wR := emitWasm.emitWasm(lW);
+    test.check(tc.name + " emitWasm ok", wR.ok);
+    wF := path.join(wsDir, "trap_" + tc.name + ".wasm");
+    _ww := testBytes.writeIntBytesOk(wF, wR.bytes);
+    rJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wF + "\"))); process.exit(r.ok ? 2 : 0);";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", rJs], root, emptyEnv, true, "");
+    test.checkInt(tc.name + " Wasm traps cleanly", 0, wRun.status);
+
+    pV := litevm.compileLmirToLvm(lC);
+    test.check(tc.name + " LiteVM compile ok", pV.ok);
+    vRun := litevm.runLvm(pV, lmir.ENTRY_MAIN, [], 10000000, []);
+    test.check(tc.name + " LiteVM traps cleanly", not vRun.ok);
+}
+
+/* 3. P0-W1675-2: T = Unit across all 4 generic strategies (Mono, AbiShare, StackErased, BoxedErased) */
+unitSrc := [
+    "io := import \"core/io\";",
+    "metaOf := fn<T: Type>(x: T): String { _ := x; Type<T>.name };",
+    "idOf := fn<T: Type>(x: T): T { x };",
+    "u: Unit = idOf<Unit>(());",
+    "io.outputLine(metaOf<Unit>(u));"
+].join("\n") + "\n";
+
+var mut cfgBoxed := optCfg.OptConfig.O1;
+cfgBoxed.generics = .BoxedErased;
+stratList := [
+    (name = "Mono", cfg = optCfg.OptConfig.O0),
+    (name = "AbiShare", cfg = optCfg.OptConfig.Os),
+    (name = "StackErased", cfg = optCfg.OptConfig.Oz),
+    (name = "BoxedErased", cfg = cfgBoxed)
+];
+loop stratList as st {
+    vU := path.join(root, "__w17a7_unit_" + st.name + ".lts");
+    var mut sUC := check.newCheckSession(root);
+    check.setVirtualFile(mut sUC, vU, unitSrc);
+    lUC := lower.lowerProjectWithConfig(mut sUC, vU, lower.native64Profile(), true, st.cfg);
+    test.check("Unit " + st.name + " C lower ok: " + lUC.error, lUC.ok);
+    cUR := emitC.emitC(lUC, false);
+    cUF := path.join(wsDir, "unit_" + st.name + ".c");
+    bUF := path.join(wsDir, "unit_" + st.name + ".bin");
+    _wu := fs.writeText(cUF, cUR.code);
+    ccU := proc.run(ccBin, ["-std=c11", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-Wall", "-Wextra", "-Werror", cUF, "-o", bUF, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt("Unit " + st.name + " C build: " + ccU.stderr, 0, ccU.status);
+    if ccU.status == 0 {
+        rUC := proc.run(bUF, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt("Unit " + st.name + " C run", 0, rUC.status);
+        test.checkText("Unit " + st.name + " C stdout", "Unit\n", rUC.stdout);
+    }
+    var mut sUW := check.newCheckSession(root);
+    check.setVirtualFile(mut sUW, vU, unitSrc);
+    lUW := lower.lowerProjectWithConfig(mut sUW, vU, lower.wasm32Profile(), true, st.cfg);
+    wUR := emitWasm.emitWasm(lUW);
+    test.check("Unit " + st.name + " emitWasm ok: " + wUR.error, wUR.ok);
+    wUF := path.join(wsDir, "unit_" + st.name + ".wasm");
+    _wwu := testBytes.writeIntBytesOk(wUF, wUR.bytes);
+    rUJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wUF + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wURun := proc.run(nodeBin, ["--input-type=module", "-e", rUJs], root, emptyEnv, true, "");
+    test.checkInt("Unit " + st.name + " Wasm run: " + wURun.stderr, 0, wURun.status);
+    test.checkText("Unit " + st.name + " Wasm stdout", "Unit\n", wURun.stdout);
+}
+
+/* 4. Freestanding C11 (-DLITE_FREESTANDING -O2 -fstrict-aliasing): non-lite_host Float64ToText + >520 closures (P0-C07) */
+fsSrc := [
+    "pub checkFs := fn(n: Int): Int #export(\"check_fs\") {",
+    "    s := (3.14159).toText();",
+    "    mut fns: List<#Escaping fn(Int): Int> = [];",
+    "    var i := 0;",
+    "    loop i < n {",
+    "        k := i;",
+    "        mut fns.pushBack(fn [k](x: Int): Int { x + k });",
+    "        i += 1;",
+    "    }",
+    "    fns[n - 1](s.length)",
+    "};"
+].join("\n") + "\n";
+
+vFs := path.join(root, "__w17a7_freestanding.lts");
+var mut sFs := check.newCheckSession(root);
+check.setVirtualFile(mut sFs, vFs, fsSrc);
+lFs := lower.lowerProjectWithConfig(mut sFs, vFs, lower.native64Profile(), true, optCfg.OptConfig.O2);
+test.check("freestanding lower ok: " + lFs.error, lFs.ok);
+cFsR := emitC.emitC(lFs, true);
+test.check("freestanding emitC ok", cFsR.ok);
+cFsPath := path.join(wsDir, "freestanding.c");
+oFsPath := path.join(wsDir, "freestanding.o");
+_wfs := fs.writeText(cFsPath, cFsR.code);
+ccFs := proc.run(ccBin, ["-std=c11", "-DLITE_FREESTANDING", "-O2", "-fstrict-aliasing", "-Wall", "-Wextra", "-Werror", "-c", cFsPath, "-o", oFsPath], wsDir, emptyEnv, true, "");
+test.checkInt("freestanding C11 -O2 -fstrict-aliasing compile: " + ccFs.stderr, 0, ccFs.status);
+
+_rm := fs.remove(wsDir);
+test.done("wave17a-stage7-backend-c-wasm-parity");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

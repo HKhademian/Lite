@@ -515,6 +515,7 @@ pub CheckSession := record {
     pub resolvedMemberModByExpr: Map<String, String> = [];
     pub resolvedMemberDeclByExpr: Map<String, Int> = [];
     pub resolvedDotOwnerTyByExpr: Map<String, Int> = [];
+    pub resolvedLoopCollectElemTyByExpr: Map<String, Int> = [];
     pub resolvedInlineModeByExpr: Map<String, String> = [];
     pub resolvedInstanceMethodCallByExpr: Map<String, Bool> = [];
     pub typeSingletonCache: Map<Int, Int> = [];
@@ -1373,6 +1374,22 @@ resetImplGraphState := fn(sess: mut CheckSession): Unit {
     sess.indexImplDecls = emptyIndexImplDeclsR;
 };
 
+resetTransientResolutionMaps := fn(sess: mut CheckSession): Unit {
+    emptyIntMap: Map<String, Int> = [];
+    emptyStrMap: Map<String, String> = [];
+    emptyCanonTmListR: List<CanonTypeMember> = [];
+    emptyCanonIdxModsR: Set<String> = [];
+    sess.canonicalModTyByPath = emptyIntMap;
+    sess.canonTypeMemberIdx = emptyIntMap;
+    sess.canonTypeMemberList = emptyCanonTmListR;
+    sess.canonIndexedMods = emptyCanonIdxModsR;
+    sess.resolvedMemberModByExpr = emptyStrMap;
+    sess.resolvedMemberDeclByExpr = emptyIntMap;
+    sess.resolvedDotOwnerTyByExpr = emptyIntMap;
+    sess.resolvedLoopCollectElemTyByExpr = emptyIntMap;
+    sess.resolvedInlineModeByExpr = emptyStrMap;
+};
+
 /** Resets per-run transient error/check state while preserving the 3-layer cache and virtual FS. */
 resetTransientState := fn(sess: mut CheckSession): Unit {
     emptyAsts: List<ast.ModuleAst> = [];
@@ -1495,23 +1512,8 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.checkedModulesSet = emptyModSet;
     sess.currentFnRetTy = -1;
     sess.currentFnTy = -1;
-    emptyCanonModTysR: Map<String, Int> = [];
-    emptyCanonTmIdxR: Map<String, Int> = [];
-    emptyCanonTmListR: List<CanonTypeMember> = [];
-    emptyCanonIdxModsR: Set<String> = [];
-    emptyResMemModR: Map<String, String> = [];
-    emptyResMemDeclR: Map<String, Int> = [];
-    emptyResDotOwnerR: Map<String, Int> = [];
-    emptyResInlineModeR: Map<String, String> = [];
     sess.localAliases = emptyLocalAliases;
-    sess.canonicalModTyByPath = emptyCanonModTysR;
-    sess.canonTypeMemberIdx = emptyCanonTmIdxR;
-    sess.canonTypeMemberList = emptyCanonTmListR;
-    sess.canonIndexedMods = emptyCanonIdxModsR;
-    sess.resolvedMemberModByExpr = emptyResMemModR;
-    sess.resolvedMemberDeclByExpr = emptyResMemDeclR;
-    sess.resolvedDotOwnerTyByExpr = emptyResDotOwnerR;
-    sess.resolvedInlineModeByExpr = emptyResInlineModeR;
+    resetTransientResolutionMaps(mut sess);
     sess.cachedIntrinsicIdTy = -1;
     sess.cachedInlineModeTy = -1;
     sess.currentFnMod = "";
@@ -22125,7 +22127,7 @@ substOwnerMemberTy := fn(sess: mut CheckSession, ownerTy: Int, declMod: String, 
 };
 
 /** Checks `.count`, `.value`, or `.collected` suffix metadata attached directly to a `loop` expression. */
-checkLoopSuffixFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+checkLoopSuffixFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
     var bodyExp := TY_UNKNOWN;
     if e.text == "value" {
         bodyExp = expectedTy;
@@ -22138,7 +22140,12 @@ checkLoopSuffixFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
     if sess.hasError { return TY_ERROR; }
     if e.text == "count" { return TY_INT; }
     elemT := if sess.lastLoopBodyTy =!= TY_UNKNOWN and sess.lastLoopBodyTy =!= TY_UNIT { sess.lastLoopBodyTy } else { TY_ANY };
-    if e.text == "collected" { return instantiateStdListTy(mut sess, modPath, elemT, loc); }
+    if e.text == "collected" {
+        if elemT > 0 and elemT =!= TY_ANY and elemT =!= TY_UNKNOWN {
+            mut sess.resolvedLoopCollectElemTyByExpr.set(modPath + "#" + exprId.toText(), elemT);
+        }
+        return instantiateStdListTy(mut sess, modPath, elemT, loc);
+    }
     elemT
 };
 
@@ -22610,7 +22617,7 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         lNode := m.exprs[e.lhsId];
         isLoopLhs := lNode.kind == .Loop or (lNode.kind == .MacroTag and lNode.rhsId >= 0 and m.exprs[lNode.rhsId].kind == .Loop);
         if isLoopLhs and (e.text == "count" or e.text == "value" or e.text == "collected") {
-            return checkLoopSuffixFieldExpr(mut sess, m, modPath, e, loc, expectedTy, selfTyId, tParams, mut locals, depth);
+            return checkLoopSuffixFieldExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth);
         }
         if lNode.kind == .Name and tParams.contains(lNode.text) and not lookupLocal(locals, lNode.text).found {
             tpMemTy := lookupBoundedTypeParamStaticMember(mut sess, modPath, lNode.text, e.text, loc);

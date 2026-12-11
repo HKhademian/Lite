@@ -309,7 +309,7 @@ cloneSubstExpr := fn(
             }
             ne
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .TypeDescField {
             var mut ne := e;
             if e.lhsId >= 0 {
                 sub := cloneSubstExpr(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
@@ -777,7 +777,7 @@ cloneSubstExprWithRename := fn(
             }
             ne
         }
-        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
+        .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap or .TypeDescField {
             var mut ne := e;
             if e.lhsId >= 0 {
                 sub := cloneSubstExprWithRename(mut m, paramNames, argExprIds, localRenameMap, e.lhsId, depth + 1);

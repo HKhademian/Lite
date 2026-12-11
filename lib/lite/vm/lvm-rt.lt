@@ -490,7 +490,8 @@ lvmExecSimdOp := fn(vm: mut LvmState, nm: String, laneTag: Int, args: List<LvmVa
                 } else if nm == "simdLaneMul" or nm == "simdMulI32" {
                     lvmSimdWriteIntLane(mut o, effTag, k, if is64 { lvmWrapMul64(ia, ib) } else { ia * ib });
                 } else if nm == "simdLaneDiv" {
-                    rDiv := if ib == 0 { 0 } else if effTag == 8 { lvmDivU64(ia, ib) } else { ia / ib };
+                    min64 := (-9223372036854775807) - 1;
+                    rDiv := if ib == 0 { 0 } else if effTag == 8 { lvmDivU64(ia, ib) } else if effTag == 7 and ia == min64 and ib == -1 { min64 } else { ia / ib };
                     lvmSimdWriteIntLane(mut o, effTag, k, rDiv);
                 } else if nm == "simdLaneMin" {
                     lt := if effTag == 8 { lvmLtU64(ia, ib) } else { ia < ib };
@@ -1760,18 +1761,70 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         }
         .CastToInt {
             v := popStack(mut vm);
-            var iv := asNumInt(v);
-            if op.intArg > 0 and op.intArg < 64 {
-                if op.strArg == "s" {
-                    sh := 64 - op.intArg;
-                    iv = iv.shiftLeft(sh).shiftRight(sh);
-                } else if op.strArg == "u" {
-                    mask := if op.intArg >= 63 { 9223372036854775807 } else { (1).shiftLeft(op.intArg) - 1 };
-                    iv = iv.bitAnd(mask);
+            if op.strArg == "fs" or op.strArg == "fu" {
+                fv := asNumFloat(v);
+                bits := if op.intArg > 0 { op.intArg } else { 64 };
+                if fv =!= fv {
+                    vm.panicking = true;
+                    vm.error = "float-to-int cast overflow or NaN";
+                    vm.halted = true;
+                    return false;
                 }
+                var ivF := 0;
+                if op.strArg == "fs" {
+                    if bits >= 64 {
+                        if not (fv >= -9223372036854775808.0 and fv < 9223372036854775808.0) {
+                            vm.panicking = true;
+                            vm.error = "float-to-int cast overflow or NaN";
+                            vm.halted = true;
+                            return false;
+                        }
+                        ivF = if fv == -9223372036854775808.0 { (-9223372036854775807) - 1 } else { cast<Int>(fv) };
+                    } else {
+                        half := (1).shiftLeft(bits - 1);
+                        lo := cast<Float>(-half);
+                        hi := cast<Float>(half);
+                        okS := if bits <= 53 { fv > lo - 1.0 and fv < hi } else { fv >= lo and fv < hi };
+                        if not okS {
+                            vm.panicking = true;
+                            vm.error = "float-to-int cast overflow or NaN";
+                            vm.halted = true;
+                            return false;
+                        }
+                        ivF = cast<Int>(fv);
+                    }
+                } else {
+                    hiU := if bits >= 64 { 18446744073709551616.0 } else if bits == 63 { 9223372036854775808.0 } else { cast<Float>((1).shiftLeft(bits)) };
+                    if not (fv > -1.0 and fv < hiU) {
+                        vm.panicking = true;
+                        vm.error = "float-to-uint cast overflow or NaN";
+                        vm.halted = true;
+                        return false;
+                    }
+                    if fv <= 0.0 {
+                        ivF = 0;
+                    } else if bits >= 64 and fv >= 9223372036854775808.0 {
+                        ivF = cast<Int>(fv - 9223372036854775808.0).bitOr((-9223372036854775807) - 1);
+                    } else {
+                        ivF = cast<Int>(fv);
+                    }
+                }
+                mut vm.stack.pushBack(valInt(ivF));
+                vm.pc += 1;
+            } else {
+                var iv := asNumInt(v);
+                if op.intArg > 0 and op.intArg < 64 {
+                    if op.strArg == "s" {
+                        sh := 64 - op.intArg;
+                        iv = iv.shiftLeft(sh).shiftRight(sh);
+                    } else if op.strArg == "u" {
+                        mask := if op.intArg >= 63 { 9223372036854775807 } else { (1).shiftLeft(op.intArg) - 1 };
+                        iv = iv.bitAnd(mask);
+                    }
+                }
+                mut vm.stack.pushBack(valInt(iv));
+                vm.pc += 1;
             }
-            mut vm.stack.pushBack(valInt(iv));
-            vm.pc += 1;
         }
         .CastToBool {
             v := popStack(mut vm);

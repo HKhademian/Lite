@@ -669,6 +669,40 @@ pub lowerCheckTypeToLmir := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess
             }
             return 6;
         }
+        .Tuple {
+            if td.fieldCount == 0 { return 0; }
+            mut fldsT: List<lmir.LmirField> = [];
+            var sigKeyT := "$Tup#";
+            var byteOffT := 0;
+            var maxAlignT := 1;
+            var anyDropT := false;
+            var fiT := 0;
+            loop fiT < td.fieldCount {
+                rawNmT := sess.tyFieldNames[td.fieldNamesStart + fiT];
+                fldNmT := if rawNmT =!= "" { rawNmT } else { "_" + fiT.toText() };
+                rawFTy := lowerCheckTypeToLmir(mut mod, mut ctx, sess, sess.tyFieldTypes[td.fieldTypesStart + fiT], depth + 1);
+                if rawFTy == 6 { return 6; }
+                fTy := if rawFTy == 0 { 2 } else { rawFTy };
+                sigKeyT = sigKeyT + fldNmT + ":" + fTy.toText() + ";";
+                fTd := mod.types[fTy];
+                aln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
+                if aln > maxAlignT { maxAlignT = aln; }
+                byteOffT = alignUp(byteOffT, aln);
+                mut fldsT.pushBack(lmir.LmirField { name = fldNmT, typeId = fTy, byteOffset = byteOffT, bitOffset = byteOffT * 8 });
+                byteOffT += fTd.byteSize;
+                if fTd.hasDrop { anyDropT = true; }
+                fiT += 1;
+            }
+            if mod.typeIdxByKey.has(sigKeyT) { return mod.typeIdxByKey[sigKeyT]; }
+            totalBytesT := alignUp(byteOffT, maxAlignT);
+            fSpanT := lmir.pushFields(mut mod, fldsT);
+            return lmir.pushType(mut mod, lmir.LmirType {
+                kind = .Tuple, name = "$Tuple_" + mod.types.length.toText(), bitSize = totalBytesT * 8, byteSize = totalBytesT, byteAlign = maxAlignT,
+                isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+                hasDrop = anyDropT, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+                arrayLen = 0, fieldStart = fSpanT.start, fieldCount = fSpanT.count, paramStart = 0, paramCount = 0
+                }, sigKeyT);
+        }
         .TypeParam {
             if td.name == "Self" and ctx.curSelfLmirTy >= 0 { return ctx.curSelfLmirTy; }
             if ctx.curTypeParamMap.has(td.name) { return ctx.curTypeParamMap[td.name]; }

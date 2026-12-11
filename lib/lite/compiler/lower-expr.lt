@@ -5529,7 +5529,13 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     isColLoop := lhsNode.kind == .Loop or (lhsNode.kind == .MacroTag and lhsNode.rhsId >= 0 and m.exprs[lhsNode.rhsId].kind == .Loop);
     if e.text == "collected" and e.lhsId >= 0 and isColLoop {
         colLoopNode := if lhsNode.kind == .Loop { lhsNode } else { m.exprs[lhsNode.rhsId] };
-        resElemTy := lowerTypes.inferLoopCollectElemTy(m, colLoopNode.rhsId, 0);
+        colKey := modPath + "#" + exprId.toText();
+        var resElemTy := -1;
+        if sess.resolvedLoopCollectElemTyByExpr.has(colKey) {
+            lElemC := lowerTypes.lowerCheckTypeToLmir(mut mod, mut ctx, sess, sess.resolvedLoopCollectElemTyByExpr[colKey], 0);
+            if lElemC >= 0 and lElemC < mod.types.length and lElemC =!= 6 { resElemTy = lElemC; }
+        }
+        if resElemTy < 0 { resElemTy = lowerTypes.inferLoopCollectElemTy(m, colLoopNode.rhsId, 0); }
         resListTy := lowerTypes.ensureStdListRecordTy(mut mod, mut ctx, sess, resElemTy);
         resCreateFn := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, resListTy, "create");
         resListNm := "$lres_" + ctx.tmpCounter.toText();
