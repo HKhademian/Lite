@@ -14461,15 +14461,15 @@ astAttrSpanHasBuiltinKind := fn(
 ): Bool {
     if attrCount <= 0 { return false; }
     if attrSpanHasIntrinsicAttr(sess, modPath, attrStart, attrCount, wantKind) { return true; }
-    wantKey := if wantKind == .NoEscape {
-        intrinsics.KEY_ATTR_NOESCAPE
-    } else if wantKind == .Escaping { intrinsics.KEY_ATTR_ESCAPING } else { "" };
-    if wantKey == "" { return false; }
+    if wantKind == .None { return false; }
     var ai := 0;
     loop ai < attrCount {
         aNode := m.attrs[attrStart + ai];
         if aNode.exprId >= 0 and aNode.exprId < m.exprs.length {
-            ae := m.exprs[aNode.exprId];
+            rawAe := m.exprs[aNode.exprId];
+            ae := if rawAe.kind == .Call and rawAe.lhsId >= 0 and rawAe.lhsId < m.exprs.length {
+                m.exprs[rawAe.lhsId]
+            } else { rawAe };
             var dm := "";
             var di := -1;
             if ae.kind == .Name {
@@ -14477,6 +14477,17 @@ astAttrSpanHasBuiltinKind := fn(
                 if sym.found and sym.kind == .Decl {
                     dm = sym.targetMod;
                     di = sym.targetDeclId;
+                } else if wantKind == .Export and
+                    (isInternalModulePath(sess, modPath) or isExternalStdlibPath(sess, modPath) or
+                        isRepoWorkspacePreload(sess)) {
+                    attrsMod := resolveCanonicalAttrsMod(mut sess);
+                    if attrsMod =!= "" and hasModule(sess, attrsMod) {
+                        am := getModule(sess, attrsMod);
+                        if am.pubIndex.has(ae.text) {
+                            dm = attrsMod;
+                            di = am.pubIndex[ae.text];
+                        }
+                    }
                 }
             } else if ae.kind == .Field and ae.lhsId >= 0 {
                 mut mv: Set<String> = [];
@@ -14490,7 +14501,32 @@ astAttrSpanHasBuiltinKind := fn(
                     }
                 }
             }
-            if di >= 0 and resolveDeclIntrinsicKey(mut sess, dm, di) == wantKey { return true; }
+            if di >= 0 {
+                if intrinsics.keyToBuiltinAttr(resolveDeclIntrinsicKey(mut sess, dm, di)) == wantKind {
+                    return true;
+                }
+                if rawAe.kind == .Call and sess.moduleIdxByPath.has(dm) {
+                    dmM := getModule(sess, dm);
+                    if di < dmM.decls.length {
+                        fnD := dmM.decls[di];
+                        fnRetTid := if fnD.typeId >= 0 {
+                            fnD.typeId
+                        } else if fnD.initExprId >= 0 and fnD.initExprId < dmM.exprs.length {
+                            dmM.exprs[fnD.initExprId].typeId
+                        } else { -1 };
+                        if (fnD.kind == .Fn or fnD.kind == .Value) and fnRetTid >= 0 and fnRetTid < dmM.types.length and
+                            dmM.types[fnRetTid].kind == .Name {
+                            retSym := lookupLocalModuleSymbol(mut sess, dm, dmM.types[fnRetTid].name);
+                            if retSym.found and retSym.kind == .Decl and
+                                intrinsics.keyToBuiltinAttr(
+                                resolveDeclIntrinsicKey(mut sess, retSym.targetMod, retSym.targetDeclId)
+                            ) == wantKind {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
         }
         ai += 1;
     }
@@ -34153,6 +34189,16 @@ resolveLoadedComptimeModAliases := fn(sess: mut CheckSession): Unit {
                         _ctTy := ensureDeclResolved(mut sess, ctMp, ctDId, false);
                         if sess.hasError { break; }
                     }
+                } else if (ctD.kind == .Fn or ctD.kind == .TypeMember or ctD.kind == .Value) and
+                    (astAttrSpanHasBuiltinKind(mut sess, ctM, ctMp, ctD.attrStart, ctD.attrCount, .Export) or
+                        (ctD.initExprId >= 0 and ctD.initExprId < ctM.exprs.length and
+                            ctM.exprs[ctD.initExprId].kind == .FnLit and
+                            astAttrSpanHasBuiltinKind(
+                            mut sess, ctM, ctMp, ctM.exprs[ctD.initExprId].armStart,
+                            ctM.exprs[ctD.initExprId].armCount, .Export
+                ))) {
+                    _exTy := ensureDeclResolved(mut sess, ctMp, ctDId, true);
+                    if sess.hasError { break; }
                 }
             }
         }
