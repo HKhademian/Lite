@@ -820,9 +820,27 @@ pub run := fn(rawArgs: List<String>): Unit {
     else if fs.kind(path.join(effProject, "lib/type/int.lt")) == fs.FILE_KIND_FILE { path.join(effProject, "lib") }
     else { "" };
 
-    targetPre := if cfg.entryArg =!= "" { path.join(path.parentDir(target), "$preload.lt") } else { "" };
     projPre := if effProject =!= "" { path.join(effProject, "$preload.lt") } else { "" };
     stdPre := if effStdlib =!= "" { path.join(effStdlib, "$preload.lt") } else { "" };
+    normProjPre := if projPre =!= "" { path.normalize(projPre) } else { "" };
+    normStdPre := if stdPre =!= "" { path.normalize(stdPre) } else { "" };
+    var targetPre := "";
+    if cfg.entryArg =!= "" {
+        var curDir := path.parentDir(target);
+        var depthP := 0;
+        loop curDir =!= "" and depthP < 32 {
+            candPre := path.normalize(path.join(curDir, "$preload.lt"));
+            if candPre == normProjPre { break; }
+            if candPre =!= normStdPre and fs.kind(candPre) == fs.FILE_KIND_FILE {
+                targetPre = candPre;
+                break;
+            }
+            nextDir := path.parentDir(curDir);
+            if nextDir == curDir { break; }
+            curDir = nextDir;
+            depthP += 1;
+        }
+    }
     inEffProj := effProject =!= "" and (target == effProject or target.startsWith(effProject + "/"));
     envPreMatchesProj := envPre.found and envPre.value =!= "" and projPre =!= "" and path.normalize(envPre.value) == path.normalize(projPre);
     effPreload := if cfg.hasPreloadFlag { cfg.preloadFile }

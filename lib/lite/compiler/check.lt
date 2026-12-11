@@ -18972,7 +18972,7 @@ rejectBareTypeAsRuntimeValue := fn(
     loc: (line: Int, column: Int), ctxMsg: String, tParams: List<String>, locals: List<LocalBinding>
 ): Bool {
     if exprId < 0 or exprId >= m.exprs.length { return true; }
-    if isTypeSingletonTy(sess, tyId) { return true; }
+    if isTypeSingletonTy(sess, tyId) or (tyId >= 0 and tyId < sess.types.length and sess.types[unwrapBaseTy(sess, tyId)].kind == .Unit) { return true; }
     en := m.exprs[exprId];
     if en.kind == .Name {
         if lookupLocal(locals, en.text).found { return true; }

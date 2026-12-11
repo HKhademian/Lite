@@ -454,6 +454,7 @@ export function createPlayStage(options: CreatePlayStageOptions): PlayStageContr
       canvas.height = stageHeight;
       stageImage = ctx.createImageData(stageWidth, stageHeight);
     }
+    if (!stageImage) return;
     if (sizeEl) sizeEl.textContent = `(${String(stageWidth)}x${String(stageHeight)})`;
     if (typeof frame.title === 'string') {
       const label = frame.title || 'Canvas Stage';
