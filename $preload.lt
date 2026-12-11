@@ -17,7 +17,8 @@ pub default RangeFull as RangeFullLiteral;
 
 pub default Array<T, N> as ArraySugar<T, N>;
 pub default SliceView<T> as SliceViewSugar<T>;
-pub default SliceMut<T> as SliceMutSugar<T>;
+pub default mut SliceMut<T> as SliceMutSugar<T>;
+pub default List<T> as CollectBuilder<T>;
 pub default Option<T> as OptionSugar<T>;
 pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
 pub default Panic as PanicSugar<String>;
@@ -55,6 +56,7 @@ _ := import "type/iterable";
 { String } := import "type/string";
 {
     ArraySugar,
+    CollectBuilder,
     FlowSugar,
     GenSugar,
     OptionSugar,

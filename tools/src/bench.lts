@@ -242,6 +242,7 @@ json := import "data/json";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ cast } := import "type/meta";
 text := import "type/string";
 { String } := import "type/string";
 { Unit } := import "type/unit";
