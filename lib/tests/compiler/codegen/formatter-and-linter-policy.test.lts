@@ -391,6 +391,36 @@ testBlockExpansionIdempotence := fn(): Unit {
     opts0.lineWidth = 0;
     out0 := fmtCore.formatLiteOpts("if ok { a(); b(); }\n", opts0);
     test.checkText("multi-stmt expands with lineWidth=0", "if ok {\n    a();\n    b();\n}\n", out0);
+
+    /* Wave 17B (Stage 17B.4): same-line if/else statement pair expansion + fn sig / record / tuple / sync-await wrapping */
+    ifElseStmt := "if size >= 3 and isSep(x) { start = 3; } else { start = 2; }\n";
+    ifElseOut := fmtCore.formatLiteOpts(ifElseStmt, opts0);
+    test.checkText(
+        "same-line if/else statement expands with lineWidth=0",
+        "if size >= 3 and isSep(x) {\n    start = 3;\n} else {\n    start = 2;\n}\n",
+        ifElseOut
+    );
+    test.checkText("same-line if/else expansion idempotent", ifElseOut, fmtCore.formatLiteOpts(ifElseOut, opts0));
+    shortIfExpr := "x := if ok { 1 } else { 2 };\n";
+    test.checkText("short inline if-expr preserved with lineWidth=0", shortIfExpr, fmtCore.formatLiteOpts(shortIfExpr, opts0));
+
+    wrapSrc := [
+        "pub asyncCompute := async fn(firstParamName: Int, secondParamName: String, thirdParamName: Bool): Int {",
+        "    res := sync fetchRemoteRecord(firstParamName, secondParamName);",
+        "    p := LongRecordType { alphaField = firstParamName, betaField = secondParamName, gammaField = thirdParamName };",
+        "    tup := (ok = true, statusCode = 200, messageText = secondParamName, extraFlag = thirdParamName);",
+        "    val := computePendingValue(res, p.alphaField).await;",
+        "    val + tup.statusCode",
+        "};",
+        ""
+    ].join("\n");
+    wOut1 := fmtCore.formatLiteOpts(wrapSrc, opts);
+    wOut2 := fmtCore.formatLiteOpts(wOut1, opts);
+    test.checkText("Stage 17B.4 non-block wrapping single-pass idempotent", wOut1, wOut2);
+    test.check("wraps async fn signature", wOut1.contains("pub asyncCompute := async fn(\n    firstParamName: Int,"));
+    test.check("wraps over-width record literal", wOut1.contains("p := LongRecordType {\n        alphaField = firstParamName,"));
+    test.check("wraps over-width tuple literal", wOut1.contains("tup := (\n        ok = true,"));
+    test.check("preserves sync and .await intact", wOut1.contains("sync fetchRemoteRecord") and wOut1.contains(".await;"));
 };
 
 root := host.findRepoRoot();

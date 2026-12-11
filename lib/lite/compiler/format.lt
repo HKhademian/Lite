@@ -252,14 +252,17 @@ sumStack := fn(stack: List<Int>): Int {
 };
 
 canPrecedeCallParen := fn(tok: lexer.Token): Bool {
-    tok.kind == lexer.TokenKind.Name or tok.isSym(")") or tok.isSym("]") or tok.isSym(">")
+    tok.kind == lexer.TokenKind.Name or tok.isKw("fn") or tok.isSym(")") or tok.isSym("]") or tok.isSym(">")
 };
 
 isWrappableBinaryOp := fn(tok: lexer.Token, tier: Int): Bool {
     if tier == 0 {
         return tok.isKw("and") or tok.isKw("or") or tok.isSym("&&") or tok.isSym("||");
     }
-    tok.isSym("+")
+    if tier == 1 {
+        return tok.isSym("+");
+    }
+    tok.isSym("==") or tok.isSym("=!=") or tok.isSym("<=") or tok.isSym(">=")
 };
 
 canPrecedeBinaryOp := fn(tok: lexer.Token): Bool {
@@ -340,7 +343,11 @@ tryExpandBraceBlock := fn(
                     toks[closeIdx + 1].isKw("then") or
                     toks[closeIdx + 1].isKw("finally");
                 isOverWidthBlock := lineWidth > 0 and line.length > lineWidth and afterOk;
-                if isMultiStmt or isOverWidthBlock {
+                isIfElsePairStmt := semiCount >= 1 and (
+                    (toks[0].isKw("if") and closeIdx + 1 < tCount and toks[closeIdx + 1].isKw("else")) or
+                        (tCount >= 2 and toks[0].isSym("}") and toks[1].isKw("else"))
+                );
+                if isMultiStmt or isOverWidthBlock or isIfElsePairStmt {
                     closeTok := toks[closeIdx];
                     mut stmtEnds.pushBack(closeTok.offset);
                     prefix := line.slice(0, tk.endOffset).trimEnd();
@@ -407,10 +414,10 @@ wrapLongLine := fn(
         return;
     }
 
-    /* 1. Try top-level binary chain (`and`/`or` first, then `+`) before splitting calls inside operands */
+    /* 1. Try top-level binary chain (`and`/`or` first, then `+`, then comparisons) before splitting calls inside operands */
     var splitIdx := -1;
     var tier := 0;
-    loop tier <= 1 and splitIdx < 0 {
+    loop tier <= 2 and splitIdx < 0 {
         var depth := 0;
         var firstCand := -1;
         var lastFit := -1;
@@ -446,36 +453,47 @@ wrapLongLine := fn(
         }
     }
 
-    /* 2. Try top-level call `(...)` (at bracket depth 0) with >= 2 arguments whose span exceeds lineWidth */
+    /* 2. Try top-level comma-delimited call/fn `(...)`, tuple `(...)`, list/map `[...]`, or record `{...}` exceeding lineWidth */
     var bestOpen := -1;
     var bestClose := -1;
     var fallbackOpen := -1;
     var fallbackClose := -1;
+    var singleArgOpen := -1;
+    var singleArgClose := -1;
     var scanDepth := 0;
     var ti := 0;
     loop ti < tCount {
         tk := toks[ti];
         if tk.kind == lexer.TokenKind.EOF { break; }
-        if scanDepth == 0 and ti > 0 and tk.isSym("(") and canPrecedeCallParen(toks[ti - 1]) and tk.matchTokenId > ti and tk.matchTokenId < tCount {
+        if scanDepth == 0 and tk.matchTokenId > ti and tk.matchTokenId < tCount and (tk.isSym("(") or tk.isSym("[") or tk.isSym("{")) {
             closeIdx := tk.matchTokenId;
-            var commaCount := 0;
-            var depth := 0;
-            var k := ti + 1;
-            loop k < closeIdx {
-                if isOpenBracket(toks[k]) { depth += 1; }
-                else if isCloseBracket(toks[k]) and depth > 0 { depth -= 1; }
-                else if depth == 0 and toks[k].isSym(",") { commaCount += 1; }
-                k += 1;
-            }
-            if commaCount >= 1 {
-                if toks[closeIdx].endOffset + 2 >= lineWidth {
-                    fallbackOpen = ti;
-                    fallbackClose = closeIdx;
+            isDestrLhs := tk.isSym("{") and closeIdx + 1 < tCount and (toks[closeIdx + 1].isSym(":=") or toks[closeIdx + 1].isSym("=") or toks[closeIdx + 1].isSym(":"));
+            isCallOrFn := tk.isSym("(") and ti > 0 and canPrecedeCallParen(toks[ti - 1]);
+            if not isDestrLhs {
+                var commaCount := 0;
+                var semiCountB := 0;
+                var depth := 0;
+                var k := ti + 1;
+                loop k < closeIdx {
+                    if isOpenBracket(toks[k]) { depth += 1; }
+                    else if isCloseBracket(toks[k]) and depth > 0 { depth -= 1; }
+                    else if depth == 0 and toks[k].isSym(",") { commaCount += 1; }
+                    else if depth == 0 and toks[k].isSym(";") { semiCountB += 1; }
+                    k += 1;
                 }
-                if toks[closeIdx].endOffset > lineWidth {
-                    bestOpen = ti;
-                    bestClose = closeIdx;
-                    break;
+                if commaCount >= 1 and (not tk.isSym("{") or semiCountB == 0) {
+                    if toks[closeIdx].endOffset + 2 >= lineWidth and fallbackOpen < 0 {
+                        fallbackOpen = ti;
+                        fallbackClose = closeIdx;
+                    }
+                    if toks[closeIdx].endOffset > lineWidth {
+                        bestOpen = ti;
+                        bestClose = closeIdx;
+                        break;
+                    }
+                } else if isCallOrFn and commaCount == 0 and singleArgOpen < 0 and closeIdx > ti + 2 and toks[closeIdx].endOffset > lineWidth {
+                    singleArgOpen = ti;
+                    singleArgClose = closeIdx;
                 }
             }
         }
@@ -486,6 +504,10 @@ wrapLongLine := fn(
     if bestOpen < 0 and fallbackOpen >= 0 {
         bestOpen = fallbackOpen;
         bestClose = fallbackClose;
+    }
+    if bestOpen < 0 and singleArgOpen >= 0 {
+        bestOpen = singleArgOpen;
+        bestClose = singleArgClose;
     }
 
     if bestOpen >= 0 and bestClose > bestOpen {
@@ -511,13 +533,40 @@ wrapLongLine := fn(
         mut argEnds.pushBack(closeTok.offset);
 
         wrapLongLine(prefix, baseIndent, blockIndent, indentUnit, lineWidth, isCont, budget - 1, mut out);
-        var ai := 0;
-        loop ai < argStarts.length {
-            argText := line.slice(argStarts[ai], argEnds[ai]).trim();
-            comma := if ai + 1 < argStarts.length { "," } else { "" };
-            argLine := childIndent + argText + comma;
-            wrapLongLine(argLine, childIndent, childIndent, indentUnit, lineWidth, false, budget - 1, mut out);
-            ai += 1;
+        mut nonEmptyArgs: List<String> = [];
+        var ai0 := 0;
+        loop ai0 < argStarts.length {
+            at0 := line.slice(argStarts[ai0], argEnds[ai0]).trim();
+            if at0 =!= "" { mut nonEmptyArgs.pushBack(at0); }
+            ai0 += 1;
+        }
+        if nonEmptyArgs.length >= 5 and lineWidth > 0 {
+            var curRow := childIndent;
+            var ai := 0;
+            loop ai < nonEmptyArgs.length {
+                comma := if ai + 1 < nonEmptyArgs.length { "," } else { "" };
+                piece := nonEmptyArgs[ai] + comma;
+                if curRow == childIndent {
+                    curRow = childIndent + piece;
+                } else if curRow.length + 1 + piece.length <= lineWidth {
+                    curRow = curRow + " " + piece;
+                } else {
+                    wrapLongLine(curRow, childIndent, childIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+                    curRow = childIndent + piece;
+                }
+                ai += 1;
+            }
+            if curRow =!= childIndent {
+                wrapLongLine(curRow, childIndent, childIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+            }
+        } else {
+            var ai := 0;
+            loop ai < nonEmptyArgs.length {
+                comma := if ai + 1 < nonEmptyArgs.length { "," } else { "" };
+                argLine := childIndent + nonEmptyArgs[ai] + comma;
+                wrapLongLine(argLine, childIndent, childIndent, indentUnit, lineWidth, false, budget - 1, mut out);
+                ai += 1;
+            }
         }
         closeIndent := blockIndent;
         closeLine := closeIndent + suffix;
