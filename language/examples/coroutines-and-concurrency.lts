@@ -56,7 +56,7 @@ timerTask := async fn(driver: hostIo.HostDriver): Int {
                 if not driver.waitNextTimer() { break; }
             }
         }
-        yield TaskWait.YieldNow;
+        yield .YieldNow;
     }
     mut g.disarm();
     res
@@ -70,5 +70,4 @@ io := import "core/io";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Gen, TaskWait } := import "type/resumable";
-{ String } := import "type/string";
+{ Gen } := import "type/resumable";

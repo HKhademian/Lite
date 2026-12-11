@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../examples/gen-and-flow-pipelines.lts",
-    "hash": "sha256:d4f51f3b06636c714d4a3a242f5c649a37f4c2e530a7c1331ea6c2a55fe1e35e"
+    "hash": "sha256:05deaf79ea74a0ad7b718724997da40d1f397dc4af9cbcdd9dc0dbeff50f9ac1"
   },
   "features": [
     "feature.control.resumables.generators-and-two-way",

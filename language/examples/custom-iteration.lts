@@ -1,0 +1,27 @@
+/** Custom `Iterable` and `Iterator` contracts powering `loop seq as v` with zero compiler magic. */
+
+StepIter := record { pub cur: Int; pub limit: Int; pub step: Int; };
+Stepped := record { pub start: Int; pub limit: Int; pub step: Int; };
+
+impl StepIter as Iterator<Int> {
+    next := fn(self: mut Self): Option<Int> {
+        if self.cur >= self.limit { return .None; }
+        v := self.cur;
+        self.cur += self.step;
+        .Some(v)
+    };
+};
+
+impl Stepped as Iterable<Int, StepIter> {
+    iter := fn(self: Self): StepIter { StepIter { cur = self.start, limit = self.limit, step = self.step } };
+};
+
+var total := 0;
+seq := Stepped { start = 1, limit = 10, step = 3 };
+loop seq as v { total += v; }
+io.outputLine(total);
+
+io := import "core/io";
+{ Int } := import "type/int";
+{ Iterable, Iterator } := import "type/iterable";
+{ Option } := import "type/option";

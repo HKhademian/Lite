@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../examples/coroutines-and-concurrency.lts",
-    "hash": "sha256:888de7b0f40f324c9de5f48b4eaee4102567c3c30a01d39ef5258abc86670291"
+    "hash": "sha256:bd6ce6c1942d6cb7e58b00f9cb222d2ba48f6ca5ffb16c31f2e57a4d6049f5a3"
   },
   "features": [
     "feature.io.reporting.report-values"

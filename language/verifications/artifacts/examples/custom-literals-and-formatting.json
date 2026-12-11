@@ -1,0 +1,22 @@
+{
+  "id": "example.custom-literals-and-formatting",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/custom-literals-and-formatting.lts",
+    "hash": "sha256:e5b966e43b2e7af4a7ce1fc7e5dabdb025682523c0e6156108ab25ef83935e0b"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Custom FromIntegerLiteral, FromListLiteral, FromRangeExclusiveLiteral, and Formattable contracts on user records.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "500cm -200cm 60 3 4 11\n",
+        "hash": "sha256:cbe9a5e6565f15a434285ddd1696762c01e14d59b78f7fdac259e6ed90f59d98"
+      },
+      "exitCode": 0
+    }
+  ]
+}

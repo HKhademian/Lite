@@ -1,0 +1,22 @@
+{
+  "id": "example.custom-indexing",
+  "kind": "example",
+  "source": {
+    "file": "../../../examples/custom-indexing.lts",
+    "hash": "sha256:dfe1b00b7eba4f0099b823c465b211198498bb8d63412117b63c305618ad4770"
+  },
+  "features": [
+    "feature.io.reporting.report-values"
+  ],
+  "description": "Custom indexing protocols (IndexGetView, IndexGetMut, IndexSet, IndexModify) on a user record.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "7 25\n",
+        "hash": "sha256:4ba86b5dd26d6ebf1c0c3bf3f9549515e5a304379994f852efc87d150ee4e0a6"
+      },
+      "exitCode": 0
+    }
+  ]
+}

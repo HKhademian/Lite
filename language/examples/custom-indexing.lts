@@ -1,0 +1,25 @@
+/** Custom indexing protocols: `IndexGetView`, `IndexGetMut`, `IndexSet`, and `IndexModify`. */
+
+Pair2 := record { pub vals: [Int; 2]; };
+
+impl Pair2 as IndexGetView<Int, Int> { get := fn(self: Self, i: Int): Int { self.vals[i] }; };
+impl Pair2 as IndexGetMut<RangeExclusive, SliceMut<Int>> {
+    getMut := fn(self: mut Self, r: RangeExclusive): SliceMut<Int> { mut self.vals[r.start..r.end] };
+};
+impl Pair2 as IndexSet<Int, Int> { set := fn(self: mut Self, i: Int, v: Int): Unit { self.vals[i] = v; }; };
+impl Pair2 as IndexModify<Int, Int> { modify := fn(self: mut Self, i: Int): mut Int { mut self.vals[i] }; };
+
+mut p := Pair2 { vals = [3, 8] };
+p[0] += 4;
+p[1] = 20;
+do {
+    mut view := mut p[0..2];
+    view[1] += 5;
+}
+io.outputLine(p[0], p[1]);
+
+io := import "core/io";
+{ IndexGetMut, IndexGetView, IndexModify, IndexSet, RangeExclusive } := import "type/indexable";
+{ Int } := import "type/int";
+{ SliceMut } := import "type/slice";
+{ Unit } := import "type/unit";

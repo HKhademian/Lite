@@ -1,22 +1,12 @@
 /** Small-step example: `async fn` prefix sugar, unified `sync` / `.await`, and concurrent tuple fan-out. */
 
-doubleAsync := async fn(x: Int): Int {
-    yield TaskWait.YieldNow;
-    x * 2
-};
+doubleAsync := async fn(x: Int): Int { yield .YieldNow; x * 2 };
+tagAsync := async fn(label: String): String { yield .YieldNow; label + "!" };
+ScaleReq := record { pub value: Int; };
 
-tagAsync := async fn(label: String): String {
-    yield TaskWait.YieldNow;
-    label + "!"
-};
-
-ScaleReq := record {
-    pub value: Int;
-};
-
-pub impl ScaleReq as Syncable<Int> {
+impl ScaleReq as Syncable<Int> {
     await := async fn(self: Self): Int {
-        yield TaskWait.YieldNow;
+        yield .YieldNow;
         self.value * 10
     };
 };
@@ -29,5 +19,5 @@ io.outputLine(a, b, num, tag, named.req, named.extra);
 
 io := import "core/io";
 { Int } := import "type/int";
-{ Syncable, TaskWait } := import "type/resumable";
+{ Syncable } := import "type/resumable";
 { String } := import "type/string";

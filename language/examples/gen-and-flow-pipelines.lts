@@ -1,6 +1,6 @@
 /** `gen fn` and `flow fn` prefix sugar, sub-generator composition, and streaming `loop` iteration. */
 
-stepAsync := async fn(x: Int): Int { yield TaskWait.YieldNow; x * 10 };
+stepAsync := async fn(x: Int): Int { yield .YieldNow; x * 10 };
 pairGen := gen fn(n: Int): Int { yield n; yield n + 1; };
 allGen := gen fn(): Int { sync pairGen(10); yield 30; };
 scaledFlow := flow fn(): Int { v := sync stepAsync(4); yield v; yield v + 5; };
