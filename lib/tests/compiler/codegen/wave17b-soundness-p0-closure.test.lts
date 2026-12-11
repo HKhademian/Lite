@@ -191,12 +191,36 @@ closureSrc := [
     "    r1.toText() + \",\" + r2.toText() + \",\" + r3.toText() + \",\" + r4.toText() + \",\" + xs[1].toText()",
     "};",
     "",
+    "/* P0-MUT-ARG-MOVE positive: value-producing mut slice / mut method call / valid mut & var borrows + single move */",
+    "var mut mDrops := 0;",
+    "ResM := record { pub id: Int; };",
+    "impl ResM as Drop { drop := fn(self: mut Self): Unit { mDrops += self.id; }; };",
+    "bumpSlice := fn(mut s: SliceMut<Int>): Int { s[0] = s[0] + 10; s[0] + s[1] };",
+    "takeInt := fn(v: Int): Int { v * 2 };",
+    "consumeResM := fn(r: ResM): Int { r.id };",
+    "bumpResM := fn(r: mut ResM): Unit { r.id += 5; };",
+    "swapResM := fn(r: var ResM, next: ResM): Unit { r = next; };",
+    "spreadBorrowResM := fn(tag: Int, r: mut ResM): Int { r.id += tag; r.id };",
+    "testP7 := fn(): String {",
+    "    mut nums := [1, 2, 3, 4];",
+    "    sRes := bumpSlice(mut nums[1..3]);",
+    "    pRes := takeInt(mut nums.popBack());",
+    "    var mut r := ResM { id = 10 };",
+    "    bumpResM(mut r);",
+    "    t := (3,);",
+    "    sB := spreadBorrowResM(...t, mut r);",
+    "    swapResM(var r, ResM { id = 40 });",
+    "    cRes := consumeResM(r);",
+    "    sRes.toText() + \",\" + pRes.toText() + \",\" + sB.toText() + \",\" + cRes.toText() + \",\" + mDrops.toText()",
+    "};",
+    "",
     "io.outputLine(\"P1:\" + testP1().toText());",
     "io.outputLine(\"P2:\" + testP2());",
     "io.outputLine(\"P3:\" + testP3());",
     "io.outputLine(\"P4:\" + testP4());",
     "io.outputLine(\"P5:\" + testP5());",
-    "io.outputLine(\"P6:\" + testP6());"
+    "io.outputLine(\"P6:\" + testP6());",
+    "io.outputLine(\"P7:\" + testP7());"
 ].join("\n") + "\n";
 
 expClosure := [
@@ -205,7 +229,8 @@ expClosure := [
     "P3:68,X,70,!",
     "P4:300,50,6,7,777",
     "P5:39,39,9,18",
-    "P6:330,330,330,300,200"
+    "P6:330,330,330,300,200",
+    "P7:15,8,18,40,58"
 ].join("\n") + "\n";
 
 runAll3WithCfg("closure_O0", closureSrc, expClosure, optCfg.OptConfig.O0, true);
@@ -243,6 +268,71 @@ loop stratList as st {
     cfgOz.generics = st.s;
     runAll3WithCfg("gen_" + st.name + "_Oz", genSrc, expGen, cfgOz, false);
 }
+
+/* P0-MUT-ARG-MOVE negative checks: all 4 ASan UAF vectors rejected at check time */
+assertCheckFails := fn(label: String, body: String, expectedSub: String): Unit {
+    virt := path.join(root, "__w17b_p0_" + label + ".lts");
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, virt, body);
+    chk := check.checkProject(mut sess, virt, check.CheckMode.ActiveAll);
+    test.check(label + " must fail check", not chk.ok);
+    test.check(label + " error contains '" + expectedSub + "' (got: " + chk.error + ")", chk.error.contains(expectedSub));
+};
+
+mutMoveHeader := [
+    "{ Drop } := import \"type/ops\";",
+    "Res := record { pub id: Int; };",
+    "impl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };",
+    "consume := fn(r: Res): Int { r.id };",
+    "consume2 := fn(a: Int, b: Res): Int { a + b.id };",
+    "takeInt := fn(x: Int): Int { x };"
+].join("\n") + "\n";
+
+assertCheckFails(
+    "p0_mut_arg_v1_mut_call",
+    mutMoveHeader + "f := fn(): Int { mut r := Res { id = 1 }; _ := consume(mut r); consume(mut r) }; _ := f();\n",
+    "cannot pass 'mut' place grant to non-mut parameter"
+);
+assertCheckFails(
+    "p0_mut_arg_v2_var_call",
+    mutMoveHeader + "f := fn(): Int { var r := Res { id = 1 }; _ := consume(var r); consume(var r) }; _ := f();\n",
+    "cannot pass 'var' place grant to non-mut parameter"
+);
+assertCheckFails(
+    "p0_mut_arg_v3a_spread_pos",
+    mutMoveHeader + "f := fn(): Int { mut r := Res { id = 1 }; t := (1,); _ := consume2(...t, mut r); consume2(...t, mut r) }; _ := f();\n",
+    "cannot pass 'mut' place grant to non-mut parameter"
+);
+assertCheckFails(
+    "p0_mut_arg_v3b_spread_named",
+    mutMoveHeader + "f := fn(): Int { mut r := Res { id = 1 }; t := (1,); _ := consume2(...t, b = mut r); consume2(...t, b = mut r) }; _ := f();\n",
+    "cannot pass 'mut' place grant to non-mut parameter"
+);
+assertCheckFails(
+    "p0_mut_arg_v4a_bind_mut",
+    mutMoveHeader + "f := fn(): Int { mut r := Res { id = 1 }; a := mut r; b := mut r; a.id + b.id }; _ := f();\n",
+    "cannot use 'mut' place grant as a value expression"
+);
+assertCheckFails(
+    "p0_mut_arg_v4b_bind_var",
+    mutMoveHeader + "f := fn(): Int { var r := Res { id = 1 }; a := var r; b := var r; a.id + b.id }; _ := f();\n",
+    "cannot use 'var' place grant as a value expression"
+);
+assertCheckFails(
+    "p0_mut_arg_v4c_tuple_mut",
+    mutMoveHeader + "f := fn(): Int { mut r := Res { id = 1 }; p := (mut r, 2); p.0.id }; _ := f();\n",
+    "cannot use 'mut' place grant as a value expression"
+);
+assertCheckFails(
+    "p0_mut_arg_double_move",
+    mutMoveHeader + "f := fn(): Int { r := Res { id = 1 }; _ := consume(r); consume(r) }; _ := f();\n",
+    "use of moved value"
+);
+assertCheckFails(
+    "p0_mut_arg_non_move_only",
+    mutMoveHeader + "f := fn(): Int { mut x := 5; takeInt(mut x) }; _ := f();\n",
+    "cannot pass 'mut' place grant to non-mut parameter"
+);
 
 _rm := fs.remove(wsDir);
 test.done("wave17b-soundness-p0-closure");

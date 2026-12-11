@@ -6612,6 +6612,61 @@ checkIfaceMethodProtectedAccess := fn(
     true
 };
 
+/** True when a `mut`/`var` unary expression produces a fresh value (e.g. `mut xs[a..b]` slice or `mut xs.m()` call) rather than a bare place grant. */
+isValueProducingMutExpr := fn(sess: CheckSession, m: ast.ModuleAst, exprId: Int, exprTy: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length { return false; }
+    e := m.exprs[exprId];
+    if e.kind =!= ast.ExprKind.Unary or (e.op =!= "mut" and e.op =!= "var") { return false; }
+    if e.op == "mut" and e.rhsId >= 0 and e.rhsId < m.exprs.length {
+        if isRangeSliceExpr(m, e.rhsId) { return true; }
+        if m.exprs[e.rhsId].kind == ast.ExprKind.Index and extractBorrowedSliceInfo(sess, exprTy).ok {
+            return true;
+        }
+    }
+    var cur := e.rhsId;
+    var hops := 0;
+    loop hops < 32 and cur >= 0 and cur < m.exprs.length {
+        ce := m.exprs[cur];
+        if ce.kind == ast.ExprKind.Call { return true; }
+        if ce.kind == ast.ExprKind.Field or ce.kind == ast.ExprKind.Index {
+            cur = ce.lhsId;
+            hops += 1;
+            continue;
+        }
+        break;
+    }
+    false
+};
+
+/** Validates call-argument `mut`/`var` place grants against callee parameter flags and consumes move-only value arguments (`P0-MUT-ARG-MOVE`). */
+checkCallArgMutAndMove := fn(
+    sess: mut CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    valId: Int,
+    argTy: Int,
+    hasParamFlags: Bool,
+    paramSlotFlags: Int,
+    locals: mut List<LocalBinding>,
+): Bool {
+    if valId < 0 or valId >= m.exprs.length { return true; }
+    ve := m.exprs[valId];
+    isUnaryMut := ve.kind == ast.ExprKind.Unary and (ve.op == "mut" or ve.op == "var");
+    if hasParamFlags and paramSlotFlags.bitAnd(3) == 0 and isUnaryMut and
+        not isValueProducingMutExpr(sess, m, valId, argTy) {
+        vLoc := tokLoc(m, ve.tokenId);
+        setError(
+            mut sess, modPath, vLoc.line, vLoc.column,
+            "cannot pass '" + ve.op + "' place grant to non-mut parameter"
+        );
+        return false;
+    }
+    if paramSlotFlags.bitAnd(3) == 0 {
+        if not consumeMoveOnlyValue(mut sess, m, modPath, valId, argTy, mut locals) { return false; }
+    }
+    true
+};
+
 /** Consumes a move-only (`Drop` without `Copy`) value at a value-copying site, marking locals moved and rejecting copies (including through place aliases). */
 consumeMoveOnlyValue := fn(
     sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, exprTy: Int, locals: mut List<LocalBinding>
@@ -6760,6 +6815,14 @@ consumeMoveOnlyValue := fn(
     if e.kind == ast.ExprKind.Field or e.kind == ast.ExprKind.Index {
         setError(
             mut sess, modPath, loc.line, loc.column, "cannot copy move-only value of type " + formatType(sess, exprTy)
+        );
+        return false;
+    }
+    if e.kind == ast.ExprKind.Unary and (e.op == "mut" or e.op == "var") {
+        if isValueProducingMutExpr(sess, m, exprId, exprTy) { return true; }
+        setError(
+            mut sess, modPath, loc.line, loc.column,
+            "cannot use '" + e.op + "' place grant as a value expression for move-only type " + formatType(sess, exprTy)
         );
         return false;
     }
@@ -22878,7 +22941,9 @@ checkReturnStmt := fn(
             );
             return TY_ERROR;
         }
-        if not consumeMoveOnlyValue(mut sess, m, modPath, st.rhsId, rTy, mut locals) {
+        retIsMutFn := sess.currentFnTy >= 0 and sess.currentFnTy < sess.types.length and
+            sess.types[sess.currentFnTy].retIsMut;
+        if not retIsMutFn and not consumeMoveOnlyValue(mut sess, m, modPath, st.rhsId, rTy, mut locals) {
             return TY_ERROR;
         }
     } else if effRet >= 0 and effRet =!= TY_UNKNOWN and effRet =!= TY_UNIT {
@@ -26612,6 +26677,7 @@ checkCallArgsWithSpreads := fn(
     mut expLabels: List<String> = [];
     mut expTys: List<Int> = [];
     mut expToks: List<Int> = [];
+    mut expValIds: List<Int> = [];
     var ai := 0;
     loop ai < e.childCount {
         argId := m.childIds[e.childStart + ai];
@@ -26647,15 +26713,10 @@ checkCallArgsWithSpreads := fn(
             sess.inTransparentHofArg = prevHofArg;
             if sess.hasError { return false; }
             if not rejectModuleValueUse(mut sess, modPath, aLoc, aTy, "as a runtime call argument") { return false; }
-            isMutArg := argE.rhsId >= 0 and argE.rhsId < m.exprs.length and
-                m.exprs[argE.rhsId].kind == ast.ExprKind.Unary and
-                (m.exprs[argE.rhsId].op == "mut" or m.exprs[argE.rhsId].op == "var");
-            if not isMutArg {
-                if not consumeMoveOnlyValue(mut sess, m, modPath, argE.rhsId, aTy, mut locals) { return false; }
-            }
             mut expLabels.pushBack(argE.text);
             mut expTys.pushBack(aTy);
             mut expToks.pushBack(argE.tokenId);
+            mut expValIds.pushBack(argE.rhsId);
         } else if argE.kind == ast.ExprKind.Spread {
             spTy := checkExpr(mut sess, m, modPath, argE.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return false; }
@@ -26680,6 +26741,7 @@ checkCallArgsWithSpreads := fn(
                         mut expLabels.pushBack(sess.tyFieldNames[spTd.fieldNamesStart + sfi]);
                         mut expTys.pushBack(sess.tyFieldTypes[spTd.fieldTypesStart + sfi]);
                         mut expToks.pushBack(argE.tokenId);
+                        mut expValIds.pushBack(-1);
                         sfi += 1;
                     }
                 } else if spTd.kind == .Array and spTd.declId >= 0 {
@@ -26688,6 +26750,7 @@ checkCallArgsWithSpreads := fn(
                         mut expLabels.pushBack("");
                         mut expTys.pushBack(spTd.elemTy);
                         mut expToks.pushBack(argE.tokenId);
+                        mut expValIds.pushBack(-1);
                         ari += 1;
                     }
                 } else {
@@ -26702,13 +26765,10 @@ checkCallArgsWithSpreads := fn(
             aTy := checkExpr(mut sess, m, modPath, argId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return false; }
             if not rejectModuleValueUse(mut sess, modPath, aLoc, aTy, "as a runtime call argument") { return false; }
-            isMutArg := argE.kind == ast.ExprKind.Unary and (argE.op == "mut" or argE.op == "var");
-            if not isMutArg {
-                if not consumeMoveOnlyValue(mut sess, m, modPath, argId, aTy, mut locals) { return false; }
-            }
             mut expLabels.pushBack("");
             mut expTys.pushBack(aTy);
             mut expToks.pushBack(argE.tokenId);
+            mut expValIds.pushBack(argId);
         }
         ai += 1;
     }
@@ -26738,11 +26798,13 @@ checkCallArgsWithSpreads := fn(
         pOff := if isInstMethodSpread { 1 } else { 0 };
         mut slotTys: List<Int> = [];
         mut slotToks: List<Int> = [];
+        mut slotValIds: List<Int> = [];
         mut slotFilled: List<Bool> = [];
         var si := 0;
         loop si < fnTd.childCount {
             mut slotTys.pushBack(TY_UNKNOWN);
             mut slotToks.pushBack(e.tokenId);
+            mut slotValIds.pushBack(-1);
             mut slotFilled.pushBack(false);
             si += 1;
         }
@@ -26750,6 +26812,7 @@ checkCallArgsWithSpreads := fn(
         var ei := 0;
         loop ei < expTys.length {
             lbl := expLabels[ei];
+            var mapped := false;
             if lbl =!= "" and fnTd.fieldCount > 0 {
                 var matchedPi := -1;
                 var pi := pOff;
@@ -26770,7 +26833,9 @@ checkCallArgsWithSpreads := fn(
                 if matchedPi < slotTys.length {
                     mut slotTys.setAt(matchedPi, expTys[ei]);
                     mut slotToks.setAt(matchedPi, expToks[ei]);
+                    mut slotValIds.setAt(matchedPi, expValIds[ei]);
                     mut slotFilled.setAt(matchedPi, true);
+                    mapped = true;
                 }
             } else {
                 var pk := posCur;
@@ -26778,11 +26843,20 @@ checkCallArgsWithSpreads := fn(
                     if not slotFilled[pk] {
                         mut slotTys.setAt(pk, expTys[ei]);
                         mut slotToks.setAt(pk, expToks[ei]);
+                        mut slotValIds.setAt(pk, expValIds[ei]);
                         mut slotFilled.setAt(pk, true);
                         posCur = pk + 1;
+                        mapped = true;
                         break;
                     }
                     pk += 1;
+                }
+            }
+            if not mapped and expValIds[ei] >= 0 {
+                if not checkCallArgMutAndMove(
+                    mut sess, m, modPath, expValIds[ei], expTys[ei], fnTd.paramFlagsStart >= 0, 0, mut locals
+                ) {
+                    return false;
                 }
             }
             ei += 1;
@@ -26802,12 +26876,27 @@ checkCallArgsWithSpreads := fn(
                     );
                     return false;
                 }
+                spFlags := if fnTd.paramFlagsStart >= 0 { sess.tyParamFlags[fnTd.paramFlagsStart + ci] } else { 0 };
+                if slotValIds[ci] >= 0 and not checkCallArgMutAndMove(
+                    mut sess, m, modPath, slotValIds[ci], gotTy, fnTd.paramFlagsStart >= 0, spFlags, mut locals
+                ) {
+                    return false;
+                }
             }
             ci += 1;
         }
         return true;
     }
-    loop expTys as et { mut callArgTys.pushBack(et); }
+    var uei := 0;
+    loop uei < expTys.length {
+        if expValIds[uei] >= 0 and not checkCallArgMutAndMove(
+            mut sess, m, modPath, expValIds[uei], expTys[uei], false, 0, mut locals
+        ) {
+            return false;
+        }
+        mut callArgTys.pushBack(expTys[uei]);
+        uei += 1;
+    }
     true
 };
 
@@ -27516,10 +27605,9 @@ checkCallArgsNormal := fn(
                 }
             }
         }
-        isMutArg := valId >= 0 and valId < m.exprs.length and m.exprs[valId].kind == ast.ExprKind.Unary and
-            (m.exprs[valId].op == "mut" or m.exprs[valId].op == "var");
-        if not isMutArg {
-            if not consumeMoveOnlyValue(mut sess, m, modPath, valId, aTy, mut locals) { return false; }
+        hasPF := isFn and sess.types[effCalleeTy].paramFlagsStart >= 0;
+        if not checkCallArgMutAndMove(mut sess, m, modPath, valId, aTy, hasPF, paramSlotFlags, mut locals) {
+            return false;
         }
         ai = ai + 1;
     }
