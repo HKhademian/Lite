@@ -104,7 +104,7 @@ export function computeSampleCacheSalt(vfsOverride?: ReadonlyMap<string, Uint8Ar
   h.update(getCompilerWasmSha256());
   h.update('\0');
   h.update(vfsOverride !== undefined ? computeStdlibVfsSha256(vfsOverride) : getStdlibVfsSha256());
-  for (const rel of ['site/wasm-runtime.ts', 'site/canvas-preview.ts']) {
+  for (const rel of ['bootstrap/lite-wasm-host-core.ts', 'site/wasm-runtime.ts', 'site/canvas-preview.ts']) {
     const p = resolve(root, rel);
     if (existsSync(p)) { h.update('\0' + rel + '\0'); h.update(readFileSync(p)); }
   }

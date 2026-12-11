@@ -196,8 +196,10 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   const coreIoHtml = readFileSync(join(out, 'modules/core/io.html'), 'utf8');
   assert(!coreIoHtml.includes('Host-backed'));
   assert(coreIoHtml.includes('Used in Showcases &amp; Gallery'));
+  const coreTimeHtml = readFileSync(join(out, 'modules/core/time.html'), 'utf8');
+  assert(coreTimeHtml.includes('Host-backed'));
   const coreProcessHtml = readFileSync(join(out, 'modules/core/process.html'), 'utf8');
-  assert(coreProcessHtml.includes('Host-backed'));
+  assert(coreProcessHtml.includes('CLI / Host OS'));
   const vectorHtml = readFileSync(join(out, 'modules/math/vector.html'), 'utf8');
   for (const [symbol, label] of [
     ['Vec2.of', 'Static type function'],
@@ -3454,4 +3456,50 @@ test('orb-catcher-game tutorial exports Play hooks, renders non-zero pixels, and
   walk(join(root, 'language'));
   walk(join(root, 'samples'));
   assert.deepEqual(missingExports, [], `Found onCanvas* definitions missing #export("__lite_play_onCanvas*"):\n${missingExports.join('\n')}`);
+});
+
+test('Wave 073 anti-regression guard: WASM host runtimes stay ABI-opaque and free of algorithmic JS shims', () => {
+  const hostFiles = [
+    join(root, 'site', 'wasm-runtime.ts'),
+    join(root, 'bootstrap', 'lite-wasm-host-core.ts'),
+    join(root, 'bootstrap', 'compiler-wasm-host.ts'),
+  ];
+  const bannedAlways = [
+    'SHA256',
+    'GLYPH_',
+    'fill_triangle',
+    'fill_circle',
+    'drawGlyphs',
+    'blendPixel',
+    'packSsoOrExt',
+    'allocLinearList',
+    'readLinearList',
+    'Math.random',
+    'surf_fill_rect',
+    'vm_arena_',
+    'canvasOps',
+    '__lite_play_canvas_pixels',
+    '__lite_play_canvas_take_ops',
+    '__lite_play_audio_drain',
+    'time_local_date',
+    'allocString',
+    'allocConstString',
+  ];
+  for (const fp of hostFiles) {
+    const src = readFileSync(fp, 'utf8');
+    for (const tok of bannedAlways) {
+      assert(!src.includes(tok), `${fp} must not contain banned Wave 073 token: ${tok}`);
+    }
+  }
+  const siteRtSrc = readFileSync(join(root, 'site', 'wasm-runtime.ts'), 'utf8');
+  assert(!siteRtSrc.includes('lt_wasm_'), 'site/wasm-runtime.ts must not contain legacy env.lt_wasm_* shims');
+
+  const coreSrc = readFileSync(join(root, 'bootstrap', 'lite-wasm-host-core.ts'), 'utf8');
+  const coreStart = coreSrc.indexOf('export function createLiteHostCore(');
+  const coreEnd = coreSrc.indexOf('export function attachLegacyCompilerShims(');
+  assert(coreStart >= 0 && coreEnd > coreStart, 'expected createLiteHostCore body in bootstrap/lite-wasm-host-core.ts');
+  const coreBody = coreSrc.slice(coreStart, coreEnd);
+  for (const tok of ['__lite_alloc', 'float_to_text', 'float32_to_text', 'proc_env_get_found', 'proc_env_get_val', 'proc_cwd(']) {
+    assert(!coreBody.includes(tok), `createLiteHostCore must stay 100% ABI-opaque (found ${tok})`);
+  }
 });

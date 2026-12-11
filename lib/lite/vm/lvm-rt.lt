@@ -1507,9 +1507,84 @@ callLvmSysHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVa
     valInt(-14)
 };
 
+lvmWriteStrToBuf := fn(vm: mut LvmState, s: String, dst: Int, cap: Int): LvmVal {
+    bs := s.utf8Encode();
+    n := bs.length;
+    if dst > 0 and cap > 0 and n > 0 {
+        take := if cap < n { cap } else { n };
+        var i := 0;
+        loop i < take {
+            lvmMemStore(mut vm, dst + i, 1, 1, valInt(bs[i]));
+            i += 1;
+        }
+    }
+    valInt(n)
+};
+
+lvmReadMemStr := fn(vm: mut LvmState, ptr: Int, len: Int): String {
+    if ptr <= 0 or len <= 0 { return ""; }
+    mut bs: List<Int> = [];
+    var i := 0;
+    loop i < len {
+        bv := lvmMemLoad(mut vm, ptr + i, 1, 0);
+        mut bs.pushBack(bv.intVal.bitAnd(255));
+        i += 1;
+    }
+    String.fromUtf8Lossy(bs)
+};
+
+lvmLocalUtcOffsetSec := fn(): Int {
+    loc := time.localDate();
+    iso := time.utcIsoNow();
+    utcDate := iso.slice(0, 10);
+    if loc == utcDate { return 0; }
+    secTotal := time.epochNs() / 1000000000;
+    secInDay := ((secTotal % 86400) + 86400) % 86400;
+    if loc > utcDate { (86400 - secInDay) + 3600 } else { -(secInDay + 3600) }
+};
+
+callLvmProcHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
+    if extNm == "proc_cwd_buf" and args.length >= 2 {
+        return lvmWriteStrToBuf(mut vm, process.cwd(), args[0].intVal, args[1].intVal);
+    }
+    if extNm == "proc_exec_path_buf" and args.length >= 2 {
+        return lvmWriteStrToBuf(mut vm, process.execPath(), args[0].intVal, args[1].intVal);
+    }
+    if extNm == "proc_entry_path_buf" and args.length >= 2 {
+        return lvmWriteStrToBuf(mut vm, process.entryPath(), args[0].intVal, args[1].intVal);
+    }
+    if extNm == "proc_env_get_buf" and args.length >= 4 {
+        nm := lvmReadMemStr(mut vm, args[0].intVal, args[1].intVal);
+        r := process.envGet(nm);
+        if not r.found { return valInt(-1); }
+        return lvmWriteStrToBuf(mut vm, r.value, args[2].intVal, args[3].intVal);
+    }
+    if extNm == "proc_last_stdout_buf" or extNm == "proc_last_stderr_buf" {
+        return valInt(0);
+    }
+    if extNm == "proc_last_err_buf" and args.length >= 2 {
+        return lvmWriteStrToBuf(mut vm, "process execution unsupported in lvm", args[0].intVal, args[1].intVal);
+    }
+    if extNm == "proc_cwd" { return valString(process.cwd()); }
+    if extNm == "proc_exec_path" { return valString(process.execPath()); }
+    if extNm == "proc_entry_path" { return valString(process.entryPath()); }
+    if extNm == "proc_env_get_found" and args.length >= 1 {
+        r := process.envGet(args[0].strVal);
+        vm.lastStrText = r.value;
+        return valBool(r.found);
+    }
+    if extNm == "proc_env_get_val" { return valString(vm.lastStrText); }
+    if extNm == "proc_last_stdout" or extNm == "proc_last_stderr" { return valString(""); }
+    if extNm == "proc_last_err" { return valString("process execution unsupported in lvm"); }
+    valInt(-1)
+};
+
 callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm.startsWith("sys_") {
         return callLvmSysHost(mut vm, extNm, args);
+    }
+    if extNm.startsWith("proc_") {
+        return callLvmProcHost(mut vm, extNm, args);
     }
     if extNm == "crypto_random_fill" and args.length >= 2 {
         dst := args[0].intVal;
@@ -1552,6 +1627,8 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "time_monotonic_ns" { return valInt(time.monotonicNs()); }
     if extNm == "time_epoch_ns" { return valInt(time.epochNs()); }
     if extNm == "time_sleep_ms" { return valUnit(); }
+    if extNm == "time_utc_offset_sec" { return valInt(lvmLocalUtcOffsetSec()); }
+    if extNm == "time_local_date" { return valString(time.localDate()); }
     if extNm == "host_surf_open" { return valInt(1); }
     if extNm == "host_surf_resize" or extNm == "host_surf_present_rgba" or extNm == "host_surf_close" or extNm == "host_audio_tone" {
         return valUnit();
@@ -3013,6 +3090,7 @@ pub stepLvmWithHosts := fn(vm: mut LvmState, prog: LvmProgram, hostTable: LvmHos
 };
 
 crypto := import "core/crypto";
+process := import "core/process";
 time := import "core/time";
 { Bool } := import "type/bool";
 { Float, Float32 } := import "type/float";

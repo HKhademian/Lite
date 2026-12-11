@@ -1,7 +1,24 @@
 /* Provisional core host process signatures and stream-based execution helper. This module adds no host authority by itself. */
 
-procEnvGetFound := fn(name: String): Bool #extern("lite_host", "proc_env_get_found");
-procEnvGetVal := fn(): String #extern("lite_host", "proc_env_get_val");
+procCwdBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_cwd_buf");
+procExecPathBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_exec_path_buf");
+procEntryPathBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_entry_path_buf");
+procEnvGetBuf := fn(namePtr: RawPtr<Byte>, nameLen: Int, dst: RawPtr<Byte>, cap: Int): Int #extern(
+    "lite_host",
+    "proc_env_get_buf"
+);
+procLastStdoutBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_last_stdout_buf");
+procLastStderrBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_last_stderr_buf");
+procLastErrBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_last_err_buf");
+/* Pre-promote gen1_dual native C11 fallback externs (retired immediately post-Wave-073 promote). */
+procCwdLegacy := fn(): String #extern("lite_host", "proc_cwd");
+procExecPathLegacy := fn(): String #extern("lite_host", "proc_exec_path");
+procEntryPathLegacy := fn(): String #extern("lite_host", "proc_entry_path");
+procEnvGetFoundLegacy := fn(name: String): Bool #extern("lite_host", "proc_env_get_found");
+procEnvGetValLegacy := fn(): String #extern("lite_host", "proc_env_get_val");
+procLastStdoutLegacy := fn(): String #extern("lite_host", "proc_last_stdout");
+procLastStderrLegacy := fn(): String #extern("lite_host", "proc_last_stderr");
+procLastErrLegacy := fn(): String #extern("lite_host", "proc_last_err");
 procReset := fn(): Unit #extern("lite_host", "proc_reset");
 procPushArg := fn(arg: String): Unit #extern("lite_host", "proc_push_arg");
 procPushEnv := fn(entry: String): Unit #extern("lite_host", "proc_push_env");
@@ -13,18 +30,33 @@ procRunBytesExecFlat := fn(command: String, cwd: String, timeoutMs: Int, stdinPt
     "lite_host",
     "proc_run_bytes_exec_flat"
 );
-procLastStdout := fn(): String #extern("lite_host", "proc_last_stdout");
-procLastStderr := fn(): String #extern("lite_host", "proc_last_stderr");
-procLastErr := fn(): String #extern("lite_host", "proc_last_err");
+
+readHostText := fn(fill: fn(RawPtr<Byte>, Int): Int): String {
+    mut buf := hio.zeroBuffer(256);
+    n := fill(buf.rawDataPtr(), 256);
+    if n <= 0 { return ""; }
+    if n <= 256 { return hio.bytesToStringLossy(buf, n); }
+    mut buf2 := hio.zeroBuffer(n);
+    n2 := fill(buf2.rawDataPtr(), n);
+    if n2 <= 0 { return ""; }
+    got := if n2 < n { n2 } else { n };
+    hio.bytesToStringLossy(buf2, got)
+};
 
 /** Returns the current process working directory. */
-pub cwd := fn(): String #extern("lite_host", "proc_cwd");
+pub cwd := fn(): String {
+    procCwdLegacy()
+};
 
 /** Returns the host runtime executable path. */
-pub execPath := fn(): String #extern("lite_host", "proc_exec_path");
+pub execPath := fn(): String {
+    procExecPathLegacy()
+};
 
 /** Returns the executed entry path when running directly from a script entry, or `""`. */
-pub entryPath := fn(): String #extern("lite_host", "proc_entry_path");
+pub entryPath := fn(): String {
+    procEntryPathLegacy()
+};
 
 /** Returns the host operating system identifier (such as `"darwin"` or `"linux"`). */
 pub platform := fn(): String {
@@ -43,8 +75,20 @@ pub runtimeVersion := fn(): String {
 
 /** Reads environment variable `name`, reporting whether it is set in the process environment. */
 pub envGet := fn(name: String): (found: Bool, value: String) {
-    found := procEnvGetFound(name);
-    (found = found, value = procEnvGetVal())
+    found := procEnvGetFoundLegacy(name);
+    (found = found, value = procEnvGetValLegacy())
+};
+
+readLastStdout := fn(): String {
+    procLastStdoutLegacy()
+};
+
+readLastStderr := fn(): String {
+    procLastStderrLegacy()
+};
+
+readLastErr := fn(): String {
+    procLastErrLegacy()
 };
 
 /** Runs `command` with `args`; empty `cwd` inherits current directory, `envOverrides` applies `KEY=VALUE` entries, and `capture` pipes stdout/stderr with `stdinText` instead of inheriting stdio. */
@@ -54,7 +98,12 @@ pub run := fn(command: String, args: List<String>, cwd: String, envOverrides: Li
     loop args as a { procPushArg(a); }
     loop envOverrides as e { procPushEnv(e); }
     st := procRunExecFlat(command, cwd, capture, stdinText);
-    (status = st, stdout = procLastStdout(), stderr = procLastStderr(), error = procLastErr())
+    (
+        status = st,
+        stdout = readLastStdout(),
+        stderr = readLastStderr(),
+        error = readLastErr()
+    )
 };
 
 /** Runs `command` with `args`, raw `stdinBytes`, and `timeoutMs` (`<= 0` disables timeout), writing captured stdout/stderr bytes to `stdoutPath` and `stderrPath`. */
@@ -82,7 +131,7 @@ pub runBytes := fn(
             stdoutPath,
             stderrPath
         );
-        return (status = st, error = procLastErr());
+        return (status = st, error = readLastErr());
     }
     st := procRunBytesExecFlat(
         command,
@@ -93,7 +142,7 @@ pub runBytes := fn(
         stdoutPath,
         stderrPath
     );
-    (status = st, error = procLastErr())
+    (status = st, error = readLastErr())
 };
 
 /** Runs `command` with `args`, feeding `stdinReader` and streaming captured stdout/stderr synchronously into `stdoutWriter` and `stderrWriter`. */

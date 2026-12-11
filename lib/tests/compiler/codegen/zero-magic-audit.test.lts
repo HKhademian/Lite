@@ -769,6 +769,48 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     test.check("resolveDistinctDecl routes Never via KEY_TYPE_NEVER (no \"Never\" string)", not rdBody.contains("\"Never\"") and rdBody.contains("KEY_TYPE_NEVER"));
 }
 
+/* 18. Wave 073 WASM host purity & pure-Lite float/time/process anti-regression guards. */
+{
+    wasmRtSrc := fs.readText(path.join(root, "site/wasm-runtime.ts")) else { "" };
+    coreRtSrc := fs.readText(path.join(root, "bootstrap/lite-wasm-host-core.ts")) else { "" };
+    test.check("read site/wasm-runtime.ts for Wave 073 audit", wasmRtSrc.length > 0);
+    test.check("read bootstrap/lite-wasm-host-core.ts for Wave 073 audit", coreRtSrc.length > 0);
+    bannedWasmHost: List<String> = [
+        "SHA256",
+        "GLYPH_",
+        "fill_triangle",
+        "fill_circle",
+        "drawGlyphs",
+        "blendPixel",
+        "packSsoOrExt",
+        "allocLinearList",
+        "readLinearList",
+        "Math.random",
+        "surf_fill_rect",
+        "vm_arena_",
+        "time_local_date",
+        "allocString",
+        "allocConstString",
+        "lt_wasm_"
+    ];
+    loop bannedWasmHost as tok {
+        test.check("site/wasm-runtime.ts has zero Wave 073 banned " + tok, not wasmRtSrc.contains(tok));
+        test.check("bootstrap/lite-wasm-host-core.ts has zero Wave 073 banned " + tok, not coreRtSrc.contains(tok));
+    }
+    coreStart := coreRtSrc.indexOf("export function createLiteHostCore(", 0);
+    coreEnd := coreRtSrc.indexOf("export function attachLegacyCompilerShims(", coreStart);
+    coreBody := if coreStart >= 0 and coreEnd > coreStart { coreRtSrc.slice(coreStart, coreEnd) } else { "" };
+    test.check("createLiteHostCore found for Wave 073 audit", coreBody.length > 0);
+    test.check("createLiteHostCore has zero __lite_alloc calls", not coreBody.contains("__lite_alloc"));
+    test.check("createLiteHostCore has zero float_to_text shims", not coreBody.contains("float_to_text") and not coreBody.contains("float32_to_text"));
+    emitWasmSrc := fs.readText(path.join(libRoot, "lite/compiler/emit-wasm.lt")) else { "" };
+    test.check("emit-wasm.lt emits zero lite_host.float_to_text / float32_to_text imports",
+        not emitWasmSrc.contains("\"float_to_text\"") and not emitWasmSrc.contains("\"float32_to_text\""));
+    floatSrc := fs.readText(path.join(libRoot, "type/float.lt")) else { "" };
+    test.check("type/float.lt routes Float toText through pure-Lite float-fmt (zero intrinsic floatToText)",
+        floatSrc.contains("type/internal/float-fmt") and not floatSrc.contains("fmt.float64ToText") and not floatSrc.contains("fmt.float32ToText"));
+}
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";

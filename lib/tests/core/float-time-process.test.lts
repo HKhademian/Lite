@@ -1,0 +1,86 @@
+/* Wave 073 Stage 73.3: pure-Lite IEEE-754 float formatting, core/time localDate, and core/process verification. */
+
+/* 1. Float64 shortest round-trip decimal formatting */
+{
+    zero := 0.0;
+    negZero := -0.0;
+    inf := 1.0 / zero;
+    negInf := -1.0 / zero;
+    nanVal := zero / zero;
+    test.checkText("f64 0.0", "0", zero.toText());
+    test.checkText("f64 -0.0", "0", negZero.toText());
+    test.checkText("f64 Infinity", "Infinity", inf.toText());
+    test.checkText("f64 -Infinity", "-Infinity", negInf.toText());
+    test.checkText("f64 NaN", "NaN", nanVal.toText());
+    test.checkText("f64 1.0", "1", 1.0.toText());
+    test.checkText("f64 -1.0", "-1", (-1.0).toText());
+    test.checkText("f64 0.1", "0.1", (1.0 / 10.0).toText());
+    test.checkText("f64 0.2", "0.2", (2.0 / 10.0).toText());
+    test.checkText("f64 0.3", "0.3", (3.0 / 10.0).toText());
+    test.checkText("f64 0.1+0.2", "0.30000000000000004", ((1.0 / 10.0) + (2.0 / 10.0)).toText());
+    test.checkText("f64 42.0", "42", 42.0.toText());
+    test.checkText("f64 1e20", "100000000000000000000", (10000000000.0 * 10000000000.0).toText());
+    test.checkText("f64 1e21", "1e+21", (10000000000.0 * 100000000000.0).toText());
+    test.checkText("f64 1e-6", "0.000001", (1.0 / 1000000.0).toText());
+    test.checkText("f64 1e-7", "1e-7", (1.0 / 10000000.0).toText());
+    test.checkText("f64 MAX", "1.7976931348623157e+308", Float64.MAX.toText());
+    test.checkText("f64 MIN", "2.2250738585072014e-308", Float64.MIN.toText());
+    test.checkText("f64 subnormal 5e-324", "5e-324", 5e-324.toText());
+    test.checkText("f64 pow2 1024", "1024", 1024.0.toText());
+    test.checkText("f64 pow2 0.5", "0.5", 0.5.toText());
+    test.checkText("f64 pow2 0.25", "0.25", 0.25.toText());
+    test.checkText("f64 -12345.675", "-12345.675", (-12345.675).toText());
+}
+
+/* 2. Float32, Float16, Float8 shortest round-trip formatting */
+{
+    f32Zero: Float32 = 0.0;
+    f32NegZero: Float32 = -0.0;
+    f32One: Float32 = 1.0;
+    f32Ten: Float32 = 10.0;
+    f32Pi: Float32 = 314.0 / 100.0;
+    f32Sub: Float32 = 1.4e-45;
+    f32Inf: Float32 = f32One / f32Zero;
+    f32NegInf: Float32 = (-f32One) / f32Zero;
+    f32Nan: Float32 = f32Zero / f32Zero;
+    test.checkText("f32 0", "0", f32Zero.toText());
+    test.checkText("f32 -0", "0", f32NegZero.toText());
+    test.checkText("f32 3.14", "3.14", f32Pi.toText());
+    test.checkText("f32 0.1", "0.1", (f32One / f32Ten).toText());
+    test.checkText("f32 subnormal", "1e-45", f32Sub.toText());
+    test.checkText("f32 Infinity", "Infinity", f32Inf.toText());
+    test.checkText("f32 -Infinity", "-Infinity", f32NegInf.toText());
+    test.checkText("f32 NaN", "NaN", f32Nan.toText());
+    test.checkText("f32 MAX", "3.4028235e+38", Float32.MAX.toText());
+    test.checkText("f32 MIN", "1.1754944e-38", Float32.MIN.toText());
+    f16Val: Float16 = 1.5;
+    f8Val: Float8 = 2.5;
+    test.checkText("f16 1.5", "1.5", f16Val.toText());
+    test.checkText("f8 2.5", "2.5", f8Val.toText());
+}
+
+/* 3. core/time pure-Lite calendar formatting */
+{
+    ld := time.localDate();
+    iso := time.utcIsoNow();
+    test.checkInt("localDate YYYY-MM-DD length", 10, ld.length);
+    test.check("localDate dashes", ld.slice(4, 5) == "-" and ld.slice(7, 8) == "-");
+    test.checkInt("utcIsoNow length", 24, iso.length);
+    test.check("utcIsoNow endsWith Z", iso.endsWith("Z"));
+    test.check("monotonicNs > 0", time.monotonicNs() > 0);
+    test.check("epochNs > 0", time.epochNs() > 0);
+}
+
+/* 4. core/process cwd / envGet / execPath */
+{
+    test.check("cwd non-empty", proc.cwd().length > 0);
+    test.check("execPath non-empty", proc.execPath().length > 0);
+    miss := proc.envGet("__LITE_WAVE073_MISSING_VAR__");
+    test.check("missing env var found == false", not miss.found);
+    test.checkText("missing env var value empty", "", miss.value);
+}
+
+proc := import "core/process";
+test := import "core/test";
+time := import "core/time";
+{ Float8, Float16, Float32, Float64 } := import "type/float";

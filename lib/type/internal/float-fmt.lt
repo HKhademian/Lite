@@ -1,0 +1,467 @@
+/* Pure-Lite IEEE-754 shortest round-trip decimal formatter (Dragon4).
+   Zero heap scratch allocations, zero host FFI, zero floating-point arithmetic;
+   shared identically across C11, Direct `.wasm`, and LiteVM backends. */
+
+F64 := alias prim.FloatBits<64>;
+F32 := alias prim.FloatBits<32>;
+U64 := alias UnsignedInt64;
+U32 := alias UnsignedInt32;
+B8 := alias cont.RawByte;
+
+BI_CAP := 40;
+MASK32: U64 := 4294967295;
+BIT32: U64 := 4294967296;
+POW5_13: U32 := 1220703125;
+
+BiBuf := record {
+    ptr: RawPtr<U32>;
+    n: Int;
+};
+
+biLoad := fn(p: RawPtr<U32>, i: Int): U32 #inline(.Always) {
+    mem.ptrLoad<U32>(mem.ptrAdd<U32>(p, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(i)))
+};
+
+biStore := fn(p: RawPtr<U32>, i: Int, v: U32): Unit #inline(.Always) {
+    _ := mem.ptrStore<U32>(mem.ptrAdd<U32>(p, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(i)), v);
+};
+
+byteLoad := fn(p: RawPtr<B8>, i: Int): B8 #inline(.Always) {
+    mem.ptrLoad<B8>(mem.ptrAdd<B8>(p, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(i)))
+};
+
+byteStore := fn(p: RawPtr<B8>, i: Int, b: Int): Unit #inline(.Always) {
+    _ := mem.ptrStore<B8>(mem.ptrAdd<B8>(p, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(i)), cast<B8>(b));
+};
+
+biTrim := fn(a: mut BiBuf): Unit {
+    zero32: U32 = 0;
+    loop a.n > 0 and biLoad(a.ptr, a.n - 1) == zero32 {
+        a.n -= 1;
+    }
+};
+
+biSetU64 := fn(a: mut BiBuf, v: U64): Unit {
+    lo := cast<U32>(v.bitAnd(MASK32));
+    hi := cast<U32>(v.shiftRight(32));
+    biStore(a.ptr, 0, lo);
+    biStore(a.ptr, 1, hi);
+    zero32: U32 = 0;
+    a.n = if hi =!= zero32 { 2 } else if lo =!= zero32 { 1 } else { 0 };
+};
+
+biCopy := fn(dst: mut BiBuf, src: BiBuf): Unit {
+    var i := 0;
+    loop i < src.n {
+        biStore(dst.ptr, i, biLoad(src.ptr, i));
+        i += 1;
+    }
+    dst.n = src.n;
+};
+
+biCmp := fn(a: BiBuf, b: BiBuf): Int {
+    if a.n =!= b.n {
+        return if a.n > b.n { 1 } else { -1 };
+    }
+    var i := a.n - 1;
+    loop i >= 0 {
+        va := biLoad(a.ptr, i);
+        vb := biLoad(b.ptr, i);
+        if va =!= vb {
+            return if va > vb { 1 } else { -1 };
+        }
+        i -= 1;
+    }
+    0
+};
+
+biAdd := fn(a: mut BiBuf, b: BiBuf): Unit {
+    var carry: U64 = 0;
+    zero64: U64 = 0;
+    maxn := if a.n > b.n { a.n } else { b.n };
+    var i := 0;
+    loop (i < maxn or carry =!= zero64) and i < BI_CAP {
+        va := if i < a.n { cast<U64>(biLoad(a.ptr, i)) } else { zero64 };
+        vb := if i < b.n { cast<U64>(biLoad(b.ptr, i)) } else { zero64 };
+        sum := va + vb + carry;
+        biStore(a.ptr, i, cast<U32>(sum.bitAnd(MASK32)));
+        carry = sum.shiftRight(32);
+        if i >= a.n { a.n = i + 1; }
+        i += 1;
+    }
+    biTrim(mut a);
+};
+
+biSub := fn(a: mut BiBuf, b: BiBuf): Unit {
+    var borrow: U64 = 0;
+    zero64: U64 = 0;
+    one64: U64 = 1;
+    var i := 0;
+    loop i < a.n {
+        va := cast<U64>(biLoad(a.ptr, i));
+        vb := (if i < b.n { cast<U64>(biLoad(b.ptr, i)) } else { zero64 }) + borrow;
+        if va >= vb {
+            biStore(a.ptr, i, cast<U32>(va - vb));
+            borrow = zero64;
+        } else {
+            biStore(a.ptr, i, cast<U32>((BIT32 + va) - vb));
+            borrow = one64;
+        }
+        i += 1;
+    }
+    biTrim(mut a);
+};
+
+biMulU32 := fn(a: mut BiBuf, m: U32): Unit {
+    var carry: U64 = 0;
+    zero64: U64 = 0;
+    m64 := cast<U64>(m);
+    var i := 0;
+    loop i < a.n {
+        prod := cast<U64>(biLoad(a.ptr, i)) * m64 + carry;
+        biStore(a.ptr, i, cast<U32>(prod.bitAnd(MASK32)));
+        carry = prod.shiftRight(32);
+        i += 1;
+    }
+    if carry =!= zero64 and a.n < BI_CAP {
+        biStore(a.ptr, a.n, cast<U32>(carry));
+        a.n += 1;
+    }
+    biTrim(mut a);
+};
+
+biShl := fn(a: mut BiBuf, shift: Int): Unit {
+    if a.n == 0 or shift <= 0 { return; }
+    ws := shift / 32;
+    bs := shift % 32;
+    zero32: U32 = 0;
+    if ws > 0 {
+        lim := if a.n + ws < BI_CAP { a.n } else { BI_CAP - ws };
+        var i := lim - 1;
+        loop i >= 0 {
+            biStore(a.ptr, i + ws, biLoad(a.ptr, i));
+            i -= 1;
+        }
+        var z := 0;
+        loop z < ws and z < BI_CAP {
+            biStore(a.ptr, z, zero32);
+            z += 1;
+        }
+        a.n = if a.n + ws <= BI_CAP { a.n + ws } else { BI_CAP };
+    }
+    if bs > 0 {
+        var carry: U32 = 0;
+        var i := ws;
+        loop i < a.n {
+            cur := biLoad(a.ptr, i);
+            shifted := cast<U64>(cur).shiftLeft(bs).bitAnd(MASK32);
+            biStore(a.ptr, i, cast<U32>(shifted).bitOr(carry));
+            carry = cur.shiftRight(32 - bs);
+            i += 1;
+        }
+        if carry =!= zero32 and a.n < BI_CAP {
+            biStore(a.ptr, a.n, carry);
+            a.n += 1;
+        }
+    }
+    biTrim(mut a);
+};
+
+biMulPow5 := fn(a: mut BiBuf, pIn: Int): Unit {
+    var p := pIn;
+    loop p >= 13 {
+        biMulU32(mut a, POW5_13);
+        p -= 13;
+    }
+    if p > 0 {
+        var m: U32 = 1;
+        five: U32 = 5;
+        var i := 0;
+        loop i < p {
+            m = m * five;
+            i += 1;
+        }
+        biMulU32(mut a, m);
+    }
+};
+
+writeUnsignedDec := fn(outPtr: RawPtr<B8>, atIn: Int, valueIn: Int): Int {
+    var at := atIn;
+    if valueIn == 0 {
+        byteStore(outPtr, at, 48);
+        return at + 1;
+    }
+    var mut rev: cont.RawArray<B8, 12>;
+    revPtr := cont.arrayDataPtrMut<B8, 12>(mut rev);
+    var n := 0;
+    var v := valueIn;
+    loop v > 0 {
+        byteStore(revPtr, n, 48 + (v % 10));
+        n += 1;
+        v = v / 10;
+    }
+    var i := n - 1;
+    loop i >= 0 {
+        byteStore(outPtr, at, cast<Int>(byteLoad(revPtr, i)));
+        at += 1;
+        i -= 1;
+    }
+    at
+};
+
+emitFormattedDigits := fn(neg: Bool, digPtr: RawPtr<B8>, size: Int, k: Int): String {
+    var mut outArr: cont.RawArray<B8, 64>;
+    outPtr := cont.arrayDataPtrMut<B8, 64>(mut outArr);
+    exponent := k - 1;
+    var at := 0;
+    if neg {
+        byteStore(outPtr, at, 45);
+        at += 1;
+    }
+    if exponent >= 21 or exponent < -6 {
+        byteStore(outPtr, at, cast<Int>(byteLoad(digPtr, 0)));
+        at += 1;
+        if size > 1 {
+            byteStore(outPtr, at, 46);
+            at += 1;
+            var di := 1;
+            loop di < size {
+                byteStore(outPtr, at, cast<Int>(byteLoad(digPtr, di)));
+                at += 1;
+                di += 1;
+            }
+        }
+        byteStore(outPtr, at, 101);
+        at += 1;
+        if exponent >= 0 {
+            byteStore(outPtr, at, 43);
+            at += 1;
+            at = writeUnsignedDec(outPtr, at, exponent);
+        } else {
+            byteStore(outPtr, at, 45);
+            at += 1;
+            at = writeUnsignedDec(outPtr, at, -exponent);
+        }
+    } else if exponent < 0 {
+        byteStore(outPtr, at, 48);
+        at += 1;
+        byteStore(outPtr, at, 46);
+        at += 1;
+        var z := -1;
+        loop z > exponent {
+            byteStore(outPtr, at, 48);
+            at += 1;
+            z -= 1;
+        }
+        var di := 0;
+        loop di < size {
+            byteStore(outPtr, at, cast<Int>(byteLoad(digPtr, di)));
+            at += 1;
+            di += 1;
+        }
+    } else {
+        var i := 0;
+        loop i <= exponent or i < size {
+            if i == exponent + 1 {
+                byteStore(outPtr, at, 46);
+                at += 1;
+            }
+            ch := if i < size { cast<Int>(byteLoad(digPtr, i)) } else { 48 };
+            byteStore(outPtr, at, ch);
+            at += 1;
+            i += 1;
+        }
+    }
+    cast<String>(cont.strFromBytes(outPtr, cast<cont.RawInt>(at)))
+};
+
+dragon4ToText := fn(neg: Bool, sig: U64, e2: Int, unequal: Bool): String {
+    zero64: U64 = 0;
+    one64: U64 = 1;
+    ten32: U32 = 10;
+    var sigBits := 0;
+    var tmpSig := sig;
+    loop tmpSig > zero64 {
+        tmpSig = tmpSig.shiftRight(1);
+        sigBits += 1;
+    }
+    exp2Msb := e2 + sigBits - 1;
+    kProd := exp2Msb * 301030;
+    var k := if kProd >= 0 { (kProd + 999999) / 1000000 } else { kProd / 1000000 };
+
+    var mut rArr: cont.RawArray<U32, 40>;
+    var mut sArr: cont.RawArray<U32, 40>;
+    var mut mpArr: cont.RawArray<U32, 40>;
+    var mut mmArr: cont.RawArray<U32, 40>;
+    var mut t1Arr: cont.RawArray<U32, 40>;
+    var mut t2Arr: cont.RawArray<U32, 40>;
+    var mut r := BiBuf { ptr = cont.arrayDataPtrMut<U32, 40>(mut rArr), n = 0 };
+    var mut s := BiBuf { ptr = cont.arrayDataPtrMut<U32, 40>(mut sArr), n = 0 };
+    var mut mp := BiBuf { ptr = cont.arrayDataPtrMut<U32, 40>(mut mpArr), n = 0 };
+    var mut mm := BiBuf { ptr = cont.arrayDataPtrMut<U32, 40>(mut mmArr), n = 0 };
+    var mut t1 := BiBuf { ptr = cont.arrayDataPtrMut<U32, 40>(mut t1Arr), n = 0 };
+    var mut t2 := BiBuf { ptr = cont.arrayDataPtrMut<U32, 40>(mut t2Arr), n = 0 };
+
+    biSetU64(mut r, sig);
+    biSetU64(mut s, one64);
+    biSetU64(mut mp, one64);
+    biSetU64(mut mm, one64);
+
+    var rSh2 := (if e2 >= 0 { e2 } else { 0 }) + 1;
+    var sSh2 := (if e2 >= 0 { 0 } else { -e2 }) + 1;
+    var mpSh2 := if e2 >= 0 { e2 } else { 0 };
+    var mmSh2 := mpSh2;
+    if unequal {
+        rSh2 += 1;
+        sSh2 += 1;
+        mpSh2 += 1;
+    }
+    if k >= 0 {
+        biMulPow5(mut s, k);
+        sSh2 += k;
+    } else {
+        nk := -k;
+        biMulPow5(mut r, nk);
+        biMulPow5(mut mp, nk);
+        biMulPow5(mut mm, nk);
+        rSh2 += nk;
+        mpSh2 += nk;
+        mmSh2 += nk;
+    }
+    var common := if rSh2 < sSh2 { rSh2 } else { sSh2 };
+    if mpSh2 < common { common = mpSh2; }
+    if mmSh2 < common { common = mmSh2; }
+    biShl(mut r, rSh2 - common);
+    biShl(mut s, sSh2 - common);
+    biShl(mut mp, mpSh2 - common);
+    biShl(mut mm, mmSh2 - common);
+
+    isEven := sig.bitAnd(one64) == zero64;
+    loop true {
+        biCopy(mut t1, r);
+        biAdd(mut t1, mp);
+        c := biCmp(t1, s);
+        if if isEven { c >= 0 } else { c > 0 } {
+            k += 1;
+            biMulU32(mut s, ten32);
+        } else {
+            break;
+        }
+    }
+    loop true {
+        biCopy(mut t1, r);
+        biMulU32(mut t1, ten32);
+        biCopy(mut t2, mp);
+        biMulU32(mut t2, ten32);
+        biAdd(mut t1, t2);
+        c := biCmp(t1, s);
+        if if isEven { c < 0 } else { c <= 0 } {
+            k -= 1;
+            biMulU32(mut r, ten32);
+            biMulU32(mut mp, ten32);
+            biMulU32(mut mm, ten32);
+        } else {
+            break;
+        }
+    }
+
+    var mut digArr: cont.RawArray<B8, 32>;
+    digPtr := cont.arrayDataPtrMut<B8, 32>(mut digArr);
+    var size := 0;
+    loop size < 30 {
+        biMulU32(mut r, ten32);
+        biMulU32(mut mp, ten32);
+        biMulU32(mut mm, ten32);
+        var q := 0;
+        var dig := 9;
+        loop dig >= 1 {
+            biCopy(mut t1, s);
+            biMulU32(mut t1, cast<U32>(dig));
+            if biCmp(r, t1) >= 0 {
+                biSub(mut r, t1);
+                q = dig;
+                break;
+            }
+            dig -= 1;
+        }
+        cLow := biCmp(r, mm);
+        low := if isEven { cLow <= 0 } else { cLow < 0 };
+        biCopy(mut t1, r);
+        biAdd(mut t1, mp);
+        cHigh := biCmp(t1, s);
+        high := if isEven { cHigh >= 0 } else { cHigh > 0 };
+        if not low and not high {
+            byteStore(digPtr, size, 48 + q);
+            size += 1;
+        } else if low and not high {
+            byteStore(digPtr, size, 48 + q);
+            size += 1;
+            break;
+        } else if not low and high {
+            byteStore(digPtr, size, 48 + q + 1);
+            size += 1;
+            break;
+        } else {
+            biCopy(mut t1, r);
+            biShl(mut t1, 1);
+            cmp2 := biCmp(t1, s);
+            chosen := if cmp2 < 0 or (cmp2 == 0 and q.bitAnd(1) == 0) { q } else { q + 1 };
+            byteStore(digPtr, size, 48 + chosen);
+            size += 1;
+            break;
+        }
+    }
+    emitFormattedDigits(neg, digPtr, size, k)
+};
+
+/** Formats one 64-bit IEEE-754 float into shortest round-trip decimal text (`-0.0` formats as `"0"`). */
+pub formatFloat64 := fn(value: F64): String {
+    bits := cast<U64>(prim.bitCast<F64, prim.IntegerBits<64>>(value));
+    zero64: U64 = 0;
+    neg := bits.shiftRight(63) =!= zero64;
+    expMask: U64 = 2047;
+    fracMask: U64 = 4503599627370495;
+    impBit: U64 = 4503599627370496;
+    rawExp := cast<Int>(bits.shiftRight(52).bitAnd(expMask));
+    frac := bits.bitAnd(fracMask);
+    if rawExp == 2047 {
+        if frac =!= zero64 { return "NaN"; }
+        return if neg { "-Infinity" } else { "Infinity" };
+    }
+    if rawExp == 0 and frac == zero64 { return "0"; }
+    unequal := frac == zero64 and rawExp > 1;
+    sig := if rawExp > 0 { frac.bitOr(impBit) } else { frac };
+    e2 := if rawExp > 0 { rawExp - 1023 - 52 } else { 1 - 1023 - 52 };
+    dragon4ToText(neg, sig, e2, unequal)
+};
+
+/** Formats one 32-bit IEEE-754 float into shortest round-trip decimal text (`-0.0` formats as `"0"`). */
+pub formatFloat32 := fn(value: F32): String {
+    bits := cast<U32>(prim.bitCast<F32, prim.IntegerBits<32>>(value));
+    zero32: U32 = 0;
+    neg := bits.shiftRight(31) =!= zero32;
+    expMask: U32 = 255;
+    fracMask: U32 = 8388607;
+    impBit: U32 = 8388608;
+    rawExp := cast<Int>(bits.shiftRight(23).bitAnd(expMask));
+    frac := bits.bitAnd(fracMask);
+    if rawExp == 255 {
+        if frac =!= zero32 { return "NaN"; }
+        return if neg { "-Infinity" } else { "Infinity" };
+    }
+    if rawExp == 0 and frac == zero32 { return "0"; }
+    unequal := frac == zero32 and rawExp > 1;
+    sig := cast<U64>(if rawExp > 0 { frac.bitOr(impBit) } else { frac });
+    e2 := if rawExp > 0 { rawExp - 127 - 23 } else { 1 - 127 - 23 };
+    dragon4ToText(neg, sig, e2, unequal)
+};
+
+cont := import "lite/intrinsic/containers";
+mem := import "lite/intrinsic/mem";
+prim := import "lite/intrinsic/primitives";
+{ RawPtr } := import "lite/intrinsic/primitives";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ UnsignedInt32, UnsignedInt64 } := import "type/uint";
+{ Unit } := import "type/unit";
