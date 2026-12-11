@@ -376,7 +376,7 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
     const hrefRe = /href="([^"]+)"/g;
     for (let m = hrefRe.exec(content); m !== null; m = hrefRe.exec(content)) {
       const raw = m[1]!;
-      if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('#') || raw.startsWith('mailto:')) {
+      if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('#') || raw.startsWith('mailto:') || raw.startsWith('data:')) {
         continue;
       }
       const noFrag = raw.split('#')[0]!.split('?')[0]!;
