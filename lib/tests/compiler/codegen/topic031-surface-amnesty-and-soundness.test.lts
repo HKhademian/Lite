@@ -270,6 +270,7 @@ expectReject("p1_w165_1_dup_top_place_alias", [
 runtimeSoundnessSrc := [
     "io := import \"core/io\";",
     "simd := import \"type/simd\";",
+    "{ Escaping } := import \"type/attrs\";",
     "mh := import \"./m_helper\";",
     "",
     "/* --- P0-B01: Tag-dispatched $Union Drop & Copy --- */",
@@ -346,8 +347,8 @@ runtimeSoundnessSrc := [
     "};",
     "",
     "/* --- P0-B08: devirtualizeDynCalls mut closure-holder invalidation --- */",
-    "FnHolder := record { pub f: fn(): Int; };",
-    "swapClosure := fn(h: mut FnHolder, next: fn(): Int): Unit {",
+    "FnHolder := record { pub f: #Escaping fn(): Int; };",
+    "swapClosure := fn(h: mut FnHolder, next: #Escaping fn(): Int): Unit {",
     "    h.f = next;",
     "};",
     "testDevirtSwap := fn(): Int {",
@@ -432,7 +433,7 @@ runtimeSoundnessSrc := [
 ].join("\n");
 
 expectedSoundOut := [
-    "u:0,0,2,2",
+    "u:0,0,3,2", /* 1 init + 2 copies (uH2, _ := uH2) -> 3 drops (Stage 17A.5 wildcard drop soundness) */
     "try:1,0,11,1",
     "sync:42,1",
     "devirt:88",
