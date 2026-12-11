@@ -3502,3 +3502,79 @@ test('Wave 073 anti-regression guard: WASM host runtimes stay ABI-opaque and fre
   const nodeHostSrc = readFileSync(join(root, 'bootstrap', 'compiler-wasm-host.ts'), 'utf8');
   assert(!nodeHostSrc.includes('__lite_alloc') && !nodeHostSrc.includes('attachLegacyCompilerShims'), 'bootstrap/compiler-wasm-host.ts must not reference __lite_alloc or attachLegacyCompilerShims');
 });
+
+test('INC-20261211-02: 3D Surface samples run >= 60 frames with bounded WASM memory and zero traps', async () => {
+  const sampleFiles = [
+    'samples/3d/lit-polyhedra-studio.lts',
+    'samples/games/3d/voxel-arena.lts',
+    'samples/games/3d/tunnel-racer.lts',
+    'samples/3d/terrain-flyover.lts',
+  ];
+  const tasks: CompileTaskInput[] = sampleFiles.map((file) => ({
+    kind: 'compile' as const,
+    source: readFileSync(resolve(root, file), 'utf8'),
+    file,
+    emit: 'wasm' as const,
+    opt: 'Odev',
+  }));
+  const compiledResults = await runCompilePoolTasks(tasks);
+  for (let i = 0; i < sampleFiles.length; i += 1) {
+    const file = sampleFiles[i]!;
+    const compiled = compiledResults[i]!;
+    assert.equal(compiled.ok, true, `${file}: compile failed: ${compiled.stderr}`);
+    assert(compiled.bytes && compiled.bytes.length > 0, `${file}: empty wasm bytes`);
+
+    const sess = await runLiteWasm(compiled.bytes, { interactiveSurface: true }) as Awaited<ReturnType<typeof runLiteWasm>> & {
+      memory?: WebAssembly.Memory | null;
+    };
+    assert.equal(sess.ok, true, `${file}: session failed: ${sess.error || sess.stderr}`);
+    assert.equal(sess.exitCode, 0, `${file}: unexpected exitCode=${String(sess.exitCode)}`);
+    assert(sess.play !== null, `${file}: expected interactive Surface play session`);
+    assert(sess.memory && sess.memory.buffer, `${file}: expected exported WASM memory`);
+
+    const countDrawn = (rgba: Uint8Array | null | undefined): { nonZero: number; colors: number } => {
+      assert(rgba && rgba.length > 0, `${file}: missing RGBA framebuffer`);
+      let nonZero = 0;
+      const palette = new Set<number>();
+      for (let p = 0; p < rgba.length; p += 4) {
+        const r = rgba[p] ?? 0;
+        const g = rgba[p + 1] ?? 0;
+        const b = rgba[p + 2] ?? 0;
+        if (r !== 0 || g !== 0 || b !== 0) nonZero += 1;
+        palette.add((r << 16) | (g << 8) | b);
+      }
+      return { nonZero, colors: palette.size };
+    };
+
+    try {
+      let m5 = 0;
+      let m60 = 0;
+      let f1Drawn = { nonZero: 0, colors: 0 };
+      let f60Drawn = { nonZero: 0, colors: 0 };
+      for (let frameIdx = 1; frameIdx <= 60; frameIdx += 1) {
+        const st = sess.play.update(0.016);
+        assert.equal(st, 0, `${file}: stopped or trapped on frame ${frameIdx} (st=${st})`);
+        if (frameIdx === 1) {
+          f1Drawn = countDrawn(sess.play.frame().rgba);
+        } else if (frameIdx === 5) {
+          m5 = sess.memory.buffer.byteLength;
+        } else if (frameIdx === 60) {
+          m60 = sess.memory.buffer.byteLength;
+          f60Drawn = countDrawn(sess.play.frame().rgba);
+        }
+      }
+      assert(f1Drawn.nonZero > 0 && f1Drawn.colors >= 4, `${file}: frame 1 did not render scene (nonZero=${f1Drawn.nonZero}, colors=${f1Drawn.colors})`);
+      assert(f60Drawn.nonZero > 0 && f60Drawn.colors >= 4, `${file}: frame 60 did not render scene (nonZero=${f60Drawn.nonZero}, colors=${f60Drawn.colors})`);
+      assert(
+        m60 < 32 * 1024 * 1024,
+        `${file}: WASM memory exceeded 32 MB at frame 60 (${(m60 / (1024 * 1024)).toFixed(2)} MB)`,
+      );
+      assert(
+        m60 - m5 <= 2 * 1024 * 1024,
+        `${file}: WASM memory grew > 2 MB from frame 5 to frame 60 (+${((m60 - m5) / (1024 * 1024)).toFixed(2)} MB)`,
+      );
+    } finally {
+      sess.play.stop();
+    }
+  }
+});

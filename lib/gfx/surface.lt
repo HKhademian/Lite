@@ -46,75 +46,228 @@ pub Point.of := fn(x: Float, y: Float): Self {
     Self { =x, =y }
 };
 
-SurfaceSlot := record {
-    alive: Bool;
-    hostHandle: Int;
-    fb: fbLib.SoftwareFramebuffer;
-    open: Bool;
-    fullscreen: Bool;
-    runRegistered: Bool;
-    targetFps: Float;
-    frameCount: Int;
-    lastPresentNs: Int;
-    frameTimeMs: Float;
-    avgFrameTimeMs: Float;
-    pointerX: Float;
-    pointerY: Float;
-    pointerDown: Bool;
-    prevPointerDown: Bool;
-    wheelDelta: Float;
-    deltaMs: Int;
-    pendingKey: String;
-    keysDown: Set<String>;
-    prevKeysDown: Set<String>;
+KeySetBox := record {
+    keys: Set<String>;
 };
 
-TextureSlot := record {
-    alive: Bool;
-    width: Int;
-    height: Int;
-    pixels: List<Byte>;
+KeySetBox.empty := fn(): Self {
+    empty: Set<String> = [];
+    Self { keys = empty }
 };
 
-var mut surfSlots: List<SurfaceSlot> = [];
-var mut surfInited := false;
-var mut texSlots: List<TextureSlot> = [];
-var mut texInited := false;
-var mut pollScratch: List<Byte> = [];
-
-emptyBytes := fn(): List<Byte> {
-    out: List<Byte> = [];
-    out
+KeySetBox.has := fn(self: mut Self, key: String): Bool {
+    self.keys.has(key)
 };
 
-emptyKeySet := fn(): Set<String> {
-    out: Set<String> = [];
-    out
+KeySetBox.add := fn(self: mut Self, key: String): Unit {
+    mut self.keys.add(key);
 };
 
-cloneKeySet := fn(src: Set<String>): Set<String> {
+KeySetBox.remove := fn(self: mut Self, key: String): Unit {
+    _ := mut self.keys.remove(key);
+};
+
+KeySetBox.cloneSet := fn(self: mut Self): Set<String> {
     mut out: Set<String> = [];
-    loop src as k {
+    loop self.keys as k {
         mut out.add(k);
     }
     out
 };
 
+KeySetBox.replaceFrom := fn(self: mut Self, items: Set<String>): Unit {
+    mut self.keys.clear();
+    loop items as k {
+        mut self.keys.add(k);
+    }
+};
+
+SurfaceFbBox := record {
+    fb: fbLib.SoftwareFramebuffer;
+};
+
+SurfaceFbBox.create := fn(width: Int, height: Int): Self {
+    Self { fb = fbLib.SoftwareFramebuffer.create(width, height) }
+};
+
+SurfaceFbBox.width := fn(self: mut Self): Int {
+    self.fb.width
+};
+
+SurfaceFbBox.height := fn(self: mut Self): Int {
+    self.fb.height
+};
+
+SurfaceFbBox.pixelsLength := fn(self: mut Self): Int {
+    self.fb.pixels.length
+};
+
+SurfaceFbBox.resize := fn(self: mut Self, width: Int, height: Int): Unit {
+    mut self.fb.resize(width, height);
+};
+
+SurfaceFbBox.resizeIfChanged := fn(self: mut Self, width: Int, height: Int): Unit {
+    if width > 0 and height > 0 and (width =!= self.fb.width or height =!= self.fb.height) {
+        mut self.fb.resize(width, height);
+    }
+};
+
+SurfaceFbBox.present := fn(self: mut Self, hostH: Int): Unit {
+    if self.fb.width <= 0 or self.fb.height <= 0 or self.fb.pixels.length < self.fb.width * self.fb.height * 4 {
+        return;
+    }
+    gfxHost.backend.surfPresentRgba(hostH, self.fb.pixels.rawDataPtr(), self.fb.width, self.fb.height);
+};
+
+SurfaceFbBox.capture := fn(self: mut Self, outPath: String): (ok: Bool, error: String) {
+    fbLib.writePng(self.fb, outPath)
+};
+
+SurfaceFbBox.clear := fn(self: mut Self, fill: Color): Unit {
+    mut self.fb.clear(fill);
+};
+
+SurfaceFbBox.fillRect := fn(self: mut Self, area: Rect, fill: Color): Unit {
+    mut self.fb.fillRect(area, fill);
+};
+
+SurfaceFbBox.strokeRect := fn(self: mut Self, area: Rect, lineWidth: Float, stroke: Color): Unit {
+    mut self.fb.strokeRect(area, lineWidth, stroke);
+};
+
+SurfaceFbBox.fillCircle := fn(self: mut Self, cx: Float, cy: Float, radius: Float, fill: Color): Unit {
+    mut self.fb.fillCircle(cx, cy, radius, fill);
+};
+
+SurfaceFbBox.strokeLine := fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color): Unit {
+    mut self.fb.strokeLine(x0, y0, x1, y1, lineWidth, stroke);
+};
+
+SurfaceFbBox.drawText := fn(self: mut Self, content: String, x: Float, y: Float, size: Float, fill: Color): Unit {
+    mut self.fb.drawText(content, x, y, size, fill);
+};
+
+SurfaceFbBox.setClipRect := fn(self: mut Self, area: Rect): Unit {
+    mut self.fb.setClipRect(area);
+};
+
+SurfaceFbBox.clearClipRect := fn(self: mut Self): Unit {
+    mut self.fb.clearClipRect();
+};
+
+SurfaceFbBox.fillTriangle := fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color): Unit {
+    mut self.fb.fillTriangle(x0, y0, x1, y1, x2, y2, fill);
+};
+
+SurfaceFbBox.blitRgba := fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float): Unit {
+    mut self.fb.blitRgba(srcPixels, srcW, srcH, dx, dy);
+};
+
+SurfaceFbBox.blitRgbaScaled := fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit {
+    mut self.fb.blitRgbaScaled(srcPixels, srcW, srcH, dest);
+};
+
+TexBufBox := record {
+    pixels: List<Byte>;
+};
+
+TexBufBox.empty := fn(): Self {
+    empty: List<Byte> = [];
+    Self { pixels = empty }
+};
+
+TexBufBox.zeroed := fn(len: Int): Self {
+    Self { pixels = List<Byte>.zeroed(len) }
+};
+
+TexBufBox.setRgbaAt := fn(self: mut Self, off: Int, r: Byte, g: Byte, b: Byte, a: Byte): Unit {
+    mut self.pixels.setAt(off, r);
+    mut self.pixels.setAt(off + 1, g);
+    mut self.pixels.setAt(off + 2, b);
+    mut self.pixels.setAt(off + 3, a);
+};
+
+TexBufBox.blitToSurface := fn(self: mut Self, surfHandle: Int, tw: Int, th: Int, dx: Float, dy: Float): Unit {
+    mut box := alias surfFbs[surfHandle];
+    mut box.blitRgba(self.pixels, tw, th, dx, dy);
+};
+
+TexBufBox.blitScaledToSurface := fn(self: mut Self, surfHandle: Int, tw: Int, th: Int, dest: Rect): Unit {
+    mut box := alias surfFbs[surfHandle];
+    mut box.blitRgbaScaled(self.pixels, tw, th, dest);
+};
+
+MAX_SURFACES := 16;
+MAX_TEXTURES := 64;
+
+var mut surfAlive: [Bool; 16];
+var mut surfHostHandle: [Int; 16];
+var mut surfOpen: [Bool; 16];
+var mut surfFullscreen: [Bool; 16];
+var mut surfRunRegistered: [Bool; 16];
+var mut surfTargetFps: [Float; 16];
+var mut surfFrameCount: [Int; 16];
+var mut surfLastPresentNs: [Int; 16];
+var mut surfFrameTimeMs: [Float; 16];
+var mut surfAvgFrameTimeMs: [Float; 16];
+var mut surfPointerX: [Float; 16];
+var mut surfPointerY: [Float; 16];
+var mut surfPointerDown: [Bool; 16];
+var mut surfPrevPointerDown: [Bool; 16];
+var mut surfWheelDelta: [Float; 16];
+var mut surfDeltaMs: [Int; 16];
+var mut surfPendingKey: [String; 16];
+var mut surfKeysDown: [KeySetBox; 16];
+var mut surfPrevKeysDown: [KeySetBox; 16];
+var mut surfFbs: [SurfaceFbBox; 16];
+var mut surfInited := false;
+
+var mut texAlive: [Bool; 64];
+var mut texW: [Int; 64];
+var mut texH: [Int; 64];
+var mut texPixels: [TexBufBox; 64];
+var mut texInited := false;
+
+var mut pollScratch: List<Byte> = [];
+
 ensureTables := fn(): Unit {
     if not surfInited {
         surfInited = true;
-        mut surfSlots.pushBack(SurfaceSlot {
-            alive = false, hostHandle = 0, fb = fbLib.SoftwareFramebuffer.create(0, 0),
-            open = false, fullscreen = false, runRegistered = false, targetFps = 60.0,
-            frameCount = 0, lastPresentNs = 0, frameTimeMs = 0.0, avgFrameTimeMs = 0.0,
-            pointerX = 0.0, pointerY = 0.0, pointerDown = false, prevPointerDown = false,
-            wheelDelta = 0.0, deltaMs = 16, pendingKey = "",
-            keysDown = emptyKeySet(), prevKeysDown = emptyKeySet()
-        });
+        var i := 0;
+        loop i < MAX_SURFACES {
+            surfAlive[i] = false;
+            surfHostHandle[i] = 0;
+            surfOpen[i] = false;
+            surfFullscreen[i] = false;
+            surfRunRegistered[i] = false;
+            surfTargetFps[i] = 60.0;
+            surfFrameCount[i] = 0;
+            surfLastPresentNs[i] = 0;
+            surfFrameTimeMs[i] = 0.0;
+            surfAvgFrameTimeMs[i] = 0.0;
+            surfPointerX[i] = 0.0;
+            surfPointerY[i] = 0.0;
+            surfPointerDown[i] = false;
+            surfPrevPointerDown[i] = false;
+            surfWheelDelta[i] = 0.0;
+            surfDeltaMs[i] = 16;
+            surfPendingKey[i] = "";
+            surfKeysDown[i] = KeySetBox.empty();
+            surfPrevKeysDown[i] = KeySetBox.empty();
+            surfFbs[i] = SurfaceFbBox.create(0, 0);
+            i += 1;
+        }
     }
     if not texInited {
         texInited = true;
-        mut texSlots.pushBack(TextureSlot { alive = false, width = 0, height = 0, pixels = emptyBytes() });
+        var j := 0;
+        loop j < MAX_TEXTURES {
+            texAlive[j] = false;
+            texW[j] = 0;
+            texH[j] = 0;
+            texPixels[j] = TexBufBox.empty();
+            j += 1;
+        }
     }
     if pollScratch.length < 4096 {
         pollScratch = List<Byte>.zeroed(4096);
@@ -122,11 +275,11 @@ ensureTables := fn(): Unit {
 };
 
 validSurf := fn(h: Int): Bool {
-    h > 0 and h < surfSlots.length and surfSlots[h].alive
+    surfInited and h > 0 and h < MAX_SURFACES and surfAlive[h]
 };
 
 validTex := fn(h: Int): Bool {
-    h > 0 and h < texSlots.length and texSlots[h].alive
+    texInited and h > 0 and h < MAX_TEXTURES and texAlive[h]
 };
 
 clampByteF := fn(v: Float): Byte {
@@ -141,39 +294,34 @@ pub Surface.open := fn(title: String, width: Int, height: Int): Self {
     h := if height > 0 { height } else { 480 };
     hostH := gfxHost.openSurface(title, w, h);
     nowNs := time.monotonicNs();
-    slot := SurfaceSlot {
-        alive = true,
-        hostHandle = hostH,
-        fb = fbLib.SoftwareFramebuffer.create(w, h),
-        open = true,
-        fullscreen = false,
-        runRegistered = false,
-        targetFps = 60.0,
-        frameCount = 0,
-        lastPresentNs = nowNs,
-        frameTimeMs = 0.0,
-        avgFrameTimeMs = 0.0,
-        pointerX = 0.0,
-        pointerY = 0.0,
-        pointerDown = false,
-        prevPointerDown = false,
-        wheelDelta = 0.0,
-        deltaMs = 16,
-        pendingKey = "",
-        keysDown = emptyKeySet(),
-        prevKeysDown = emptyKeySet()
-    };
     var idx := 1;
-    loop idx < surfSlots.length {
-        if not surfSlots[idx].alive {
-            mut surfSlots.setAt(idx, slot);
+    loop idx < MAX_SURFACES {
+        if not surfAlive[idx] {
+            surfAlive[idx] = true;
+            surfHostHandle[idx] = hostH;
+            surfOpen[idx] = true;
+            surfFullscreen[idx] = false;
+            surfRunRegistered[idx] = false;
+            surfTargetFps[idx] = 60.0;
+            surfFrameCount[idx] = 0;
+            surfLastPresentNs[idx] = nowNs;
+            surfFrameTimeMs[idx] = 0.0;
+            surfAvgFrameTimeMs[idx] = 0.0;
+            surfPointerX[idx] = 0.0;
+            surfPointerY[idx] = 0.0;
+            surfPointerDown[idx] = false;
+            surfPrevPointerDown[idx] = false;
+            surfWheelDelta[idx] = 0.0;
+            surfDeltaMs[idx] = 16;
+            surfPendingKey[idx] = "";
+            surfKeysDown[idx] = KeySetBox.empty();
+            surfPrevKeysDown[idx] = KeySetBox.empty();
+            surfFbs[idx] = SurfaceFbBox.create(w, h);
             return Self { handle = idx };
         }
         idx += 1;
     }
-    id := surfSlots.length;
-    mut surfSlots.pushBack(slot);
-    Self { handle = id }
+    Self { handle = 0 }
 };
 
 /** Polls current surface state and input events for the next frame. */
@@ -185,79 +333,77 @@ pub Surface.poll := fn(surface: Self): FrameInput {
             pointerDown = false, key = "", deltaMs = 16
         };
     }
-    var mut st := surfSlots[h];
-    st.prevKeysDown = cloneKeySet(st.keysDown);
-    st.prevPointerDown = st.pointerDown;
-    st.pendingKey = "";
-    st.wheelDelta = 0.0;
-    snap := gfxHost.pollSurface(st.hostHandle, mut pollScratch);
+    mut kd := alias surfKeysDown[h];
+    prevKeys := mut kd.cloneSet();
+    mut pkd := alias surfPrevKeysDown[h];
+    mut pkd.replaceFrom(prevKeys);
+    mut fb := alias surfFbs[h];
+    surfPrevPointerDown[h] = surfPointerDown[h];
+    surfPendingKey[h] = "";
+    surfWheelDelta[h] = 0.0;
+    snap := gfxHost.pollSurface(surfHostHandle[h], mut pollScratch);
     if snap.hasHostData {
-        st.open = snap.open;
-        st.pointerDown = snap.pointerDown;
-        st.pointerX = snap.pointerX;
-        st.pointerY = snap.pointerY;
-        st.wheelDelta = snap.wheelDelta;
-        st.deltaMs = snap.dtMs;
-        if snap.width > 0 and snap.height > 0 and (snap.width =!= st.fb.width or snap.height =!= st.fb.height) {
-            mut st.fb.resize(snap.width, snap.height);
-        }
+        surfOpen[h] = snap.open;
+        surfPointerDown[h] = snap.pointerDown;
+        surfPointerX[h] = snap.pointerX;
+        surfPointerY[h] = snap.pointerY;
+        surfWheelDelta[h] = snap.wheelDelta;
+        surfDeltaMs[h] = snap.dtMs;
+        mut fb.resizeIfChanged(snap.width, snap.height);
         loop snap.events as ev {
             if ev.kind == gfxHost.EVENT_KEY_DOWN {
-                mut st.keysDown.add(ev.key);
-                st.pendingKey = ev.key;
+                mut kd.add(ev.key);
+                surfPendingKey[h] = ev.key;
             } else if ev.kind == gfxHost.EVENT_KEY_UP {
-                _ := mut st.keysDown.remove(ev.key);
+                mut kd.remove(ev.key);
             }
         }
     }
-    out := FrameInput {
-        open = st.open,
-        width = st.fb.width,
-        height = st.fb.height,
-        pointerX = st.pointerX,
-        pointerY = st.pointerY,
-        pointerDown = st.pointerDown,
-        key = st.pendingKey,
-        deltaMs = st.deltaMs
-    };
-    mut surfSlots.setAt(h, st);
-    out
+    FrameInput {
+        open = surfOpen[h],
+        width = mut fb.width(),
+        height = mut fb.height(),
+        pointerX = surfPointerX[h],
+        pointerY = surfPointerY[h],
+        pointerDown = surfPointerDown[h],
+        key = surfPendingKey[h],
+        deltaMs = surfDeltaMs[h]
+    }
 };
 
 flushDisplayOnly := fn(h: Int): Unit {
     if not validSurf(h) { return; }
-    st := surfSlots[h];
-    gfxHost.presentRgba(st.hostHandle, st.fb.pixels, st.fb.width, st.fb.height);
+    mut fb := alias surfFbs[h];
+    mut fb.present(surfHostHandle[h]);
 };
 
 /** Presents the current frame to the backing display target. */
 pub Surface.present := fn(surface: Self): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    gfxHost.presentRgba(st.hostHandle, st.fb.pixels, st.fb.width, st.fb.height);
+    mut fb := alias surfFbs[h];
+    mut fb.present(surfHostHandle[h]);
     nowNs := time.monotonicNs();
-    elapsedMs := if st.lastPresentNs > 0 and nowNs > st.lastPresentNs {
-        cast<Float>(nowNs - st.lastPresentNs) / 1000000.0
+    prevNs := surfLastPresentNs[h];
+    elapsedMs := if prevNs > 0 and nowNs > prevNs {
+        cast<Float>(nowNs - prevNs) / 1000000.0
     } else {
         0.016
     };
     ftMs := if elapsedMs > 0.001 { elapsedMs } else { 0.001 };
-    st.lastPresentNs = nowNs;
-    st.frameCount += 1;
-    st.frameTimeMs = ftMs;
-    st.avgFrameTimeMs = if st.frameCount == 1 { ftMs } else { st.avgFrameTimeMs * 0.9 + ftMs * 0.1 };
-    mut surfSlots.setAt(h, st);
+    surfLastPresentNs[h] = nowNs;
+    fc := surfFrameCount[h] + 1;
+    surfFrameCount[h] = fc;
+    surfFrameTimeMs[h] = ftMs;
+    surfAvgFrameTimeMs[h] = if fc == 1 { ftMs } else { surfAvgFrameTimeMs[h] * 0.9 + ftMs * 0.1 };
 };
 
 closeInternal := fn(h: Int, force: Bool): Unit {
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    if not force and st.runRegistered { return; }
-    st.open = false;
-    st.runRegistered = false;
-    gfxHost.closeSurface(st.hostHandle);
-    mut surfSlots.setAt(h, st);
+    if not force and surfRunRegistered[h] { return; }
+    surfOpen[h] = false;
+    surfRunRegistered[h] = false;
+    gfxHost.closeSurface(surfHostHandle[h]);
 };
 
 /** Closes the surface and releases its host resources. */
@@ -284,10 +430,11 @@ stepWithCallback := fn(h: Int, onFrame: FrameCallback): Bool {
 
 /** Exported single-frame step invoked by browser rAF hosts for the registered `Surface.run` callback. */
 __lite_surf_step := fn(hostHandle: Int, onFrame: FrameCallback): Bool #export("__lite_surf_step") {
+    if not surfInited { return false; }
     var slotId := 0;
     var i := 1;
-    loop i < surfSlots.length {
-        if surfSlots[i].alive and surfSlots[i].hostHandle == hostHandle {
+    loop i < MAX_SURFACES {
+        if surfAlive[i] and surfHostHandle[i] == hostHandle {
             slotId = i;
             break;
         }
@@ -301,10 +448,8 @@ __lite_surf_step := fn(hostHandle: Int, onFrame: FrameCallback): Bool #export("_
 pub Surface.run := fn(surface: Self, onFrame: FrameCallback): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    registered := gfxHost.registerRun(st.hostHandle, onFrame);
-    st.runRegistered = registered;
-    mut surfSlots.setAt(h, st);
+    registered := gfxHost.registerRun(surfHostHandle[h], onFrame);
+    surfRunRegistered[h] = registered;
     if not registered {
         loop {
             if not stepWithCallback(h, onFrame) { break; }
@@ -316,54 +461,48 @@ pub Surface.run := fn(surface: Self, onFrame: FrameCallback): Unit {
 pub Surface.clear := fn(surface: Self, fill: Color): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.clear(fill);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.clear(fill);
 };
 
 /** Fills `area` with `fill`. */
 pub Surface.fillRect := fn(surface: Self, area: Rect, fill: Color): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.fillRect(area, fill);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.fillRect(area, fill);
 };
 
 /** Strokes the outline of `area` with thickness `lineWidth` and color `stroke`. */
 pub Surface.strokeRect := fn(surface: Self, area: Rect, lineWidth: Float, stroke: Color): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.strokeRect(area, lineWidth, stroke);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.strokeRect(area, lineWidth, stroke);
 };
 
 /** Fills a circle centered at `center` with `radius` and color `fill`. */
 pub Surface.fillCircle := fn(surface: Self, center: Point, radius: Float, fill: Color): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.fillCircle(center.x, center.y, radius, fill);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.fillCircle(center.x, center.y, radius, fill);
 };
 
 /** Strokes a line segment from `start` to `finish` with thickness `lineWidth` and color `stroke`. */
 pub Surface.strokeLine := fn(surface: Self, start: Point, finish: Point, lineWidth: Float, stroke: Color): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.strokeLine(start.x, start.y, finish.x, finish.y, lineWidth, stroke);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.strokeLine(start.x, start.y, finish.x, finish.y, lineWidth, stroke);
 };
 
 /** Draws `content` at `at` using logical pixel height `size` and color `fill`. */
 pub Surface.drawText := fn(surface: Self, content: String, at: Point, size: Float, fill: Color): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.drawText(content, at.x, at.y, size, fill);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.drawText(content, at.x, at.y, size, fill);
 };
 
 /** Captures the current surface contents to a PNG image file at `outPath` using the pure-Lite PNG encoder. */
@@ -372,16 +511,15 @@ pub Surface.capture := fn(surface: Self, outPath: String): (ok: Bool, error: Str
     if not validSurf(h) {
         return (ok = false, error = "invalid surface handle");
     }
-    fbLib.writePng(surfSlots[h].fb, outPath)
+    mut fb := alias surfFbs[h];
+    mut fb.capture(outPath)
 };
 
 /** Sets the target frame rate in frames per second (`<= 0.0` releases the cap and runs uncapped; default is `60.0`). */
 pub Surface.setTargetFps := fn(surface: Self, fps: Float): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    st.targetFps = if fps > 0.0 { fps } else { 0.0 };
-    mut surfSlots.setAt(h, st);
+    surfTargetFps[h] = if fps > 0.0 { fps } else { 0.0 };
 };
 
 /** Sets the target frame time in milliseconds (`<= 0.0` releases the cap and runs uncapped). */
@@ -407,16 +545,17 @@ pub Surface.vitals := fn(surface: Self): Vitals {
             cpuTimeMs = 0.0, memoryBytes = 0, heapAllocs = 0, liveBytes = 0, tempPeakBytes = 0
         };
     }
-    st := surfSlots[h];
-    fps := if st.frameTimeMs > 0.0 { 1000.0 / st.frameTimeMs } else { 0.0 };
-    pxBytes := st.fb.pixels.length;
+    mut fb := alias surfFbs[h];
+    ftMs := surfFrameTimeMs[h];
+    fps := if ftMs > 0.0 { 1000.0 / ftMs } else { 0.0 };
+    pxBytes := mut fb.pixelsLength();
     Vitals {
-        frameCount = st.frameCount,
-        frameTimeMs = st.frameTimeMs,
-        avgFrameTimeMs = st.avgFrameTimeMs,
+        frameCount = surfFrameCount[h],
+        frameTimeMs = ftMs,
+        avgFrameTimeMs = surfAvgFrameTimeMs[h],
         fps = fps,
-        targetFps = st.targetFps,
-        cpuTimeMs = st.frameTimeMs,
+        targetFps = surfTargetFps[h],
+        cpuTimeMs = ftMs,
         memoryBytes = pxBytes + 4096,
         heapAllocs = 0,
         liveBytes = pxBytes,
@@ -439,13 +578,13 @@ pub Surface.bounds := fn(surface: Self): Bounds {
     if not validSurf(h) {
         return Bounds { x = 0, y = 0, width = 0, height = 0, fullscreen = false };
     }
-    st := surfSlots[h];
+    mut fb := alias surfFbs[h];
     Bounds {
         x = 0,
         y = 0,
-        width = st.fb.width,
-        height = st.fb.height,
-        fullscreen = st.fullscreen
+        width = mut fb.width(),
+        height = mut fb.height(),
+        fullscreen = surfFullscreen[h]
     }
 };
 
@@ -455,19 +594,16 @@ pub Surface.resize := fn(surface: Self, width: Int, height: Int): Unit {
     if not validSurf(h) { return; }
     w := if width > 0 { width } else { 1 };
     ht := if height > 0 { height } else { 1 };
-    var mut st := surfSlots[h];
-    mut st.fb.resize(w, ht);
-    gfxHost.resizeSurface(st.hostHandle, w, ht);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.resize(w, ht);
+    gfxHost.resizeSurface(surfHostHandle[h], w, ht);
 };
 
 /** Enters or exits fullscreen state on `surface`. */
 pub Surface.setFullscreen := fn(surface: Self, enabled: Bool): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    st.fullscreen = enabled;
-    mut surfSlots.setAt(h, st);
+    surfFullscreen[h] = enabled;
 };
 
 /** Current logical width of `self` in pixels. */
@@ -510,73 +646,71 @@ pub Surface.toggleFullscreen := fn(surface: Self): Unit {
 pub Surface.isKeyDown := fn(surface: Self, key: String): Bool {
     h := surface.handle;
     if not validSurf(h) { return false; }
-    surfSlots[h].keysDown.has(key)
+    mut kd := alias surfKeysDown[h];
+    mut kd.has(key)
 };
 
 /** True only on the frame key `key` transitions from up to down on `surface`. */
 pub Surface.isKeyPressed := fn(surface: Self, key: String): Bool {
     h := surface.handle;
     if not validSurf(h) { return false; }
-    st := surfSlots[h];
-    st.keysDown.has(key) and not st.prevKeysDown.has(key)
+    mut kd := alias surfKeysDown[h];
+    mut pkd := alias surfPrevKeysDown[h];
+    mut kd.has(key) and not mut pkd.has(key)
 };
 
 /** True only on the frame key `key` transitions from down to up on `surface`. */
 pub Surface.isKeyReleased := fn(surface: Self, key: String): Bool {
     h := surface.handle;
     if not validSurf(h) { return false; }
-    st := surfSlots[h];
-    not st.keysDown.has(key) and st.prevKeysDown.has(key)
+    mut kd := alias surfKeysDown[h];
+    mut pkd := alias surfPrevKeysDown[h];
+    not mut kd.has(key) and mut pkd.has(key)
 };
 
 /** True only on the frame the primary pointer button transitions from up to down. */
 pub Surface.isPointerPressed := fn(surface: Self): Bool {
     h := surface.handle;
     if not validSurf(h) { return false; }
-    st := surfSlots[h];
-    st.pointerDown and not st.prevPointerDown
+    surfPointerDown[h] and not surfPrevPointerDown[h]
 };
 
 /** True only on the frame the primary pointer button transitions from down to up. */
 pub Surface.isPointerReleased := fn(surface: Self): Bool {
     h := surface.handle;
     if not validSurf(h) { return false; }
-    st := surfSlots[h];
-    not st.pointerDown and st.prevPointerDown
+    not surfPointerDown[h] and surfPrevPointerDown[h]
 };
 
 /** Vertical scroll wheel delta accumulated since the previous frame. */
 pub Surface.wheelDelta := fn(surface: Self): Float {
     h := surface.handle;
     if not validSurf(h) { return 0.0; }
-    surfSlots[h].wheelDelta
+    surfWheelDelta[h]
 };
 
 /** Restricts subsequent drawing calls on `surface` to `area`. */
 pub Surface.setClipRect := fn(surface: Self, area: Rect): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.setClipRect(area);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.setClipRect(area);
 };
 
 /** Clears the active clipping rectangle so drawing spans the full surface. */
 pub Surface.clearClipRect := fn(surface: Self): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.clearClipRect();
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.clearClipRect();
 };
 
 /** Fills the solid triangle `(a, b, c)` on `surface` with color `fill`. */
 pub Surface.fillTriangle := fn(surface: Self, a: Point, b: Point, c: Point, fill: Color): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y, fill);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y, fill);
 };
 
 /** Allocates a transparent `width x height` offscreen RGBA texture in pure Lite. */
@@ -584,32 +718,30 @@ pub Texture.create := fn(width: Int, height: Int): Self {
     ensureTables();
     w := if width > 0 { width } else { 1 };
     h := if height > 0 { height } else { 1 };
-    slot := TextureSlot { alive = true, width = w, height = h, pixels = List<Byte>.zeroed(w * h * 4) };
     var idx := 1;
-    loop idx < texSlots.length {
-        if not texSlots[idx].alive {
-            mut texSlots.setAt(idx, slot);
+    loop idx < MAX_TEXTURES {
+        if not texAlive[idx] {
+            texAlive[idx] = true;
+            texW[idx] = w;
+            texH[idx] = h;
+            texPixels[idx] = TexBufBox.zeroed(w * h * 4);
             return Self { handle = idx, width = w, height = h };
         }
         idx += 1;
     }
-    id := texSlots.length;
-    mut texSlots.pushBack(slot);
-    Self { handle = id, width = w, height = h }
+    Self { handle = 0, width = 0, height = 0 }
 };
 
 /** Writes color `fill` directly to pixel `(x, y)` inside offscreen texture `tex`. */
 pub Texture.setPixel := fn(tex: Self, x: Int, y: Int, fill: Color): Unit {
     th := tex.handle;
     if not validTex(th) { return; }
-    var mut ts := texSlots[th];
-    if x < 0 or y < 0 or x >= ts.width or y >= ts.height { return; }
-    off := (y * ts.width + x) * 4;
-    mut ts.pixels.setAt(off, clampByteF(fill.r));
-    mut ts.pixels.setAt(off + 1, clampByteF(fill.g));
-    mut ts.pixels.setAt(off + 2, clampByteF(fill.b));
-    mut ts.pixels.setAt(off + 3, clampByteF(fill.a));
-    mut texSlots.setAt(th, ts);
+    tw := texW[th];
+    thH := texH[th];
+    if x < 0 or y < 0 or x >= tw or y >= thH { return; }
+    off := (y * tw + x) * 4;
+    mut px := alias texPixels[th];
+    mut px.setRgbaAt(off, clampByteF(fill.r), clampByteF(fill.g), clampByteF(fill.b), clampByteF(fill.a));
 };
 
 /** Alpha-blends offscreen texture `tex` onto `surface` at top-left `at`. */
@@ -617,10 +749,8 @@ pub Surface.blit := fn(surface: Self, tex: Texture, at: Point): Unit {
     h := surface.handle;
     th := tex.handle;
     if not validSurf(h) or not validTex(th) { return; }
-    ts := texSlots[th];
-    var mut st := surfSlots[h];
-    mut st.fb.blitRgba(ts.pixels, ts.width, ts.height, at.x, at.y);
-    mut surfSlots.setAt(h, st);
+    mut px := alias texPixels[th];
+    mut px.blitToSurface(h, texW[th], texH[th], at.x, at.y);
 };
 
 /** Alpha-blends offscreen texture `tex` scaled to `dest` on `surface`. */
@@ -628,26 +758,26 @@ pub Surface.blitScaled := fn(surface: Self, tex: Texture, dest: Rect): Unit {
     h := surface.handle;
     th := tex.handle;
     if not validSurf(h) or not validTex(th) { return; }
-    ts := texSlots[th];
-    var mut st := surfSlots[h];
-    mut st.fb.blitRgbaScaled(ts.pixels, ts.width, ts.height, dest);
-    mut surfSlots.setAt(h, st);
+    mut px := alias texPixels[th];
+    mut px.blitScaledToSurface(h, texW[th], texH[th], dest);
 };
 
 /** Alpha-blends a raw RGBA8 byte buffer `(srcW x srcH)` scaled onto `dest` on `surface`. */
 pub Surface.blitRgbaScaled := fn(surface: Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
-    var mut st := surfSlots[h];
-    mut st.fb.blitRgbaScaled(srcPixels, srcW, srcH, dest);
-    mut surfSlots.setAt(h, st);
+    mut fb := alias surfFbs[h];
+    mut fb.blitRgbaScaled(srcPixels, srcW, srcH, dest);
 };
 
 /** Releases offscreen texture `tex` and recycles its handle slot. */
 pub Texture.destroy := fn(tex: Self): Unit {
     th := tex.handle;
     if not validTex(th) { return; }
-    mut texSlots.setAt(th, TextureSlot { alive = false, width = 0, height = 0, pixels = emptyBytes() });
+    texAlive[th] = false;
+    texW[th] = 0;
+    texH[th] = 0;
+    texPixels[th] = TexBufBox.empty();
 };
 
 /** Captures a checkpoint for per-frame scratch strings (pure-Lite O(1) no-op). */
