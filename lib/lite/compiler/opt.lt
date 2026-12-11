@@ -1741,7 +1741,17 @@ collectExprReads := fn(
                 mut readBeforeWrite.add(e.strVal);
             }
         }
-        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
+        .Cast {
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length and e.typeId >= 0 and e.typeId < m.types.length {
+                srcTyC := m.exprs[e.lhsId].typeId;
+                if srcTyC >= 0 and srcTyC < m.types.length and m.types[srcTyC].kind == .FloatBits and
+                    (m.types[e.typeId].kind == .SignedBits or m.types[e.typeId].kind == .UnsignedBits) {
+                    return true;
+                }
+            }
+            exprMayPanic(m, e.lhsId, depth + 1)
+        }
+        .Unary or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
             collectExprReads(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
             if e.rhsId >= 0 { collectExprReads(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite); }
         }
@@ -2265,7 +2275,17 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
         .Binary {
             exprMayPanic(m, e.lhsId, depth + 1) or exprMayPanic(m, e.rhsId, depth + 1)
         }
-        .Unary or .Cast or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
+        .Cast {
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length and e.typeId >= 0 and e.typeId < m.types.length {
+                srcTyC := m.exprs[e.lhsId].typeId;
+                if srcTyC >= 0 and srcTyC < m.types.length and m.types[srcTyC].kind == .FloatBits and
+                    (m.types[e.typeId].kind == .SignedBits or m.types[e.typeId].kind == .UnsignedBits) {
+                    return true;
+                }
+            }
+            exprMayPanic(m, e.lhsId, depth + 1)
+        }
+        .Unary or .BitCast or .FieldGet or .PtrLoad or .PtrDerefMut or .AddrOf or .UnionWrap {
             exprMayPanic(m, e.lhsId, depth + 1) or (e.rhsId >= 0 and exprMayPanic(m, e.rhsId, depth + 1))
         }
         .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
@@ -5949,6 +5969,13 @@ exprMayPanicOpt := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
             return true;
         }
     }
+    if e.kind == .Cast and e.lhsId >= 0 and e.lhsId < m.exprs.length and e.typeId >= 0 and e.typeId < m.types.length {
+        srcTyCo := m.exprs[e.lhsId].typeId;
+        if srcTyCo >= 0 and srcTyCo < m.types.length and m.types[srcTyCo].kind == .FloatBits and
+            (m.types[e.typeId].kind == .SignedBits or m.types[e.typeId].kind == .UnsignedBits) {
+            return true;
+        }
+    }
     if e.lhsId >= 0 and exprMayPanicOpt(m, e.lhsId, depth + 1) { return true; }
     if e.rhsId >= 0 and exprMayPanicOpt(m, e.rhsId, depth + 1) { return true; }
     if e.extraId >= 0 and exprMayPanicOpt(m, e.extraId, depth + 1) { return true; }
@@ -6144,17 +6171,7 @@ runNoPanicAndUnwindElisionFixpoint := fn(m: mut lmir.LmirModule): Unit {
 };
 
 /** Recomputes `noPanic` after inlining, constant overflow folding, and dead-branch elimination. */
-recomputeNoPanicFlags := fn(m: mut lmir.LmirModule): Unit {
-    /* Mark known non-panicking host/runtime externs (e.g. `free`) so drop chains can prove `noPanic`. */
-    var efi := 0;
-    loop efi < m.fns.length {
-        var ef := m.fns[efi];
-        if ef.isExtern and not ef.noPanic and (ef.name == "$host_free" or ef.externName == "lt_free") {
-            ef.noPanic = true;
-            mut m.fns.setAt(efi, ef);
-        }
-        efi += 1;
-    }
+pub recomputeNoPanicFlags := fn(m: mut lmir.LmirModule): Unit {
     var round := 0;
     loop round < 3 {
         var changed := false;
@@ -6174,6 +6191,20 @@ recomputeNoPanicFlags := fn(m: mut lmir.LmirModule): Unit {
         if not changed { break; }
         round += 1;
     }
+};
+
+/** Verifies every non-`#extern` `#NoPanic`-annotated function proved `noPanic == true`; returns an error string on violation. */
+pub checkNoPanicAttrs := fn(m: lmir.LmirModule): String {
+    var fi := 0;
+    loop fi < m.fns.length {
+        f := m.fns[fi];
+        if f.hasNoPanicAttr and not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 and
+            (not f.noPanic or blockMayPanicOpt(m, f.bodyBlockId, 0)) {
+            return "function '" + f.name + "' annotated with #NoPanic may panic";
+        }
+        fi += 1;
+    }
+    ""
 };
 
 /** Appends a length-prefixed string token to an ICF structural key builder. */

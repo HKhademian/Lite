@@ -1971,56 +1971,6 @@ lowerPositionalCallArgs := fn(
     }
 };
 
-/** Lowers core primitive `hash64` fast path. */
-tryLowerCoreMethodFastPaths := fn(
-    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, calleeName: String,
-    recvArg: Int, argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
-): (handled: Bool, exprId: Int) {
-    if calleeNode.kind =!= .Field { return (handled = false, exprId = -1); }
-    if calleeNode.text == "hash64" and argIds.length >= 1 {
-        recvE := argIds[0];
-        rtId := mod.exprs[recvE].typeId;
-        rtKind := if rtId >= 0 and rtId < mod.types.length { mod.types[rtId].kind } else { lmir.LmirTypeKind.Any };
-        if rtKind == .Enum {
-            mut cIntE := lmir.makeExpr(.Cast, 2); cIntE.lhsId = recvE;
-            asIntE := lmir.pushExpr(mut mod, cIntE);
-            hFnE := lowerTypes.resolveMethodFnName(ctx, mod, modPath, 2, "hash64");
-            if hFnE =!= "hash64" and (mod.fnIdxByName.has(hFnE) or ctx.fnRetTypes.has(hFnE)) {
-                aSpHE := lmir.pushChildren(mut mod, [asIntE]);
-                mut ceHE := lmir.makeExpr(.DirectCall, 2); ceHE.strVal = hFnE; ceHE.argStart = aSpHE.start; ceHE.argCount = aSpHE.count;
-                return (handled = true, exprId = lmir.pushExpr(mut mod, ceHE));
-            }
-            return (handled = true, exprId = asIntE);
-        }
-        if (calleeName == "hash64" or (not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName))) and
-            rtKind == .Record {
-            var hvKey := "";
-            loop sess.modulePaths as hmp {
-                if hmp.endsWith("type/hashable.lt") and ctx.genFnDeclByKey.has(hmp + "#hashValue") {
-                    hvKey = hmp + "#hashValue";
-                    break;
-                }
-            }
-            if hvKey =!= "" {
-                hvSpec := lowerDecl.instantiateGenericFnCall(mut mod, mut ctx, sess, hvKey, [recvE], [rtId]);
-                if hvSpec =!= "" {
-                    hvRet := ctx.fnRetTypes.getOr(hvSpec, 2);
-                    aSpHv := lmir.pushChildren(mut mod, [recvE]);
-                    mut dcHv := lmir.makeExpr(.DirectCall, hvRet); dcHv.strVal = hvSpec; dcHv.argStart = aSpHv.start; dcHv.argCount = aSpHv.count;
-                    hvCallE := lmir.pushExpr(mut mod, dcHv);
-                    if hvRet =!= 2 {
-                        mut cHv := lmir.makeExpr(.Cast, 2); cHv.lhsId = hvCallE;
-                        return (handled = true, exprId = lmir.pushExpr(mut mod, cHv));
-                    }
-                    return (handled = true, exprId = hvCallE);
-                }
-            }
-        }
-    }
-    (handled = false, exprId = -1)
-};
-
 /** Lowers Array/Option/dyn-interface methods and impl-method fallbacks. */
 tryLowerStringArrayOptionDynMethod := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
@@ -3512,7 +3462,10 @@ pub lowerCallExpr := fn(
         calleeName = dotRes.calleeName;
     } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and
         m.exprs[calleeNode.lhsId].kind == .Name {
-        if m.exprs[calleeNode.lhsId].text == "cast" and calleeNode.childCount >= 1 and e.childCount >= 1 {
+        baseCastNm := m.exprs[calleeNode.lhsId].text;
+        if not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, baseCastNm)).found and
+            lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, calleeNode.lhsId) == intrinsics.KEY_OP_CAST and
+            calleeNode.childCount >= 1 and e.childCount >= 1 {
             valE := lowerExpr.lowerExpr(
                 mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
             );
@@ -3520,12 +3473,18 @@ pub lowerCallExpr := fn(
             mut ceCast := lmir.makeExpr(.Cast, tTy); ceCast.lhsId = valE;
             return lmir.pushExpr(mut mod, ceCast);
         }
-        calleeName = ctx.modFnNameMap.getOr(
-            modPath + "#" + m.exprs[calleeNode.lhsId].text,
-            m.exprs[calleeNode.lhsId].text
-        );
+        calleeName = ctx.modFnNameMap.getOr(modPath + "#" + baseCastNm, baseCastNm);
     } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and
         m.exprs[calleeNode.lhsId].kind == .Field {
+        if lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, calleeNode.lhsId) == intrinsics.KEY_OP_CAST and
+            calleeNode.childCount >= 1 and e.childCount >= 1 {
+            valEF := lowerExpr.lowerExpr(
+                mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
+            );
+            tTyF := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
+            mut ceCastF := lmir.makeExpr(.Cast, tTyF); ceCastF.lhsId = valEF;
+            return lmir.pushExpr(mut mod, ceCastF);
+        }
         fldC := m.exprs[calleeNode.lhsId];
         tgtModG := if fldC.lhsId >= 0 { lowerTypes.resolveLowerModExpr(ctx, m, modPath, fldC.lhsId) } else { "" };
         if tgtModG =!= "" {
@@ -3658,16 +3617,6 @@ pub lowerCallExpr := fn(
         mut mod, mut ctx, sess, m, modPath, e, calleeName, recvArg, instRes.hasPreLoweredArgs, preArgIds,
         preArgMutFlags, effConcParamTys, mut argIds, mut argMutFlags, mut outStmts, depth
     );
-
-    coreRes := tryLowerCoreMethodFastPaths(
-        mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, recvArg, argIds, mut outStmts, depth
-    );
-    if coreRes.handled {
-        ctx.pendingAbiShareRetTy = savedAbiRetOuter;
-        ctx.pendingAbiShareParamTys = savedAbiParamsOuter;
-        ctx.pendingErasedCall = savedPecOuter;
-        return coreRes.exprId;
-    }
 
     if recvArg >= 0 and argIds.length >= 1 and
         (calleeNode.kind == .Field or (calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Field)) {

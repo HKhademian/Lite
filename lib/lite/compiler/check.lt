@@ -3613,7 +3613,9 @@ typesCompatibleEx := fn(sess: CheckSession, expected: Int, actual: Int, allowAut
     }
     if (eTd.kind == .Int or eTd.kind == .UInt or eTd.kind == .Float) and eTd.kind == aTd.kind {
         if eTd.intrinsicKey == intrinsics.KEY_TYPE_INTEGER_BITS or
-            aTd.intrinsicKey == intrinsics.KEY_TYPE_INTEGER_BITS {
+            aTd.intrinsicKey == intrinsics.KEY_TYPE_INTEGER_BITS or
+            eTd.intrinsicKey == intrinsics.KEY_TYPE_FLOAT_BITS or
+            aTd.intrinsicKey == intrinsics.KEY_TYPE_FLOAT_BITS {
             return true;
         }
         return scalarWidthBits(sess, eTd) == scalarWidthBits(sess, aTd);
@@ -4513,13 +4515,18 @@ preResolveDefaultBindings := fn(sess: mut CheckSession, normEntry: String): Bool
     true
 };
 
+/** Returns the active `$preload.lt` module path for `modPath` (stdlib package preload vs user project preload). */
+pub activePreloadForModule := fn(sess: CheckSession, modPath: String): String {
+    if isStdlibPackagePath(sess, modPath) { sess.stdlibPreloadPath } else { sess.preloadPath }
+};
+
 /** Looks up the active `DefaultBinding` index for `(modPath, kindName)` (module-local overrides its package `$preload.lt`). */
 pub lookupActiveDefaultBinding := fn(sess: CheckSession, modPath: String, kindName: String): Int {
     localKey := modPath + "|" + kindName;
     if sess.defaultBindingIdxByKey.has(localKey) {
         return sess.defaultBindingIdxByKey[localKey];
     }
-    pkgPre := if isStdlibPackagePath(sess, modPath) { sess.stdlibPreloadPath } else { sess.preloadPath };
+    pkgPre := activePreloadForModule(sess, modPath);
     if pkgPre =!= "" and modPath =!= pkgPre {
         preKey := pkgPre + "|" + kindName;
         if sess.defaultBindingIdxByKey.has(preKey) {
@@ -7877,6 +7884,31 @@ validateDeclTypeParamBounds := fn(
 };
 
 /** Returns `true` if AST expression `exprId` in `modPath` is compile-time evaluable for a `comptime` value parameter. */
+/** True when `exprId` resolves lexically (without local shadowing) to `#intrinsic(.Op.Cast)`. */
+exprResolvesToOpCast := fn(
+    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, locals: List<LocalBinding>
+): Bool {
+    if exprId < 0 or exprId >= m.exprs.length { return false; }
+    en := m.exprs[exprId];
+    if en.kind == .Name {
+        if lookupLocal(locals, en.text).found { return false; }
+        sym := lookupLocalModuleSymbol(mut sess, modPath, en.text);
+        return sym.found and sym.kind == .Decl and
+            resolveDeclIntrinsicKey(mut sess, sym.targetMod, sym.targetDeclId) == intrinsics.KEY_OP_CAST;
+    }
+    if en.kind == .Field and en.lhsId >= 0 {
+        mut vis: Set<String> = [];
+        mRes := resolveModuleExprChain(mut sess, m, modPath, en.lhsId, mut vis);
+        if mRes.found {
+            mut eVis: Set<String> = [];
+            exp := lookupExportedDecl(mut sess, mRes.targetMod, en.text, mut eVis);
+            return exp.found and
+                resolveDeclIntrinsicKey(mut sess, exp.ownerMod, exp.declId) == intrinsics.KEY_OP_CAST;
+        }
+    }
+    false
+};
+
 isComptimeEvaluableExpr := fn(
     sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, locals: List<LocalBinding>, depth: Int
 ): Bool {
@@ -7960,7 +7992,7 @@ isComptimeEvaluableExpr := fn(
         .Call {
             if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Cast and m.exprs[e.lhsId].op == "generic" {
                 gBase := m.exprs[e.lhsId].lhsId;
-                if gBase >= 0 and m.exprs[gBase].kind == .Name and m.exprs[gBase].text == "cast" and e.childCount >= 1 {
+                if exprResolvesToOpCast(mut sess, m, modPath, gBase, locals) and e.childCount >= 1 {
                     return isComptimeEvaluableExpr(mut sess, m, modPath, m.childIds[e.childStart], locals, depth + 1);
                 }
             }
@@ -10171,7 +10203,8 @@ evalComptimeIntInMod := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
                 cLhs := m.exprs[e.lhsId];
                 if cLhs.kind == .Cast and cLhs.op == "generic" and e.childCount >= 1 {
                     gBase := cLhs.lhsId;
-                    if gBase >= 0 and m.exprs[gBase].kind == .Name and m.exprs[gBase].text == "cast" {
+                    emptyLocC: List<LocalBinding> = [];
+                    if exprResolvesToOpCast(mut sess, m, modPath, gBase, emptyLocC) {
                         return evalComptimeIntInMod(mut sess, m, modPath, m.childIds[e.childStart], depth + 1);
                     }
                 }
@@ -10953,7 +10986,8 @@ evalComptimeValInMod := fn(
             if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Cast and m.exprs[e.lhsId].op == "generic" and
                 e.childCount >= 1 {
                 gBase := m.exprs[e.lhsId].lhsId;
-                if gBase >= 0 and m.exprs[gBase].kind == .Name and m.exprs[gBase].text == "cast" {
+                emptyLocV: List<LocalBinding> = [];
+                if exprResolvesToOpCast(mut sess, m, modPath, gBase, emptyLocV) {
                     return evalComptimeValInMod(mut sess, m, modPath, m.childIds[e.childStart], env, depth + 1);
                 }
             }
@@ -14629,7 +14663,28 @@ resolveAstGenericType := fn(
         }
         return TY_INT;
     }
-    if genIntrKey == intrinsics.KEY_TYPE_FLOAT_BITS { return TY_FLOAT; }
+    if genIntrKey == intrinsics.KEY_TYPE_FLOAT_BITS {
+        if a0 >= 0 and a0 < sess.types.length and sess.types[a0].modulePath == "$const" {
+            evF := parseComptimeIntText(sess.types[a0].name);
+            if evF.ok {
+                if evF.val == 8 { return TY_FLOAT8; }
+                if evF.val == 16 { return TY_FLOAT16; }
+                if evF.val == 32 { return TY_FLOAT32; }
+                return TY_FLOAT;
+            }
+        }
+        if a0 >= 0 and a0 < sess.types.length and sess.types[a0].kind == .TypeParam {
+            fbSp := pushTyChildren(mut sess, [a0]);
+            return pushTy(
+                mut sess,
+                TyDesc {
+                    kind = .Float, name = "FloatBits", childStart = fbSp.start, childCount = fbSp.count,
+                    intrinsicKey = intrinsics.KEY_TYPE_FLOAT_BITS
+                }
+            );
+        }
+        return TY_FLOAT;
+    }
     if genDeclMod =!= "" and genDeclId >= 0 and sess.moduleIdxByPath.has(genDeclMod) {
         gm := getModule(sess, genDeclMod);
         if genDeclId < gm.decls.length {
@@ -15369,7 +15424,7 @@ instantiateDeclWithTypeArgs := fn(
             resolveAstTypeIn(mut sess, dm, declMod, d.typeId, -1, [])
         } else if fullArgs.length > 0 { fullArgs[0] } else { TY_UNKNOWN };
         if innerTy >= 0 and innerTy < sess.types.length and sess.types[innerTy].kind == .Array and
-            modHasIntrinsicImportCap(sess, declMod) {
+            d.typeId >= 0 and resolveAstIfaceOrigin(mut sess, declMod, d.typeId, 0).key == intrinsics.KEY_TYPE_RAW_ARRAY {
             var arrTd := sess.types[innerTy];
             arrTd.name = d.name;
             outTy = pushTy(mut sess, arrTd);
@@ -19604,43 +19659,68 @@ resolveTopValuePlaceAliasTarget := fn(
     (handled = false, tyId = TY_UNKNOWN)
 };
 
+/** Resolves signed/unsigned/bool/unit `IntegerBits<N>` distinct primitive `CheckTypeId` from module impls. */
+resolveIntegerBitsDistinctTy := fn(m: ast.ModuleAst, declName: String, bits: Int): Int {
+    if bits == 0 { return TY_UNIT; }
+    var isSigned := false;
+    var isUnsigned := false;
+    var di := 0;
+    loop di < m.decls.length {
+        id := m.decls[di];
+        if id.kind == ast.DeclKind.Impl and id.typeId >= 0 and id.initExprId >= 0 and
+            astTypeBaseName(m, id.typeId) == declName {
+            ifNm := astTypeBaseName(m, id.initExprId);
+            if ifNm == "SignedInteger" {
+                isSigned = true;
+                break;
+            }
+            if ifNm == "UnsignedInteger" {
+                isUnsigned = true;
+                break;
+            }
+        }
+        di += 1;
+    }
+    if isUnsigned {
+        if bits == 1 { return TY_UINT1; }
+        if bits == 2 { return TY_UINT2; }
+        if bits == 4 { return TY_UINT4; }
+        if bits == 8 { return TY_UINT8; }
+        if bits == 16 { return TY_UINT16; }
+        if bits == 32 { return TY_UINT32; }
+        return TY_UINT64;
+    }
+    if isSigned {
+        if bits == 1 { return TY_INT1; }
+        if bits == 2 { return TY_INT2; }
+        if bits == 4 { return TY_INT4; }
+        if bits == 8 { return TY_INT8; }
+        if bits == 16 { return TY_INT16; }
+        if bits == 32 { return TY_INT32; }
+        return TY_INT;
+    }
+    if bits == 1 { return TY_BOOL; }
+    resolveIntegerBitsConstTy(bits)
+};
+
 resolveDistinctDecl := fn(
     sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, fullDeclName: String,
     loc: (line: Int, column: Int)
 ): Int {
-    isStdDistinct := modHasIntrinsicImportCap(sess, modPath);
-    if not isStdDistinct {
+    dIntrKey := resolveDeclIntrinsicKey(mut sess, modPath, declId);
+    if dIntrKey == intrinsics.KEY_TYPE_NEVER { return TY_NEVER; }
+    if dIntrKey == intrinsics.KEY_TYPE_RAW_STRING { return TY_STRING; }
+    if dIntrKey == intrinsics.KEY_TYPE_RAW_ARRAY {
+        return pushTy(mut sess, TyDesc { kind = .Array, name = d.name, modulePath = modPath, declId = declId });
+    }
+    rhsIntrKey := if d.typeId >= 0 { resolveAstIfaceOrigin(mut sess, modPath, d.typeId, 0).key } else { "" };
+    if dIntrKey == "" and rhsIntrKey == "" {
         distModRes := resolveDistinctModuleDecl(mut sess, m, modPath, declId, d, loc);
         if distModRes.handled { return distModRes.tyId; }
     }
-    if isStdDistinct {
-        dIntrKey := resolveDeclIntrinsicKey(mut sess, modPath, declId);
-        if dIntrKey == intrinsics.KEY_TYPE_NEVER { return TY_NEVER; }
-        if dIntrKey == intrinsics.KEY_TYPE_RAW_STRING { return TY_STRING; }
-        if d.name == "Unit" { return TY_UNIT; }
-        if d.name == "Bool" { return TY_BOOL; }
-        if d.name == "SignedInt1" { return TY_INT1; }
-        if d.name == "SignedInt2" { return TY_INT2; }
-        if d.name == "SignedInt4" { return TY_INT4; }
-        if d.name == "SignedInt8" { return TY_INT8; }
-        if d.name == "SignedInt16" { return TY_INT16; }
-        if d.name == "SignedInt32" { return TY_INT32; }
-        if d.name == "SignedInt64" or d.name == "SignedIntPtrSize" { return TY_INT; }
-        if d.name == "UnsignedInt1" { return TY_UINT1; }
-        if d.name == "UnsignedInt2" { return TY_UINT2; }
-        if d.name == "UnsignedInt4" { return TY_UINT4; }
-        if d.name == "UnsignedInt8" { return TY_UINT8; }
-        if d.name == "UnsignedInt16" { return TY_UINT16; }
-        if d.name == "UnsignedInt32" { return TY_UINT32; }
-        if d.name == "UnsignedInt64" or d.name == "UnsignedIntPtrSize" { return TY_UINT64; }
-        if d.name == "Float8" { return TY_FLOAT8; }
-        if d.name == "Float16" { return TY_FLOAT16; }
-        if d.name == "Float32" { return TY_FLOAT32; }
-        if d.name == "Float64" { return TY_FLOAT; }
-        if d.name == "String" { return TY_STRING; }
-        if d.name == "Array" or d.name == "RawArray" {
-            return pushTy(mut sess, TyDesc { kind = .Array, name = d.name, modulePath = modPath, declId = declId });
-        }
+    if rhsIntrKey == intrinsics.KEY_TYPE_RAW_STRING { return TY_STRING; }
+    if rhsIntrKey == intrinsics.KEY_TYPE_RAW_ARRAY {
+        return pushTy(mut sess, TyDesc { kind = .Array, name = d.name, modulePath = modPath, declId = declId });
     }
     mut dTParams: List<String> = [];
     appendOwnerTypeParams(m, d, mut dTParams);
@@ -19658,6 +19738,20 @@ resolveDistinctDecl := fn(
         resolveAstTypeIn(mut sess, m, modPath, d.typeId, dtSelfTy, dTParams)
     } else { TY_ANY };
     popTypeParamBounds(mut sess, savedDtTp);
+    if rhsIntrKey == intrinsics.KEY_TYPE_FLOAT_BITS and baseTy > 0 and baseTy < sess.types.length and
+        sess.types[baseTy].kind == .Float {
+        return baseTy;
+    }
+    if rhsIntrKey == intrinsics.KEY_TYPE_INTEGER_BITS and baseTy > 0 and baseTy < sess.types.length {
+        ibBits := if baseTy == TY_UNIT {
+            0
+        } else if baseTy == TY_BOOL {
+            1
+        } else {
+            scalarWidthBits(sess, sess.types[baseTy])
+        };
+        return resolveIntegerBitsDistinctTy(m, d.name, ibBits);
+    }
     if d.typeId < 0 and resolveDeclIntrinsicKey(mut sess, modPath, declId) == intrinsics.KEY_ROOT {
         baseTy = TY_STRING;
     }
@@ -25599,6 +25693,22 @@ substTypeParamsInTy := fn(
         var ntIb := td; ntIb.childStart = ibSp2.start; ntIb.childCount = ibSp2.count;
         return pushTy(mut sess, ntIb);
     }
+    if td.intrinsicKey == intrinsics.KEY_TYPE_FLOAT_BITS and td.childCount == 1 {
+        nf := substTypeParamsInTy(mut sess, sess.tyChildren[td.childStart], pNames, pVals, selfTy, depth + 1);
+        if nf >= 0 and nf < sess.types.length and sess.types[nf].modulePath == "$const" {
+            evFb := parseComptimeIntText(sess.types[nf].name);
+            if evFb.ok {
+                if evFb.val == 8 { return TY_FLOAT8; }
+                if evFb.val == 16 { return TY_FLOAT16; }
+                if evFb.val == 32 { return TY_FLOAT32; }
+                return TY_FLOAT;
+            }
+        }
+        if nf == sess.tyChildren[td.childStart] { return tyId; }
+        fbSp2 := pushTyChildren(mut sess, [nf]);
+        var ntFb := td; ntFb.childStart = fbSp2.start; ntFb.childCount = fbSp2.count;
+        return pushTy(mut sess, ntFb);
+    }
     if td.intrinsicKey == intrinsics.KEY_META_ENUM_VALUE_TYPE {
         neE := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
         if neE =!= td.elemTy { return resolveEnumValueType(mut sess, neE); }
@@ -28173,10 +28283,8 @@ checkCallExpr := fn(
         propSetTy := checkCallPropertySet(mut sess, m, modPath, e, lhsE, loc, selfTyId, tParams, mut locals, depth);
         if propSetTy =!= TY_UNKNOWN { return propSetTy; }
     }
-    if lhsE.kind == ast.ExprKind.Cast and lhsE.op == "generic" and lhsE.lhsId >= 0 and
-        m.exprs[lhsE.lhsId].kind == ast.ExprKind.Name and m.exprs[lhsE.lhsId].text == "cast" and
-        lhsE.childCount == 1 and not lookupLocal(locals, "cast").found and
-        not sess.topDeclByModName.has(modPath + "\ncast") {
+    if lhsE.kind == ast.ExprKind.Cast and lhsE.op == "generic" and lhsE.lhsId >= 0 and lhsE.childCount == 1 and
+        exprResolvesToOpCast(mut sess, m, modPath, lhsE.lhsId, locals) {
         return checkBuiltinCastCall(mut sess, m, modPath, e, lhsE, loc, selfTyId, tParams, mut locals, depth);
     }
     if lhsE.kind == ast.ExprKind.Name and not lookupLocal(locals, lhsE.text).found {
@@ -33108,8 +33216,7 @@ checkCastExpr := fn(
                     }
                     return instantiateGenericFnDeclTy(mut sess, gDeclMod, gDeclId, fnGArgs, modPath, loc);
                 }
-            } else if lhsE.text =!= "cast" and not tParams.contains(lhsE.text) and
-                not hasLocalAliasType(sess, lhsE.text) {
+            } else if not tParams.contains(lhsE.text) and not hasLocalAliasType(sess, lhsE.text) {
                 setError(
                     mut sess, modPath, loc.line, loc.column, "unknown generic type or function '" + lhsE.text + "'"
                 );

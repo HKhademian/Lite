@@ -1628,7 +1628,7 @@ lowerMatchRecordPatEntries := fn(
         } else if ent.kind == .CmpShorthand and ent.patExprId >= 0 {
             cmpE := m.exprs[ent.patExprId];
             rVal := lowerExpr(mut mod, mut ctx, sess, m, modPath, cmpE.rhsId, mut preStmts, depth);
-            fc := lowerTypes.emitPrimitiveCompare(mut mod, fgId, cmpE.op, rVal);
+            fc := lowerTypes.emitValueCompare(mut mod, ctx, fgId, cmpE.op, rVal);
             if recCond < 0 { recCond = fc; }
             else { recCond = lmir.makeBinaryExpr(mut mod, .And, 1, recCond, fc); }
         }
@@ -1883,7 +1883,7 @@ pub lowerMatchPatternWorkItem := fn(
                 var oc := -1;
                 if opAst.kind == .Unary and lowerTypes.isLowerCmpOp(opAst.op) {
                     rpO := lowerExpr(mut mod, mut ctx, sess, m, modPath, opAst.rhsId, mut preStmts, depth);
-                    oc = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, opAst.op, rpO);
+                    oc = lowerTypes.emitValueCompare(mut mod, ctx, curSubj, opAst.op, rpO);
                 } else if opAst.kind == .IsCheck and lowerTypes.isUnionType(mod, curSubjTy) {
                     patTyO := if opAst.typeId >= 0 {
                         lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, opAst.typeId)
@@ -1914,7 +1914,7 @@ pub lowerMatchPatternWorkItem := fn(
                     }
                 } else {
                     vpO := lowerExpr(mut mod, mut ctx, sess, m, modPath, orItems[owi], mut preStmts, depth);
-                    oc = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, "==", vpO);
+                    oc = lowerTypes.emitValueCompare(mut mod, ctx, curSubj, "==", vpO);
                 }
                 if oneCond < 0 { oneCond = oc; }
                 else { oneCond = lmir.makeBinaryExpr(mut mod, .Or, 1, oneCond, oc); }
@@ -1997,7 +1997,7 @@ pub lowerMatchPatternWorkItem := fn(
             );
         } else if hasSubj and pAst.kind == .Unary and lowerTypes.isLowerCmpOp(pAst.op) {
             rhsP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.rhsId, mut preStmts, depth);
-            oneCond = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, pAst.op, rhsP);
+            oneCond = lowerTypes.emitValueCompare(mut mod, ctx, curSubj, pAst.op, rhsP);
         } else if hasSubj and pAst.kind == .Range {
             if pAst.lhsId < 0 and pAst.rhsId < 0 {
                 itemSawAny = true;
@@ -2016,7 +2016,7 @@ pub lowerMatchPatternWorkItem := fn(
             }
         } else {
             patLmir := lowerExpr(mut mod, mut ctx, sess, m, modPath, curPatId, mut preStmts, depth);
-            oneCond = if hasSubj { lowerTypes.emitPrimitiveCompare(mut mod, curSubj, "==", patLmir) } else { patLmir };
+            oneCond = if hasSubj { lowerTypes.emitValueCompare(mut mod, ctx, curSubj, "==", patLmir) } else { patLmir };
         }
         if oneCond >= 0 {
             if itemCond < 0 { itemCond = oneCond; }
@@ -2036,16 +2036,16 @@ lowerMatchRangePatCond := fn(
     if hasLo and hasHi {
         loP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.lhsId, mut preStmts, depth);
         hiP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.rhsId, mut preStmts, depth);
-        cLo := lowerTypes.emitPrimitiveCompare(mut mod, curSubj, ">=", loP);
-        cHi := lowerTypes.emitPrimitiveCompare(mut mod, curSubj, hiOp, hiP);
+        cLo := lowerTypes.emitValueCompare(mut mod, ctx, curSubj, ">=", loP);
+        cHi := lowerTypes.emitValueCompare(mut mod, ctx, curSubj, hiOp, hiP);
         return lmir.makeBinaryExpr(mut mod, .And, 1, cLo, cHi);
     }
     if hasLo {
         loP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.lhsId, mut preStmts, depth);
-        return lowerTypes.emitPrimitiveCompare(mut mod, curSubj, ">=", loP);
+        return lowerTypes.emitValueCompare(mut mod, ctx, curSubj, ">=", loP);
     }
     hiP := lowerExpr(mut mod, mut ctx, sess, m, modPath, pAst.rhsId, mut preStmts, depth);
-    lowerTypes.emitPrimitiveCompare(mut mod, curSubj, hiOp, hiP)
+    lowerTypes.emitValueCompare(mut mod, ctx, curSubj, hiOp, hiP)
 };
 
 tryExtractSwitchConstInt := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): (ok: Bool, val: Int) {
@@ -4205,12 +4205,13 @@ lowerFnLitExpr := fn(
     clSpan := lmir.pushLocals(mut mod, lmirClsLocals);
     cpSpan := lmir.pushChildren(mut mod, lmirPIds);
     clsMayPanic := ctx.fnMayPanic;
+    clsHasNoPanic := check.attrSpanGetIntrinsicAttr(sess, modPath, e.armStart, e.armCount, .NoPanic).found;
     _cf := lmir.pushFn(
         mut mod,
         lmir.LmirFn {
             name = clsFnName, retTypeId = actualRetTy, paramStart = cpSpan.start, paramCount = cpSpan.count,
             localStart = clSpan.start, localCount = clSpan.count, bodyBlockId = bodyBlkId, noPanic = not clsMayPanic,
-            effect = .Mutating
+            effect = .Mutating, hasNoPanicAttr = clsHasNoPanic
         }
     );
 
@@ -5193,7 +5194,7 @@ lowerBinaryUnionEq := fn(
         mut fgRv := lmir.makeExpr(.FieldGet, mTyEq); fgRv.lhsId = ruRef; fgRv.strVal = "__v" + eiU.toText();
         lvId := lmir.pushExpr(mut mod, fgLv);
         rvId := lmir.pushExpr(mut mod, fgRv);
-        cmpId := lowerTypes.emitPrimitiveCompare(mut mod, lvId, "==", rvId);
+        cmpId := lowerTypes.emitValueCompare(mut mod, ctx, lvId, "==", rvId);
         mut setEq := lmir.makeStmt(.LocalSet); setEq.strVal = eqNm; setEq.exprId = cmpId;
         thBlkEq := lmir.pushBlock(mut mod, [setEq], -1);
         mut icEq := lmir.makeExpr(.IntConst, 2); icEq.intVal = eiU + 1;
@@ -5379,9 +5380,9 @@ pub lowerSugarBinaryOp := fn(
                 return if op == "=!=" { lmir.makeUnaryExpr(mut mod, .Not, 1, accEq) } else { accEq };
             }
         }
-        return lowerTypes.emitPrimitiveCompare(mut mod, lhs, op, rhs);
+        return lowerTypes.emitValueCompare(mut mod, ctx, lhs, op, rhs);
     }
-    lowerTypes.emitPrimitiveCompare(mut mod, lhs, op, rhs)
+    lowerTypes.emitValueCompare(mut mod, ctx, lhs, op, rhs)
 };
 
 lowerBinaryExpr := fn(

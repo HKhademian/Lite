@@ -1113,12 +1113,6 @@ pub evalStaticSizeExpr := fn(
 };
 
 pub resolveNamedLmirType := fn(m: lmir.LmirModule, name: String): Int {
-    if name == "Unit" { return 0; }
-    if name == "Bool" { return 1; }
-    if name == "Int" or name == "Int64" or name == "SignedInt64" { return 2; }
-    if name == "Float" or name == "Float64" { return 3; }
-    if name == "String" { return 4; }
-    if name == "Never" { return 5; }
     if m.typeIdxByKey.has(name) { return m.typeIdxByKey[name]; }
     -1
 };
@@ -1168,18 +1162,6 @@ pub lookupModFnWithParents := fn(ctx: LowerCtx, modPath: String, nm: String): St
 };
 
 pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, nm: String): Int {
-    if nm == "Unit" { return 0; }
-    if nm == "Bool" { return 1; }
-    if nm == "Int" or nm == "Int64" or nm == "SignedInt64" { return 2; }
-    if nm == "Float" or nm == "Float64" { return 3; }
-    if nm == "String" {
-        if ctx.modTypeIdMap.has(modPath + "#" + nm) { return ctx.modTypeIdMap[modPath + "#" + nm]; }
-        if aliasHasType(ctx, modPath + "#" + nm) and aliasGetType(ctx, modPath + "#" + nm, -1) >= 0 {
-            return aliasGetType(ctx, modPath + "#" + nm, 4);
-        }
-        return 4;
-    }
-    if nm == "Never" { return 5; }
     var walkM := modPath;
     var walkG := 0;
     loop walkG < 16 and walkM =!= "" {
@@ -1300,6 +1282,11 @@ pub inlinePolicyOfDecl := fn(sess: check.CheckSession, modPath: String, m: ast.M
 /** Returns true when declaration `(modPath, m, d)` carries `#pure`. */
 pub isPureDecl := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAst, d: ast.DeclNode): Bool {
     getDeclAttr(sess, modPath, m, d, .Pure).found
+};
+
+/** Returns true when declaration `(modPath, m, d)` carries `#NoPanic`. */
+pub isNoPanicDecl := fn(sess: check.CheckSession, modPath: String, m: ast.ModuleAst, d: ast.DeclNode): Bool {
+    getDeclAttr(sess, modPath, m, d, .NoPanic).found
 };
 
 /** Resolves an instance method call name using concrete type name, module owner, and concrete alias name. */
@@ -4889,30 +4876,6 @@ lowerNamedTypeNode := fn(
     if ctx.curTypeParamMap.has(nm) { return ctx.curTypeParamMap[nm]; }
     mpTy := lookupModParamTypeWithParents(ctx, modPath, nm);
     if mpTy >= 0 { return mpTy; }
-    if nm == "Int1" or nm == "SignedInt1" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt1", 1); }
-    if nm == "Int2" or nm == "SignedInt2" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt2", 2); }
-    if nm == "Int4" or nm == "SignedInt4" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt4", 4); }
-    if nm == "Int8" or nm == "SignedInt8" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt8", 8); }
-    if nm == "Int16" or nm == "SignedInt16" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt16", 16); }
-    if nm == "Int32" or nm == "SignedInt32" { return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt32", 32); }
-    if nm == "SignedIntPtrSize" {
-        return lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedIntPtrSize", ctx.target.ptrBits);
-    }
-    if nm == "UnsignedIntPtrSize" {
-        return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedIntPtrSize", ctx.target.ptrBits);
-    }
-    if nm == "UnsignedInt1" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
-    if nm == "UnsignedInt2" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
-    if nm == "Nibble" or nm == "UnsignedInt4" {
-        return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4);
-    }
-    if nm == "Byte" or nm == "UnsignedInt8" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt8", 8); }
-    if nm == "UnsignedInt16" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
-    if nm == "UnsignedInt32" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
-    if nm == "UnsignedInt64" { return lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64); }
-    if nm == "Float8" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float8", 8); }
-    if nm == "Float16" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float16", 16); }
-    if nm == "Float32" { return lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
     resolved := resolveTypeInMod(ctx, mod, modPath, nm);
     if resolved >= 0 { return resolved; }
     modKey := modPath + "#" + nm;
@@ -5139,8 +5102,9 @@ pub resolveLowerSymbolDecl := fn(sess: check.CheckSession, ctx: LowerCtx, modPat
 ) {
     hit := resolveLowerSymbolDeclFrom(sess, ctx, modPath, symName);
     if hit.found { return hit; }
-    if sess.preloadPath =!= "" and sess.preloadPath =!= modPath {
-        preHit := resolveLowerSymbolDeclFrom(sess, ctx, sess.preloadPath, symName);
+    preP := check.activePreloadForModule(sess, modPath);
+    if preP =!= "" and preP =!= modPath {
+        preHit := resolveLowerSymbolDeclFrom(sess, ctx, preP, symName);
         if preHit.found { return preHit; }
     }
     (found = false, declMod = "", declId = -1)
@@ -5152,6 +5116,9 @@ pub resolveLowerTypeIntrinsicKey := fn(
 ): String {
     if baseTypeId < 0 or baseTypeId >= m.types.length { return ""; }
     bt := m.types[baseTypeId];
+    if bt.kind == .Generic and bt.targetId >= 0 {
+        return resolveLowerTypeIntrinsicKey(sess, ctx, m, modPath, bt.targetId);
+    }
     if bt.kind == .Name {
         sd := resolveLowerSymbolDecl(sess, ctx, modPath, bt.name);
         if sd.found { return check.declIntrinsicKeyReadOnly(sess, sd.declMod, sd.declId); }
@@ -5882,227 +5849,56 @@ ensureByteRawPtrTypeId := fn(mod: mut lmir.LmirModule): Int {
     )
 };
 
-pub ensureRtStrEqFn := fn(mod: mut lmir.LmirModule): String {
-    fnName := "$rt_str_eq";
-    if mod.fnIdxByName.has(fnName) { return fnName; }
+/** Inline pure-intrinsic string equality (`StrByteLen` + `StrBytesPtr` + `MemCmp`) when no stdlib `Equatable` impl is loaded. */
+emitInlineRawStrEq := fn(mod: mut lmir.LmirModule, lhs: Int, rhs: Int, negate: Bool): Int {
     bpTy := ensureByteRawPtrTypeId(mut mod);
-    mut lgA0 := lmir.makeExpr(.LocalGet, 4); lgA0.strVal = "a";
-    mut lgB0 := lmir.makeExpr(.LocalGet, 4); lgB0.strVal = "b";
-    mut dsLa := lmir.makeStmt(.LocalDecl); dsLa.strVal = "la"; dsLa.exprId = lmir.makeIntrinsicCall(
-        mut mod,
-        .StrByteLen,
-        2,
-        [lmir.pushExpr(mut mod, lgA0)]
-    );
-    mut dsLb := lmir.makeStmt(.LocalDecl); dsLb.strVal = "lb"; dsLb.exprId = lmir.makeIntrinsicCall(
-        mut mod,
-        .StrByteLen,
-        2,
-        [lmir.pushExpr(mut mod, lgB0)]
-    );
-    mut lgLa0 := lmir.makeExpr(.LocalGet, 2); lgLa0.strVal = "la";
-    mut lgLb0 := lmir.makeExpr(.LocalGet, 2); lgLb0.strVal = "lb";
-    mut bFalse := lmir.makeExpr(.BoolConst, 1); bFalse.boolVal = false;
-    mut retF := lmir.makeStmt(.Return); retF.exprId = lmir.pushExpr(mut mod, bFalse);
-    mut ifLenNe := lmir.makeStmt(.If);
-    ifLenNe.condId = lmir.makeUnaryExpr(
-        mut mod,
-        .Not,
-        1,
-        lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [lmir.pushExpr(mut mod, lgLa0), lmir.pushExpr(mut mod, lgLb0)])
-    );
-    ifLenNe.thenBlockId = lmir.pushBlock(mut mod, [retF], -1);
-    ifLenNe.elseBlockId = -1;
-    mut lgLa1 := lmir.makeExpr(.LocalGet, 2); lgLa1.strVal = "la";
+    la := lmir.makeIntrinsicCall(mut mod, .StrByteLen, 2, [lhs]);
+    lb := lmir.makeIntrinsicCall(mut mod, .StrByteLen, 2, [rhs]);
+    sameLen := lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [la, lb]);
     mut z0 := lmir.makeExpr(.IntConst, 2); z0.intVal = 0;
-    mut bTrue := lmir.makeExpr(.BoolConst, 1); bTrue.boolVal = true;
-    mut retT := lmir.makeStmt(.Return); retT.exprId = lmir.pushExpr(mut mod, bTrue);
-    mut ifZero := lmir.makeStmt(.If);
-    ifZero.condId = lmir.makeIntrinsicCall(
-        mut mod,
-        .IntEq,
-        1,
-        [lmir.pushExpr(mut mod, lgLa1), lmir.pushExpr(mut mod, z0)]
-    );
-    ifZero.thenBlockId = lmir.pushBlock(mut mod, [retT], -1);
-    ifZero.elseBlockId = -1;
-    mut lgA1 := lmir.makeExpr(.LocalGet, 4); lgA1.strVal = "a";
-    mut lgB1 := lmir.makeExpr(.LocalGet, 4); lgB1.strVal = "b";
-    mut lgLa2 := lmir.makeExpr(.LocalGet, 2); lgLa2.strVal = "la";
-    pa := lmir.makeIntrinsicCall(mut mod, .StrBytesPtr, bpTy, [lmir.pushExpr(mut mod, lgA1)]);
-    pb := lmir.makeIntrinsicCall(mut mod, .StrBytesPtr, bpTy, [lmir.pushExpr(mut mod, lgB1)]);
-    cmpE := lmir.makeIntrinsicCall(mut mod, .MemCmp, 2, [pa, pb, lmir.pushExpr(mut mod, lgLa2)]);
+    isZero := lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [la, lmir.pushExpr(mut mod, z0)]);
+    pa := lmir.makeIntrinsicCall(mut mod, .StrBytesPtr, bpTy, [lhs]);
+    pb := lmir.makeIntrinsicCall(mut mod, .StrBytesPtr, bpTy, [rhs]);
+    cmpE := lmir.makeIntrinsicCall(mut mod, .MemCmp, 2, [pa, pb, la]);
     mut z1 := lmir.makeExpr(.IntConst, 2); z1.intVal = 0;
-    mut retCmp := lmir.makeStmt(.Return); retCmp.exprId = lmir.makeIntrinsicCall(
-        mut mod,
-        .IntEq,
-        1,
-        [cmpE, lmir.pushExpr(mut mod, z1)]
-    );
-    bodyBlk := lmir.pushBlock(mut mod, [dsLa, dsLb, ifLenNe, ifZero, retCmp], -1);
-    lSpan := lmir.pushLocals(mut mod, [
-        lmir.LmirLocal {
-            name = "a", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        },
-        lmir.LmirLocal {
-            name = "b", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        },
-        lmir.LmirLocal {
-            name = "la", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        },
-        lmir.LmirLocal {
-            name = "lb", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        }
-    ]);
-    pSpan := lmir.pushChildren(mut mod, [4, 4]);
-    _rf := lmir.pushFn(
-        mut mod,
-        lmir.LmirFn {
-            name = fnName, retTypeId = 1, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start,
-            localCount = lSpan.count, bodyBlockId = bodyBlk, noPanic = true, noSuspend = true, inlinePolicy = .Hint,
-            effect = .Pure
-        }
-    );
-    fnName
+    memEq := lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [cmpE, lmir.pushExpr(mut mod, z1)]);
+    bytesOk := lmir.makeBinaryExpr(mut mod, .Or, 1, isZero, memEq);
+    eqId := lmir.makeBinaryExpr(mut mod, .And, 1, sameLen, bytesOk);
+    if negate { lmir.makeUnaryExpr(mut mod, .Not, 1, eqId) } else { eqId }
 };
 
-pub ensureRtStrCmpFn := fn(mod: mut lmir.LmirModule): String {
-    fnName := "$rt_str_cmp";
-    if mod.fnIdxByName.has(fnName) { return fnName; }
-    bpTy := ensureByteRawPtrTypeId(mut mod);
-    mut lgA0 := lmir.makeExpr(.LocalGet, 4); lgA0.strVal = "a";
-    mut lgB0 := lmir.makeExpr(.LocalGet, 4); lgB0.strVal = "b";
-    mut dsLa := lmir.makeStmt(.LocalDecl); dsLa.strVal = "la"; dsLa.exprId = lmir.makeIntrinsicCall(
-        mut mod,
-        .StrByteLen,
-        2,
-        [lmir.pushExpr(mut mod, lgA0)]
-    );
-    mut dsLb := lmir.makeStmt(.LocalDecl); dsLb.strVal = "lb"; dsLb.exprId = lmir.makeIntrinsicCall(
-        mut mod,
-        .StrByteLen,
-        2,
-        [lmir.pushExpr(mut mod, lgB0)]
-    );
-    mut lgLbInit := lmir.makeExpr(.LocalGet, 2); lgLbInit.strVal = "lb";
-    mut dsMin := lmir.makeStmt(.LocalDecl); dsMin.strVal = "minL"; dsMin.exprId = lmir.pushExpr(mut mod, lgLbInit);
-    mut lgLaC := lmir.makeExpr(.LocalGet, 2); lgLaC.strVal = "la";
-    mut lgLbC := lmir.makeExpr(.LocalGet, 2); lgLbC.strVal = "lb";
-    mut lgLaS := lmir.makeExpr(.LocalGet, 2); lgLaS.strVal = "la";
-    mut setMin := lmir.makeStmt(.LocalSet); setMin.strVal = "minL"; setMin.exprId = lmir.pushExpr(mut mod, lgLaS);
-    mut ifMin := lmir.makeStmt(.If);
-    ifMin.condId = lmir.makeIntrinsicCall(
-        mut mod,
-        .SignedIntLt,
-        1,
-        [lmir.pushExpr(mut mod, lgLaC), lmir.pushExpr(mut mod, lgLbC)]
-    );
-    ifMin.thenBlockId = lmir.pushBlock(mut mod, [setMin], -1);
-    ifMin.elseBlockId = -1;
-    mut lgMin0 := lmir.makeExpr(.LocalGet, 2); lgMin0.strVal = "minL";
-    mut z0 := lmir.makeExpr(.IntConst, 2); z0.intVal = 0;
-    mut lgA1 := lmir.makeExpr(.LocalGet, 4); lgA1.strVal = "a";
-    mut lgB1 := lmir.makeExpr(.LocalGet, 4); lgB1.strVal = "b";
-    mut lgMin1 := lmir.makeExpr(.LocalGet, 2); lgMin1.strVal = "minL";
-    pa := lmir.makeIntrinsicCall(mut mod, .StrBytesPtr, bpTy, [lmir.pushExpr(mut mod, lgA1)]);
-    pb := lmir.makeIntrinsicCall(mut mod, .StrBytesPtr, bpTy, [lmir.pushExpr(mut mod, lgB1)]);
-    mut dsC := lmir.makeStmt(.LocalDecl); dsC.strVal = "c"; dsC.exprId = lmir.makeIntrinsicCall(
-        mut mod,
-        .MemCmp,
-        2,
-        [pa, pb, lmir.pushExpr(mut mod, lgMin1)]
-    );
-    mut lgC0 := lmir.makeExpr(.LocalGet, 2); lgC0.strVal = "c";
-    mut z1 := lmir.makeExpr(.IntConst, 2); z1.intVal = 0;
-    mut lgC1 := lmir.makeExpr(.LocalGet, 2); lgC1.strVal = "c";
-    mut retC := lmir.makeStmt(.Return); retC.exprId = lmir.pushExpr(mut mod, lgC1);
-    mut ifCNe := lmir.makeStmt(.If);
-    ifCNe.condId = lmir.makeUnaryExpr(
-        mut mod,
-        .Not,
-        1,
-        lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [lmir.pushExpr(mut mod, lgC0), lmir.pushExpr(mut mod, z1)])
-    );
-    ifCNe.thenBlockId = lmir.pushBlock(mut mod, [retC], -1);
-    ifCNe.elseBlockId = -1;
-    mut ifPos := lmir.makeStmt(.If);
-    ifPos.condId = lmir.makeIntrinsicCall(
-        mut mod,
-        .SignedIntLt,
-        1,
-        [lmir.pushExpr(mut mod, z0), lmir.pushExpr(mut mod, lgMin0)]
-    );
-    ifPos.thenBlockId = lmir.pushBlock(mut mod, [dsC, ifCNe], -1);
-    ifPos.elseBlockId = -1;
-    mut lgLa2 := lmir.makeExpr(.LocalGet, 2); lgLa2.strVal = "la";
-    mut lgLb2 := lmir.makeExpr(.LocalGet, 2); lgLb2.strVal = "lb";
-    mut neg1 := lmir.makeExpr(.IntConst, 2); neg1.intVal = -1;
-    mut retNeg1 := lmir.makeStmt(.Return); retNeg1.exprId = lmir.pushExpr(mut mod, neg1);
-    mut ifLt := lmir.makeStmt(.If);
-    ifLt.condId = lmir.makeIntrinsicCall(
-        mut mod,
-        .SignedIntLt,
-        1,
-        [lmir.pushExpr(mut mod, lgLa2), lmir.pushExpr(mut mod, lgLb2)]
-    );
-    ifLt.thenBlockId = lmir.pushBlock(mut mod, [retNeg1], -1);
-    ifLt.elseBlockId = -1;
-    mut lgLb3 := lmir.makeExpr(.LocalGet, 2); lgLb3.strVal = "lb";
-    mut lgLa3 := lmir.makeExpr(.LocalGet, 2); lgLa3.strVal = "la";
-    mut pos1 := lmir.makeExpr(.IntConst, 2); pos1.intVal = 1;
-    mut retPos1 := lmir.makeStmt(.Return); retPos1.exprId = lmir.pushExpr(mut mod, pos1);
-    mut ifGt := lmir.makeStmt(.If);
-    ifGt.condId = lmir.makeIntrinsicCall(
-        mut mod,
-        .SignedIntLt,
-        1,
-        [lmir.pushExpr(mut mod, lgLb3), lmir.pushExpr(mut mod, lgLa3)]
-    );
-    ifGt.thenBlockId = lmir.pushBlock(mut mod, [retPos1], -1);
-    ifGt.elseBlockId = -1;
-    mut zRet := lmir.makeExpr(.IntConst, 2); zRet.intVal = 0;
-    mut retZero := lmir.makeStmt(.Return); retZero.exprId = lmir.pushExpr(mut mod, zRet);
-    bodyBlk := lmir.pushBlock(mut mod, [dsLa, dsLb, dsMin, ifMin, ifPos, ifLt, ifGt, retZero], -1);
-    lSpan := lmir.pushLocals(mut mod, [
-        lmir.LmirLocal {
-            name = "a", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        },
-        lmir.LmirLocal {
-            name = "b", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        },
-        lmir.LmirLocal {
-            name = "la", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        },
-        lmir.LmirLocal {
-            name = "lb", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        },
-        lmir.LmirLocal {
-            name = "minL", typeId = 2, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
-        },
-        lmir.LmirLocal {
-            name = "c", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
-            defInitProven = true
+/** Compares two values, routing `.String` comparisons through `impl String as Equatable` / `RawComparable`. */
+pub emitValueCompare := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, lhs: Int, rawOp: String, rhs: Int): Int {
+    op := normalizeLowerCmpOp(rawOp);
+    lTy := mod.exprs[lhs].typeId;
+    rTy := mod.exprs[rhs].typeId;
+    lKind := if lTy >= 0 and lTy < mod.types.length { mod.types[lTy].kind } else { lmir.LmirTypeKind.Any };
+    rKind := if rTy >= 0 and rTy < mod.types.length { mod.types[rTy].kind } else { lmir.LmirTypeKind.Any };
+    if lKind == .String or rKind == .String {
+        strTy := if lKind == .String { lTy } else { rTy };
+        strNm := if strTy >= 0 and strTy < mod.types.length { mod.types[strTy].name } else { "" };
+        if op == "==" or op == "=!=" {
+            eqFn := if strNm =!= "" { lookupOpImplFnName(ctx, strNm, intrinsics.KEY_SUGAR_EQUATABLE, -1) } else { "" };
+            if eqFn =!= "" {
+                args := lmir.pushChildren(mut mod, [lhs, rhs]);
+                mut ce := lmir.makeExpr(.DirectCall, 1);
+                ce.strVal = eqFn; ce.argStart = args.start; ce.argCount = args.count;
+                eqId := lmir.pushExpr(mut mod, ce);
+                return if op == "=!=" { lmir.makeUnaryExpr(mut mod, .Not, 1, eqId) } else { eqId };
+            }
+            return emitInlineRawStrEq(mut mod, lhs, rhs, op == "=!=");
         }
-    ]);
-    pSpan := lmir.pushChildren(mut mod, [4, 4]);
-    _rf := lmir.pushFn(
-        mut mod,
-        lmir.LmirFn {
-            name = fnName, retTypeId = 2, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start,
-            localCount = lSpan.count, bodyBlockId = bodyBlk, noPanic = true, noSuspend = true, inlinePolicy = .Hint,
-            effect = .Pure
+        cmpFn := if strNm =!= "" { lookupOpImplFnName(ctx, strNm, intrinsics.KEY_SUGAR_RAW_COMPARABLE, -1) } else { "" };
+        if cmpFn =!= "" {
+            cArgs := lmir.pushChildren(mut mod, [lhs, rhs]);
+            mut cCe := lmir.makeExpr(.DirectCall, 2);
+            cCe.strVal = cmpFn; cCe.argStart = cArgs.start; cCe.argCount = cArgs.count;
+            cmpId := lmir.pushExpr(mut mod, cCe);
+            mut zC := lmir.makeExpr(.IntConst, 2); zC.intVal = 0;
+            return emitPrimitiveCompare(mut mod, cmpId, op, lmir.pushExpr(mut mod, zC));
         }
-    );
-    fnName
+    }
+    emitPrimitiveCompare(mut mod, lhs, rawOp, rhs)
 };
 
 pub emitPrimitiveCompare := fn(mod: mut lmir.LmirModule, lhs: Int, rawOp: String, rhs: Int): Int {
@@ -6111,29 +5907,8 @@ pub emitPrimitiveCompare := fn(mod: mut lmir.LmirModule, lhs: Int, rawOp: String
     rTy := mod.exprs[rhs].typeId;
     lKind := if lTy >= 0 and lTy < mod.types.length { mod.types[lTy].kind } else { lmir.LmirTypeKind.Any };
     rKind := if rTy >= 0 and rTy < mod.types.length { mod.types[rTy].kind } else { lmir.LmirTypeKind.Any };
-    if lKind == .String or rKind == .String or lTy == 4 or rTy == 4 {
-        if op == "==" or op == "=!=" {
-            eqFn := ensureRtStrEqFn(mut mod);
-            args := lmir.pushChildren(mut mod, [lhs, rhs]);
-            mut ce := lmir.makeExpr(.DirectCall, 1);
-            ce.strVal = eqFn;
-            ce.argStart = args.start;
-            ce.argCount = args.count;
-            eqId := lmir.pushExpr(mut mod, ce);
-            if op == "=!=" {
-                return lmir.makeUnaryExpr(mut mod, .Not, 1, eqId);
-            }
-            return eqId;
-        }
-        cmpFn := ensureRtStrCmpFn(mut mod);
-        cArgs := lmir.pushChildren(mut mod, [lhs, rhs]);
-        mut cCe := lmir.makeExpr(.DirectCall, 2);
-        cCe.strVal = cmpFn;
-        cCe.argStart = cArgs.start;
-        cCe.argCount = cArgs.count;
-        cmpId := lmir.pushExpr(mut mod, cCe);
-        mut zC := lmir.makeExpr(.IntConst, 2); zC.intVal = 0;
-        return emitPrimitiveCompare(mut mod, cmpId, op, lmir.pushExpr(mut mod, zC));
+    if lKind == .String or rKind == .String {
+        return emitInlineRawStrEq(mut mod, lhs, rhs, op == "=!=");
     }
     var cmpLhs := lhs;
     var cmpRhs := rhs;
@@ -8248,7 +8023,7 @@ pub lowerEnumFromValue := fn(
             if isStrBacked {
                 caseStr := if hasMap and ci < vCnt { ctx.enumCaseStrValsPool[vStart + ci] } else { fld.name };
                 mut sConst := lmir.makeExpr(.StringConst, 4); sConst.strVal = caseStr;
-                cond = emitPrimitiveCompare(mut mod, inRef, "==", lmir.pushExpr(mut mod, sConst));
+                cond = emitValueCompare(mut mod, ctx, inRef, "==", lmir.pushExpr(mut mod, sConst));
             } else if isFloatBacked {
                 caseFStr := if hasMap and ci < vCnt {
                     ctx.enumCaseFloatStrValsPool[vStart + ci]
