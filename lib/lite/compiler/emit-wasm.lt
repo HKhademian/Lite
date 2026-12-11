@@ -1259,11 +1259,12 @@ WasmEmitter.internStaticFnCell := fn(ctx: mut Self, fnWasmIdx: Int): Int {
             p -= 1;
         }
     }
+    tblSlot := fnWasmIdx + 1;
     ptr := ctx.staticBase + ctx.dataBytes.length;
-    mut ctx.dataBytes.pushBack(fnWasmIdx % 256);
-    mut ctx.dataBytes.pushBack((fnWasmIdx / 256) % 256);
-    mut ctx.dataBytes.pushBack((fnWasmIdx / 65536) % 256);
-    mut ctx.dataBytes.pushBack((fnWasmIdx / 16777216) % 256);
+    mut ctx.dataBytes.pushBack(tblSlot % 256);
+    mut ctx.dataBytes.pushBack((tblSlot / 256) % 256);
+    mut ctx.dataBytes.pushBack((tblSlot / 65536) % 256);
+    mut ctx.dataBytes.pushBack((tblSlot / 16777216) % 256);
     mut ctx.dataBytes.pushBack(0);
     mut ctx.dataBytes.pushBack(0);
     mut ctx.dataBytes.pushBack(0);
@@ -1863,7 +1864,7 @@ emitCallReloc := fn(st: mut WasmEmitFnState, code: mut List<Int>, targetFnId: In
 emitFnIdxConstReloc := fn(st: mut WasmEmitFnState, code: mut List<Int>, targetFnId: Int): Unit {
     emitOp(mut code, .I32Const);
     off := code.length;
-    pushS32Leb(mut code, targetFnId);
+    pushS32Leb(mut code, targetFnId + 1);
     mut st.relocs.pushBack(WasmFnReloc { byteOff = off, byteLen = code.length - off, targetFnId = targetFnId, isSigned = true });
 };
 
@@ -3954,11 +3955,22 @@ emitWasmIndirectCallCore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Was
     hasSret := wasmTypes.isValueMemType(m, e.typeId);
     useClsSlot := st.framePlan.indirectClsOffset.has(exprId);
     clsDest := if useClsSlot { destFrame(st, st.framePlan.indirectClsOffset[exprId]) } else { destStatic(0) };
+    var clsLocId := -1;
     if useClsSlot {
         emitPushDestAddr(mut code, clsDest, 0);
         emitExpr(ctx, m, mut st, mut code, e.lhsId);
         emitStoreAtOffset(mut code, .I32, 0);
+        emitPushDestAddr(mut code, clsDest, 0);
+        emitLoadAtOffset(mut code, .I32, 0);
+    } else {
+        clsLocId = wasmScratchLocal(mut st, "$icls_" + exprId.toText(), .I32, .I32);
+        emitExpr(ctx, m, mut st, mut code, e.lhsId);
+        emitOp(mut code, .LocalTee); pushU32Leb(mut code, clsLocId);
     }
+    emitOp(mut code, .I32Eqz);
+    emitOp(mut code, .If); mut code.pushBack(WasmValType.Void.byte());
+    emitOp(mut code, .Unreachable);
+    emitOp(mut code, .End);
     mut pTys: List<WasmValType> = if hasSret { [.I32, .I32] } else { [.I32] };
     if hasSret {
         if hasDest {
@@ -3971,7 +3983,7 @@ emitWasmIndirectCallCore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Was
         emitPushDestAddr(mut code, clsDest, 0);
         emitLoadAtOffset(mut code, .I32, 0);
     } else {
-        emitExpr(ctx, m, mut st, mut code, e.lhsId);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, clsLocId);
     }
     emitOp(mut code, .I32Load); mut code.pushBack(2); pushU32Leb(mut code, 4); /* envPtr */
     var ai := 0;
@@ -3985,9 +3997,9 @@ emitWasmIndirectCallCore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Was
         emitPushDestAddr(mut code, clsDest, 0);
         emitLoadAtOffset(mut code, .I32, 0);
     } else {
-        emitExpr(ctx, m, mut st, mut code, e.lhsId);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, clsLocId);
     }
-    emitOp(mut code, .I32Load); mut code.pushBack(2); pushU32Leb(mut code, 0); /* fnWasmIdx */
+    emitOp(mut code, .I32Load); mut code.pushBack(2); pushU32Leb(mut code, 0); /* fnTableSlot */
     emptyRes: List<WasmValType> = [];
     rTys := if hasSret { emptyRes } else { valTypesForLmirType(m, e.typeId) };
     k := sigKey(pTys, rTys);
@@ -6765,10 +6777,10 @@ bakeWasmRodataMetaTables := fn(ctx: mut WasmEmitter, m: lmir.LmirModule): Unit {
         pushU64Le(mut ctx.dataBytes, td.byteAlign);
         cpId := if td.copyFnName =!= "" and ctx.fnWasmIdByName.has(td.copyFnName) { ctx.fnWasmIdByName[td.copyFnName] } else { 0 };
         if cpId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = tdOff + 16, origWasmFnId = cpId }); }
-        pushU32Le(mut ctx.dataBytes, cpId);
+        pushU32Le(mut ctx.dataBytes, if cpId > 0 { cpId + 1 } else { 0 });
         drId := if td.dropFnName =!= "" and ctx.fnWasmIdByName.has(td.dropFnName) { ctx.fnWasmIdByName[td.dropFnName] } else { 0 };
         if drId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = tdOff + 20, origWasmFnId = drId }); }
-        pushU32Le(mut ctx.dataBytes, drId);
+        pushU32Le(mut ctx.dataBytes, if drId > 0 { drId + 1 } else { 0 });
         pk := packWasmStringConst(ctx, td.typeName);
         pushU64Le(mut ctx.dataBytes, pk.w0);
         pushU64Le(mut ctx.dataBytes, pk.w1);
@@ -6788,7 +6800,7 @@ bakeWasmRodataMetaTables := fn(ctx: mut WasmEmitter, m: lmir.LmirModule): Unit {
                 mn := m.vtableMethods[vt.methodStart + mi];
                 mId := if mn =!= "" and ctx.fnWasmIdByName.has(mn) { ctx.fnWasmIdByName[mn] } else { 0 };
                 if mId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = vtOff + mi * 4, origWasmFnId = mId }); }
-                pushU32Le(mut ctx.dataBytes, mId);
+                pushU32Le(mut ctx.dataBytes, if mId > 0 { mId + 1 } else { 0 });
                 mi += 1;
             }
         }
@@ -6971,7 +6983,7 @@ wasmSpliceBodyRelocs := fn(body: List<Int>, relocs: List<WasmFnReloc>, oldToNew:
             k += 1;
         }
         newId := remapWasmId(oldToNew, r.targetFnId);
-        if r.isSigned { pushS32Leb(mut out, newId); } else { pushU32Leb(mut out, newId); }
+        if r.isSigned { pushS32Leb(mut out, newId + 1); } else { pushU32Leb(mut out, newId); }
         pos = r.byteOff + r.byteLen;
         ri += 1;
     }
@@ -7282,13 +7294,14 @@ WasmEmitter.runBodyIcf := fn(ctx: mut Self, m: lmir.LmirModule, fnErrors: mut Li
     mut newStaticCells: Map<Int, Int> = [];
     loop ctx.staticFnCellByWasmId as sce {
         newWId := remapWasmId(oldToNew, sce.key);
+        newWSlot := newWId + 1;
         ptr := sce.value;
         off := ptr - ctx.staticBase;
         if off >= 0 and off + 3 < ctx.dataBytes.length {
-            mut ctx.dataBytes.setAt(off, newWId % 256);
-            mut ctx.dataBytes.setAt(off + 1, (newWId / 256) % 256);
-            mut ctx.dataBytes.setAt(off + 2, (newWId / 65536) % 256);
-            mut ctx.dataBytes.setAt(off + 3, (newWId / 16777216) % 256);
+            mut ctx.dataBytes.setAt(off, newWSlot % 256);
+            mut ctx.dataBytes.setAt(off + 1, (newWSlot / 256) % 256);
+            mut ctx.dataBytes.setAt(off + 2, (newWSlot / 65536) % 256);
+            mut ctx.dataBytes.setAt(off + 3, (newWSlot / 16777216) % 256);
         }
         if not newStaticCells.has(newWId) {
             mut newStaticCells.set(newWId, ptr);
@@ -7299,12 +7312,13 @@ WasmEmitter.runBodyIcf := fn(ctx: mut Self, m: lmir.LmirModule, fnErrors: mut Li
     loop dri < ctx.dataFnIdRelocs.length {
         drel := ctx.dataFnIdRelocs[dri];
         newDId := remapWasmId(oldToNew, drel.origWasmFnId);
+        newDSlot := newDId + 1;
         dOff := drel.byteOff;
         if dOff >= 0 and dOff + 3 < ctx.dataBytes.length {
-            mut ctx.dataBytes.setAt(dOff, newDId % 256);
-            mut ctx.dataBytes.setAt(dOff + 1, (newDId / 256) % 256);
-            mut ctx.dataBytes.setAt(dOff + 2, (newDId / 65536) % 256);
-            mut ctx.dataBytes.setAt(dOff + 3, (newDId / 16777216) % 256);
+            mut ctx.dataBytes.setAt(dOff, newDSlot % 256);
+            mut ctx.dataBytes.setAt(dOff + 1, (newDSlot / 256) % 256);
+            mut ctx.dataBytes.setAt(dOff + 2, (newDSlot / 65536) % 256);
+            mut ctx.dataBytes.setAt(dOff + 3, (newDSlot / 16777216) % 256);
         }
         mut ctx.dataFnIdRelocs.setAt(dri, WasmDataFnReloc { byteOff = dOff, origWasmFnId = newDId });
         dri += 1;
@@ -7375,12 +7389,12 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
     }
     pushSection(mut out, 3, secFn);
 
-    /* Section 4: Table (funcref for indirect calls / dyn) */
+    /* Section 4: Table (funcref for indirect calls / dyn; slot 0 reserved as null-trap for P0-C07) */
     mut secTbl: List<Int> = [];
     pushU32Leb(mut secTbl, 1);
     mut secTbl.pushBack(112); /* 0x70 funcref */
     mut secTbl.pushBack(0);   /* min limit only */
-    pushU32Leb(mut secTbl, ctx.imports.length + ctx.defs.length);
+    pushU32Leb(mut secTbl, ctx.imports.length + ctx.defs.length + 1);
     pushSection(mut out, 4, secTbl);
 
     /* Section 5: Memory (Layout A: static + .bss + guarded shadow stack + >= 1 heap page) */
@@ -7447,13 +7461,13 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
     }
     pushSection(mut out, 7, secExp);
 
-    /* Section 9: Element (populate funcref table with all defined funcs) */
+    /* Section 9: Element (populate funcref table at offset 1..totalFns, leaving slot 0 null-trap for P0-C07) */
     totalFns := ctx.imports.length + ctx.defs.length;
     if totalFns > 0 {
         mut secElem: List<Int> = [];
         pushU32Leb(mut secElem, 1);
         mut secElem.pushBack(0); /* active table 0 */
-        emitI32Const(mut secElem, 0);
+        emitI32Const(mut secElem, 1);
         emitOp(mut secElem, .End);
         pushU32Leb(mut secElem, totalFns);
         var fi := 0;

@@ -1551,11 +1551,19 @@ C11Emitter.emitCallExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: 
         return sym + "(" + args.join(", ") + ")";
     }
     clsS := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
+    clsRefExpr := if canHoist and stCtx.active and not (e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .LocalGet) {
+        cTmp := "lt_cls_" + stCtx.tmpCounter.toText();
+        stCtx.tmpCounter += 1;
+        mut stCtx.pre.append(stCtx.indent + "int64_t " + cTmp + " = lt_cls_check(" + clsS + ");\n");
+        cTmp
+    } else {
+        "lt_cls_check(" + clsS + ")"
+    };
     retS := cTypeName(m, e.typeId);
     fnTyIdIc := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId].typeId } else { -1 };
     mutMaskIc := if fnTyIdIc >= 0 and fnTyIdIc < m.types.length and m.types[fnTyIdIc].kind == .Fn { m.types[fnTyIdIc].arrayLen } else { 0 };
     mut pTyStrs: List<String> = ["void *"];
-    mut argStrs: List<String> = ["lt_cls_pool[" + clsS + "].env"];
+    mut argStrs: List<String> = ["lt_cls_env(" + clsRefExpr + ")"];
     var ai := 0;
     var mutPow := 1;
     loop ai < e.argCount {
@@ -1585,7 +1593,7 @@ C11Emitter.emitCallExpr := fn(em: Self, fnIdx: Int, e: lmir.LmirExpr, canHoist: 
         ai += 1;
         mutPow = mutPow * 2;
     }
-    "((" + retS + " (*)(" + pTyStrs.join(", ") + "))lt_cls_pool[" + clsS + "].fn)(" + argStrs.join(", ") + ")"
+    "((" + retS + " (*)(" + pTyStrs.join(", ") + "))lt_cls_pool[" + clsRefExpr + "].fn)(" + argStrs.join(", ") + ")"
 };
 
 C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParens: Bool, needOwned: Bool, canHoist: Bool, stCtx: mut CStmtTempCtx): String {
@@ -1671,8 +1679,28 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         .DirectCall or .IndirectCall { res = em.emitCallExpr(fnIdx, e, canHoist, mut stCtx); }
         .AddrOf {
             sym := if fnSymByName.has(e.strVal) { fnSymByName[e.strVal] } else { "lt_fn_" + sanitizeIdent(e.strVal) };
-            envS := if e.lhsId >= 0 { "(void *)(" + em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx) + ")" } else { "NULL" };
-            res = "lt_make_closure((lt_any_fn_t)" + sym + ", " + envS + ")";
+            if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .RecordInit and cIsEnvPtrType(m, m.exprs[e.lhsId].typeId) {
+                envE := m.exprs[e.lhsId];
+                envTd := m.types[envE.typeId];
+                if envTd.byteSize <= 16 {
+                    mut fInits: List<String> = [];
+                    var efi := 0;
+                    loop efi < envE.argCount and efi < envTd.fieldCount {
+                        efld := m.fields[envTd.fieldStart + efi];
+                        mut fInits.pushBack("." + sanitizeIdent(efld.name) + " = " + em.emitExprWithCtx(fnIdx, m.childIds[envE.argStart + efi], true, false, canHoist, mut stCtx));
+                        efi += 1;
+                    }
+                    initBody := if fInits.length == 0 { "0" } else { fInits.join(", ") };
+                    structLit := "(struct lt_t_" + envE.typeId.toText() + "_s){ " + initBody + " }";
+                    res = "lt_make_closure_sbo((lt_any_fn_t)" + sym + ", (const void *)&" + structLit + ", sizeof(struct lt_t_" + envE.typeId.toText() + "_s))";
+                } else {
+                    envS := "(void *)(" + em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx) + ")";
+                    res = "lt_make_closure((lt_any_fn_t)" + sym + ", " + envS + ")";
+                }
+            } else {
+                envS := if e.lhsId >= 0 { "(void *)(" + em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx) + ")" } else { "NULL" };
+                res = "lt_make_closure((lt_any_fn_t)" + sym + ", " + envS + ")";
+            }
         }
         .RecordInit {
             tyStr := cTypeName(m, e.typeId);
@@ -3816,14 +3844,13 @@ emitC11SupportAndPools := fn(em: C11Emitter, b: mut tb.TextBuilder, needs: C11Ru
     }
     if needs.needClosures {
         mut b.append("typedef void (*lt_any_fn_t)(void);\n");
-        mut b.append("typedef struct { lt_any_fn_t fn; void *env; } lt_closure;\n");
-        if needs.hasLiteHost {
-            mut b.append("#ifdef LITE_MULTI_INSTANCE\nLT_THREAD_LOCAL lt_closure *lt_cls_pool LT_UNUSED = NULL;\nLT_THREAD_LOCAL int32_t lt_cls_cnt LT_UNUSED = 1;\nLT_THREAD_LOCAL int32_t lt_cls_cap LT_UNUSED = 0;\n#else\nstatic lt_closure *lt_cls_pool LT_UNUSED = NULL;\nstatic int32_t lt_cls_cnt LT_UNUSED = 1;\nstatic int32_t lt_cls_cap LT_UNUSED = 0;\n#endif\n");
-            mut b.append("static int32_t LT_UNUSED lt_make_closure(lt_any_fn_t fn, void *env) { if (lt_cls_cnt >= lt_cls_cap) { int32_t nc = lt_cls_cap ? lt_cls_cap * 2 : 128; lt_cls_pool = (lt_closure *)lt_realloc(lt_cls_pool, (size_t)nc * sizeof(lt_closure)); lt_memset(lt_cls_pool + lt_cls_cap, 0, (size_t)(nc - lt_cls_cap) * sizeof(lt_closure)); lt_cls_cap = nc; } int32_t id = lt_cls_cnt++; lt_cls_pool[id].fn = fn; lt_cls_pool[id].env = env; return id; }\n\n");
-        } else {
-            mut b.append("#ifdef LITE_MULTI_INSTANCE\nLT_THREAD_LOCAL lt_closure lt_cls_pool[512] LT_UNUSED;\nLT_THREAD_LOCAL int32_t lt_cls_cnt LT_UNUSED = 1;\n#else\nstatic lt_closure lt_cls_pool[512] LT_UNUSED;\nstatic int32_t lt_cls_cnt LT_UNUSED = 1;\n#endif\n");
-            mut b.append("static int32_t LT_UNUSED lt_make_closure(lt_any_fn_t fn, void *env) { int32_t id = lt_cls_cnt < 511 ? lt_cls_cnt++ : 511; lt_cls_pool[id].fn = fn; lt_cls_pool[id].env = env; return id; }\n\n");
-        }
+        mut b.append("typedef struct { lt_any_fn_t fn; void *env; uint64_t sbo[2]; uint8_t is_sbo; } lt_closure;\n");
+        mut b.append("#ifdef LITE_MULTI_INSTANCE\nLT_THREAD_LOCAL lt_closure *lt_cls_pool LT_UNUSED = NULL;\nLT_THREAD_LOCAL int32_t lt_cls_cnt LT_UNUSED = 1;\nLT_THREAD_LOCAL int32_t lt_cls_cap LT_UNUSED = 0;\n#else\nstatic lt_closure *lt_cls_pool LT_UNUSED = NULL;\nstatic int32_t lt_cls_cnt LT_UNUSED = 1;\nstatic int32_t lt_cls_cap LT_UNUSED = 0;\n#endif\n");
+        mut b.append("static void LT_UNUSED lt_cls_grow(void) { if (lt_cls_cnt >= lt_cls_cap) { int32_t nc = lt_cls_cap ? lt_cls_cap * 2 : 128; lt_cls_pool = (lt_closure *)lt_realloc(lt_cls_pool, (size_t)nc * sizeof(lt_closure)); lt_memset(lt_cls_pool + lt_cls_cap, 0, (size_t)(nc - lt_cls_cap) * sizeof(lt_closure)); lt_cls_cap = nc; } }\n");
+        mut b.append("static int32_t LT_UNUSED lt_make_closure(lt_any_fn_t fn, void *env) { lt_cls_grow(); int32_t id = lt_cls_cnt++; lt_cls_pool[id].fn = fn; lt_cls_pool[id].env = env; lt_cls_pool[id].is_sbo = 0u; return id; }\n");
+        mut b.append("static int32_t LT_UNUSED lt_make_closure_sbo(lt_any_fn_t fn, const void *src, size_t sz) { lt_cls_grow(); int32_t id = lt_cls_cnt++; lt_cls_pool[id].fn = fn; if (sz <= 16u) { lt_cls_pool[id].env = NULL; lt_cls_pool[id].is_sbo = 1u; if (sz > 0u) { lt_memcpy(lt_cls_pool[id].sbo, src, sz); } } else { void *p = lt_alloc(sz); lt_memcpy(p, src, sz); lt_cls_pool[id].env = p; lt_cls_pool[id].is_sbo = 0u; } return id; }\n");
+        mut b.append("static inline int64_t LT_UNUSED lt_cls_check(int64_t id) { if (id <= 0 || id >= (int64_t)lt_cls_cnt || lt_cls_pool[id].fn == NULL) { lt_panic_cstr(\"Panic: null closure call\\n\"); } return id; }\n");
+        mut b.append("static inline void * LT_UNUSED lt_cls_env(int64_t id) { return lt_cls_pool[id].is_sbo ? (void *)lt_cls_pool[id].sbo : lt_cls_pool[id].env; }\n\n");
     }
     var envTi := 0;
     loop envTi < m.types.length {

@@ -1,0 +1,377 @@
+/** Wave 17A Stage 17A.4b verification:
+    1. Complete `$Env_box_` retirement (0 `$Env_box_` types in LMIR / emitted C)
+    2. 3-backend `E2` SBO closures: `#NoEscape` mut/var captures, nested captures, `[x]` snapshots,
+       recursive & mutually-recursive block-local `fn`s, `#Escaping` 0-cap / `<= 16B` SBO / `> 16B` spill,
+       and `> 520` closures under freestanding/non-`lite_host` C11 (zero 512-slot overflow)
+    3. `P0-C07` uniform null-closure trap across C11 (ASan+UBSan), Direct `.wasm`, and LiteVM
+    4. `P0-W165-2` tail: nested lambda capturing outer place alias across all 3 backends
+    5. `P0-W166-1`: `var fn(...)` parameters across C11 (`-O0` & `-O2`), Direct `.wasm`, and LiteVM
+    6. `P0-W1675-4`: generic `swapVar<T>(a: var T, b: var T)` across ALL 4 `--generics=` strategies
+       (`Mono`, `AbiShare`, `StackErased`, `BoxedErased`) × ALL 3 backends (`Int`, `String`, `BigPod`, `List<Int>`, `fn`) */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17a-4b-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+runAll3WithCfg := fn(label: String, src: String, expOut: String, cfg: optCfg.OptConfig, checkNoEnvBox: Bool, alsoO2: Bool): Unit {
+    virt := path.join(root, "__w17a4b_" + label + ".lts");
+
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProjectWithConfig(mut sessC, virt, lower.native64Profile(), true, cfg);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    if checkNoEnvBox {
+        var ti := 0;
+        var hasEnvBox := false;
+        loop ti < lmC.types.length {
+            if lmC.types[ti].name.startsWith("$Env_box_") { hasEnvBox = true; }
+            ti += 1;
+        }
+        test.check(label + " LMIR has zero $Env_box_", not hasEnvBox);
+    }
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    if checkNoEnvBox {
+        test.check(label + " emitted C has zero $Env_box_", not cRes.code.contains("$Env_box_"));
+    }
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccRes := proc.run(ccBin, ["-std=c11", "-O0", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt(label + " C -O0 ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    if ccRes.status == 0 {
+        cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt(label + " C -O0 run ok: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " C -O0 stdout", expOut, cRun.stdout);
+    }
+    if alsoO2 {
+        binO2 := path.join(wsDir, label + "_o2.bin");
+        ccO2 := proc.run(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binO2, "-lm"], wsDir, emptyEnv, true, "");
+        test.checkInt(label + " C -O2 Werror build: " + ccO2.stderr, 0, ccO2.status);
+        if ccO2.status == 0 {
+            cRun2 := proc.run(binO2, [], wsDir, emptyEnv, true, "");
+            test.checkInt(label + " C -O2 run ok: " + cRun2.stderr, 0, cRun2.status);
+            test.checkText(label + " C -O2 stdout", expOut, cRun2.stdout);
+        }
+    }
+
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProjectWithConfig(mut sessW, virt, lower.wasm32Profile(), true, cfg);
+    test.check(label + " Wasm lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(label + " Wasm run ok: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " Wasm stdout", expOut, wRun.stdout);
+
+    progV := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LiteVM compile ok: " + progV.error, progV.ok);
+    vmRun := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 10000000, []);
+    test.check(label + " LiteVM run ok: " + vmRun.error, vmRun.ok);
+    test.checkText(label + " LiteVM stdout", expOut, vmRun.stdout);
+};
+
+/* ============================================================================
+ * 1. SBO Closures, Zero $Env_box_, Recursive Block-Local fns, P0-W165-2 Tail
+ * ============================================================================ */
+sboSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Escaping } := import \"type/attrs\";",
+    "",
+    "Pair := record { pub a: Int; pub b: Int; };",
+    "",
+    "apply := fn(f: fn(): Unit): Unit { f(); };",
+    "applyInt := fn(f: fn(): Int): Int { f() };",
+    "",
+    "/* #Escaping 0-cap, <=16B SBO (1 & 2 Ints), >16B spill (4 Ints) */",
+    "makeZeroCap := fn(): #Escaping fn(Int): Int {",
+    "    fn(x: Int): Int { x * 3 }",
+    "};",
+    "makeSbo1 := fn(base: Int): #Escaping fn(Int): Int {",
+    "    fn [base](x: Int): Int { base + x }",
+    "};",
+    "makeSbo2 := fn(a: Int, b: Int): #Escaping fn(Int): Int {",
+    "    fn [a, b](x: Int): Int { a * x + b }",
+    "};",
+    "makeSpill4 := fn(a: Int, b: Int, c: Int, d: Int): #Escaping fn(Int): Int {",
+    "    fn [a, b, c, d](x: Int): Int { a * x + b + c + d }",
+    "};",
+    "",
+    "/* Escaping recursive block-local fn */",
+    "makeFact := fn(scale: Int): #Escaping fn(Int): Int {",
+    "    fact := fn [scale](n: Int): Int {",
+    "        if n <= 1 { scale } else { n * fact(n - 1) }",
+    "    };",
+    "    fact",
+    "};",
+    "",
+    "run := fn(): Unit {",
+    "    /* 1a. #NoEscape closures mutating var locals of Int, String, List, Record + nested mutation + [x] snapshot */",
+    "    var acc := 10;",
+    "    var msg := \"hi\";",
+    "    var mut xs: List<Int> = [1, 2];",
+    "    var mut pr := Pair { a = 3, b = 4 };",
+    "    snap := fn [acc](): Int { acc };",
+    "    apply(fn() {",
+    "        acc += 5;",
+    "        msg = msg + \"!\";",
+    "        mut xs.pushBack(acc);",
+    "        pr.a = pr.a + pr.b;",
+    "        apply(fn() { acc += 2; pr.b = 99; });",
+    "    });",
+    "    io.outputLine(acc.toText() + \",\" + snap().toText() + \",\" + msg + \",\" + xs.length.toText() + \",\" + xs[2].toText() + \",\" + pr.a.toText() + \",\" + pr.b.toText());",
+    "",
+    "    /* 1b. #Escaping 0-cap, <=16B SBO, >16B spill */",
+    "    f0 := makeZeroCap();",
+    "    f1 := makeSbo1(100);",
+    "    f2 := makeSbo2(4, 7);",
+    "    f4 := makeSpill4(2, 10, 20, 30);",
+    "    io.outputLine(f0(5).toText() + \",\" + f1(5).toText() + \",\" + f2(5).toText() + \",\" + f4(5).toText());",
+    "",
+    "    /* 1c. Recursive & mutually-recursive block-local fns */",
+    "    var callCnt := 0;",
+    "    isEven := fn(n: Int): Int {",
+    "        callCnt += 1;",
+    "        if n == 0 { 1 } else { isOdd(n - 1) }",
+    "    };",
+    "    isOdd := fn(n: Int): Int {",
+    "        callCnt += 1;",
+    "        if n == 0 { 0 } else { isEven(n - 1) }",
+    "    };",
+    "    rf := makeFact(2);",
+    "    io.outputLine(isEven(6).toText() + \",\" + isOdd(6).toText() + \",\" + callCnt.toText() + \",\" + rf(4).toText());",
+    "",
+    "    /* 1d. P0-W165-2 tail: nested lambda capturing outer place alias */",
+    "    var baseVal := 41;",
+    "    var xAlias := alias baseVal;",
+    "    nestedRead := applyInt(fn(): Int {",
+    "        applyInt(fn(): Int { xAlias + 1 })",
+    "    });",
+    "    apply(fn() {",
+    "        apply(fn() { xAlias += 9; });",
+    "    });",
+    "    io.outputLine(nestedRead.toText() + \",\" + baseVal.toText());",
+    "",
+    "    /* 1e. >520 escaping closures in a loop (no 512-slot overflow) */",
+    "    var sumCls := 0;",
+    "    var ci := 0;",
+    "    loop ci < 600 {",
+    "        g := makeSbo1(ci);",
+    "        sumCls += g(1);",
+    "        ci += 1;",
+    "    }",
+    "    io.outputLine(sumCls.toText());",
+    "};",
+    "run();"
+].join("\n") + "\n";
+
+sboExp := "17,10,hi!,3,15,7,99\n15,105,27,70\n1,0,14,48\n42,50\n180300\n";
+runAll3WithCfg("sbo_closures", sboSrc, sboExp, optCfg.OptConfig.O1, true, true);
+
+/* ============================================================================
+ * 2. Non-lite_host (freestanding-style) >520 Closures C11 Check (no 512 cap!)
+ * ============================================================================ */
+freeSrc := [
+    "{ Int } := import \"type/int\";",
+    "{ Escaping } := import \"type/attrs\";",
+    "makeAdd := fn(k: Int): #Escaping fn(Int): Int { fn [k](x: Int): Int { k + x } };",
+    "pub sum600 := fn(): Int #export(\"sum600\") {",
+    "    var acc := 0;",
+    "    var i := 0;",
+    "    loop i < 600 {",
+    "        f := makeAdd(i);",
+    "        acc += f(1);",
+    "        i += 1;",
+    "    }",
+    "    acc",
+    "};"
+].join("\n") + "\n";
+{
+    virtFree := path.join(root, "__w17a4b_free600.lts");
+    var mut sessF := check.newCheckSession(root);
+    check.setVirtualFile(mut sessF, virtFree, freeSrc);
+    lmF := lower.lowerProject(mut sessF, virtFree, lower.native64Profile(), true);
+    test.check("free600 lower ok: " + lmF.error, lmF.ok);
+    cResF := emitC.emitC(lmF, true);
+    test.check("free600 emitC(embed) ok: " + cResF.error, cResF.ok);
+    driverC := cResF.code + "\n#include <stdio.h>\nint main(void) { printf(\"%lld\\n\", (long long)sum600()); return 0; }\n";
+    cPathF := path.join(wsDir, "free600.c");
+    binF := path.join(wsDir, "free600.bin");
+    test.check("free600 write C", (match fs.writeText(cPathF, driverC) { .ok(_) { true } .err(_) { false } }));
+    ccF := proc.run(ccBin, ["-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", cPathF, "-o", binF, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt("free600 C build: " + ccF.stderr, 0, ccF.status);
+    if ccF.status == 0 {
+        rF := proc.run(binF, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt("free600 C run: " + rF.stderr, 0, rF.status);
+        test.checkText("free600 stdout", "180300\n", rF.stdout);
+    }
+}
+
+/* ============================================================================
+ * 3. P0-C07 Uniform Null-Closure Trap across C11, Direct .wasm, and LiteVM
+ * ============================================================================ */
+nullClsSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Escaping } := import \"type/attrs\";",
+    "Holder := record { pub cb: #Escaping fn(): Int; };",
+    "var h: Holder;",
+    "f := h.cb;",
+    "io.outputLine(f().toText());"
+].join("\n") + "\n";
+{
+    virtN := path.join(root, "__w17a4b_nullcls.lts");
+    var mut sessNC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessNC, virtN, nullClsSrc);
+    lmNC := lower.lowerProject(mut sessNC, virtN, lower.native64Profile(), true);
+    test.check("nullcls C lower ok: " + lmNC.error, lmNC.ok);
+    cResN := emitC.emitC(lmNC, false);
+    test.check("nullcls emitC ok", cResN.ok);
+    cPathN := path.join(wsDir, "nullcls.c");
+    binN := path.join(wsDir, "nullcls.bin");
+    test.check("nullcls write C", (match fs.writeText(cPathN, cResN.code) { .ok(_) { true } .err(_) { false } }));
+    ccN := proc.run(ccBin, ["-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", cPathN, "-o", binN, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt("nullcls C build: " + ccN.stderr, 0, ccN.status);
+    if ccN.status == 0 {
+        rNC := proc.run(binN, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.check("nullcls C traps non-zero (got " + rNC.status.toText() + ")", rNC.status =!= 0);
+        test.check("nullcls C stderr mentions Panic (got: " + rNC.stderr + ")", rNC.stderr.contains("Panic"));
+    }
+
+    var mut sessNW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessNW, virtN, nullClsSrc);
+    lmNW := lower.lowerProject(mut sessNW, virtN, lower.wasm32Profile(), true);
+    test.check("nullcls Wasm lower ok: " + lmNW.error, lmNW.ok);
+    wResN := emitWasm.emitWasm(lmNW);
+    test.check("nullcls emitWasm ok", wResN.ok);
+    wPathN := path.join(wsDir, "nullcls.wasm");
+    test.check("nullcls write wasm", testBytes.writeIntBytesOk(wPathN, wResN.bytes));
+    runJsN := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPathN + "\"))); if (r.ok) { console.error('UNEXPECTED_OK:' + r.stdout); process.exit(2); } process.stdout.write('TRAPPED');";
+    wRunN := proc.run(nodeBin, ["--input-type=module", "-e", runJsN], root, emptyEnv, true, "");
+    test.checkInt("nullcls Wasm trapped cleanly: " + wRunN.stderr, 0, wRunN.status);
+    test.checkText("nullcls Wasm marker", "TRAPPED", wRunN.stdout);
+
+    progNV := litevm.compileLmirToLvm(lmNC);
+    test.check("nullcls LiteVM compile ok", progNV.ok);
+    vmRunN := litevm.runLvm(progNV, lmir.ENTRY_MAIN, [], 1000000, []);
+    test.check("nullcls LiteVM trapped (not ok)", not vmRunN.ok);
+    test.check("nullcls LiteVM err mentions null closure (got: " + vmRunN.error + ")", vmRunN.error.contains("null closure"));
+}
+
+/* ============================================================================
+ * 4. P0-W166-1 (`var fn()`) + P0-W1675-4 (Generic `swapVar<T>(var T, var T)`)
+ *    across ALL 4 --generics= strategies × ALL 3 backends
+ * ============================================================================ */
+varParamSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Escaping } := import \"type/attrs\";",
+    "",
+    "BigPod := record { pub a: Int; pub b: Int; pub c: Int; pub d: Int; };",
+    "",
+    "/* P0-W166-1: concrete var fn() parameters */",
+    "rebindFn := fn(f: var #Escaping fn(): Int, next: #Escaping fn(): Int): Unit {",
+    "    f = next;",
+    "};",
+    "swapFn := fn(a: var #Escaping fn(): Int, b: var #Escaping fn(): Int): Unit {",
+    "    tmp := a;",
+    "    a = b;",
+    "    b = tmp;",
+    "};",
+    "",
+    "/* P0-W1675-4: generic var T parameters */",
+    "swapVar := fn<T: Type>(a: var T, b: var T): Unit {",
+    "    tmp := a;",
+    "    a = b;",
+    "    b = tmp;",
+    "};",
+    "",
+    "run := fn(): Unit {",
+    "    var f1: #Escaping fn(): Int := fn(): Int { 10 };",
+    "    var f2: #Escaping fn(): Int := fn(): Int { 20 };",
+    "    swapFn(var f1, var f2);",
+    "    io.outputLine(f1().toText() + \",\" + f2().toText());",
+    "    rebindFn(var f1, fn(): Int { 99 });",
+    "    io.outputLine(f1().toText());",
+    "",
+    "    var x := 1;",
+    "    var y := 2;",
+    "    swapVar<Int>(var x, var y);",
+    "    io.outputLine(x.toText() + \",\" + y.toText());",
+    "",
+    "    var s1 := \"alpha\";",
+    "    var s2 := \"beta\";",
+    "    swapVar<String>(var s1, var s2);",
+    "    io.outputLine(s1 + \",\" + s2);",
+    "",
+    "    var p1 := BigPod { a = 1, b = 2, c = 3, d = 4 };",
+    "    var p2 := BigPod { a = 10, b = 20, c = 30, d = 40 };",
+    "    swapVar<BigPod>(var p1, var p2);",
+    "    io.outputLine(p1.a.toText() + \",\" + p1.d.toText() + \",\" + p2.a.toText() + \",\" + p2.d.toText());",
+    "",
+    "    var mut l1: List<Int> = [11, 22];",
+    "    var mut l2: List<Int> = [33, 44, 55];",
+    "    swapVar<List<Int>>(var l1, var l2);",
+    "    io.outputLine(l1.length.toText() + \",\" + l1[0].toText() + \",\" + l2.length.toText() + \",\" + l2[0].toText());",
+    "",
+    "    var g1: #Escaping fn(): Int := fn(): Int { 7 };",
+    "    var g2: #Escaping fn(): Int := fn(): Int { 8 };",
+    "    swapVar<#Escaping fn(): Int>(var g1, var g2);",
+    "    io.outputLine(g1().toText() + \",\" + g2().toText());",
+    "};",
+    "run();"
+].join("\n") + "\n";
+
+varParamExp := "20,10\n99\n2,1\nbeta,alpha\n10,40,1,4\n3,33,2,11\n8,7\n";
+
+cfgMono := optCfg.OptConfig { generics = .Mono };
+cfgShare := optCfg.OptConfig { generics = .AbiShare };
+cfgStack := optCfg.OptConfig { generics = .StackErased };
+cfgBoxed := optCfg.OptConfig { generics = .BoxedErased };
+
+runAll3WithCfg("var_mono", varParamSrc, varParamExp, cfgMono, true, true);
+runAll3WithCfg("var_abishare", varParamSrc, varParamExp, cfgShare, true, false);
+runAll3WithCfg("var_stackerased", varParamSrc, varParamExp, cfgStack, true, false);
+runAll3WithCfg("var_boxederased", varParamSrc, varParamExp, cfgBoxed, true, false);
+
+_rm := fs.remove(wsDir);
+test.done("wave17a-stage4b-sbo-closures-var-params");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

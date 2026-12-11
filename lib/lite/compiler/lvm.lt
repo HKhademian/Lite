@@ -1532,6 +1532,88 @@ propagateInlineBytesAbiPairs := fn(m: lmir.LmirModule, inlineBytesTypes: mut Lis
 };
 
 /** Compiles an `LmirModule` into a flattened `LvmProgram` ready for execution, debugging, or `.ltbc` serialization. */
+/** Collects all local variable names whose address is taken via `IntrinsicCall(.AddrOf, [LocalGet(nm)])` (`P1-18`). */
+collectLvmAddrTakenExpr := fn(m: lmir.LmirModule, exprId: Int, outSet: mut Set<String>, depth: Int): Unit {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 512 { return; }
+    e := m.exprs[exprId];
+    if e.kind == .IntrinsicCall and e.intrinsicOp == .AddrOf and e.argCount >= 1 {
+        a0 := m.childIds[e.argStart];
+        if a0 >= 0 and a0 < m.exprs.length and m.exprs[a0].kind == .LocalGet and m.exprs[a0].strVal =!= "" {
+            mut outSet.add(m.exprs[a0].strVal);
+        }
+    }
+    if e.lhsId >= 0 { collectLvmAddrTakenExpr(m, e.lhsId, mut outSet, depth + 1); }
+    if e.rhsId >= 0 { collectLvmAddrTakenExpr(m, e.rhsId, mut outSet, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        collectLvmAddrTakenExpr(m, m.childIds[e.argStart + ai], mut outSet, depth + 1);
+        ai += 1;
+    }
+};
+
+collectLvmAddrTakenBlock := fn(m: lmir.LmirModule, blkId: Int, outSet: mut Set<String>, depth: Int): Unit {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 512 { return; }
+    blk := m.blocks[blkId];
+    var i := 0;
+    loop i < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + i];
+        if s.exprId >= 0 { collectLvmAddrTakenExpr(m, s.exprId, mut outSet, depth + 1); }
+        if s.condId >= 0 { collectLvmAddrTakenExpr(m, s.condId, mut outSet, depth + 1); }
+        if s.targetId >= 0 { collectLvmAddrTakenExpr(m, s.targetId, mut outSet, depth + 1); }
+        if s.bodyBlockId >= 0 { collectLvmAddrTakenBlock(m, s.bodyBlockId, mut outSet, depth + 1); }
+        if s.thenBlockId >= 0 { collectLvmAddrTakenBlock(m, s.thenBlockId, mut outSet, depth + 1); }
+        if s.elseBlockId >= 0 { collectLvmAddrTakenBlock(m, s.elseBlockId, mut outSet, depth + 1); }
+        if s.kind == .Switch {
+            var ci := 0;
+            loop ci < s.caseCount {
+                collectLvmAddrTakenBlock(m, m.switchCases[s.caseStart + ci].blockId, mut outSet, depth + 1);
+                ci += 1;
+            }
+        }
+        i += 1;
+    }
+    if blk.resultExprId >= 0 { collectLvmAddrTakenExpr(m, blk.resultExprId, mut outSet, depth + 1); }
+};
+
+initLvmFnSlotMemory := fn(
+    m: lmir.LmirModule, f: lmir.LmirFn, inlineBytesTypes: List<Bool>,
+    slotMap: mut Map<String, Int>, slotMemSet: mut Set<String>, slotMemTys: mut Map<String, Int>,
+    ops: mut List<LvmOp>
+): Unit {
+    mut addrTakenLvm: Set<String> = [];
+    collectLvmAddrTakenBlock(m, f.bodyBlockId, mut addrTakenLvm, 0);
+    if f.cleanupBlockId >= 0 { collectLvmAddrTakenBlock(m, f.cleanupBlockId, mut addrTakenLvm, 0); }
+    var li := 0;
+    loop li < f.localCount {
+        loc := m.locals[f.localStart + li];
+        mut slotMap.set(loc.name, li);
+        if loc.name.contains("$es_") or addrTakenLvm.has(loc.name) {
+            mut slotMemSet.add(loc.name);
+            mut slotMemTys.set(loc.name, loc.typeId);
+            mlInit := lvmMemLayoutForType(m, loc.typeId);
+            allocSz := if mlInit.byteSize > 8 { mlInit.byteSize } else { 8 };
+            if li < f.paramCount {
+                mut ldP := makeOp(.LoadLocal); ldP.intArg = li; mut ops.pushBack(ldP);
+                mut stT := makeOp(.StoreLocal); stT.intArg = f.localCount; mut ops.pushBack(stT);
+                mut alInit := makeOp(.MemAlloc); alInit.intArg = allocSz; mut ops.pushBack(alInit);
+                mut stInit := makeOp(.StoreLocal); stInit.intArg = li; stInit.strArg = loc.name; mut ops.pushBack(stInit);
+                mut ldA := makeOp(.LoadLocal); ldA.intArg = li; mut ops.pushBack(ldA);
+                mut ldV := makeOp(.LoadLocal); ldV.intArg = f.localCount; mut ops.pushBack(ldV);
+                if mlInit.isComposite and loc.typeId >= 0 and loc.typeId < inlineBytesTypes.length and inlineBytesTypes[loc.typeId] {
+                    mut szP := makeOp(.PushInt); szP.intArg = mlInit.byteSize; mut ops.pushBack(szP);
+                    mut ops.pushBack(makeOp(.MemCopy));
+                } else {
+                    mut msP := makeOp(.MemStore); msP.intArg = mlInit.width; msP.intArg2 = mlInit.kindTag; mut ops.pushBack(msP);
+                }
+            } else {
+                mut alInit := makeOp(.MemAlloc); alInit.intArg = allocSz; mut ops.pushBack(alInit);
+                mut stInit := makeOp(.StoreLocal); stInit.intArg = li; stInit.strArg = loc.name; mut ops.pushBack(stInit);
+            }
+        }
+        li += 1;
+    }
+};
+
 pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     emptyOps: List<LvmOp> = [];
     emptyFns: List<LvmFnMeta> = [];
@@ -1684,20 +1766,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         mut slotMap: Map<String, Int> = [];
         mut slotMemSet: Set<String> = [];
         mut slotMemTys: Map<String, Int> = [];
-        var li := 0;
-        loop li < f.localCount {
-            loc := m.locals[f.localStart + li];
-            mut slotMap.set(loc.name, li);
-            if loc.name.contains("$es_") {
-                mut slotMemSet.add(loc.name);
-                mut slotMemTys.set(loc.name, loc.typeId);
-                mlInit := lvmMemLayoutForType(m, loc.typeId);
-                allocSz := if mlInit.byteSize > 8 { mlInit.byteSize } else { 8 };
-                mut alInit := makeOp(.MemAlloc); alInit.intArg = allocSz; mut ops.pushBack(alInit);
-                mut stInit := makeOp(.StoreLocal); stInit.intArg = li; stInit.strArg = loc.name; mut ops.pushBack(stInit);
-            }
-            li += 1;
-        }
+        initLvmFnSlotMemory(m, f, inlineBytesTypes, mut slotMap, mut slotMemSet, mut slotMemTys, mut ops);
         emptyL1: List<Int> = [];
         emptyLbls: List<String> = [];
         emptyL2: List<Int> = [];

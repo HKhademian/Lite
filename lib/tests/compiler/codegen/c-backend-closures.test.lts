@@ -13,6 +13,7 @@ ccInfo := host.probeCc();
 src :=
 "io := import \"core/io\";\n" +
     "list := import \"type/list\";\n" +
+    "{ Escaping } := import \"type/attrs\";\n" +
     "\n" +
     "/* 1. Top-level module function passed as a value (trampoline) */\n" +
     "triple := fn(x: Int): Int { x * 3 };\n" +
@@ -24,23 +25,24 @@ src :=
     "};\n" +
     "\n" +
     "/* 3. Immutable capture + nested closure */\n" +
-    "makeAdder := fn(base: Int): fn(Int): Int {\n" +
+    "makeAdder := fn(base: Int): #Escaping fn(Int): Int {\n" +
     "    fn(x: Int): Int { base + x }\n" +
     "};\n" +
     "\n" +
-    "/* 4. Mutable capture with independent closure state */\n" +
-    "makeCounter := fn(start: Int, step: Int): fn(): Int {\n" +
+    "/* 4. Non-escaping mutable capture in-frame (Topic 036 #5 / zero $Env_box_) */\n" +
+    "callTwice := fn(cb: fn(): Int): Int { cb() + cb() };\n" +
+    "runCounter := fn(start: Int, step: Int): Int {\n" +
     "    var count := start;\n" +
-    "    fn(): Int {\n" +
+    "    callTwice(fn(): Int {\n" +
     "        count = count + step;\n" +
     "        count\n" +
-    "    }\n" +
+    "    })\n" +
     "};\n" +
     "\n" +
-    "/* 5. List of closures capturing loop variables */\n" +
-    "mut tasks: List<fn(): Int> = [];\n" +
+    "/* 5. List of escaping closures capturing loop variables */\n" +
+    "mut tasks: List<#Escaping fn(): Int> = [];\n" +
     "loop [10, 20, 30] as item {\n" +
-    "    mut tasks.pushBack(fn(): Int { item + 5 });\n" +
+    "    mut tasks.pushBack(fn [item](): Int { item + 5 });\n" +
     "}\n" +
     "\n" +
     "/* 6. Closure with string literal before float arithmetic/comparison inside another fn */\n" +
@@ -53,7 +55,7 @@ src :=
     "        if k == \"Escape\" and tag == \"Escape\" {\n" +
     "            bonus = 0.5;\n" +
     "        }\n" +
-    "        raw := ms / 2.0;\n" +
+    "        raw := cast<Float>(ms) / 2.0;\n" +
     "        if raw > 1.0 { raw + bonus } else { 1.0 }\n" +
     "    })\n" +
     "};\n" +
@@ -63,16 +65,14 @@ src :=
     "add10 := makeAdder(10);\n" +
     "add25 := makeAdder(25);\n" +
     "io.outputLine(add10(3), add25(3));\n" +
-    "c1 := makeCounter(0, 5);\n" +
-    "c2 := makeCounter(100, 1);\n" +
-    "io.outputLine(c1(), c1(), c2(), c1(), c2());\n" +
+    "io.outputLine(runCounter(0, 5), runCounter(100, 1));\n" +
     "io.outputLine(tasks[0](), tasks[1](), tasks[2]());\n" +
     "io.outputLine(outerStrFloat(\"Escape\"), outerStrFloat(\"Other\"));\n";
 
 expected :=
 "12 14 120\n" +
     "13 28\n" +
-    "5 10 101 15 102\n" +
+    "15 203\n" +
     "15 25 35\n" +
     "3 2.5\n";
 

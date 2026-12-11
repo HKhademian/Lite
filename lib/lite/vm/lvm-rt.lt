@@ -1712,13 +1712,18 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 ai += 1;
             }
             clsVal := popStack(mut vm);
+            if clsVal.kind =!= .Record or clsVal.objId < 0 or clsVal.objId >= vm.heapStarts.length {
+                vm.halted = true;
+                vm.error = "Panic: null closure call";
+                return false;
+            }
             var fnIdx := clsVal.intVal;
             if fnIdx < 0 and prog.fnIdxByName.has(clsVal.strVal) {
                 fnIdx = prog.fnIdxByName[clsVal.strVal];
             }
             if fnIdx < 0 or fnIdx >= prog.fns.length {
                 vm.halted = true;
-                vm.error = "unknown LVM indirect closure target \"" + clsVal.strVal + "\"";
+                vm.error = if clsVal.strVal == "" { "Panic: null closure call" } else { "unknown LVM indirect closure target \"" + clsVal.strVal + "\"" };
                 return false;
             }
             envVal := if clsVal.objId >= 0 and clsVal.objId < vm.heapStarts.length and vm.heapCounts[clsVal.objId] >= 1 {

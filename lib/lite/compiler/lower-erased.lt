@@ -290,7 +290,7 @@ canStackEraseSingleTp := fn(
         if not p.isTypeParam and p.typeId >= 0 {
             if astTypeMentionsTpNonBare(gm, p.typeId, singleSet, true, 0) { return false; }
             if astTypeBareTpName(gm, p.typeId, singleSet) =!= "" {
-                if p.isMut { return false; }
+                if p.isMut or p.isVar { return false; }
                 if p.name =!= "" { mut tpVars.add(p.name); }
             }
         }

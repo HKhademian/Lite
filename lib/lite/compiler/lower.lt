@@ -990,7 +990,8 @@ lowerPropertyAccessors := fn(
     emptyStmtTdP: List<String> = [];
     ctx.stmtTempDrops = emptyStmtTdP;
     prevLR := ctx.localRename;
-    prevBoxed := ctx.boxedLocalValTy;
+    prevPreDecl := ctx.preDeclaredLocals;
+    prevVarRefs := ctx.varRefParamInnerTy;
     prevSK := ctx.scopeRenameKeys;
     prevSP := ctx.scopeRenamePrev;
     prevSH := ctx.scopeRenameHad;
@@ -1019,8 +1020,10 @@ lowerPropertyAccessors := fn(
             ctx.curFnLocals = emptyLocs;
             ctx.cleanupStack = emptyClns;
             ctx.localRename = emptyLR;
-            emptyBoxedG: Map<String, Int> = [];
-            ctx.boxedLocalValTy = emptyBoxedG;
+            emptyPreG: Set<String> = [];
+            emptyVarG: Map<String, Int> = [];
+            ctx.preDeclaredLocals = emptyPreG;
+            ctx.varRefParamInnerTy = emptyVarG;
             ctx.scopeRenameKeys = emptySK;
             ctx.scopeRenamePrev = emptySP;
             ctx.scopeRenameHad = emptySH;
@@ -1162,8 +1165,10 @@ lowerPropertyAccessors := fn(
                 ctx.curFnLocals = emptyLocs;
                 ctx.cleanupStack = emptyClns;
                 ctx.localRename = emptyLR;
-                emptyBoxedS: Map<String, Int> = [];
-                ctx.boxedLocalValTy = emptyBoxedS;
+                emptyPreS: Set<String> = [];
+                emptyVarS: Map<String, Int> = [];
+                ctx.preDeclaredLocals = emptyPreS;
+                ctx.varRefParamInnerTy = emptyVarS;
                 ctx.scopeRenameKeys = emptySK;
                 ctx.scopeRenamePrev = emptySP;
                 ctx.scopeRenameHad = emptySH;
@@ -1205,7 +1210,8 @@ lowerPropertyAccessors := fn(
     ctx.cleanupStack = prevCleanups;
     ctx.stmtTempDrops = prevStmtTempDrops;
     ctx.localRename = prevLR;
-    ctx.boxedLocalValTy = prevBoxed;
+    ctx.preDeclaredLocals = prevPreDecl;
+    ctx.varRefParamInnerTy = prevVarRefs;
     ctx.scopeRenameKeys = prevSK;
     ctx.scopeRenamePrev = prevSP;
     ctx.scopeRenameHad = prevSH;
@@ -1387,14 +1393,19 @@ registerLowerFnParamLocals := fn(
             } else {
                 2
             };
-            mut paramIds.pushBack(pTy);
-            pIsMutL := check.isParamContractMut(sess, m, modPath, prm);
+            pIsVarL := prm.isVar;
+            pStoreTyL := if pIsVarL { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pTy) } else { pTy };
+            mut paramIds.pushBack(pStoreTyL);
+            pIsMutL := if pIsVarL { false } else { check.isParamContractMut(sess, m, modPath, prm) };
             isBorrowedRecvP := d.ownerType =!= "" and paramIds.length == 1 and ctx.curSelfLmirTy >= 0 and pTy == ctx.curSelfLmirTy;
-            isOwnedMoveParam := not pIsMutL and not isBorrowedRecvP and lowerTypes.isLmirTypeMoveOnly(mod, ctx, pTy, 0);
+            isOwnedMoveParam := not pIsMutL and not pIsVarL and not isBorrowedRecvP and lowerTypes.isLmirTypeMoveOnly(mod, ctx, pTy, 0);
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pTy, isMut = pIsMutL,
+                name = prm.name, typeId = pStoreTyL, isMut = pIsMutL,
                 hasInitGuard = false, needsDrop = isOwnedMoveParam, defInit = true, scopeDepth = 0
             });
+            if pIsVarL and prm.name =!= "" {
+                mut ctx.varRefParamInnerTy.set(prm.name, pTy);
+            }
             if isOwnedMoveParam {
                 mut pendingAliveParams.pushBack(prm.name);
             }
@@ -1479,8 +1490,10 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     ctx.cleanupStack = emptyCleanups;
     ctx.stmtTempDrops = emptyStmtTempDrops;
     ctx.localRename = emptyLR;
-    emptyBoxedFn: Map<String, Int> = [];
-    ctx.boxedLocalValTy = emptyBoxedFn;
+    emptyPreFn: Set<String> = [];
+    emptyVarFn: Map<String, Int> = [];
+    ctx.preDeclaredLocals = emptyPreFn;
+    ctx.varRefParamInnerTy = emptyVarFn;
     ctx.scopeRenameKeys = emptySK;
     ctx.scopeRenamePrev = emptySP;
     ctx.scopeRenameHad = emptySH;
@@ -2129,8 +2142,10 @@ lowerImplMethodBody := fn(
     ctx.curFnLocals = emptyLocs;
     ctx.cleanupStack = emptyClns;
     ctx.localRename = emptyLR;
-    emptyBoxedI: Map<String, Int> = [];
-    ctx.boxedLocalValTy = emptyBoxedI;
+    emptyPreI: Set<String> = [];
+    emptyVarI: Map<String, Int> = [];
+    ctx.preDeclaredLocals = emptyPreI;
+    ctx.varRefParamInnerTy = emptyVarI;
     ctx.scopeRenameKeys = emptySK;
     ctx.scopeRenamePrev = emptySP;
     ctx.scopeRenameHad = emptySH;
@@ -2565,7 +2580,8 @@ lowerImplForConcreteTarget := fn(
     emptyStmtTdP: List<String> = [];
     ctx.stmtTempDrops = emptyStmtTdP;
     prevLR := ctx.localRename;
-    prevBoxed := ctx.boxedLocalValTy;
+    prevPreDecl := ctx.preDeclaredLocals;
+    prevVarRefs := ctx.varRefParamInnerTy;
     prevSK := ctx.scopeRenameKeys;
     prevSP := ctx.scopeRenamePrev;
     prevSH := ctx.scopeRenameHad;
@@ -2757,7 +2773,8 @@ lowerImplForConcreteTarget := fn(
     ctx.cleanupStack = prevCleanups;
     ctx.stmtTempDrops = prevStmtTempDrops;
     ctx.localRename = prevLR;
-    ctx.boxedLocalValTy = prevBoxed;
+    ctx.preDeclaredLocals = prevPreDecl;
+    ctx.varRefParamInnerTy = prevVarRefs;
     ctx.scopeRenameKeys = prevSK;
     ctx.scopeRenamePrev = prevSP;
     ctx.scopeRenameHad = prevSH;
@@ -3380,7 +3397,8 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     prevCleanups := ctx.cleanupStack;
     prevStmtTempDrops := ctx.stmtTempDrops;
     prevLR := ctx.localRename;
-    prevBoxed := ctx.boxedLocalValTy;
+    prevPreDecl := ctx.preDeclaredLocals;
+    prevVarRefs := ctx.varRefParamInnerTy;
     prevSK := ctx.scopeRenameKeys;
     prevSP := ctx.scopeRenamePrev;
     prevSH := ctx.scopeRenameHad;
@@ -3453,8 +3471,10 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     ctx.curFnLocals = emptyLocs;
     ctx.cleanupStack = emptyClns;
     ctx.localRename = emptyLR;
-    emptyBoxedI: Map<String, Int> = [];
-    ctx.boxedLocalValTy = emptyBoxedI;
+    emptyPreI: Set<String> = [];
+    emptyVarI: Map<String, Int> = [];
+    ctx.preDeclaredLocals = emptyPreI;
+    ctx.varRefParamInnerTy = emptyVarI;
     ctx.scopeRenameKeys = emptySK;
     ctx.scopeRenamePrev = emptySP;
     ctx.scopeRenameHad = emptySH;
@@ -3465,13 +3485,15 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         lowerErased.popErasedBodyState(mut ctx, savedErBodyG);
         ctx.curSelfTypeName = prevSelfNm; ctx.curSelfLmirTy = prevSelfTy; ctx.curFnName = prevFnNm; ctx.curFnRetTy = prevFnRetTy;
         ctx.curFnLocals = prevLocals; ctx.cleanupStack = prevCleanups; ctx.stmtTempDrops = prevStmtTempDrops;
-        ctx.localRename = prevLR; ctx.boxedLocalValTy = prevBoxed; ctx.scopeRenameKeys = prevSK; ctx.scopeRenamePrev = prevSP;
+        ctx.localRename = prevLR; ctx.preDeclaredLocals = prevPreDecl; ctx.varRefParamInnerTy = prevVarRefs; ctx.scopeRenameKeys = prevSK; ctx.scopeRenamePrev = prevSP;
         ctx.scopeRenameHad = prevSH; ctx.fnMayPanic = prevMayPanic; ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP; ctx.curModParamMap = prevMP; ctx.curFnSpecModSig = prevSpecModSig;
         return effSpecFnName;
     }
 
     mut gParamIds: List<Int> = [];
+    var gVarMask := 0;
+    var gVarBit := 1;
     var argPos2 := 0;
     var pi2 := 0;
     loop pi2 < gd.paramCount {
@@ -3481,15 +3503,23 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
             if (pTy == 6 or pTy == 0) and argPos2 < argIds.length {
                 pTy = mod.exprs[argIds[argPos2]].typeId;
             }
-            mut gParamIds.pushBack(pTy);
+            pIsVarG := prm.isVar;
+            pStoreTyG := if pIsVarG { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pTy) } else { pTy };
+            if pIsVarG {
+                gVarMask = gVarMask + gVarBit;
+                if prm.name =!= "" { mut ctx.varRefParamInnerTy.set(prm.name, pTy); }
+            }
+            mut gParamIds.pushBack(pStoreTyG);
             mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, gm, rawGfMod, prm),
+                name = prm.name, typeId = pStoreTyG, isMut = if pIsVarG { false } else { check.isParamContractMut(sess, gm, rawGfMod, prm) },
                 hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
             });
+            gVarBit = gVarBit * 2;
             argPos2 += 1;
         }
         pi2 += 1;
     }
+    if gVarMask > 0 { mut ctx.fnVarParamMaskByName.set(effSpecFnName, gVarMask); }
 
     if erF.useErased {
         lowerErased.appendErasedHiddenParams(mut mod, mut ctx, gm, gd, erF.erasedTps, erF.erasedIfaceByTp, erF.retErasedTp, mut gParamIds);
@@ -3572,7 +3602,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     if erF.useErased { ctx.pendingErasedCall = savedErPecG; }
     ctx.curSelfTypeName = prevSelfNm; ctx.curSelfLmirTy = prevSelfTy; ctx.curFnName = prevFnNm; ctx.curFnRetTy = prevFnRetTy;
     ctx.curFnRetIsMut = prevGRetIsMut; ctx.curFnLocals = prevLocals; ctx.cleanupStack = prevCleanups;
-    ctx.stmtTempDrops = prevStmtTempDrops; ctx.localRename = prevLR; ctx.boxedLocalValTy = prevBoxed;
+    ctx.stmtTempDrops = prevStmtTempDrops; ctx.localRename = prevLR; ctx.preDeclaredLocals = prevPreDecl; ctx.varRefParamInnerTy = prevVarRefs;
     ctx.scopeRenameKeys = prevSK; ctx.scopeRenamePrev = prevSP; ctx.scopeRenameHad = prevSH;
     ctx.fnMayPanic = prevMayPanic; ctx.curTypeParamMap = prevTP; ctx.curConstParamMap = prevCP;
     ctx.curModParamMap = prevMP; ctx.curFnSpecModSig = prevSpecModSig;
@@ -3993,7 +4023,8 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     emptyStmtTdP: List<String> = [];
     ctx.stmtTempDrops = emptyStmtTdP;
     prevLR := ctx.localRename;
-    prevBoxed := ctx.boxedLocalValTy;
+    prevPreDecl := ctx.preDeclaredLocals;
+    prevVarRefs := ctx.varRefParamInnerTy;
     prevSK := ctx.scopeRenameKeys;
     prevSP := ctx.scopeRenamePrev;
     prevSH := ctx.scopeRenameHad;
@@ -4039,8 +4070,10 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     ctx.curFnLocals = emptyLocs;
     ctx.cleanupStack = emptyClns;
     ctx.localRename = emptyLR;
-    emptyBoxedI: Map<String, Int> = [];
-    ctx.boxedLocalValTy = emptyBoxedI;
+    emptyPreI: Set<String> = [];
+    emptyVarI: Map<String, Int> = [];
+    ctx.preDeclaredLocals = emptyPreI;
+    ctx.varRefParamInnerTy = emptyVarI;
     ctx.scopeRenameKeys = emptySK;
     ctx.scopeRenamePrev = emptySP;
     ctx.scopeRenameHad = emptySH;
@@ -4052,6 +4085,8 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         mut paramIds: List<Int> = [];
         pStart := ctx.fnParamNamesPool.length;
         ptStart := ctx.fnParamTypesPool.length;
+        var mVarMask := 0;
+        var mVarBit := 1;
         var pCnt := 0;
         var pi := 0;
         loop pi < gd.paramCount {
@@ -4059,17 +4094,25 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
             if not prm.isTypeParam {
                 rawPTyM := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, prm.typeId) } else if pi == 0 { selfTyId } else { 2 };
                 pTy := if rawPTyM == 0 { 2 } else { rawPTyM };
-                mut paramIds.pushBack(pTy);
+                pIsVarM := prm.isVar;
+                pStoreTyM := if pIsVarM { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pTy) } else { pTy };
+                if pIsVarM {
+                    mVarMask = mVarMask + mVarBit;
+                    if prm.name =!= "" { mut ctx.varRefParamInnerTy.set(prm.name, pTy); }
+                }
+                mut paramIds.pushBack(pStoreTyM);
                 mut ctx.fnParamNamesPool.pushBack(prm.name);
-                mut ctx.fnParamTypesPool.pushBack(pTy);
+                mut ctx.fnParamTypesPool.pushBack(pStoreTyM);
                 pCnt += 1;
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, curOm, curOwnerModPath, prm),
+                    name = prm.name, typeId = pStoreTyM, isMut = if pIsVarM { false } else { check.isParamContractMut(sess, curOm, curOwnerModPath, prm) },
                     hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
                 });
+                mVarBit = mVarBit * 2;
             }
             pi += 1;
         }
+        if mVarMask > 0 { mut ctx.fnVarParamMaskByName.set(effSpecFnNameM, mVarMask); }
         if erM.useErased {
             lowerErased.appendErasedHiddenParams(mut mod, mut ctx, curOm, gd, erM.erasedTps, erM.erasedIfaceByTp, erM.retErasedTp, mut paramIds);
         }
@@ -4161,7 +4204,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     if erM.useErased { ctx.pendingErasedCall = savedErPecM; }
     ctx.curSelfTypeName = prevSelfNm; ctx.curSelfLmirTy = prevSelfTy; ctx.curFnName = prevFnNm; ctx.curFnRetTy = prevFnRetTy;
     ctx.curFnRetIsMut = prevMRetIsMut; ctx.curFnLocals = prevLocals; ctx.cleanupStack = prevCleanups;
-    ctx.stmtTempDrops = prevStmtTempDrops; ctx.localRename = prevLR; ctx.boxedLocalValTy = prevBoxed;
+    ctx.stmtTempDrops = prevStmtTempDrops; ctx.localRename = prevLR; ctx.preDeclaredLocals = prevPreDecl; ctx.varRefParamInnerTy = prevVarRefs;
     ctx.scopeRenameKeys = prevSK; ctx.scopeRenamePrev = prevSP; ctx.scopeRenameHad = prevSH;
     ctx.fnMayPanic = prevMayPanic; ctx.curTypeParamMap = prevTP; ctx.curConstParamMap = prevCP;
     ctx.curFieldLoopTargetTy = prevFlT; ctx.curFieldLoopSlotName = prevFlN;
@@ -5213,7 +5256,8 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
         prevCleanups := ctx.cleanupStack;
         prevStmtTempDrops := ctx.stmtTempDrops;
         prevLR := ctx.localRename;
-        prevBoxed := ctx.boxedLocalValTy;
+        prevPreDecl := ctx.preDeclaredLocals;
+        prevVarRef := ctx.varRefParamInnerTy;
         prevSK := ctx.scopeRenameKeys;
         prevSP := ctx.scopeRenamePrev;
         prevSH := ctx.scopeRenameHad;
@@ -5225,7 +5269,8 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
         emptyLocsI: List<lowerTypes.LowerLocal> = [];
         emptyClnsI: List<lowerTypes.CleanupEntry> = [];
         emptyLRI: Map<String, String> = [];
-        emptyBoxedI: Map<String, Int> = [];
+        emptyPreI: Set<String> = [];
+        emptyVarI: Map<String, Int> = [];
         emptySKI: List<String> = [];
         emptySPI: List<String> = [];
         emptySHI: List<Bool> = [];
@@ -5237,7 +5282,8 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
         ctx.curFnLocals = emptyLocsI;
         ctx.cleanupStack = emptyClnsI;
         ctx.localRename = emptyLRI;
-        ctx.boxedLocalValTy = emptyBoxedI;
+        ctx.preDeclaredLocals = emptyPreI;
+        ctx.varRefParamInnerTy = emptyVarI;
         ctx.scopeRenameKeys = emptySKI;
         ctx.scopeRenamePrev = emptySPI;
         ctx.scopeRenameHad = emptySHI;
@@ -5341,7 +5387,8 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
         ctx.cleanupStack = prevCleanups;
         ctx.stmtTempDrops = prevStmtTempDrops;
         ctx.localRename = prevLR;
-        ctx.boxedLocalValTy = prevBoxed;
+        ctx.preDeclaredLocals = prevPreDecl;
+        ctx.varRefParamInnerTy = prevVarRef;
         ctx.scopeRenameKeys = prevSK;
         ctx.scopeRenamePrev = prevSP;
         ctx.scopeRenameHad = prevSH;
@@ -5984,7 +6031,6 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
         loopIdxByTag = [],
         recDeclModByTyKey = [],
         recDeclIdByTyKey = [],
-        boxedLocalValTy = [],
         coroFrameMetaList = [],
         coroFrameMetaByTypeId = [],
         coroRetFrameByFnName = [],
@@ -7396,6 +7442,7 @@ preRegisterModuleFnOrTmDecl := fn(
             rpi += 1;
         }
     } else {
+        var varMaskR := 0;
         var pi := 0;
         loop pi < d.paramCount {
             prm := m.params[d.paramStart + pi];
@@ -7416,13 +7463,19 @@ preRegisterModuleFnOrTmDecl := fn(
                     else if defK == .BoolLit { pTy = 1; }
                     else if defK == .FloatLit { pTy = 3; }
                 }
+                if prm.isVar {
+                    pTy = lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pTy);
+                    varMaskR = varMaskR + mutPow;
+                } else if check.isParamContractMut(sess, m, mp, prm) {
+                    mutMask = mutMask + mutPow;
+                }
                 mut ctx.fnParamTypesPool.pushBack(pTy);
-                if check.isParamContractMut(sess, m, mp, prm) { mutMask = mutMask + mutPow; }
                 mutPow = mutPow * 2;
                 pCnt += 1;
             }
             pi += 1;
         }
+        if varMaskR > 0 { mut ctx.fnVarParamMaskByName.set(fnName, varMaskR); }
     }
     mut ctx.fnParamStartByName.set(fnName, pStart);
     mut ctx.fnParamCountByName.set(fnName, pCnt);
@@ -7943,8 +7996,10 @@ lowerEntryMainPass2b := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
     ctx.curFnLocals = emptyTopLocals;
     ctx.cleanupStack = emptyTopCleanups;
     ctx.localRename = emptyTopLR;
-    emptyTopBoxed: Map<String, Int> = [];
-    ctx.boxedLocalValTy = emptyTopBoxed;
+    emptyTopPre: Set<String> = [];
+    emptyTopVar: Map<String, Int> = [];
+    ctx.preDeclaredLocals = emptyTopPre;
+    ctx.varRefParamInnerTy = emptyTopVar;
     ctx.scopeRenameKeys = emptyTopSK;
     ctx.scopeRenamePrev = emptyTopSP;
     ctx.scopeRenameHad = emptyTopSH;

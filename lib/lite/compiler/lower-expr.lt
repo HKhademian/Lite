@@ -546,21 +546,15 @@ preBoxBlockClosureLocals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
             pbd := m.decls[pbSt.declId];
             if pbd.name =!= "" and pbd.name =!= "_" and (pbd.kind == .Fn or pbd.kind == .Value or pbd.kind == .Var) and firstFnUseStmt.has(pbd.name) {
                 uStmt := firstFnUseStmt[pbd.name];
-                shouldBox := if pbd.kind == .Fn { uStmt <= pbi } else { pbd.isVar or uStmt <= pbi };
-                if shouldBox {
-                    boxInnerTy := lowerStmt.inferPreDeclBoxType(mut mod, mut ctx, sess, m, modPath, pbd, sibFnRetTys);
-                    boxTy := lowerStmt.ensureEnvBoxType(mut mod, boxInnerTy);
-                    actBoxNm := lowerTypes.declareScopedLocal(mut ctx, pbd.name, boxTy, false, false, false, true, depth + 1);
-                    mut ctx.boxedLocalValTy.set(actBoxNm, boxInnerTy);
-                    zBoxSp := lmir.pushChildren(mut mod, [lowerTypes.zeroExprForLmirType(mut mod, boxInnerTy)]);
-                    mut zBoxRi := lmir.makeExpr(.RecordInit, boxTy);
-                    zBoxRi.strVal = mod.types[boxTy].name;
-                    zBoxRi.argStart = zBoxSp.start;
-                    zBoxRi.argCount = zBoxSp.count;
-                    mut dsBox := lmir.makeStmt(.LocalDecl);
-                    dsBox.strVal = actBoxNm;
-                    dsBox.exprId = lmir.pushExpr(mut mod, zBoxRi);
-                    mut blkStmts.pushBack(dsBox);
+                /* Only forward-referenced locals (e.g. mutually-recursive block-local fns) need a plain stack pre-declaration (zero $Env_box_ heap boxing). */
+                if uStmt < pbi {
+                    preInnerTy := lowerStmt.inferPreDeclBoxType(mut mod, mut ctx, sess, m, modPath, pbd, sibFnRetTys);
+                    actPreNm := lowerTypes.declareScopedLocal(mut ctx, pbd.name, preInnerTy, true, false, false, true, depth + 1);
+                    mut ctx.preDeclaredLocals.add(actPreNm);
+                    mut dsPre := lmir.makeStmt(.LocalDecl);
+                    dsPre.strVal = actPreNm;
+                    dsPre.exprId = lowerTypes.zeroExprForLmirType(mut mod, preInnerTy);
+                    mut blkStmts.pushBack(dsPre);
                 }
             }
         }
@@ -3205,11 +3199,12 @@ collectPlaceAliasClosureRoots := fn(
     }
 };
 
-/** Collects closure capture names, source local names, and LMIR types for a `FnLit`/`Lambda` expression. */
+/** Collects closure capture names, source local names, LMIR types, and by-ref flags (`RawPtr<T>`, zero `$Env_box_`). */
 collectClosureCaptures := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String,
-    e: ast.ExprNode, paramNames: List<String>,
+    e: ast.ExprNode, paramNames: List<String>, skipSelfFnName: String,
     capNames: mut List<String>, capSrcNames: mut List<String>, capTys: mut List<Int>,
+    capIsRef: mut List<Bool>, capInnerTys: mut List<Int>,
     outStmts: mut List<lmir.LmirStmt>, depth: Int,
 ): Unit {
     mut usedNms: List<String> = [];
@@ -3233,39 +3228,83 @@ collectClosureCaptures := fn(
     }
     loop usedNms as rawCap {
         if paramNames.contains(rawCap) or capNames.contains(rawCap) { continue; }
+        if skipSelfFnName =!= "" and rawCap == skipSelfFnName { continue; }
         resCapNm := lowerTypes.resolveLocalName(ctx, rawCap);
         locCapRes := lowerTypes.findLowerLocal(ctx, resCapNm);
         if locCapRes.found and locCapRes.local.name.length > 0 and not locCapRes.local.name.startsWith("$") {
-            if valSnapSet.has(rawCap) and ctx.boxedLocalValTy.has(resCapNm) {
-                snapInnerTy := ctx.boxedLocalValTy[resCapNm];
-                snapNm := "$snap_" + ctx.tmpCounter.toText();
+            if ctx.varRefParamInnerTy.has(resCapNm) {
+                vInTy := ctx.varRefParamInnerTy[resCapNm];
+                if valSnapSet.has(rawCap) {
+                    snapNm := "$snap_" + ctx.tmpCounter.toText();
+                    ctx.tmpCounter += 1;
+                    mut lgVp := lmir.makeExpr(.LocalGet, locCapRes.local.typeId); lgVp.strVal = resCapNm;
+                    mut pdVp := lmir.makeExpr(.PtrDerefMut, vInTy); pdVp.lhsId = lmir.pushExpr(mut mod, lgVp);
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = snapNm, typeId = vInTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                    mut dsSnap := lmir.makeStmt(.LocalDecl); dsSnap.strVal = snapNm; dsSnap.exprId = lmir.pushExpr(mut mod, pdVp);
+                    mut outStmts.pushBack(dsSnap);
+                    mut capNames.pushBack(rawCap); mut capSrcNames.pushBack(snapNm); mut capTys.pushBack(vInTy);
+                    mut capIsRef.pushBack(false); mut capInnerTys.pushBack(vInTy);
+                } else {
+                    mut capNames.pushBack(rawCap); mut capSrcNames.pushBack(resCapNm); mut capTys.pushBack(locCapRes.local.typeId);
+                    mut capIsRef.pushBack(true); mut capInnerTys.pushBack(vInTy);
+                }
+            } else if not valSnapSet.has(rawCap) and (locCapRes.local.isMut or ctx.preDeclaredLocals.has(resCapNm)) {
+                inTy := locCapRes.local.typeId;
+                ptrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, inTy);
+                cpNm := "$cp_" + ctx.tmpCounter.toText();
                 ctx.tmpCounter += 1;
-                mut lgBox := lmir.makeExpr(.LocalGet, locCapRes.local.typeId); lgBox.strVal = resCapNm;
-                mut fgVal := lmir.makeExpr(.FieldGet, snapInnerTy); fgVal.lhsId = lmir.pushExpr(mut mod, lgBox); fgVal.strVal = "val";
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = snapNm, typeId = snapInnerTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-                mut dsSnap := lmir.makeStmt(.LocalDecl); dsSnap.strVal = snapNm; dsSnap.exprId = lmir.pushExpr(mut mod, fgVal);
-                mut outStmts.pushBack(dsSnap);
-                mut capNames.pushBack(rawCap);
-                mut capSrcNames.pushBack(snapNm);
-                mut capTys.pushBack(snapInnerTy);
+                mut lgCap := lmir.makeExpr(.LocalGet, inTy); lgCap.strVal = resCapNm;
+                aoCap := lmir.makeIntrinsicCall(mut mod, .AddrOf, ptrTy, [lmir.pushExpr(mut mod, lgCap)]);
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = cpNm, typeId = ptrTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                mut dsCp := lmir.makeStmt(.LocalDecl); dsCp.strVal = cpNm; dsCp.exprId = aoCap;
+                mut outStmts.pushBack(dsCp);
+                mut capNames.pushBack(rawCap); mut capSrcNames.pushBack(cpNm); mut capTys.pushBack(ptrTy);
+                mut capIsRef.pushBack(true); mut capInnerTys.pushBack(inTy);
             } else {
-                mut capNames.pushBack(rawCap);
-                mut capSrcNames.pushBack(resCapNm);
-                mut capTys.pushBack(locCapRes.local.typeId);
+                mut capNames.pushBack(rawCap); mut capSrcNames.pushBack(resCapNm); mut capTys.pushBack(locCapRes.local.typeId);
+                mut capIsRef.pushBack(false); mut capInnerTys.pushBack(locCapRes.local.typeId);
+            }
+        } else if not locCapRes.found and ctx.curClosureEnvParam =!= "" {
+            outerCapIdx := lowerTypes.findClosureCaptureIdx(ctx, rawCap);
+            if outerCapIdx >= 0 {
+                oRawTy := ctx.curClosureCapTys[outerCapIdx];
+                oIsRef := outerCapIdx < ctx.curClosureCapIsRef.length and ctx.curClosureCapIsRef[outerCapIdx];
+                oInTy := if oIsRef and outerCapIdx < ctx.curClosureCapInnerTys.length { ctx.curClosureCapInnerTys[outerCapIdx] } else { oRawTy };
+                ocNm := "$oc_" + ctx.tmpCounter.toText();
+                ctx.tmpCounter += 1;
+                mut lgOEnv := lmir.makeExpr(.LocalGet, ctx.curClosureEnvTy); lgOEnv.strVal = ctx.curClosureEnvParam;
+                mut fgO := lmir.makeExpr(.FieldGet, oRawTy); fgO.lhsId = lmir.pushExpr(mut mod, lgOEnv); fgO.strVal = rawCap;
+                fgOId := lmir.pushExpr(mut mod, fgO);
+                if oIsRef and valSnapSet.has(rawCap) {
+                    mut pdO := lmir.makeExpr(.PtrDerefMut, oInTy); pdO.lhsId = fgOId;
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = ocNm, typeId = oInTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                    mut dsO := lmir.makeStmt(.LocalDecl); dsO.strVal = ocNm; dsO.exprId = lmir.pushExpr(mut mod, pdO);
+                    mut outStmts.pushBack(dsO);
+                    mut capNames.pushBack(rawCap); mut capSrcNames.pushBack(ocNm); mut capTys.pushBack(oInTy);
+                    mut capIsRef.pushBack(false); mut capInnerTys.pushBack(oInTy);
+                } else {
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = ocNm, typeId = oRawTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                    mut dsO := lmir.makeStmt(.LocalDecl); dsO.strVal = ocNm; dsO.exprId = fgOId;
+                    mut outStmts.pushBack(dsO);
+                    mut capNames.pushBack(rawCap); mut capSrcNames.pushBack(ocNm); mut capTys.pushBack(oRawTy);
+                    mut capIsRef.pushBack(oIsRef); mut capInnerTys.pushBack(oInTy);
+                }
             }
         }
     }
 };
 
 /** Constructs a concrete `.Fn` LMIR type for a closure literal when no expected `.Fn` type was provided. */
-buildClosureFnTypeId := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, expFnTy: Int, paramTys: List<Int>, paramMuts: List<Bool>, actualRetTy: Int): Int {
+buildClosureFnTypeId := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, expFnTy: Int, paramTys: List<Int>, paramMuts: List<Bool>, paramVars: List<Bool>, actualRetTy: Int): Int {
     if expFnTy >= 0 and expFnTy < mod.types.length and mod.types[expFnTy].kind == .Fn { return expFnTy; }
     uPSpan := lmir.pushChildren(mut mod, paramTys);
     var clsMutMask := 0;
+    var clsVarMask := 0;
     var clsMutBit := 1;
     var cmi := 0;
     loop cmi < paramMuts.length {
-        if paramMuts[cmi] { clsMutMask = clsMutMask + clsMutBit; }
+        if cmi < paramVars.length and paramVars[cmi] { clsVarMask = clsVarMask + clsMutBit; }
+        else if paramMuts[cmi] { clsMutMask = clsMutMask + clsMutBit; }
         clsMutBit = clsMutBit * 2;
         cmi += 1;
     }
@@ -3273,18 +3312,17 @@ buildClosureFnTypeId := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, e
     lmir.pushType(mut mod, lmir.LmirType {
         kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8,
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
-        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = actualRetTy,
+        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = clsVarMask, retTypeId = actualRetTy,
         arrayLen = clsMutMask, fieldStart = 0, fieldCount = 0, paramStart = uPSpan.start, paramCount = uPSpan.count
         }, "")
 };
 
-lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
-    e := m.exprs[exprId];
-    expFnTy := ctx.expectedFnTypeId;
-    ctx.expectedFnTypeId = -1;
-    mut paramNames: List<String> = [];
-    mut paramTys: List<Int> = [];
-    mut paramMuts: List<Bool> = [];
+lowerClosureParamList := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String,
+    e: ast.ExprNode, expFnTy: Int,
+    paramNames: mut List<String>, paramTys: mut List<Int>, paramMuts: mut List<Bool>,
+    paramVars: mut List<Bool>, paramVarInnerTys: mut List<Int>
+): Unit {
     var pi := 0;
     loop pi < e.paramCount {
         prm := m.params[e.paramStart + pi];
@@ -3295,26 +3333,48 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             } else if expFnTy >= 0 and expFnTy < mod.types.length and mod.types[expFnTy].kind == .Fn and pi < mod.types[expFnTy].paramCount {
                 pTy = mod.childIds[mod.types[expFnTy].paramStart + pi];
             }
+            pIsVar := prm.isVar;
+            pStoreTy := if pIsVar { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pTy) } else { pTy };
             mut paramNames.pushBack(prm.name);
-            mut paramTys.pushBack(pTy);
-            mut paramMuts.pushBack(check.isParamContractMut(sess, m, modPath, prm));
+            mut paramTys.pushBack(pStoreTy);
+            mut paramMuts.pushBack(if pIsVar { false } else { check.isParamContractMut(sess, m, modPath, prm) });
+            mut paramVars.pushBack(pIsVar);
+            mut paramVarInnerTys.pushBack(pTy);
         }
         pi += 1;
     }
+};
+
+lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    e := m.exprs[exprId];
+    expFnTy := ctx.expectedFnTypeId;
+    ctx.expectedFnTypeId = -1;
+    mySelfFnDeclNm := ctx.curLocalFnDeclName;
+    ctx.curLocalFnDeclName = "";
+    mut paramNames: List<String> = [];
+    mut paramTys: List<Int> = [];
+    mut paramMuts: List<Bool> = [];
+    mut paramVars: List<Bool> = [];
+    mut paramVarInnerTys: List<Int> = [];
+    lowerClosureParamList(mut mod, mut ctx, sess, m, modPath, e, expFnTy, mut paramNames, mut paramTys, mut paramMuts, mut paramVars, mut paramVarInnerTys);
     mut capNames: List<String> = [];
     mut capSrcNames: List<String> = [];
     mut capTys: List<Int> = [];
-    collectClosureCaptures(mut mod, mut ctx, sess, m, modPath, e, paramNames, mut capNames, mut capSrcNames, mut capTys, mut outStmts, depth);
+    mut capIsRef: List<Bool> = [];
+    mut capInnerTys: List<Int> = [];
+    collectClosureCaptures(mut mod, mut ctx, sess, m, modPath, e, paramNames, mySelfFnDeclNm, mut capNames, mut capSrcNames, mut capTys, mut capIsRef, mut capInnerTys, mut outStmts, depth);
     envBuilt := buildClosureEnvRecord(mut mod, mut ctx, capNames, capSrcNames, capTys);
     envTy := envBuilt.envTy;
     envInitExprId := envBuilt.envInitExprId;
+    var isNoEscapeCls := sess.nonEscapingExprCapByKey.has(modPath + "#" + exprId.toText());
+    loop capIsRef as cr { if cr { isNoEscapeCls = true; } }
 
     clsFnName := "$_cls_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
     if lowerCoro.isResumableFnExpr(ctx, sess, m, modPath, exprId, -1) {
         coroRetTy := lowerCoro.lowerResumableClosureFn(mut mod, mut ctx, sess, m, modPath, exprId, clsFnName, envTy, capNames, capTys, paramNames, paramTys, paramMuts);
         ctx.expectedFnTypeId = expFnTy;
-        fnTyIdC := buildClosureFnTypeId(mut mod, ctx, expFnTy, paramTys, paramMuts, coroRetTy);
+        fnTyIdC := buildClosureFnTypeId(mut mod, ctx, expFnTy, paramTys, paramMuts, paramVars, coroRetTy);
         mut aoC := lmir.makeExpr(.AddrOf, fnTyIdC);
         aoC.strVal = clsFnName;
         aoC.lhsId = envInitExprId;
@@ -3336,6 +3396,10 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     sClsEnvTy := ctx.curClosureEnvTy;
     sClsCapNames := ctx.curClosureCapNames;
     sClsCapTys := ctx.curClosureCapTys;
+    sClsCapIsRef := ctx.curClosureCapIsRef;
+    sClsCapInTys := ctx.curClosureCapInnerTys;
+    sSelfLocalFnNm := ctx.curSelfLocalFnName;
+    sSelfLocalFnSym := ctx.curSelfLocalFnSym;
     sLoopListNm := ctx.loopItemListName;
     sLoopListTy := ctx.loopItemListTy;
     sLoopItemValNm := ctx.loopItemValName;
@@ -3352,12 +3416,14 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     sScopeKeys := ctx.scopeRenameKeys;
     sScopePrev := ctx.scopeRenamePrev;
     sScopeHad := ctx.scopeRenameHad;
-    sBoxedLocal := ctx.boxedLocalValTy;
+    sPreDecls := ctx.preDeclaredLocals;
+    sVarRefs := ctx.varRefParamInnerTy;
 
     emptyClsLocs: List<lowerTypes.LowerLocal> = [];
     emptyClsClns: List<lowerTypes.CleanupEntry> = [];
     emptyClsRename: Map<String, String> = [];
-    emptyClsBoxed: Map<String, Int> = [];
+    emptyClsPre: Set<String> = [];
+    emptyClsVarRef: Map<String, Int> = [];
     emptyClsSK: List<String> = [];
     emptyClsSP: List<String> = [];
     emptyClsSH: List<Bool> = [];
@@ -3383,7 +3449,8 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     ctx.curFnLocals = emptyClsLocs;
     ctx.cleanupStack = emptyClsClns;
     ctx.localRename = emptyClsRename;
-    ctx.boxedLocalValTy = emptyClsBoxed;
+    ctx.preDeclaredLocals = emptyClsPre;
+    ctx.varRefParamInnerTy = emptyClsVarRef;
     ctx.scopeRenameKeys = emptyClsSK;
     ctx.scopeRenamePrev = emptyClsSP;
     ctx.scopeRenameHad = emptyClsSH;
@@ -3392,6 +3459,10 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     ctx.curClosureEnvTy = envTy;
     ctx.curClosureCapNames = capNames;
     ctx.curClosureCapTys = capTys;
+    ctx.curClosureCapIsRef = capIsRef;
+    ctx.curClosureCapInnerTys = capInnerTys;
+    ctx.curSelfLocalFnName = mySelfFnDeclNm;
+    ctx.curSelfLocalFnSym = if mySelfFnDeclNm =!= "" { clsFnName } else { "" };
     ctx.loopItemListName = "";
     ctx.loopItemListTy = -1;
     ctx.loopItemValName = "";
@@ -3414,6 +3485,9 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         mut lmirPIds.pushBack(paramTys[li]);
         mut ctx.fnParamTypesPool.pushBack(paramTys[li]);
         mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = paramNames[li], typeId = paramTys[li], isMut = paramMuts[li], hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
+        if paramVars[li] and paramNames[li] =!= "" {
+            mut ctx.varRefParamInnerTy.set(paramNames[li], paramVarInnerTys[li]);
+        }
         li += 1;
     }
     ctx.fnParamTypeStartByName[clsFnName] = clsPtSt;
@@ -3467,12 +3541,17 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     ctx.curFnRetTy = sFnRetTy;
     ctx.curFnLocals = sFnLocals;
     ctx.cleanupStack = sCleanups;
-    ctx.boxedLocalValTy = sBoxedLocal;
+    ctx.preDeclaredLocals = sPreDecls;
+    ctx.varRefParamInnerTy = sVarRefs;
     ctx.fnMayPanic = sMayPanic;
     ctx.curClosureEnvParam = sClsEnvParam;
     ctx.curClosureEnvTy = sClsEnvTy;
     ctx.curClosureCapNames = sClsCapNames;
     ctx.curClosureCapTys = sClsCapTys;
+    ctx.curClosureCapIsRef = sClsCapIsRef;
+    ctx.curClosureCapInnerTys = sClsCapInTys;
+    ctx.curSelfLocalFnName = sSelfLocalFnNm;
+    ctx.curSelfLocalFnSym = sSelfLocalFnSym;
     ctx.loopItemListName = sLoopListNm;
     ctx.loopItemListTy = sLoopListTy;
     ctx.loopItemValName = sLoopItemValNm;
@@ -3491,10 +3570,11 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     ctx.scopeRenameHad = sScopeHad;
     ctx.expectedFnTypeId = expFnTy;
 
-    fnTyId := buildClosureFnTypeId(mut mod, ctx, expFnTy, paramTys, paramMuts, actualRetTy);
+    fnTyId := buildClosureFnTypeId(mut mod, ctx, expFnTy, paramTys, paramMuts, paramVars, actualRetTy);
     mut ao := lmir.makeExpr(.AddrOf, fnTyId);
     ao.strVal = clsFnName;
     ao.lhsId = envInitExprId;
+    ao.intVal = if isNoEscapeCls { 1 } else { 0 };
     lmir.pushExpr(mut mod, ao)
 };
 
@@ -4081,15 +4161,14 @@ lowerNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     lookupNm := lowerTypes.resolveLocalName(ctx, e.text);
     locRes := lowerTypes.findLowerLocal(ctx, lookupNm);
     if locRes.found {
-        if ctx.boxedLocalValTy.has(lookupNm) {
-            bInnerTy := ctx.boxedLocalValTy[lookupNm];
-            mut lgBx := lmir.makeExpr(.LocalGet, locRes.local.typeId);
-            lgBx.strVal = lookupNm;
-            lgBx.intVal = locRes.idx;
-            mut fgBx := lmir.makeExpr(.FieldGet, bInnerTy);
-            fgBx.lhsId = lmir.pushExpr(mut mod, lgBx);
-            fgBx.strVal = "val";
-            return lmir.pushExpr(mut mod, fgBx);
+        if ctx.varRefParamInnerTy.has(lookupNm) {
+            vInTy := ctx.varRefParamInnerTy[lookupNm];
+            mut lgVp := lmir.makeExpr(.LocalGet, locRes.local.typeId);
+            lgVp.strVal = lookupNm;
+            lgVp.intVal = locRes.idx;
+            mut pdVp := lmir.makeExpr(.PtrDerefMut, vInTy);
+            pdVp.lhsId = lmir.pushExpr(mut mod, lgVp);
+            return lmir.pushExpr(mut mod, pdVp);
         }
         mut le := lmir.makeExpr(.LocalGet, locRes.local.typeId);
         le.strVal = lookupNm;
@@ -4131,10 +4210,10 @@ lowerNameExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         mut lgEnv := lmir.makeExpr(.LocalGet, ctx.curClosureEnvTy); lgEnv.strVal = ctx.curClosureEnvParam;
         mut fg := lmir.makeExpr(.FieldGet, capTy); fg.lhsId = lmir.pushExpr(mut mod, lgEnv); fg.strVal = e.text;
         fgId := lmir.pushExpr(mut mod, fg);
-        if capTy >= 0 and capTy < mod.types.length and mod.types[capTy].kind == .Record and mod.types[capTy].name.startsWith("$Env_box_") and mod.types[capTy].fieldCount > 0 {
-            bValTy := mod.fields[mod.types[capTy].fieldStart].typeId;
-            mut fgUnb := lmir.makeExpr(.FieldGet, bValTy); fgUnb.lhsId = fgId; fgUnb.strVal = "val";
-            return lmir.pushExpr(mut mod, fgUnb);
+        if capIdx < ctx.curClosureCapIsRef.length and ctx.curClosureCapIsRef[capIdx] {
+            cValTy := ctx.curClosureCapInnerTys[capIdx];
+            mut pdCap := lmir.makeExpr(.PtrDerefMut, cValTy); pdCap.lhsId = fgId;
+            return lmir.pushExpr(mut mod, pdCap);
         }
         return fgId;
     }
@@ -4267,7 +4346,7 @@ pub lowerSugarUnaryOp := fn(
 };
 
 lowerUnaryExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
-    if e.op == "mut" {
+    if e.op == "mut" or e.op == "var" {
         if e.rhsId >= 0 and e.rhsId < m.exprs.length and m.exprs[e.rhsId].kind == .Call {
             prevCR := ctx.wantNextCallRecvPlace;
             ctx.wantNextCallRecvPlace = true;

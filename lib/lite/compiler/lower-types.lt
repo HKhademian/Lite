@@ -352,7 +352,14 @@ pub LowerCtx := record {
     pub loopIdxByTag: Map<String, String>;
     pub recDeclModByTyKey: Map<String, String>;
     pub recDeclIdByTyKey: Map<String, Int>;
-    pub boxedLocalValTy: Map<String, Int>;
+    pub preDeclaredLocals: Set<String> = [];
+    pub varRefParamInnerTy: Map<String, Int> = [];
+    pub fnVarParamMaskByName: Map<String, Int> = [];
+    pub curClosureCapIsRef: List<Bool> = [];
+    pub curClosureCapInnerTys: List<Int> = [];
+    pub curLocalFnDeclName: String = "";
+    pub curSelfLocalFnName: String = "";
+    pub curSelfLocalFnSym: String = "";
     pub coroFrameMetaList: List<CoroFrameMeta>;
     pub coroFrameMetaByTypeId: Map<String, Int>;
     pub coroRetFrameByFnName: Map<String, Int>;
@@ -5105,6 +5112,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             } else { 0 };
             mut pTys: List<Int> = [];
             var mutMask := 0;
+            var varMask := 0;
             var mutBit := 1;
             var pi := 0;
             loop pi < tn.paramCount {
@@ -5112,8 +5120,13 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 if not prm.isTypeParam {
                     var pTy := if prm.typeId >= 0 { lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 2 };
                     if prm.isOptional { pTy = lowerSugarOptionType(mut mod, mut ctx, sess, modPath, pTy); }
+                    if prm.isVar {
+                        pTy = ensureRawPtrTypeId(mut mod, ctx, pTy);
+                        varMask = varMask + mutBit;
+                    } else if check.isParamContractMut(sess, m, modPath, prm) {
+                        mutMask = mutMask + mutBit;
+                    }
                     mut pTys.pushBack(pTy);
-                    if check.isParamContractMut(sess, m, modPath, prm) { mutMask = mutMask + mutBit; }
                     mutBit = mutBit * 2;
                 }
                 pi += 1;
@@ -5123,7 +5136,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             return lmir.pushType(mut mod, lmir.LmirType {
                 kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8,
                 isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
-                hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = retTy,
+                hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = varMask, retTypeId = retTy,
                 arrayLen = mutMask, fieldStart = 0, fieldCount = 0, paramStart = pSpan.start, paramCount = pSpan.count
                 }, "");
         }
@@ -8507,6 +8520,11 @@ pub buildAbiShareCacheKey := fn(
     selfTyId: Int,
 ): String {
     if tpNames.length == 0 { return ""; }
+    var vpi := 0;
+    loop vpi < gd.paramCount {
+        if gm.params[gd.paramStart + vpi].isVar { return ""; }
+        vpi += 1;
+    }
     scan := abiBodyUsageScan(gm, gd, fnE, tpNames);
     if scan.disqualified { return ""; }
     if selfTyId < 0 and gd.typeId < 0 and scan.usesValParamOrRet { return ""; }
