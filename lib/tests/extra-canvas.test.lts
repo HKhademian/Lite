@@ -255,4 +255,5 @@ test := import "core/test";
 host := import "lite/test-host";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ cast } := import "type/scalar";
 { String } := import "type/string";

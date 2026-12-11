@@ -165,5 +165,6 @@ toolchain := import "lite/toolchain";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ cast } := import "type/scalar";
 { String } := import "type/string";
 { Unit } := import "type/unit";

@@ -8821,6 +8821,10 @@ lowerDeferredModuleGlobals := fn(
             ctx.curExpectedLitTargetTy = savedDgLit;
             ctx.currentModulePath = savedCurMp;
         }
+        if dgInit >= 0 and dgTy >= 0 and dgTy < mod.types.length and ctx.dynCoroTypeIds.has(dgTy) and
+            mod.exprs[dgInit].typeId =!= dgTy {
+            dgInit = lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, dgTy, dgInit, mut topStmts, 0);
+        }
         if dgInit >= 0 and dgTy >= 0 and dgTy < mod.types.length and mod.types[dgTy].kind =!= .Tuple and
             ctx.ifaceDeclIdByName.has(mod.types[dgTy].name) and mod.exprs[dgInit].typeId =!= dgTy {
             ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[dgInit].typeId, mod.types[dgTy].name);
@@ -8888,6 +8892,10 @@ lowerEntryTopLevelValueDecl := fn(
                 } else { lowerExpr.lowerExpr(mut mod, mut ctx, sess, em, normEntry, d.initExprId, mut topStmts, 0) };
             } else {
                 gInit = lowerExpr.lowerExpr(mut mod, mut ctx, sess, em, normEntry, d.initExprId, mut topStmts, 0);
+            }
+            if gInit >= 0 and gTy >= 0 and gTy < mod.types.length and ctx.dynCoroTypeIds.has(gTy) and
+                mod.exprs[gInit].typeId =!= gTy {
+                gInit = lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, gTy, gInit, mut topStmts, 0);
             }
             if gInit >= 0 and gTy >= 0 and gTy < mod.types.length and mod.types[gTy].kind =!= .Tuple and
                 ctx.ifaceDeclIdByName.has(mod.types[gTy].name) and mod.exprs[gInit].typeId =!= gTy {

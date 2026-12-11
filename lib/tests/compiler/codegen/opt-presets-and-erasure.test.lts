@@ -175,5 +175,6 @@ toolchain := import "lite/toolchain";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
+{ cast } := import "type/scalar";
 { String } := import "type/string";
 { Byte } := import "type/uint";

@@ -19679,15 +19679,18 @@ resolveFnOrTypeMemberDecl := fn(
             );
             return TY_ERROR;
         }
-        if not checkSameModRecordFieldCollision(mut sess, modPath, selfTy, d.ownerType, d.name, loc) {
-            setLocalAliasMod(mut sess, "Self", if savedSelfModHadR { savedSelfModValR } else { "" });
-            return TY_ERROR;
-        }
     } else {
         selfTy = canonicalModuleTy(mut sess, modPath, "");
         setLocalAliasMod(mut sess, "Self", modPath);
     }
     resFnDecl := resolveFnOrTypeMemberDeclInner(mut sess, m, modPath, declId, d, key, signatureOnly, loc, selfTy);
+    if d.ownerType =!= "" and resFnDecl > 0 and resFnDecl < sess.types.length and
+        (sess.types[resFnDecl].kind == .Property or isMemberSugarableOnInstance(sess, selfTy, resFnDecl)) {
+        if not checkSameModRecordFieldCollision(mut sess, modPath, selfTy, d.ownerType, d.name, loc) {
+            setLocalAliasMod(mut sess, "Self", if savedSelfModHadR { savedSelfModValR } else { "" });
+            return TY_ERROR;
+        }
+    }
     setLocalAliasMod(mut sess, "Self", if savedSelfModHadR { savedSelfModValR } else { "" });
     resFnDecl
 };
@@ -26520,7 +26523,8 @@ checkRecordStoredFieldLaw0 := fn(
                 sess.errorFile = prevFileF;
                 sess.errorPos = prevPosF;
                 if implCol.ok and implCol.implFnTy > 0 and implCol.implFnTy < sess.types.length and
-                    sess.types[implCol.implFnTy].kind == .Fn {
+                    sess.types[implCol.implFnTy].kind == .Fn and
+                    isMemberSugarableOnInstance(sess, recvTy, implCol.implFnTy) {
                     collidesWithMethod = true;
                 }
             }
@@ -26631,7 +26635,19 @@ checkFieldExpr := fn(
     sess.currentCheckLoc = lexer.SourcePos { offset = 0, line = loc.line, column = loc.column };
     mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
     if sess.hasError { return TY_ERROR; }
-    fldLaw0 := checkRecordStoredFieldLaw0(mut sess, modPath, recvTy, rTd, e.text, isGenericTypeRecv, mem.found, loc);
+    var memIsInstCollision := false;
+    if mem.found {
+        if mem.kind == .Property {
+            memIsInstCollision = true;
+        } else if mem.kind == .Member {
+            memColTy := ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
+            if memColTy > 0 and memColTy < sess.types.length and
+                isMemberSugarableOnInstance(sess, recvTy, memColTy) {
+                memIsInstCollision = true;
+            }
+        }
+    }
+    fldLaw0 := checkRecordStoredFieldLaw0(mut sess, modPath, recvTy, rTd, e.text, isGenericTypeRecv, memIsInstCollision, loc);
     if fldLaw0.handled { return fldLaw0.tyId; }
     if mem.found {
         if mem.kind == .Property and not isTypeBaseRef and mem.propKey =!= "" and hasPropInfo(sess, mem.propKey) {
@@ -34324,6 +34340,10 @@ drainPendingBodies := fn(sess: mut CheckSession) {
             prm := pbMod.params[d.paramStart + pi];
             if prm.isTypeParam { mut tParams.pushBack(prm.name); }
             pi += 1;
+        }
+        if d.kind == ast.DeclKind.Impl and d.paramCount == 0 {
+            collectInferredTypeParamsFromAst(mut sess, pbMod, pb.modPath, d.typeId, mut tParams, 0);
+            collectInferredTypeParamsFromAst(mut sess, pbMod, pb.modPath, d.initExprId, mut tParams, 0);
         }
         mut emptyLocals: List<LocalBinding> = [];
         pbExpr := pbMod.exprs[pb.exprId];

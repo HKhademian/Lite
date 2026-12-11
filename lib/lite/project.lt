@@ -738,7 +738,8 @@ pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, man
 
     emptyManifestPkgs: Map<String, String> = [];
     effStd := if tc.stdlibDir =!= "" { tc.stdlibDir } else { path.join(rootDir, "lib") };
-    var mut sess := check.newMultiRootCheckSession(rootDir, effStd, emptyManifestPkgs, tc.defaultPreloadPath);
+    effManifestPreload := path.join(effStd, "$preload.lt");
+    var mut sess := check.newMultiRootCheckSession(rootDir, effStd, emptyManifestPkgs, effManifestPreload);
     harnessPath := path.join(rootDir, "$__lite_manifest_eval.lts");
     check.setVirtualFile(mut sess, harnessPath, body);
     lm := lower.lowerProject(mut sess, harnessPath, lower.native64Profile(), true);

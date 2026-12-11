@@ -226,6 +226,7 @@ paritySrc := [
     "simd := import \"type/simd\";",
     "{ Float, Float32, Float64 } := import \"type/float\";",
     "{ Int } := import \"type/int\";",
+    "{ cast } := import \"type/scalar\";",
     "",
     "/* P1-15: Deep record / tuple / union value isolation */",
     "Inner := record { pub x: Int; pub y: Int; };",

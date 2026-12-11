@@ -120,5 +120,6 @@ pool := import "ds/pool";
 { List } := import "type/list";
 { Option } := import "type/option";
 { Parsable, parseValue } := import "type/parsable";
+{ cast } := import "type/scalar";
 { String } := import "type/string";
 { Byte, UnsignedInt64 } := import "type/uint";
