@@ -28197,6 +28197,36 @@ checkCallExpr := fn(
             return TY_ERROR;
         }
     }
+    isInstCallMut := sess.resolvedInstanceMethodCallByExpr.getOr(modPath + "#" + e.lhsId.toText(), false);
+    if isInstCallMut and effCalleeTy >= 0 and effCalleeTy < sess.types.length {
+        mcTd := sess.types[effCalleeTy];
+        if mcTd.kind == .Fn and mcTd.childCount > 0 and mcTd.paramFlagsStart >= 0 and
+            sess.tyParamFlags[mcTd.paramFlagsStart].bitAnd(3) =!= 0 {
+            recvExprId := if lhsE.kind == ast.ExprKind.Field {
+                lhsE.lhsId
+            } else if lhsE.kind == ast.ExprKind.Cast and lhsE.op == "generic" and lhsE.lhsId >= 0 and
+                m.exprs[lhsE.lhsId].kind == ast.ExprKind.Field {
+                m.exprs[lhsE.lhsId].lhsId
+            } else { -1 };
+            if recvExprId >= 0 and recvExprId < m.exprs.length {
+                rk := m.exprs[recvExprId].kind;
+                isTempRval := rk == ast.ExprKind.ListLit or rk == ast.ExprKind.ArrayRepeatLit or
+                    rk == ast.ExprKind.RecordLit or rk == ast.ExprKind.TupleLit or
+                    rk == ast.ExprKind.IntLit or rk == ast.ExprKind.FloatLit or
+                    rk == ast.ExprKind.StringLit or rk == ast.ExprKind.BoolLit or
+                    rk == ast.ExprKind.Range or rk == ast.ExprKind.Binary or
+                    rk == ast.ExprKind.If or rk == ast.ExprKind.Match or rk == ast.ExprKind.Block or
+                    rk == ast.ExprKind.Loop or rk == ast.ExprKind.FnLit or rk == ast.ExprKind.Lambda;
+                if isTempRval {
+                    setError(
+                        mut sess, modPath, loc.line, loc.column,
+                        "cannot call mutating method on temporary value (bind it to a 'mut' variable first)"
+                    );
+                    return TY_ERROR;
+                }
+            }
+        }
+    }
     mut callArgTys: List<Int> = [];
     mut callTpNames: List<String> = [];
     mut callTpVals: List<Int> = [];
@@ -29566,7 +29596,10 @@ checkLoopExpr := fn(
                 }
             }
             savedLen := locals.length;
-            var loopVarBind := makeLocalBinding(e.text, itemTy, false, false, depth + 1, loc.line, loc.column);
+            isMutLoopVar := m.exprs[e.lhsId].kind == .Unary and m.exprs[e.lhsId].op == "mut";
+            var loopVarBind := makeLocalBinding(
+                e.text, itemTy, isMutLoopVar, isMutLoopVar, depth + 1, loc.line, loc.column
+            );
             loopVarBind.isComptime = loopIsComptimeField;
             mut locals.pushBack(loopVarBind);
             sess.curLoopDepth = prevLoopDepth + 1;

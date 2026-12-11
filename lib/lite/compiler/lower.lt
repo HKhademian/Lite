@@ -5752,7 +5752,7 @@ pub emitResultRawUnwrapErr := fn(mod: mut lmir.LmirModule, rf: lowerTypes.Result
     lmir.pushExpr(mut mod, dc)
 };
 
-/** Resolves the paired user-facing literal interface name for `canonKey` from blanket `impl<T: Type<UserIface>> T as RawLit` decls. */
+/** Resolves the paired user-facing literal interface name for `canonKey` from interface-to-interface or blanket `impl` bridges. */
 userLitIfaceForRawCanonKey := fn(sess: check.CheckSession, canonKey: String): String {
     if canonKey == "" { return ""; }
     var i := 0;
@@ -5761,6 +5761,12 @@ userLitIfaceForRawCanonKey := fn(sess: check.CheckSession, canonKey: String): St
         dKey := entry.modPath + "#" + entry.declId.toText();
         if sess.canonicalImplDeclKeys.getOr(dKey, "") == canonKey and sess.moduleIdxByPath.has(entry.modPath) {
             im := check.getModule(sess, entry.modPath);
+            if entry.targetName =!= "" and im.pubIndex.has(entry.targetName) {
+                tDeclId := im.pubIndex[entry.targetName];
+                if tDeclId >= 0 and tDeclId < im.decls.length and im.decls[tDeclId].kind == ast.DeclKind.Interface {
+                    return entry.targetName;
+                }
+            }
             if entry.declId >= 0 and entry.declId < im.decls.length {
                 idcl := im.decls[entry.declId];
                 if idcl.paramCount >= 1 and idcl.typeId >= 0 and idcl.typeId < im.types.length and

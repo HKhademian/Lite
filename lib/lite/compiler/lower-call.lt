@@ -3406,6 +3406,29 @@ emitResolvedDirectOrIntrCall := fn(
     finCallId
 };
 
+/** Resolves explicit interface-qualified calls (`Iface.method(recv, ...)`) to the concrete `impl` function when `calleeName` is not a direct symbol. */
+resolveIfaceQualifiedUfcsCallee := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    calleeName: String, argIds: List<Int>
+): String {
+    if argIds.length < 1 or mod.fnIdxByName.has(calleeName) { return calleeName; }
+    dotIf := calleeName.indexOf(".", 0);
+    if dotIf <= 0 or dotIf + 1 >= calleeName.length { return calleeName; }
+    ifNm := calleeName.slice(0, dotIf);
+    mthNm := calleeName.slice(dotIf + 1, calleeName.length);
+    a0Ty := mod.exprs[argIds[0]].typeId;
+    if a0Ty < 0 or a0Ty >= mod.types.length { return calleeName; }
+    a0Nm := mod.types[a0Ty].name;
+    candIf := a0Nm + "$" + ifNm + "." + mthNm;
+    if not mod.fnIdxByName.has(candIf) {
+        lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, a0Ty, ifNm);
+    }
+    if mod.fnIdxByName.has(candIf) { return candIf; }
+    altIf := ctx.implMethodByTargetMethod.getOr(a0Nm + "." + mthNm, "");
+    if altIf =!= "" and mod.fnIdxByName.has(altIf) { return altIf; }
+    calleeName
+};
+
 pub lowerCallExpr := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String,
     exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int
@@ -3634,6 +3657,7 @@ pub lowerCallExpr := fn(
         calleeName = saodRes.calleeName;
     }
 
+    if recvArg < 0 { calleeName = resolveIfaceQualifiedUfcsCallee(mut mod, mut ctx, sess, calleeName, argIds); }
     calleeName = resolveCalleeOverloadAndCoerceArgs(
         mut mod, mut ctx, sess, m, modPath, calleeNode, recvArg, calleeName, mut argIds, argMutFlags, mut outStmts,
         depth

@@ -1,0 +1,444 @@
+/** Wave 17D (`Topic 038` Part 1) feature & negative soundness suite:
+    - M-02B: General `AsView` / `AsMutView` (user `Matrix` -> `#NoEscape MatrixView` + all 4 soundness guardrails).
+    - DX-BUG-04: Explicit `[Int; N]` variable rejected for generic `List<T>` param; unannotated `seed := [1, ...]` works.
+    - LAW0-SYM-COLLISION: Field vs `R.foo` / `impl` method collision rejected; `R.foo(x)` / `Iface.foo(x)` disambiguates.
+    - M-03: `[1, 2, 3].pushBack(4)` / `.reverse()` rejected (zero temporary-receiver auto-mut).
+    - M-05: Custom user `CollectBuilder` bound via `default` drives `.collected`.
+    - M-06: Custom non-`Int` range literal via `FromRangeExclusiveLiteral<MyIdx>`.
+    - M-07: User indexed container (`IndexGetView` + `IndexModify` + `HasLength`) supports `[a, b]` destructuring & `loop mut`.
+    - M-08: Untyped `...rest` parameter rejected.
+    - M-12: `#NoPanic` `#extern` sets `noPanic = true` (eliding `UnwindCheck`); `#NoPanic` user fn with `a / b` rejected.
+    - M-16: `String` `==`/`!=`/`<`/`<=`/`>`/`>=`, string `match`, and string-backed enum `.fromValue` across all 3 backends. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17d-038-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+assertCheckFails := fn(label: String, body: String, expectedSub: String): Unit {
+    virt := path.join(root, "__w17d_038_" + label + ".lts");
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, virt, body);
+    chk := check.checkProject(mut sess, virt, check.CheckMode.ActiveAll);
+    test.check(label + " must fail check", not chk.ok);
+    if expectedSub =!= "" {
+        test.check(label + " error contains '" + expectedSub + "' (got: " + chk.error + ")", chk.error.contains(expectedSub));
+    }
+};
+
+assertLowerFails := fn(label: String, body: String, expectedSub: String): Unit {
+    virt := path.join(root, "__w17d_038_" + label + ".lts");
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, virt, body);
+    lm := lower.lowerProjectWithConfig(mut sess, virt, lower.native64Profile(), true, optCfg.OptConfig.Oz);
+    test.check(label + " must fail lower/opt", not lm.ok);
+    if expectedSub =!= "" {
+        test.check(label + " error contains '" + expectedSub + "' (got: " + lm.error + ")", lm.error.contains(expectedSub));
+    }
+};
+
+runAll3 := fn(label: String, src: String, expOut: String): Unit {
+    virt := path.join(root, "__w17d_038_" + label + ".lts");
+
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProjectWithConfig(mut sessC, virt, lower.native64Profile(), true, optCfg.OptConfig.Oz);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    _wC := fs.writeText(cPath, cRes.code);
+    ccArgs: List<String> = [
+        "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+        "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"
+    ];
+    ccRes := proc.run(ccBin, ccArgs, wsDir, emptyEnv, true, "");
+    test.checkInt(label + " C Clang ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    cRun := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+    test.checkInt(label + " C run ok: " + cRun.stderr, 0, cRun.status);
+    test.checkText(label + " C stdout", expOut, cRun.stdout);
+
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProjectWithConfig(mut sessW, virt, lower.wasm32Profile(), true, optCfg.OptConfig.Oz);
+    test.check(label + " Wasm lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(label + " Wasm run ok: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " Wasm stdout", expOut, wRun.stdout);
+
+    progV := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LiteVM compile ok: " + progV.error, progV.ok);
+    vmRun := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 5000000, []);
+    test.check(label + " LiteVM run ok: " + vmRun.error, vmRun.ok);
+    test.checkText(label + " LiteVM stdout", expOut, vmRun.stdout);
+};
+
+/* ============================================================================
+ * 1. Positive 3-Backend Parity: M-02B AsView/AsMutView, DX-BUG-04 unannotated,
+ *    M-05 custom CollectBuilder, M-06 custom non-Int range, M-07 user indexed
+ *    destructuring & `loop mut`, M-16 String cmp/match/enum.fromValue,
+ *    LAW0-SYM-COLLISION explicit qualification.
+ * ============================================================================ */
+positiveSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Option } := import \"type/option\";",
+    "{ NoEscape } := import \"type/attrs\";",
+    "{ AsView, AsMutView, CollectBuilder, HasLength, IndexGetView, IndexModify, FromRangeExclusiveLiteral } := import \"type/sugar\";",
+    "{ SliceView, SliceMut } := import \"type/slice\";",
+    "",
+    "/* M-02B: User Matrix -> #NoEscape MatrixView & MatrixMutView */",
+    "Matrix := record { pub cells: List<Int>; };",
+    "#NoEscape",
+    "MatrixView := record { pub view: SliceView<Int>; };",
+    "#NoEscape",
+    "MatrixMutView := record { pub view: SliceMut<Int>; };",
+    "impl Matrix as AsView<MatrixView> {",
+    "    asView := fn(self: Self): MatrixView { MatrixView { view = self.cells.asView() } };",
+    "};",
+    "impl Matrix as AsMutView<MatrixMutView> {",
+    "    asMutView := fn(self: mut Self): MatrixMutView { MatrixMutView { view = mut self.cells.asMutView() } };",
+    "};",
+    "sumMatrix := fn(mv: MatrixView): Int {",
+    "    var s := 0;",
+    "    loop mv.view as x { s += x; }",
+    "    s",
+    "};",
+    "bumpMatrix := fn(mv: mut MatrixMutView, d: Int): Unit {",
+    "    loop 0..mv.view.length as i { mv.view[i] = mv.view[i] + d; }",
+    "};",
+    "",
+    "/* M-06: Custom non-Int range literal */",
+    "MyIdx := record { pub n: Int; };",
+    "MyRange := record { pub lo: Int; pub hi: Int; };",
+    "impl MyRange as FromRangeExclusiveLiteral<MyIdx> {",
+    "    fromRange := fn(start: MyIdx, end: MyIdx): Self { MyRange { lo = start.n, hi = end.n } };",
+    "};",
+    "useCustomRange := fn(): Int {",
+    "    r: MyRange := MyIdx { n = 3 }..MyIdx { n = 9 };",
+    "    r.hi - r.lo",
+    "};",
+    "",
+    "/* M-07: User indexed container with IndexGetView + IndexModify + HasLength */",
+    "PairBox := record { pub items: [Int; 2]; };",
+    "PairBox.length := property { get := fn(self: Self): Int { 2 }; };",
+    "impl PairBox as HasLength {};",
+    "impl PairBox as IndexGetView<Int, Int> {",
+    "    get := fn(self: Self, i: Int): Int { self.items[i] };",
+    "};",
+    "impl PairBox as IndexModify<Int, Int> {",
+    "    modify := fn(self: mut Self, i: Int): mut Int { mut self.items[i] };",
+    "};",
+    "",
+    "/* M-16: String-backed enum + string comparison + string match */",
+    "Verb := enum : String {",
+    "    Get = \"GET\";",
+    "    Post = \"POST\";",
+    "};",
+    "",
+    "/* LAW0-SYM-COLLISION: Explicit Iface.foo(x) disambiguation */",
+    "Tagged := record { pub val: Int; pub tag: Int; };",
+    "HasTag := interface { tag: fn(self: Self): Int; };",
+    "impl Tagged as HasTag { tag := fn(self: Self): Int { self.val * 10 }; };",
+    "",
+    "/* DX-BUG-04: Unannotated seed := [1, 2, 3, 4] passes to generic List<T> */",
+    "sumList := fn<T: Type>(xs: List<T>): Int { xs.length };",
+    "",
+    "mut m := Matrix { cells = [1, 2, 3] };",
+    "m0 := sumMatrix(m);",
+    "bumpMatrix(mut m, 10);",
+    "m1 := sumMatrix(m);",
+    "rSpan := useCustomRange();",
+    "mut pb := PairBox { items = [5, 8] };",
+    "[p0, p1] := pb;",
+    "loop mut pb as x { x += 10; }",
+    "vTag := match Type<Verb>.from(\"POST\") { .Some(.Post) { 7 } _ { 0 } };",
+    "sCmp := (if \"abc\" < \"abd\" and \"xyz\" == \"xyz\" and \"a\" =!= \"b\" { 1 } else { 0 }) +",
+    "    (match \"beta\" { \"alpha\" { 10 } \"beta\" { 20 } _ { 0 } });",
+    "tg := Tagged { val = 4, tag = 9 };",
+    "disamb := HasTag.tag(tg) + tg.val;",
+    "seed := [1, 2, 3, 4];",
+    "seedLen := sumList(seed);",
+    "io.outputLine(m0, m1, rSpan, p0 + p1, pb.items[0] + pb.items[1], vTag, sCmp, disamb, seedLen);"
+].join("\n") + "\n";
+
+runAll3("w17d_positive", positiveSrc, "6 36 6 13 33 7 21 44 4\n");
+
+/* M-05: Custom CollectBuilder bound via top-level `default` across all 3 backends */
+collectSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Unit } := import \"type/unit\";",
+    "{ CollectBuilder } := import \"type/sugar\";",
+    "SumBuf := record { pub total: Int = 0; pub count: Int = 0; };",
+    "impl SumBuf as CollectBuilder<Int> {",
+    "    create := fn(): Self { SumBuf { total = 0, count = 0 } };",
+    "    push := fn(self: mut Self, v: Int): Unit { self.total += v; self.count += 1; };",
+    "};",
+    "default SumBuf as CollectBuilder<Int>;",
+    "sb := loop 1..=4 { .item * 10 }.collected;",
+    "io.outputLine(sb.total, sb.count);"
+].join("\n") + "\n";
+runAll3("w17d_collect_builder", collectSrc, "100 4\n");
+
+/* ============================================================================
+ * 2. M-02B AsView / AsMutView Soundness Guardrails (all 7 negative cases)
+ * ============================================================================ */
+assertCheckFails(
+    "asview_non_noescape_target",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ List } := import \"type/list\";",
+        "{ AsView } := import \"type/sugar\";",
+        "Wrap := record { pub xs: List<Int>; };",
+        "impl Wrap as AsView<List<Int>> { asView := fn(self: Self): List<Int> { self.xs }; };"
+    ].join("\n") + "\n",
+    "NoEscape"
+);
+
+assertCheckFails(
+    "asview_unconstrained_v",
+    [
+        "{ AsView } := import \"type/sugar\";",
+        "Foo := record<T: Type> { pub v: T; };",
+        "impl<T: Type, V: Type> Foo<T> as AsView<V> { asView := fn(self: Self): V { compileError(\"bad\") }; };"
+    ].join("\n") + "\n",
+    "NoEscape"
+);
+
+assertCheckFails(
+    "asview_two_step_chain",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ NoEscape } := import \"type/attrs\";",
+        "{ AsView } := import \"type/sugar\";",
+        "A := record { pub n: Int; };",
+        "#NoEscape",
+        "B := record { pub n: Int; };",
+        "#NoEscape",
+        "C := record { pub n: Int; };",
+        "impl A as AsView<B> { asView := fn(self: Self): B { B { n = self.n } }; };",
+        "impl B as AsView<C> { asView := fn(self: Self): C { C { n = self.n } }; };",
+        "takeC := fn(c: C): Int { c.n };",
+        "a := A { n = 1 };",
+        "r := takeC(a);"
+    ].join("\n") + "\n",
+    "argument type mismatch"
+);
+
+assertCheckFails(
+    "asview_cross_autowrap",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ List } := import \"type/list\";",
+        "{ Option } := import \"type/option\";",
+        "{ SliceView } := import \"type/slice\";",
+        "takeOpt := fn(os: Option<SliceView<Int>>): Int { match os { .Some(s) { s.length } .None { 0 } } };",
+        "xs: List<Int> = [1, 2, 3];",
+        "r := takeOpt(xs);"
+    ].join("\n") + "\n",
+    "argument type mismatch"
+);
+
+assertCheckFails(
+    "asview_ambiguous_union",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ NoEscape } := import \"type/attrs\";",
+        "{ AsView } := import \"type/sugar\";",
+        "Src := record { pub n: Int; };",
+        "#NoEscape",
+        "V1 := record { pub n: Int; };",
+        "#NoEscape",
+        "V2 := record { pub n: Int; };",
+        "impl Src as AsView<V1> { asView := fn(self: Self): V1 { V1 { n = self.n } }; };",
+        "impl Src as AsView<V2> { asView := fn(self: Self): V2 { V2 { n = self.n } }; };",
+        "takeU := fn(v: V1 | V2): Int { match v { v1: V1 { v1.n } v2: V2 { v2.n } } };",
+        "s := Src { n = 5 };",
+        "r := takeU(s);"
+    ].join("\n") + "\n",
+    "ambiguous"
+);
+
+assertCheckFails(
+    "asmutview_missing_callsite_mut",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ List } := import \"type/list\";",
+        "{ SliceMut } := import \"type/slice\";",
+        "touch := fn(s: mut SliceMut<Int>): Unit { s[0] = 9; };",
+        "mut xs: List<Int> = [1, 2];",
+        "touch(xs);"
+    ].join("\n") + "\n",
+    "argument type mismatch"
+);
+
+assertCheckFails(
+    "asmutview_aliasing_call",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ List } := import \"type/list\";",
+        "{ SliceView, SliceMut } := import \"type/slice\";",
+        "both := fn(r: SliceView<Int>, w: mut SliceMut<Int>): Int { w[0] = r[0] + 1; r[0] };",
+        "mut xs: List<Int> = [1, 2];",
+        "res := both(xs, mut xs);"
+    ].join("\n") + "\n",
+    "alias"
+);
+
+/* ============================================================================
+ * 3. DX-BUG-04, LAW0-SYM-COLLISION, M-03, M-08, M-12 Negative & Positive IR Checks
+ * ============================================================================ */
+assertCheckFails(
+    "dx_bug_04_array_to_generic_list",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ List } := import \"type/list\";",
+        "ofList := fn<T: Type>(xs: List<T>): Int { xs.length };",
+        "seed: [Int; 6] = [1, 2, 3, 4, 5, 6];",
+        "n := ofList(seed);"
+    ].join("\n") + "\n",
+    "argument type mismatch"
+);
+
+assertCheckFails(
+    "law0_same_mod_field_method_collision",
+    [
+        "{ Int } := import \"type/int\";",
+        "R := record { pub foo: Int; };",
+        "R.foo := fn(self: Self): Int { self.foo + 1 };"
+    ].join("\n") + "\n",
+    "collides"
+);
+
+assertCheckFails(
+    "law0_field_vs_impl_method_collision",
+    [
+        "{ Int } := import \"type/int\";",
+        "Tagged := record { pub tag: Int; };",
+        "HasTag := interface { tag: fn(self: Self): Int; };",
+        "impl Tagged as HasTag { tag := fn(self: Self): Int { self.tag * 10 }; };",
+        "t := Tagged { tag = 4 };",
+        "x := t.tag;"
+    ].join("\n") + "\n",
+    "ambiguous"
+);
+
+assertCheckFails(
+    "m03_temp_list_mut_method",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ List } := import \"type/list\";",
+        "f := fn(): Unit { [1, 2, 3].pushBack(4); };"
+    ].join("\n") + "\n",
+    "mut"
+);
+
+assertCheckFails(
+    "m03_temp_list_clear",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ List } := import \"type/list\";",
+        "f := fn(): Unit { [1, 2, 3].clear(); };"
+    ].join("\n") + "\n",
+    "mut"
+);
+
+assertCheckFails(
+    "m08_untyped_rest_param",
+    [
+        "{ Int } := import \"type/int\";",
+        "f := fn(...rest): Int { 0 };"
+    ].join("\n") + "\n",
+    "explicit element type annotation"
+);
+
+assertLowerFails(
+    "m12_nopanic_div_rejected",
+    [
+        "{ Int } := import \"type/int\";",
+        "{ NoPanic } := import \"type/attrs\";",
+        "#NoPanic",
+        "badDiv := fn(a: Int, b: Int): Int { a / b };",
+        "x := badDiv(10, 2);"
+    ].join("\n") + "\n",
+    "#NoPanic"
+);
+
+/* M-12 positive: #NoPanic #extern marks LmirFn.noPanic = true and elides UnwindCheck */
+{
+    npSrc := [
+        "{ Int } := import \"type/int\";",
+        "{ extern, NoPanic } := import \"type/attrs\";",
+        "fastNoop := fn(x: Int): Int #extern(\"env\", \"fast_nopanic_noop\") #NoPanic;",
+        "caller := fn(x: Int): Int { fastNoop(x) };",
+        "y := caller(7);"
+    ].join("\n") + "\n";
+    virtNp := path.join(root, "__w17d_038_m12_ext_nopanic.lts");
+    var mut sessNp := check.newCheckSession(root);
+    check.setVirtualFile(mut sessNp, virtNp, npSrc);
+    lmNp := lower.lowerProjectWithConfig(mut sessNp, virtNp, lower.native64Profile(), true, optCfg.OptConfig.Oz);
+    test.check("M-12 #NoPanic #extern lower ok: " + lmNp.error, lmNp.ok);
+    var foundFastNoop := false;
+    var fastNoopIsNoPanic := false;
+    var callerUnwindChecks := 0;
+    loop lmNp.fns as fNp {
+        if fNp.name.endsWith("fastNoop") {
+            foundFastNoop = true;
+            fastNoopIsNoPanic = fNp.noPanic;
+        }
+        if fNp.name.endsWith("caller") and fNp.bodyBlockId >= 0 {
+            cBlk := lmNp.blocks[fNp.bodyBlockId];
+            var siU := 0;
+            loop siU < cBlk.stmtCount {
+                if lmNp.stmts[cBlk.stmtStart + siU].kind == .UnwindCheck { callerUnwindChecks += 1; }
+                siU += 1;
+            }
+        }
+    }
+    test.check("M-12 #NoPanic #extern function found in LMIR", foundFastNoop);
+    test.check("M-12 #NoPanic #extern sets LmirFn.noPanic = true", fastNoopIsNoPanic);
+    test.checkInt("M-12 #NoPanic #extern elides UnwindCheck in caller", 0, callerUnwindChecks);
+}
+
+_rm := fs.remove(wsDir);
+test.done("wave17d-topic038-demagic");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

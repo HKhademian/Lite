@@ -599,7 +599,8 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         "pub default RangeFull as RangeFullLiteral;",
         "pub default Array<T, N> as ArraySugar<T, N>;",
         "pub default SliceView<T> as SliceViewSugar<T>;",
-        "pub default SliceMut<T> as SliceMutSugar<T>;",
+        "pub default mut SliceMut<T> as SliceMutSugar<T>;",
+        "pub default List<T> as CollectBuilder<T>;",
         "pub default Option<T> as OptionSugar<T>;",
         "pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;",
         "pub default Panic as PanicSugar<String>;",
@@ -614,20 +615,21 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     walkPreloadPublicSurface(libRoot, preloadPath, mut visMods, mut actualPreloadSyms);
     goldenPreloadSyms: List<String> = [
         "Alias", "Align", "AnyTarget", "Array", "ArrayIter", "ArrayLiteral", "ArraySugar",
+        "AsMutView", "AsView",
         "Attribute", "AutoWrap", "AwaitCarrier", "AwaitOutput", "Awaitable", "Binding", "Block", "Bool",
-        "BoolLiteral", "Byte", "Control", "Copy", "Coro", "Debug", "Distinct", "Drop", "Enum",
+        "BoolLiteral", "Byte", "CollectBuilder", "Control", "Copy", "Coro", "Debug", "Distinct", "Drop", "Enum",
         "EnumValue", "Error", "Escaping", "Export", "Extern", "Field", "FieldOf", "FieldType", "Float",
         "Float16", "Float32", "Float64", "Float8", "Floating", "FloatingLiteral", "Flow",
         "FlowStep", "FlowSugar", "Formattable", "FromArrayLiteral", "FromBoolLiteral",
         "FromFloatingLiteral", "FromIntegerLiteral", "FromListLiteral", "FromMapLiteral",
         "FromRangeExclusiveLiteral", "FromRangeFromLiteral", "FromRangeFullLiteral",
         "FromRangeInclusiveLiteral", "FromRangeToExclusiveLiteral", "FromRangeToInclusiveLiteral",
-        "FromStringLiteral", "Function", "Gen", "GenSugar", "HostIn", "Impl",
+        "FromStringLiteral", "Function", "Gen", "GenSugar", "HasLength", "HostIn", "Impl",
         "IndexGetMut", "IndexGetView", "IndexModify", "IndexSet", "Init", "Inline", "InlineMode",
         "Int", "Int1", "Int16", "Int2", "Int32", "Int4", "Int64", "Int8", "IntComparator", "Integer",
         "IntegerLiteral", "Interface", "Intrinsic", "Iterable", "Iterator", "List", "ListIter",
         "ListLiteral", "Map", "MapEntry", "MapFields", "MapIter", "MapLiteral", "Module", "Move",
-        "Never", "Nibble", "NoEscape", "NoNiche", "Number", "Option", "OptionSugar", "Overlap",
+        "Never", "Nibble", "NoEscape", "NoNiche", "NoPanic", "Number", "Option", "OptionSugar", "Overlap",
         "Packed", "Panic", "PanicSugar", "Pure", "RangeExclusive", "RangeExclusiveIter",
         "RangeExclusiveLiteral", "RangeFrom", "RangeFromLiteral", "RangeFull", "RangeFullLiteral",
         "RangeInclusive", "RangeInclusiveIter", "RangeInclusiveLiteral", "RangeToExclusive",
@@ -640,7 +642,7 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         "Tuple", "Type", "UNICODE_MAX_SCALAR", "UNICODE_REPLACEMENT_CHAR", "Union", "Unit",
         "UnsignedInt", "UnsignedInt1", "UnsignedInt16", "UnsignedInt2", "UnsignedInt32",
         "UnsignedInt4", "UnsignedInt64", "UnsignedInt8", "UnsignedIntPtrSize", "UnsignedInteger",
-        "Yieldable", "align", "bitCast", "compileError", "debug", "earliestIndex", "export",
+        "Yieldable", "align", "bitCast", "cast", "compileError", "debug", "earliestIndex", "export",
         "extern", "fieldOffset", "format", "inline", "intrinsic", "isValidScalar", "isXidContinue",
         "isXidStart", "no_niche", "overlap", "packed", "pure", "sealed", "sortIndicesBy"
     ];
@@ -683,10 +685,10 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         pPos = qEnd + 1;
     }
     goldenContextual: List<String> = [
-        "Self", "alias", "as", "async", "await", "collected", "comptime", "context", "count",
+        "Self", "alias", "as", "async", "await", "comptime", "context",
         "default", "defer", "distinct", "dyn", "flow", "gen", "get", "impl", "interface", "is",
-        "modify", "module", "property", "result", "set", "sync", "task", "try", "type",
-        "value", "via", "yield", "yieldAll"
+        "modify", "module", "property", "set", "sync", "task", "try", "type",
+        "via", "yield", "yieldAll"
     ];
     checkExactStringSet("parser contextual keywords", actualContextual, goldenContextual);
 
@@ -699,7 +701,7 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     goldenAttrs: List<String> = [
         "Alias", "Align", "AnyTarget", "Attribute", "AutoWrap", "Binding", "Block", "Control",
         "Escaping", "Export", "Extern", "Field", "Impl", "Inline", "Intrinsic", "NoEscape",
-        "NoNiche", "Overlap", "Packed", "Pure", "RepeatableAttribute", "Sealed", "align",
+        "NoNiche", "NoPanic", "Overlap", "Packed", "Pure", "RepeatableAttribute", "Sealed", "align",
         "export", "extern", "inline", "intrinsic", "no_niche", "overlap", "packed", "pure",
         "sealed"
     ];
@@ -726,11 +728,11 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         }
         ii += 1;
     }
-    INTRINSIC_ID_RATCHET_LEAF := 255;
-    INTRINSIC_ID_RATCHET_TOTAL := 264;
+    INTRINSIC_ID_RATCHET_LEAF := 265;
+    INTRINSIC_ID_RATCHET_TOTAL := 274;
     test.check("100% of pub IntrinsicId.* entries documented: missing=" + undocIds.join("; "), undocIds.length == 0);
-    test.checkInt("IntrinsicId leaf count exact ratchet == 255", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
-    test.checkInt("IntrinsicId total pub count exact ratchet == 264", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
+    test.checkInt("IntrinsicId leaf count exact ratchet == 265", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
+    test.checkInt("IntrinsicId total pub count exact ratchet == 274", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
 }
 
 /* 17d. Zero ghost hardcoded built-in type names across compiler front/middle-end & LSP. */
@@ -766,7 +768,7 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     test.check("resolveAstNamedType found for ghost audit", rnBody.length > 0);
     test.check("resolveAstNamedType has zero hardcoded \"Never\"", not rnBody.contains("\"Never\""));
     test.check("resolveAstNamedType has zero hardcoded \"Type\"", not rnBody.contains("\"Type\""));
-    rdStart := checkSrcG.indexOf("isStdDistinct := modHasIntrinsicImportCap", 0);
+    rdStart := checkSrcG.indexOf("resolveDistinctDecl :=", 0);
     rdEnd := checkSrcG.indexOf("resolveFnOrTypeMemberDecl :=", rdStart);
     rdBody := if rdStart >= 0 and rdEnd > rdStart { checkSrcG.slice(rdStart, rdEnd) } else { "" };
     test.check("resolveDistinctDecl block found for ghost audit", rdBody.length > 0);
@@ -820,13 +822,127 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         not lvmCodecSrc17b.contains("valKindToTag :=") and not lvmCodecSrc17b.contains("opKindToTag :="));
 }
 
+/* 19. Wave 17D (Topic 038 Part 1) First-Rule CI Guards:
+ *     (a) Source-ban assertions across check/lower-types/lower-call/opt/lvm/lmir/validate,
+ *     (b) Empty-$preload.lt negative check (rejects Int/Byte/Nibble/Float32/Bool/Unit/String/Never/cast),
+ *     (c) Local user shadowing test (Unit, Byte, cast resolve cleanly to local user decls). */
+{
+    checkSrc17d := fs.readText(path.join(libRoot, "lite/compiler/check.lt")) else { "" };
+    ltSrc17d := fs.readText(path.join(libRoot, "lite/compiler/lower-types.lt")) else { "" };
+    lcSrc17d := fs.readText(path.join(libRoot, "lite/compiler/lower-call.lt")) else { "" };
+    optSrc17d := fs.readText(path.join(libRoot, "lite/compiler/opt.lt")) else { "" };
+    lvmSrc17d := fs.readText(path.join(libRoot, "lite/compiler/lvm.lt")) else { "" };
+    lmirSrc17d := fs.readText(path.join(libRoot, "lite/compiler/lmir.lt")) else { "" };
+    valSrc17d := fs.readText(path.join(libRoot, "lite/compiler/validate.lt")) else { "" };
+
+    rnS := checkSrc17d.indexOf("resolveAstNamedType :=", 0);
+    rnE := checkSrc17d.indexOf("resolveAstGenericType :=", rnS);
+    rnB := if rnS >= 0 and rnE > rnS { checkSrc17d.slice(rnS, rnE) } else { "" };
+    test.check("Wave 17D M-10: resolveAstNamedType found", rnB.length > 0);
+    bannedNamedTypeShortcuts: List<String> = [
+        "\"Int\"", "\"Byte\"", "\"Nibble\"", "\"Float32\"", "\"Float64\"", "\"Bool\"", "\"Unit\"", "\"String\"",
+        "\"SignedInt64\"", "\"UnsignedInt8\""
+    ];
+    loop bannedNamedTypeShortcuts as bnm {
+        test.check("Wave 17D M-10: resolveAstNamedType has zero hardcoded " + bnm, not rnB.contains(bnm));
+    }
+
+    lnS := ltSrc17d.indexOf("lowerNamedTypeNode :=", 0);
+    lnE := ltSrc17d.indexOf("pub lowerTypeNode :=", lnS);
+    lnB := if lnS >= 0 and lnE > lnS { ltSrc17d.slice(lnS, lnE) } else { "" };
+    test.check("Wave 17D M-10: lowerNamedTypeNode found", lnB.length > 0);
+    loop bannedNamedTypeShortcuts as bnm {
+        test.check("Wave 17D M-10: lowerNamedTypeNode has zero hardcoded " + bnm, not lnB.contains(bnm));
+    }
+
+    rdS17 := checkSrc17d.indexOf("resolveDistinctDecl :=", 0);
+    rdE17 := checkSrc17d.indexOf("resolveFnOrTypeMemberDecl :=", rdS17);
+    rdB17 := if rdS17 >= 0 and rdE17 > rdS17 { checkSrc17d.slice(rdS17, rdE17) } else { "" };
+    test.check("Wave 17D M-10: resolveDistinctDecl has zero modHasIntrinsicImportCap hijacking",
+        rdB17.length > 0 and not rdB17.contains("modHasIntrinsicImportCap"));
+    test.check("Wave 17D M-12: opt.lt has zero hardcoded lt_free / $host_free", not optSrc17d.contains("\"lt_free\"") and not optSrc17d.contains("$host_free"));
+    test.check("Wave 17D M-09/Tier-2: opt.lt has zero contains(\"signedAdd\")", not optSrc17d.contains("contains(\"signedAdd\")"));
+    test.check("Wave 17D M-15: lower-call.lt has zero type/hashable.lt path hunt", not lcSrc17d.contains("type/hashable.lt"));
+    test.check("Wave 17D M-15: lower-call.lt has zero tryLowerCoreMethodFastPaths", not lcSrc17d.contains("tryLowerCoreMethodFastPaths"));
+    test.check("Wave 17D M-16: lower-types.lt has zero ensureRtStrEqFn / ensureRtStrCmpFn",
+        not ltSrc17d.contains("ensureRtStrEqFn") and not ltSrc17d.contains("ensureRtStrCmpFn"));
+    test.check("Wave 17D M-14: lvm.lt has zero Slice$ blacklist checks",
+        not lvmSrc17d.contains("SliceView$") and not lvmSrc17d.contains("SliceMut$") and not lvmSrc17d.contains("Slice$"));
+    test.check("Wave 17D Tier-2 #21: lmir.lt & validate.lt have zero SET_KEY_SENTINEL",
+        not lmirSrc17d.contains("SET_KEY_SENTINEL") and not valSrc17d.contains("SET_KEY_SENTINEL") and
+            not ltSrc17d.contains("SET_KEY_SENTINEL"));
+
+    tkS := checkSrc17d.indexOf("pub TyKind := enum {", 0);
+    tkE := checkSrc17d.indexOf("};", tkS);
+    tkB := if tkS >= 0 and tkE > tkS { checkSrc17d.slice(tkS, tkE) } else { "" };
+    test.check("Wave 17D Tier-2 #21: TyKind enum found", tkB.length > 0);
+    test.check("Wave 17D Tier-2 #21: TyKind has zero List/Slice/Map/Set variants",
+        not tkB.contains("List;") and not tkB.contains("Slice;") and not tkB.contains("Map;") and not tkB.contains("Set;"));
+
+    /* 19b. Empty-$preload.lt negative check: Int/Byte/Nibble/Float32/Bool/Unit/String/Never/cast MUST fail as unknown. */
+    emptyPkgs: Map<String, String> = [];
+    emptyPreDir := path.join(root, "__w17d_empty_preload_audit");
+    emptyPrePath := path.join(emptyPreDir, "$preload.lt");
+    emptyPreCases: List<(label: String, src: String)> = [
+        (label = "Int", src = "f := fn(x: Int): Int { x };\n"),
+        (label = "Byte", src = "f := fn(x: Byte): Byte { x };\n"),
+        (label = "Nibble", src = "f := fn(x: Nibble): Nibble { x };\n"),
+        (label = "Float32", src = "f := fn(x: Float32): Float32 { x };\n"),
+        (label = "Bool", src = "f := fn(x: Bool): Bool { x };\n"),
+        (label = "Unit", src = "f := fn(x: Unit): Unit { x };\n"),
+        (label = "String", src = "f := fn(x: String): String { x };\n"),
+        (label = "Never", src = "f := fn(x: Never): Never { x };\n"),
+        (label = "cast", src = "{ Int } := import \"type/int\";\nx: Int := cast<Int>(1);\n")
+    ];
+    loop emptyPreCases as tc {
+        virtEp := path.join(emptyPreDir, "neg_" + tc.label + ".lts");
+        var mut epSess := check.newMultiRootCheckSession(emptyPreDir, libRoot, emptyPkgs, emptyPrePath);
+        check.setVirtualFile(mut epSess, emptyPrePath, "/* intentionally empty preload */\n");
+        check.setVirtualFile(mut epSess, virtEp, tc.src);
+        epChk := check.checkProject(mut epSess, virtEp, check.CheckMode.ActiveAll);
+        test.check("Wave 17D empty-$preload rejects bare " + tc.label + " (got ok=" + epChk.ok.toText() + ", err=" + epChk.error + ")", not epChk.ok);
+    }
+
+    /* 19c. Local user shadowing test: local Unit, Byte, and cast resolve cleanly to user decls (even with default preload!). */
+    shadowSrc := [
+        "io := import \"core/io\";",
+        "{ Int } := import \"type/int\";",
+        "Unit := enum { Meter; Second; };",
+        "Byte := record { pub v: Int; };",
+        "cast := fn(x: Int): Int { x + 1 };",
+        "u := Unit.Meter;",
+        "b := Byte { v = cast(41) };",
+        "tag := match u { .Meter { 10 } .Second { 20 } };",
+        "io.outputLine(tag, b.v);"
+    ].join("\n") + "\n";
+    virtSh := path.join(root, "__w17d_shadow_audit.lts");
+    var mut shSess := check.newCheckSession(root);
+    check.setVirtualFile(mut shSess, virtSh, shadowSrc);
+    shChk := check.checkProject(mut shSess, virtSh, check.CheckMode.ActiveAll);
+    test.check("Wave 17D local shadowing Unit/Byte/cast check ok: " + shChk.error, shChk.ok);
+    var mut shSessL := check.newCheckSession(root);
+    check.setVirtualFile(mut shSessL, virtSh, shadowSrc);
+    shLm := lower.lowerProject(mut shSessL, virtSh, lower.native64Profile(), true);
+    test.check("Wave 17D local shadowing lower ok: " + shLm.error, shLm.ok);
+    shProg := litevm.compileLmirToLvm(shLm);
+    test.check("Wave 17D local shadowing LiteVM compile ok: " + shProg.error, shProg.ok);
+    shRun := litevm.runLvm(shProg, lmir.ENTRY_MAIN, [], 500000, []);
+    test.check("Wave 17D local shadowing LiteVM run ok: " + shRun.error, shRun.ok);
+    test.checkText("Wave 17D local shadowing stdout", "10 42\n", shRun.stdout);
+}
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
 project := import "lite/test-host";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Map } := import "type/map";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";

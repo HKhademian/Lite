@@ -3038,7 +3038,26 @@ lowerMutIndexedLoopExpr := fn(
         mut setC := lmir.makeStmt(.LocalSet); setC.strVal = lCntNm; setC.exprId = cIcId;
         mut bodyStmts.pushBack(setC);
     }
-    if e.text =!= "" and getFn =!= "" {
+    modFn := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, colTy, "IndexModify", 2);
+    if e.text =!= "" and e.text =!= "_" and modFn =!= "" {
+        mut lgItemL := lmir.makeExpr(if isGlobCol { .GlobalGet } else { .LocalGet }, colTy);
+        lgItemL.strVal = if isGlobCol { itemListNm.slice(3, itemListNm.length) } else { itemListNm };
+        effIdxRef := lowerTypes.emitLoopItemIndexExpr(mut mod, ctx);
+        ptrRetTy := if mod.fnIdxByName.has(modFn) {
+            mod.fns[mod.fnIdxByName[modFn]].retTypeId
+        } else { ctx.fnRetTypes.getOr(modFn, lowerTypes.ensureRawPtrTypeId(mut mod, ctx, elTy)) };
+        gSpIt := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgItemL), effIdxRef]);
+        mut dcIt := lmir.makeExpr(.DirectCall, ptrRetTy); dcIt.strVal = modFn; dcIt.argStart = gSpIt.start; dcIt.argCount = gSpIt.count;
+        actualItemNm := lowerTypes.declareScopedLocal(
+            mut ctx, e.text, ptrRetTy, true, false, false, true, depth + 1
+        );
+        mut dsBind := lmir.makeStmt(.LocalDecl); dsBind.strVal = actualItemNm; dsBind.exprId = lmir.pushExpr(
+            mut mod,
+            dcIt
+        );
+        mut bodyStmts.pushBack(dsBind);
+        mut ctx.varRefParamInnerTy.set(actualItemNm, elTy);
+    } else if e.text =!= "" and getFn =!= "" {
         mut lgItemL := lmir.makeExpr(if isGlobCol { .GlobalGet } else { .LocalGet }, colTy);
         lgItemL.strVal = if isGlobCol { itemListNm.slice(3, itemListNm.length) } else { itemListNm };
         effIdxRef := lowerTypes.emitLoopItemIndexExpr(mut mod, ctx);
