@@ -23,6 +23,7 @@ pub default Panic as PanicSugar<String>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
 pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;
+pub default List<T> as CollectBuilder<T>;
 
 pub import "type/attrs";
 pub import "type/collection";

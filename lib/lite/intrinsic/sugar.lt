@@ -46,6 +46,27 @@ pub TaskSugar := interface<R: Type> #intrinsic(.Sugar.TaskType) {};
 /** Compiler-recognized type sugar contract backing `flow`. */
 pub FlowSugar := interface<Y: Type, R: Type> #intrinsic(.Sugar.FlowType) {};
 
+/** Single-step expected-type non-escaping read-only view coercion protocol (`AsView<V>`). */
+pub AsView := interface<V: Type> #intrinsic(.Sugar.AsView) {
+    pub asView: fn(self: Self): V;
+};
+
+/** Single-step expected-type non-escaping mutable view coercion protocol (`AsMutView<V>`). */
+pub AsMutView := interface<V: Type> #intrinsic(.Sugar.AsMutView) {
+    pub asMutView: fn(self: mut Self): V;
+};
+
+/** Loop-comprehension `.collected` container builder protocol (`CollectBuilder<T>`). */
+pub CollectBuilder := interface<T: Type, U: Type = RawUnit> #intrinsic(.Sugar.CollectBuilder) {
+    pub create: fn(): Self;
+    pub push: fn(self: mut Self, value: T): U;
+};
+
+/** Indexed sequence length protocol (`HasLength`) backing `[a, b]` destructuring and `loop mut col`. */
+pub HasLength := interface<L: Type = RawInt> #intrinsic(.Sugar.HasLength) {
+    pub length: L;
+};
+
 { RawString } := import "./containers";
 { Type } := import "./meta";
-{ RawBool, RawInt } := import "./primitives";
+{ RawBool, RawInt, RawUnit } := import "./primitives";

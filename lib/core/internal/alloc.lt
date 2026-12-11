@@ -11,7 +11,7 @@ rtReallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<By
     "lite_host",
     "rt_realloc_bytes"
 );
-rtFreeBytes := fn(ptr: RawPtr<Byte>): Unit #extern("lite_host", "rt_free_bytes");
+rtFreeBytes := fn(ptr: RawPtr<Byte>): Unit #extern("lite_host", "rt_free_bytes") #NoPanic;
 rtArenaReset := fn(): Unit #extern("lite_host", "rt_arena_reset");
 rtArenaUsedBytes := fn(): Int #extern("lite_host", "rt_arena_used_bytes");
 

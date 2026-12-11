@@ -1,5 +1,11 @@
 /* Public re-exports of canonical type-position syntax-sugar interfaces and stdlib conformances. */
 
+/** Loop-comprehension `.collected` builder contract bound to stdlib `Unit`. */
+pub CollectBuilder := alias<T: Type> IntrCollectBuilder<T, Unit>;
+
+/** Indexed sequence length contract bound to stdlib `Int`. */
+pub HasLength := alias IntrHasLength<Int>;
+
 pub impl<T, N: Int> Array<T, N> as ArraySugar<T, N>;
 
 pub impl<T: Type> SliceView<T> as SliceViewSugar<T>;
@@ -16,9 +22,48 @@ pub impl<R: Type> Task<R> as TaskSugar<R>;
 
 pub impl<Y, R> Flow<Y, R> as FlowSugar<Y, R>;
 
+pub impl<T: Type> List<T> as AsView<SliceView<T>> {
+    asView := fn(self: Self): SliceView<T> #inline(.Hint) {
+        SliceView<T>.fromListRange(self, 0, self.length)
+    };
+};
+
+pub impl<T: Type> List<T> as AsMutView<SliceMut<T>> {
+    asMutView := fn(self: mut Self): SliceMut<T> #inline(.Hint) {
+        SliceMut<T>.fromMutListRange(mut self, 0, self.length)
+    };
+};
+
+pub impl<T: Type, N: Int> Array<T, N> as AsView<SliceView<T>> {
+    asView := fn(self: Self): SliceView<T> #inline(.Required) {
+        self[..]
+    };
+};
+
+pub impl<T: Type, N: Int> Array<T, N> as AsMutView<SliceMut<T>> {
+    asMutView := fn(self: mut Self): SliceMut<T> #inline(.Required) {
+        mut self[..]
+    };
+};
+
+pub impl<T: Type> List<T> as CollectBuilder<T> {
+    create := fn(): Self #inline(.Hint) { [] };
+    push := fn(self: mut Self, value: T): Unit #inline(.Hint) {
+        mut self.pushBack(value);
+    };
+};
+
+pub impl<T: Type> List<T> as HasLength {};
+pub impl<T: Type, N: Int> Array<T, N> as HasLength {};
+pub impl<T: Type> SliceView<T> as HasLength {};
+pub impl<T: Type> SliceMut<T> as HasLength {};
+pub impl String as HasLength {};
+
 { Type } := import "lite/intrinsic/meta";
 pub {
     ArraySugar,
+    AsMutView,
+    AsView,
     FlowSugar,
     GenSugar,
     OptionSugar,
@@ -28,9 +73,13 @@ pub {
     SliceViewSugar,
     TaskSugar
 } := import "lite/intrinsic/sugar";
+{ CollectBuilder as IntrCollectBuilder, HasLength as IntrHasLength } := import "lite/intrinsic/sugar";
 { Array } := import "./array";
 { Result } := import "./error";
 { Int } := import "./int";
+{ List } := import "./list";
 { Option } := import "./option";
 { Flow, Gen, Task } := import "./resumable";
 { SliceMut, SliceView } := import "./slice";
+{ String } := import "./string";
+{ Unit } := import "./unit";

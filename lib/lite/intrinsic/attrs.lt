@@ -173,6 +173,11 @@ pub AutoWrap := record #intrinsic(.Attr.AutoWrap) {};
 pub impl Type<AutoWrap> as Attribute<Enum>;
 pub impl Type<AutoWrap> as Attribute<Field>;
 
+/** Marks a function as verified non-panicking (`#NoPanic`, zero lowercase alias). */
+pub NoPanic := record #intrinsic(.Attr.NoPanic) {};
+
+pub impl Type<NoPanic> as Attribute<Function>;
+
 { RawString } := import "./containers";
 { IntrinsicId } := import "./id";
 { Distinct, Enum, Function, InlineMode, Interface, Record, Type } := import "./meta";

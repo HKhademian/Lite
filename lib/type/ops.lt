@@ -37,11 +37,6 @@ pub Comparator := interface<T: Type> {
 /** Whole-value key-to-value indexed replacement contract (`container[key] = value`) bound to stdlib `Unit`. */
 pub IndexSet := alias<K: Type, V: Type> IntrIndexSet<K, V, Unit>;
 
-/** Mutable-receiver key-to-view indexed lookup contract (`mut container[lo..hi]`). */
-pub IndexGetMut := interface<K: Type, V: Type> {
-    pub getMut: fn(self: mut Self, key: K): V;
-};
-
 /** Explicit value-duplication contract. */
 pub Cloneable := interface {
     pub clone: fn(self: Self): Self;
@@ -227,7 +222,7 @@ pub impl Floating as Neg<Self> {
     };
 };
 
-pub { IndexGetView, IndexModify } := import "lite/intrinsic/index";
+pub { IndexGetView, IndexGetMut, IndexModify } := import "lite/intrinsic/index";
 { IndexSet as IntrIndexSet } := import "lite/intrinsic/index";
 { Type } := import "lite/intrinsic/meta";
 pub { Plus, Minus, Mul, FloorDiv, FloorRem, Pow, Neg } := import "lite/intrinsic/ops";

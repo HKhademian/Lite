@@ -129,5 +129,16 @@ pub fieldSet := fn<T: Type<Record | Tuple | Array>, F: FieldOf<T>>(target: mut T
 /** Constructs a zero-initialized value of type `T` for compile-time field-by-field initialization. */
 pub zeroInit := fn<T: Type>(): T #intrinsic(.Meta.ZeroInit);
 
+/** Compile-time single-attribute lookup on `Type<T>` (`Type<T>.getAttr<A>()`). */
+pub Type<T: Type>.getAttr := fn<A: Type>(): A #intrinsic(.Meta.GetAttr);
+
+/** Internal Layer-0 typed attribute list lookup (`listAttrOfRaw`, wrapped by `Type<T>.listAttrOf` in `lib/type/meta.lt`). */
+pub listAttrOfRaw := fn<T: Type, A: Type, Lst: Type>(): Lst #intrinsic(.Meta.ListAttrOf);
+
+/** Compile-time tuple of all attached attribute values on `Type<T>` (`Type<T>.attrs`). */
+pub Type<T: Type>.attrs := property: Tuple {
+    get := fn(): Tuple #intrinsic(.Meta.Attrs);
+};
+
 { RawString } := import "./containers";
 { RawInt, RawUnit } := import "./primitives";

@@ -6,6 +6,11 @@ pub IndexGetView := interface<K: Type, V: Type> #intrinsic(.Sugar.IndexGet) {
     pub get: fn(self: Self, key: K): V;
 };
 
+/** Mutable-receiver key-to-view indexed lookup syntax-sugar contract (`mut container[lo..hi]`). */
+pub IndexGetMut := interface<K: Type, V: Type> #intrinsic(.Sugar.IndexGetMut) {
+    pub getMut: fn(self: mut Self, key: K): V;
+};
+
 /** Whole-value key-to-value indexed replacement syntax-sugar contract (`container[key] = value`). */
 pub IndexSet := interface<K: Type, V: Type, U: Type = RawUnit>
 #intrinsic(.Sugar.IndexSet)

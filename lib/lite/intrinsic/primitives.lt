@@ -119,8 +119,11 @@ pub simdLaneCmp := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<B
 pub simdLaneSqrt := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneSqrt);
 pub simdLaneFma := fn<T: Type, BITS: CompilerInt>(a: SimdBus<BITS>, b: SimdBus<BITS>, c: SimdBus<BITS>): SimdBus<BITS> #intrinsic(.Op.SimdLaneFma);
 
-/* --- Control intrinsics --- */
+/* --- Control & explicit value conversion intrinsics --- */
 
 pub trap := fn(): Never #intrinsic(.Op.Trap);
+
+/** Explicit checked/numeric/distinct value conversion intrinsic (`cast<To>(value)`). */
+pub cast := fn<To: Type, From: Type>(value: From): To #intrinsic(.Op.Cast);
 
 { Type } := import "./meta";

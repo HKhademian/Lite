@@ -166,7 +166,7 @@ setReleaseHeader := fn<T: Type>(hdr: RawPtr<RawSetHeader>): Unit {
     rawSetFreeHeader(hdr);
 };
 
-setRehashCompact := fn<T: Type>(hdr: RawPtr<RawSetHeader>, newBCap: Int): Unit {
+setRehashCompact := fn<T: Type<Hashable>>(hdr: RawPtr<RawSetHeader>, newBCap: Int): Unit {
     h := mem.ptrLoad<RawSetHeader>(hdr);
     caps := rawSetRehashCaps(h.count);
     arrs := rawSetAllocArrays(newBCap, caps.iCap, Type<T>.byteSize);
@@ -178,7 +178,7 @@ setRehashCompact := fn<T: Type>(hdr: RawPtr<RawSetHeader>, newBCap: Int): Unit {
     loop i < h.iLen {
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
             v := mem.ptrLoad<T>(mem.ptrOffset<T>(oldItems, i));
-            hv := v.hash64();
+            hv := cast<Int>(hashable.hashValue(v));
             mem.ptrStore<T>(mem.ptrOffset<T>(newItems, nLen), v);
             mem.ptrStore<Byte>(mem.ptrOffset<Byte>(arrs.alive, nLen), 1);
             rawSetInsertBucket(arrs.buckets, mask, hv, nLen.wrappingAdd(1));
@@ -189,7 +189,7 @@ setRehashCompact := fn<T: Type>(hdr: RawPtr<RawSetHeader>, newBCap: Int): Unit {
     rawSetSwapArrays(hdr, arrs.buckets, arrs.items, arrs.alive, newBCap, caps.iCap, nLen);
 };
 
-setDetachHeader := fn<T: Type>(oldHdr: RawPtr<RawSetHeader>): RawPtr<RawSetHeader> {
+setDetachHeader := fn<T: Type<Hashable>>(oldHdr: RawPtr<RawSetHeader>): RawPtr<RawSetHeader> {
     var oldH := mem.ptrLoad<RawSetHeader>(oldHdr);
     caps := rawSetRehashCaps(oldH.count);
     newHdr := rawSetAllocHeader(caps.bCap, caps.iCap, Type<T>.byteSize);
@@ -202,7 +202,7 @@ setDetachHeader := fn<T: Type>(oldHdr: RawPtr<RawSetHeader>): RawPtr<RawSetHeade
     loop i < oldH.iLen {
         if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(oldH.alive, i)) =!= 0 {
             v := mem.ptrLoad<T>(mem.ptrOffset<T>(oldItems, i));
-            hv := v.hash64();
+            hv := cast<Int>(hashable.hashValue(v));
             mem.ptrStore<T>(mem.ptrOffset<T>(newItems, nLen), mem.copyValue<T>(v));
             mem.ptrStore<Byte>(mem.ptrOffset<Byte>(nh.alive, nLen), 1);
             rawSetInsertBucket(nh.buckets, mask, hv, nLen.wrappingAdd(1));
@@ -303,7 +303,7 @@ pub Set<T>.release := fn(s: mut Self): Unit {
 };
 
 /** Inserts `value` into `s` in O(1) amortized. */
-pub Set<T>.add := fn(s: mut Self, value: T): Unit {
+pub Set<T: Type<Hashable>>.add := fn(s: mut Self, value: T): Unit {
     if mem.ptrEq<RawSetHeader>(s.hdr, mem.ptrNull<RawSetHeader>()) {
         s.hdr = rawSetAllocHeader(8, 8, Type<T>.byteSize);
     } else {
@@ -313,7 +313,7 @@ pub Set<T>.add := fn(s: mut Self, value: T): Unit {
         }
     }
     var h := mem.ptrLoad<RawSetHeader>(s.hdr);
-    hv := value.hash64();
+    hv := cast<Int>(hashable.hashValue(value));
     mask := h.bCap.wrappingSub(1);
     var slot := hv.bitAnd(mask);
     var firstTomb := -1;
@@ -358,7 +358,7 @@ pub Set<T>.add := fn(s: mut Self, value: T): Unit {
 };
 
 /** True when `s` contains `value` in O(1). */
-pub Set<T>.has := fn(s: Self, value: T): Bool {
+pub Set<T: Type<Hashable>>.has := fn(s: Self, value: T): Bool {
     if mem.ptrEq<RawSetHeader>(s.hdr, mem.ptrNull<RawSetHeader>()) {
         return false;
     }
@@ -366,7 +366,7 @@ pub Set<T>.has := fn(s: Self, value: T): Bool {
     if h.count == 0 { return false; }
     itemsP := mem.ptrCast<Byte, T>(h.items);
     mask := h.bCap.wrappingSub(1);
-    var slot := value.hash64().bitAnd(mask);
+    var slot := cast<Int>(hashable.hashValue(value)).bitAnd(mask);
     loop true {
         bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
         if bVal == 0 { return false; }
@@ -382,7 +382,7 @@ pub Set<T>.has := fn(s: Self, value: T): Bool {
 };
 
 /** Removes `value` and returns true when it was present in O(1). */
-pub Set<T>.remove := fn(s: mut Self, value: T): Bool {
+pub Set<T: Type<Hashable>>.remove := fn(s: mut Self, value: T): Bool {
     if not s.has(value) {
         return false;
     }
@@ -393,7 +393,7 @@ pub Set<T>.remove := fn(s: mut Self, value: T): Bool {
     var h := mem.ptrLoad<RawSetHeader>(s.hdr);
     itemsP := mem.ptrCast<Byte, T>(h.items);
     mask := h.bCap - 1;
-    var slot := value.hash64().bitAnd(mask);
+    var slot := cast<Int>(hashable.hashValue(value)).bitAnd(mask);
     loop true {
         bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
         if bVal == 0 { return false; }
@@ -514,6 +514,8 @@ mem := import "core/internal/mem";
 { IntegerBits, RawBool, RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
+hashable := import "./hashable";
+{ Hashable } := import "./hashable";
 { Int } := import "./int";
 { List } := import "./list";
 { Copy, Drop, Cloneable, Defaultable } := import "./ops";

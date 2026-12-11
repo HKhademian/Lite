@@ -1,7 +1,7 @@
 /* Standard built-in collection and slice prelude (`Array`, `List`, `Map`, `Set`, `SliceView`, `SliceMut`) plus cross-collection helpers. */
 
 /** Counts occurrences of each element in `values` in O(n), preserving first-seen key order. */
-pub List<T>.counts := fn(values: Self): Map<T, Int> {
+pub List<T: Type<Hashable>>.counts := fn(values: Self): Map<T, Int> {
     mut out: Map<T, Int>;
     loop values as v {
         prev := out.getOr(v, 0);
@@ -11,6 +11,7 @@ pub List<T>.counts := fn(values: Self): Map<T, Int> {
 };
 
 pub import "./array";
+{ Hashable } := import "./hashable";
 { Int } := import "./int";
 pub import "./list";
 { List } := import "./list";
