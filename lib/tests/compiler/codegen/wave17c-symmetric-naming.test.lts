@@ -1,0 +1,199 @@
+/* Wave 17C (`Topic 040` Groups C & D): symmetric family naming negative anti-regression
+   and positive 3-backend (C11 ASan+UBSan, GCC-16, Direct WASM, LiteVM) verification suite. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("C compiler available", ccProbe.available);
+ccBin := ccProbe.cc;
+gcc16Bin := "/opt/homebrew/bin/gcc-16";
+hasGcc16 := fs.kind(gcc16Bin) == fs.FILE_KIND_FILE;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17c-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+/* 1. Negative anti-regression checks: retired names must fail type-checking */
+assertRetired := fn(label: String, body: String): Unit {
+    virt := path.join(root, "__w17c_ret_" + label + ".lts");
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, virt, body);
+    chk := check.checkProject(mut sess, virt, check.CheckMode.ActiveAll);
+    test.check("retired " + label + " must fail check", not chk.ok);
+};
+
+assertRetired("Range", "x := Range { start = 0, end = 1 }; _ := x;\n");
+assertRetired("InclusiveRange", "x := InclusiveRange { start = 0, end = 1 }; _ := x;\n");
+assertRetired("RangeTo", "x := RangeTo { end = 1 }; _ := x;\n");
+assertRetired("RangeIter", "x: RangeIter = RangeExclusive { start = 0, end = 1 }.iter(); _ := x;\n");
+assertRetired("InclusiveRangeIter", "x: InclusiveRangeIter = RangeInclusive { start = 0, end = 1 }.iter(); _ := x;\n");
+assertRetired("IndexGet", "S := record { pub v: Int; }; impl S as IndexGet<Int, Int> { get := fn(self: Self, i: Int): Int { self.v + i }; };\n");
+assertRetired("FromRangeLiteral", "S := record { pub lo: Int; pub hi: Int; }; impl S as FromRangeLiteral<Int> { fromRange := fn(a: Int, b: Int): Self { S { lo = a, hi = b } }; };\n");
+assertRetired("RawIterator_preload", "f := fn<I: Type<RawIterator<Int>>>(x: I): Unit { _ := x; };\n");
+assertRetired("RawComparable_ops", "{ RawComparable } := import \"type/ops\"; f := fn<T: Type<RawComparable>>(x: T): Unit { _ := x; };\n");
+assertRetired("List_rawDataPtr", "xs := [1, 2]; _ := xs.rawDataPtr();\n");
+assertRetired("List_rawMutDataPtr", "mut xs := [1, 2]; _ := mut xs.rawMutDataPtr();\n");
+assertRetired("Int_shiftLeft", "x := 1.shiftLeft(2); _ := x;\n");
+assertRetired("Int_shiftRight", "x := 8.shiftRight(1); _ := x;\n");
+assertRetired("Float_fma", "x := 2.0.fma(3.0, 1.0); _ := x;\n");
+assertRetired("Simd_reduceAdd", "simd := import \"type/simd\"; x := simd.Int32x4.splat(1).reduceAdd(); _ := x;\n");
+assertRetired("String_replace", "s := \"aba\".replace(\"a\", \"z\"); _ := s;\n");
+assertRetired("ds_Arena", "ar := import \"ds/arena\"; mut a := ar.Arena.create(16); _ := a;\n");
+assertRetired("ds_ArenaSlice", "ar := import \"ds/arena\"; x := ar.ArenaSlice { offset = 0, length = 0 }; _ := x;\n");
+assertRetired("ds_Span", "ar := import \"ds/arena\"; x := ar.Span { offset = 0, length = 0 }; _ := x;\n");
+assertRetired("ds_Pool", "{ Pool } := import \"ds/pool\"; mut p := Pool<Int>.create(4); _ := p;\n");
+assertRetired("ds_LruString", "l := import \"ds/lru\"; mut c := l.LruString.create(4); _ := c;\n");
+assertRetired("ds_LruInt", "l := import \"ds/lru\"; mut c := l.LruInt.create(4); _ := c;\n");
+assertRetired("ds_IntLru", "l := import \"ds/lru\"; mut c := l.IntLru.create(4); _ := c;\n");
+
+/* 2. Positive 3-backend runtime parity covering every Topic 040 C1–C4 & D1–D4 symmetric API */
+posSrc := [
+    "io := import \"core/io\";",
+    "arena := import \"ds/arena\";",
+    "lru := import \"ds/lru\";",
+    "pool := import \"ds/pool\";",
+    "{ TruncDiv, TruncRem } := import \"type/ops\";",
+    "simd := import \"type/simd\";",
+    "",
+    "/* C1+C2: Range*, IndexGetView/Mut, FromRangeExclusiveLiteral, List.rawDataPtrView/Mut */",
+    "MySpan := record { pub lo: Int; pub hi: Int; };",
+    "impl MySpan as FromRangeExclusiveLiteral<Int> {",
+    "    fromRange := fn(start: Int, end: Int): Self { MySpan { lo = start, hi = end } };",
+    "};",
+    "Pair := record { pub a: Int; pub b: Int; };",
+    "impl Pair as IndexGetView<Int, Int> { get := fn(self: Self, i: Int): Int { if i == 0 { self.a } else { self.b } }; };",
+    "rEx: RangeExclusive = 2..5;",
+    "rIn: RangeInclusive = 2..=4;",
+    "rTo: RangeToExclusive = ..3;",
+    "var sumR := 0;",
+    "loop rEx as x { sumR += x; }",
+    "loop rIn as x { sumR += x; }",
+    "ms: MySpan = 10..25;",
+    "pr := Pair { a = 7, b = 11 };",
+    "mut nums := [10, 20, 30, 40];",
+    "pMut := mut nums.rawDataPtrMut();",
+    "pView := nums.rawDataPtrView();",
+    "hasPtrs := SliceView<Int>.fromRaw(pMut, 4)[0] == 10 and SliceView<Int>.fromRaw(pView, 4)[3] == 40;",
+    "io.outputLine(\"C1C2:\", sumR, rTo.end, ms.hi - ms.lo, pr[0] + pr[1], nums[..2].length, hasPtrs);",
+    "",
+    "/* C3+C4: SignedInt*x*, trappingShift*, checkedFma/uncheckedFma, Simd.trapping* + operators */",
+    "s8: simd.SignedInt8x16 = simd.SignedInt8x16.splat(cast<Int8>(2));",
+    "s16: simd.SignedInt16x8 = simd.SignedInt16x8.splat(cast<Int16>(3));",
+    "s32: simd.SignedInt32x4 = simd.SignedInt32x4.splat(cast<Int32>(4));",
+    "s64: simd.SignedInt64x2 = simd.SignedInt64x2.splat(5);",
+    "vSum := (s32 + s32).trappingAdd(s32).trappingSub(simd.SignedInt32x4.splat(cast<Int32>(2))).trappingReduceAdd();",
+    "vNeg := s64.trappingNeg().trappingReduceAdd();",
+    "sh := 3.trappingShiftLeft(3) + 32.trappingShiftRight(2) + cast<Int>(cast<UnsignedInt32>(1).trappingShiftLeft(4));",
+    "fm := 2.5.checkedFma(4.0, 1.5) + 2.0.uncheckedFma(3.0, 0.5);",
+    "io.outputLine(\"C3C4:\", cast<Int>(s8.trappingReduceAdd()), cast<Int>(s16.trappingReduceAdd()), cast<Int>(vSum), vNeg, sh, fm);",
+    "",
+    "/* D1+D2: ByteArena/ByteSpan/TypedSpan + HandlePool */",
+    "mut ba := arena.ByteArena.create(64);",
+    "bs := (mut ba.alloc(8)).unwrapOr(arena.ByteSpan { offset = 0, length = 0 });",
+    "_wBa := mut ba.writeInt32(bs.offset, 1234);",
+    "mut ta := arena.TypedArena<Int>.create(8);",
+    "ts := (mut ta.allocSpan(3, 9)).unwrapOr(arena.TypedSpan { offset = 0, length = 0 });",
+    "mut hp := pool.HandlePool<Int>.create(4);",
+    "h := mut hp.acquire(77);",
+    "io.outputLine(\"D1D2:\", ba.readInt32(bs.offset), ts.length, ta[ts.offset], hp.get(h).unwrapOr(0));",
+    "",
+    "/* D3+D4: Lru<K, V>, String.replaceFirst/replaceAll, TruncDiv/TruncRem */",
+    "mut cache := lru.Lru<String, Int>.create(2);",
+    "_wCache := mut cache.put(\"k\", 42);",
+    "r1 := \"foo-foo-foo\".replaceFirst(\"foo\", \"BAR\");",
+    "r2 := \"foo-foo\".replaceAll(\"foo\", \"X\");",
+    "divMod := fn<T: Type<TruncDiv<T, T>, TruncRem<T, T>>>(a: T, b: T): (q: T, r: T) { (q = a / b, r = a % b) };",
+    "dm := divMod(-7, 3);",
+    "io.outputLine(\"D3D4:\", (mut cache.get(\"k\")).unwrapOr(0), r1, r2, dm.q, dm.r);"
+].join("\n") + "\n";
+
+expPos := [
+    "C1C2: 18 3 15 18 2 true",
+    "C3C4: 32 24 40 -10 48 18",
+    "D1D2: 1234 3 9 77",
+    "D3D4: 42 BAR-foo-foo X-X -2 -1"
+].join("\n") + "\n";
+
+virtP := path.join(root, "__w17c_positive.lts");
+var mut sessC := check.newCheckSession(root);
+check.setVirtualFile(mut sessC, virtP, posSrc);
+lmC := lower.lowerProjectWithConfig(mut sessC, virtP, lower.native64Profile(), true, optCfg.OptConfig.O0);
+test.check("17C positive C lower ok: " + lmC.error, lmC.ok);
+vC := validate.validateLmir(lmC);
+test.check("17C positive C validate ok: " + vC.errors.join("; "), vC.ok);
+cRes := emitC.emitC(lmC, false);
+test.check("17C positive emitC ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "pos.c");
+binPath := path.join(wsDir, "pos.bin");
+_wc := fs.writeText(cPath, cRes.code);
+ccRes := proc.run(
+    ccBin,
+    ["-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"],
+    wsDir,
+    emptyEnv,
+    true,
+    ""
+);
+test.checkInt("17C positive Clang ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+if ccRes.status == 0 {
+    cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+    test.checkInt("17C positive Clang run: " + cRun.stderr, 0, cRun.status);
+    test.checkText("17C positive Clang stdout", expPos, cRun.stdout);
+}
+if hasGcc16 {
+    gBin := path.join(wsDir, "pos_gcc16.bin");
+    gRes := proc.run(gcc16Bin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", gBin, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt("17C positive GCC-16 -O2 -Werror build: " + gRes.stderr, 0, gRes.status);
+    if gRes.status == 0 {
+        gRun := proc.run(gBin, [], wsDir, emptyEnv, true, "");
+        test.checkInt("17C positive GCC-16 run: " + gRun.stderr, 0, gRun.status);
+        test.checkText("17C positive GCC-16 stdout", expPos, gRun.stdout);
+    }
+}
+
+/* Direct WASM */
+var mut sessW := check.newCheckSession(root);
+check.setVirtualFile(mut sessW, virtP, posSrc);
+lmW := lower.lowerProjectWithConfig(mut sessW, virtP, lower.wasm32Profile(), true, optCfg.OptConfig.Oz);
+test.check("17C positive WASM lower ok: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("17C positive emitWasm ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "pos.wasm");
+test.check("17C positive write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const bytes = new Uint8Array(readFileSync(\"" +
+    wPath +
+    "\")); new WebAssembly.Module(bytes); const r = await runLiteWasm(bytes); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("17C positive WASM run: " + wRun.stderr, 0, wRun.status);
+test.checkText("17C positive WASM stdout", expPos, wRun.stdout);
+
+/* LiteVM */
+progV := litevm.compileLmirToLvm(lmC);
+test.check("17C positive LiteVM compile ok: " + progV.error, progV.ok);
+vmRes := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 5000000, []);
+test.check("17C positive LiteVM ok: " + vmRes.error, vmRes.ok);
+test.checkText("17C positive LiteVM stdout", expPos, vmRes.stdout);
+
+_rm := fs.remove(wsDir);
+test.done("wave17c-symmetric-naming");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

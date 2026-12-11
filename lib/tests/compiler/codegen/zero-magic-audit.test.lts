@@ -241,8 +241,10 @@ test.check("lmir.lt shrank LmirBinaryOp to { None; And; Or; }", (match lmirRd { 
 test.check("lmir.lt shrank LmirUnaryOp to { None; Not; }",
     (lmirRd else { "" }).contains("pub LmirUnaryOp := enum : Int {\n    None = 0;\n    Not = 1;\n};"));
 opsRd := fs.readText(path.join(libRoot, "type/ops.lt"));
-test.check("type/ops.lt exports RawComparable and has zero circular impls", (match opsRd { .ok(_) { true } .err(_) { false } }) and
-        (opsRd else { "" }).contains("pub RawComparable :=") and
+test.check("type/ops.lt retires pub RawComparable, exposes TruncDiv/TruncRem, and has zero circular impls", (match opsRd { .ok(_) { true } .err(_) { false } }) and
+        not (opsRd else { "" }).contains("pub RawComparable :=") and
+        (opsRd else { "" }).contains("pub TruncDiv :=") and
+        (opsRd else { "" }).contains("pub TruncRem :=") and
         not (opsRd else { "" }).contains("impl Number as Plus"));
 
 /* 12. Stage 11C permanent zero-bypass indexing, iteration, literal, formatting & pure-Lite String guards. */
@@ -282,8 +284,9 @@ strRd := fs.readText(path.join(libRoot, "type/string.lt"));
 test.check("type/string.lt has zero #extern(\"lite_host\", \"str_*\")", (match strRd { .ok(_) { true } .err(_) { false } }) and
         not (strRd else { "" }).contains("#extern(\"lite_host\", \"str_"));
 iterRd := fs.readText(path.join(libRoot, "type/iterable.lt"));
-test.check("type/iterable.lt provides blanket Iterator -> RawIterator bridge and ArrayIter", (match iterRd { .ok(_) { true } .err(_) { false } }) and
+test.check("type/iterable.lt provides private blanket Iterator -> IntrRawIterator bridge, ArrayIter, and retires pub RawIterator", (match iterRd { .ok(_) { true } .err(_) { false } }) and
         (iterRd else { "" }).contains("impl<T: Type> Iterator<T> as IntrRawIterator<T>") and
+        not (iterRd else { "" }).contains("pub RawIterator :=") and
         (iterRd else { "" }).contains("pub ArrayIter :="));
 litRd := fs.readText(path.join(libRoot, "type/literal.lt"));
 test.check("type/literal.lt has zero magic cast<Self>(raw) or hollow _ := len stubs", (match litRd { .ok(_) { true } .err(_) { false } }) and
@@ -588,10 +591,10 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         "pub default Array<T, N> as ArrayLiteral<T, N>;",
         "pub default List<T> as ListLiteral<T>;",
         "pub default Map<K, V> as MapLiteral<K, V>;",
-        "pub default Range as RangeLiteral<Int>;",
-        "pub default InclusiveRange as InclusiveRangeLiteral<Int>;",
+        "pub default RangeExclusive as RangeExclusiveLiteral<Int>;",
+        "pub default RangeInclusive as RangeInclusiveLiteral<Int>;",
         "pub default RangeFrom as RangeFromLiteral<Int>;",
-        "pub default RangeTo as RangeToLiteral<Int>;",
+        "pub default RangeToExclusive as RangeToExclusiveLiteral<Int>;",
         "pub default RangeToInclusive as RangeToInclusiveLiteral<Int>;",
         "pub default RangeFull as RangeFullLiteral;",
         "pub default Array<T, N> as ArraySugar<T, N>;",
@@ -616,31 +619,32 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         "EnumValue", "Error", "Escaping", "Export", "Extern", "Field", "FieldOf", "FieldType", "Float",
         "Float16", "Float32", "Float64", "Float8", "Floating", "FloatingLiteral", "Flow",
         "FlowStep", "FlowSugar", "Formattable", "FromArrayLiteral", "FromBoolLiteral",
-        "FromFloatingLiteral", "FromInclusiveRangeLiteral", "FromIntegerLiteral",
-        "FromListLiteral", "FromMapLiteral", "FromRangeFromLiteral", "FromRangeFullLiteral",
-        "FromRangeLiteral", "FromRangeToInclusiveLiteral", "FromRangeToLiteral",
-        "FromStringLiteral", "Function", "Gen", "GenSugar", "HostIn", "Impl", "InclusiveRange",
-        "InclusiveRangeIter", "InclusiveRangeLiteral", "IndexGet", "IndexGetMut", "IndexModify",
-        "IndexSet", "Init", "Inline", "InlineMode", "Int", "Int1", "Int16", "Int2", "Int32",
-        "Int4", "Int64", "Int8", "IntComparator", "Integer", "IntegerLiteral", "Interface",
-        "Intrinsic", "Iterable", "Iterator", "List", "ListIter", "ListLiteral", "Map",
-        "MapEntry", "MapFields", "MapIter", "MapLiteral", "Module", "Move", "Never", "Nibble",
-        "NoEscape", "NoNiche", "Number", "Option", "OptionSugar", "Overlap", "Packed", "Panic",
-        "PanicSugar", "Pure", "Range", "RangeFrom", "RangeFromLiteral", "RangeFull",
-        "RangeFullLiteral", "RangeIter", "RangeLiteral", "RangeTo", "RangeToInclusive",
-        "RangeToInclusiveLiteral", "RangeToLiteral", "RawIterator", "Record",
+        "FromFloatingLiteral", "FromIntegerLiteral", "FromListLiteral", "FromMapLiteral",
+        "FromRangeExclusiveLiteral", "FromRangeFromLiteral", "FromRangeFullLiteral",
+        "FromRangeInclusiveLiteral", "FromRangeToExclusiveLiteral", "FromRangeToInclusiveLiteral",
+        "FromStringLiteral", "Function", "Gen", "GenSugar", "HostIn", "Impl",
+        "IndexGetMut", "IndexGetView", "IndexModify", "IndexSet", "Init", "Inline", "InlineMode",
+        "Int", "Int1", "Int16", "Int2", "Int32", "Int4", "Int64", "Int8", "IntComparator", "Integer",
+        "IntegerLiteral", "Interface", "Intrinsic", "Iterable", "Iterator", "List", "ListIter",
+        "ListLiteral", "Map", "MapEntry", "MapFields", "MapIter", "MapLiteral", "Module", "Move",
+        "Never", "Nibble", "NoEscape", "NoNiche", "Number", "Option", "OptionSugar", "Overlap",
+        "Packed", "Panic", "PanicSugar", "Pure", "RangeExclusive", "RangeExclusiveIter",
+        "RangeExclusiveLiteral", "RangeFrom", "RangeFromLiteral", "RangeFull", "RangeFullLiteral",
+        "RangeInclusive", "RangeInclusiveIter", "RangeInclusiveLiteral", "RangeToExclusive",
+        "RangeToExclusiveLiteral", "RangeToInclusive", "RangeToInclusiveLiteral", "Record",
         "RepeatableAttribute", "Result", "ResultSugar", "Resumable", "Scalar", "Sealed", "Set",
         "SetIter", "SignedInt", "SignedInt1", "SignedInt16", "SignedInt2", "SignedInt32",
         "SignedInt4", "SignedInt64", "SignedInt8", "SignedIntPtrSize", "SignedInteger",
-        "SignedNumber", "SliceIter", "SliceMut", "SliceMutSugar", "SliceView", "SliceViewSugar", "Step", "String", "StringLiteral",
-        "Syncable", "Task", "TaskSugar", "TaskWait", "ToError", "Tuple", "Type",
-        "UNICODE_MAX_SCALAR", "UNICODE_REPLACEMENT_CHAR", "Union", "Unit", "UnsignedInt",
-        "UnsignedInt1", "UnsignedInt16", "UnsignedInt2", "UnsignedInt32", "UnsignedInt4",
-        "UnsignedInt64", "UnsignedInt8", "UnsignedIntPtrSize", "UnsignedInteger", "Yieldable",
-        "align", "bitCast", "compileError", "debug", "earliestIndex", "export", "extern",
-        "fieldOffset", "format", "inline", "intrinsic", "isValidScalar", "isXidContinue",
+        "SignedNumber", "SliceIter", "SliceMut", "SliceMutSugar", "SliceView", "SliceViewSugar",
+        "Step", "String", "StringLiteral", "Syncable", "Task", "TaskSugar", "TaskWait", "ToError",
+        "Tuple", "Type", "UNICODE_MAX_SCALAR", "UNICODE_REPLACEMENT_CHAR", "Union", "Unit",
+        "UnsignedInt", "UnsignedInt1", "UnsignedInt16", "UnsignedInt2", "UnsignedInt32",
+        "UnsignedInt4", "UnsignedInt64", "UnsignedInt8", "UnsignedIntPtrSize", "UnsignedInteger",
+        "Yieldable", "align", "bitCast", "compileError", "debug", "earliestIndex", "export",
+        "extern", "fieldOffset", "format", "inline", "intrinsic", "isValidScalar", "isXidContinue",
         "isXidStart", "no_niche", "overlap", "packed", "pure", "sealed", "sortIndicesBy"
     ];
+    test.check("RawIterator is absent from $preload.lt transitive pub surface", not actualPreloadSyms.has("RawIterator"));
     checkExactStringSet("preload transitive pub surface", actualPreloadSyms, goldenPreloadSyms);
 }
 
