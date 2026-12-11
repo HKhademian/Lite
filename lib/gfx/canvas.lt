@@ -25,6 +25,7 @@ var canvasBg: Color = Color.BLACK;
 var mut canvasFb := fbLib.SoftwareFramebuffer.create(0, 0);
 var canvasDirty := false;
 var canvasHostHandle := 0;
+var canvasLastDraw := -1;
 
 clampSize := fn(value: Int): Int {
     if value < 0 { 0 } else { value }
@@ -233,17 +234,17 @@ pub show := fn(): Unit {
 };
 
 /** Runs an animated `gfx/canvas` update callback through `gfx/surface` until closed or `onUpdate` returns non-zero. */
-pub start := fn(onUpdate: fn(Float): Int): Unit {
+pub start := fn(onUpdate: #Escaping fn(Float): Int): Unit {
     if canvasWidth <= 0 or canvasHeight <= 0 { return; }
     scale := defaultScale(canvasWidth);
     win := surfLib.Surface.open(canvasTitle, canvasWidth * scale, canvasHeight * scale);
-    var lastDraw := flushToSurface(win, scale, -1, false);
+    canvasLastDraw = flushToSurface(win, scale, -1, false);
     win.run(fn(inp: surfLib.FrameInput): Bool {
         if not inp.open or inp.key == "Escape" { return false; }
         rawDt := cast<Float>(inp.deltaMs) / 1000.0;
         dt := if rawDt > 0.05 { 0.05 } else if rawDt <= 0.0 { 0.016 } else { rawDt };
         st := onUpdate(dt);
-        lastDraw = flushToSurface(win, scale, lastDraw, false);
+        canvasLastDraw = flushToSurface(win, scale, canvasLastDraw, false);
         st == 0
     });
     win.close();
@@ -251,6 +252,7 @@ pub start := fn(onUpdate: fn(Float): Int): Unit {
 
 gfxHost := import "gfx/internal/host/select";
 audioLib := import "media/audio";
+{ Escaping } := import "type/attrs";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
 { Int } := import "type/int";
