@@ -63,206 +63,6 @@ OP_MASK_FLOAT := 4;
 OP_MASK_BOOL := 8;
 OP_MASK_STR := 16;
 
-valKindToTag := fn(k: LvmValKind): Int {
-    match k {
-        .Unit { 0 }
-        .Bool { 1 }
-        .Int { 2 }
-        .Float { 3 }
-        .String { 4 }
-        .Record { 5 }
-        .Enum { 6 }
-    }
-};
-
-TagValKind := record {
-    ok: Bool;
-    kind: LvmValKind;
-};
-
-TagOpKind := record {
-    ok: Bool;
-    kind: LvmOpKind;
-};
-
-tagToValKind := fn(tag: Int): TagValKind {
-    if tag == 0 { return TagValKind { ok = true, kind = .Unit }; }
-    if tag == 1 { return TagValKind { ok = true, kind = .Bool }; }
-    if tag == 2 { return TagValKind { ok = true, kind = .Int }; }
-    if tag == 3 { return TagValKind { ok = true, kind = .Float }; }
-    if tag == 4 { return TagValKind { ok = true, kind = .String }; }
-    if tag == 5 { return TagValKind { ok = true, kind = .Record }; }
-    if tag == 6 { return TagValKind { ok = true, kind = .Enum }; }
-    TagValKind { ok = false, kind = .Unit }
-};
-
-opKindToTag := fn(k: LvmOpKind): Int {
-    match k {
-        .PushInt { 0 }
-        .PushFloat { 1 }
-        .PushBool { 2 }
-        .PushStr { 3 }
-        .PushUnit { 4 }
-        .PushEnum { 5 }
-        .LoadLocal { 6 }
-        .StoreLocal { 7 }
-        .LoadGlobal { 8 }
-        .StoreGlobal { 9 }
-        .Add { 10 }
-        .Sub { 11 }
-        .Mul { 12 }
-        .Div { 13 }
-        .Rem { 14 }
-        .Neg { 15 }
-        .Not { 16 }
-        .Eq { 17 }
-        .Ne { 18 }
-        .Lt { 19 }
-        .Le { 20 }
-        .Gt { 21 }
-        .Ge { 22 }
-        .And { 23 }
-        .Or { 24 }
-        .Jump { 25 }
-        .JumpIfFalse { 26 }
-        .Call { 27 }
-        .Return { 28 }
-        .AllocRecord { 29 }
-        .GetField { 30 }
-        .SetField { 31 }
-        .Pop { 32 }
-        .Panic { 33 }
-        .ClearPanic { 34 }
-        .JumpIfPanic { 35 }
-        .MakeClosure { 36 }
-        .CallIndirect { 37 }
-        .CastToFloat { 38 }
-        .CastToInt { 39 }
-        .CastToBool { 40 }
-        .BitAnd { 41 }
-        .BitOr { 42 }
-        .BitXor { 43 }
-        .BitNot { 44 }
-        .Shl { 45 }
-        .ShrS { 46 }
-        .ShrU { 47 }
-        .DivU { 48 }
-        .RemU { 49 }
-        .LtU { 50 }
-        .OverflowOp { 51 }
-        .SimdOp { 52 }
-        .Nop { 53 }
-        .Halt { 54 }
-        .MemAlloc { 55 }
-        .MemLoad { 56 }
-        .MemStore { 57 }
-        .MemCopy { 58 }
-        .MemMove { 59 }
-        .MemZero { 60 }
-        .MemCmp { 61 }
-        .MemGrow { 62 }
-        .MemClone { 63 }
-        .BitCast { 64 }
-        .StrBytesPtr { 65 }
-        .StrByteLen { 66 }
-        .StrFromBytes { 67 }
-        .StrSubView { 68 }
-        .Float64ToText { 69 }
-        .Float32ToText { 70 }
-        .JumpTable { 71 }
-        .PushTypeDesc { 72 }
-        .PushVtable { 73 }
-        .TypeDescField { 74 }
-        .ErasedCopy { 75 }
-        .ErasedDrop { 76 }
-        .VtableCall { 77 }
-        .ErasedAlloca { 78 }
-    }
-};
-
-tagToOpKind := fn(tag: Int): TagOpKind {
-    if tag == 0 { return TagOpKind { ok = true, kind = .PushInt }; }
-    if tag == 1 { return TagOpKind { ok = true, kind = .PushFloat }; }
-    if tag == 2 { return TagOpKind { ok = true, kind = .PushBool }; }
-    if tag == 3 { return TagOpKind { ok = true, kind = .PushStr }; }
-    if tag == 4 { return TagOpKind { ok = true, kind = .PushUnit }; }
-    if tag == 5 { return TagOpKind { ok = true, kind = .PushEnum }; }
-    if tag == 6 { return TagOpKind { ok = true, kind = .LoadLocal }; }
-    if tag == 7 { return TagOpKind { ok = true, kind = .StoreLocal }; }
-    if tag == 8 { return TagOpKind { ok = true, kind = .LoadGlobal }; }
-    if tag == 9 { return TagOpKind { ok = true, kind = .StoreGlobal }; }
-    if tag == 10 { return TagOpKind { ok = true, kind = .Add }; }
-    if tag == 11 { return TagOpKind { ok = true, kind = .Sub }; }
-    if tag == 12 { return TagOpKind { ok = true, kind = .Mul }; }
-    if tag == 13 { return TagOpKind { ok = true, kind = .Div }; }
-    if tag == 14 { return TagOpKind { ok = true, kind = .Rem }; }
-    if tag == 15 { return TagOpKind { ok = true, kind = .Neg }; }
-    if tag == 16 { return TagOpKind { ok = true, kind = .Not }; }
-    if tag == 17 { return TagOpKind { ok = true, kind = .Eq }; }
-    if tag == 18 { return TagOpKind { ok = true, kind = .Ne }; }
-    if tag == 19 { return TagOpKind { ok = true, kind = .Lt }; }
-    if tag == 20 { return TagOpKind { ok = true, kind = .Le }; }
-    if tag == 21 { return TagOpKind { ok = true, kind = .Gt }; }
-    if tag == 22 { return TagOpKind { ok = true, kind = .Ge }; }
-    if tag == 23 { return TagOpKind { ok = true, kind = .And }; }
-    if tag == 24 { return TagOpKind { ok = true, kind = .Or }; }
-    if tag == 25 { return TagOpKind { ok = true, kind = .Jump }; }
-    if tag == 26 { return TagOpKind { ok = true, kind = .JumpIfFalse }; }
-    if tag == 27 { return TagOpKind { ok = true, kind = .Call }; }
-    if tag == 28 { return TagOpKind { ok = true, kind = .Return }; }
-    if tag == 29 { return TagOpKind { ok = true, kind = .AllocRecord }; }
-    if tag == 30 { return TagOpKind { ok = true, kind = .GetField }; }
-    if tag == 31 { return TagOpKind { ok = true, kind = .SetField }; }
-    if tag == 32 { return TagOpKind { ok = true, kind = .Pop }; }
-    if tag == 33 { return TagOpKind { ok = true, kind = .Panic }; }
-    if tag == 34 { return TagOpKind { ok = true, kind = .ClearPanic }; }
-    if tag == 35 { return TagOpKind { ok = true, kind = .JumpIfPanic }; }
-    if tag == 36 { return TagOpKind { ok = true, kind = .MakeClosure }; }
-    if tag == 37 { return TagOpKind { ok = true, kind = .CallIndirect }; }
-    if tag == 38 { return TagOpKind { ok = true, kind = .CastToFloat }; }
-    if tag == 39 { return TagOpKind { ok = true, kind = .CastToInt }; }
-    if tag == 40 { return TagOpKind { ok = true, kind = .CastToBool }; }
-    if tag == 41 { return TagOpKind { ok = true, kind = .BitAnd }; }
-    if tag == 42 { return TagOpKind { ok = true, kind = .BitOr }; }
-    if tag == 43 { return TagOpKind { ok = true, kind = .BitXor }; }
-    if tag == 44 { return TagOpKind { ok = true, kind = .BitNot }; }
-    if tag == 45 { return TagOpKind { ok = true, kind = .Shl }; }
-    if tag == 46 { return TagOpKind { ok = true, kind = .ShrS }; }
-    if tag == 47 { return TagOpKind { ok = true, kind = .ShrU }; }
-    if tag == 48 { return TagOpKind { ok = true, kind = .DivU }; }
-    if tag == 49 { return TagOpKind { ok = true, kind = .RemU }; }
-    if tag == 50 { return TagOpKind { ok = true, kind = .LtU }; }
-    if tag == 51 { return TagOpKind { ok = true, kind = .OverflowOp }; }
-    if tag == 52 { return TagOpKind { ok = true, kind = .SimdOp }; }
-    if tag == 53 { return TagOpKind { ok = true, kind = .Nop }; }
-    if tag == 54 { return TagOpKind { ok = true, kind = .Halt }; }
-    if tag == 55 { return TagOpKind { ok = true, kind = .MemAlloc }; }
-    if tag == 56 { return TagOpKind { ok = true, kind = .MemLoad }; }
-    if tag == 57 { return TagOpKind { ok = true, kind = .MemStore }; }
-    if tag == 58 { return TagOpKind { ok = true, kind = .MemCopy }; }
-    if tag == 59 { return TagOpKind { ok = true, kind = .MemMove }; }
-    if tag == 60 { return TagOpKind { ok = true, kind = .MemZero }; }
-    if tag == 61 { return TagOpKind { ok = true, kind = .MemCmp }; }
-    if tag == 62 { return TagOpKind { ok = true, kind = .MemGrow }; }
-    if tag == 63 { return TagOpKind { ok = true, kind = .MemClone }; }
-    if tag == 64 { return TagOpKind { ok = true, kind = .BitCast }; }
-    if tag == 65 { return TagOpKind { ok = true, kind = .StrBytesPtr }; }
-    if tag == 66 { return TagOpKind { ok = true, kind = .StrByteLen }; }
-    if tag == 67 { return TagOpKind { ok = true, kind = .StrFromBytes }; }
-    if tag == 68 { return TagOpKind { ok = true, kind = .StrSubView }; }
-    if tag == 69 { return TagOpKind { ok = true, kind = .Float64ToText }; }
-    if tag == 70 { return TagOpKind { ok = true, kind = .Float32ToText }; }
-    if tag == 71 { return TagOpKind { ok = true, kind = .JumpTable }; }
-    if tag == 72 { return TagOpKind { ok = true, kind = .PushTypeDesc }; }
-    if tag == 73 { return TagOpKind { ok = true, kind = .PushVtable }; }
-    if tag == 74 { return TagOpKind { ok = true, kind = .TypeDescField }; }
-    if tag == 75 { return TagOpKind { ok = true, kind = .ErasedCopy }; }
-    if tag == 76 { return TagOpKind { ok = true, kind = .ErasedDrop }; }
-    if tag == 77 { return TagOpKind { ok = true, kind = .VtableCall }; }
-    if tag == 78 { return TagOpKind { ok = true, kind = .ErasedAlloca }; }
-    TagOpKind { ok = false, kind = .Nop }
-};
-
 emptyBadProgram := fn(err: String): LvmProgram {
     emptyOps: List<LvmOp> = [];
     emptyFns: List<LvmFnMeta> = [];
@@ -375,7 +175,7 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
     loop gj < gCount {
         bin.writeUvarint(mut body, bin.internString(mut strPool, prog.globalNames[gj]));
         gv := if gj < prog.globalInits.length { prog.globalInits[gj] } else { valUnit() };
-        bin.writeByte(mut body, valKindToTag(gv.kind));
+        bin.writeByte(mut body, gv.kind.value);
         match gv.kind {
             .Unit { }
             .Bool { bin.writeBool(mut body, gv.boolVal); }
@@ -412,7 +212,7 @@ pub encodeLvmBinary := fn(prog: LvmProgram): List<Int> {
     /* Section 7: Instruction Stream */
     bin.writeUvarint(mut body, prog.ops.length);
     loop prog.ops as op {
-        bin.writeByte(mut body, opKindToTag(op.kind));
+        bin.writeByte(mut body, op.kind.value);
         hasF := op.kind == .PushFloat or op.floatArg =!= 0.0;
         var mask := 0;
         if op.intArg =!= 0 { mask = mask.bitOr(OP_MASK_INT1); }
@@ -515,10 +315,10 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         gn := bin.readPoolString(mut r, strPool);
         tag := bin.readByte(mut r);
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
-        vk := tagToValKind(tag);
-        if not vk.ok { return emptyBadProgram("ltbc: invalid global value tag " + tag.toText()); }
+        vkOpt := Type<LvmValKind>.from(tag);
+        if vkOpt.isNone() { return emptyBadProgram("ltbc: invalid global value tag " + tag.toText()); }
         var gv := valUnit();
-        match vk.kind {
+        match vkOpt.unwrapOr(.Unit) {
             .Unit { gv = valUnit(); }
             .Bool { gv = valBool(bin.readBool(mut r)); }
             .Int { gv = valInt(bin.readSvarint(mut r)); }
@@ -590,8 +390,8 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         opTag := bin.readByte(mut r);
         mask := bin.readByte(mut r);
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
-        okKind := tagToOpKind(opTag);
-        if not okKind.ok {
+        opKindOpt := Type<LvmOpKind>.from(opTag);
+        if opKindOpt.isNone() {
             return emptyBadProgram("ltbc: unknown opcode tag " + opTag.toText() + " at pc " + oi.toText());
         }
         if mask.bitAnd(31) =!= mask {
@@ -604,7 +404,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         strArg := if mask.bitAnd(OP_MASK_STR) =!= 0 { bin.readPoolString(mut r, strPool) } else { "" };
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
         mut ops.pushBack(LvmOp {
-            kind = okKind.kind,
+            kind = opKindOpt.unwrapOr(.Nop),
             intArg = intArg,
             intArg2 = intArg2,
             floatArg = floatArg,
@@ -720,6 +520,7 @@ tb := import "core/text-builder";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
+{ Type } := import "type/meta";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";

@@ -2291,7 +2291,7 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
         }
         .DirectCall {
             var best := if m.fnIdxByName.has(e.strVal) {
-                lmir.lmirEffectToTag(m.fns[m.fnIdxByName[e.strVal]].effect)
+                m.fns[m.fnIdxByName[e.strVal]].effect.value
             } else {
                 3
             };
@@ -2408,7 +2408,7 @@ propagateEffectFixedPoint := fn(m: mut lmir.LmirModule): Unit {
         loop fi < m.fns.length {
             f := m.fns[fi];
             if not f.isExtern and f.bodyBlockId >= 0 {
-                curRank := lmir.lmirEffectToTag(f.effect);
+                curRank := f.effect.value;
                 if curRank < 3 {
                     mut mutParamNames: Set<String> = [];
                     mut allLocalNames: Set<String> = [];
@@ -2426,7 +2426,7 @@ propagateEffectFixedPoint := fn(m: mut lmir.LmirModule): Unit {
                     }
                     if newRank > curRank {
                         var mut upd := m.fns[fi];
-                        upd.effect = lmir.tagToLmirEffect(newRank).effect;
+                        upd.effect = Type<lmir.LmirEffect>.from(newRank).unwrapOr(.HostIo);
                         mut m.fns.setAt(fi, upd);
                         changed = true;
                     }
@@ -5736,7 +5736,7 @@ icfSerExpr := fn(
     }
     e := m.exprs[exprId];
     mut b.append("E");
-    mut b.append(lmir.lmirExprKindToTag(e.kind).toText());
+    mut b.append(e.kind.value.toText());
     mut b.append(",");
     mut b.append(e.typeId.toText());
     mut b.append(",");
@@ -5817,7 +5817,7 @@ icfSerBlock := fn(
             continue;
         }
         mut b.append("S");
-        mut b.append(lmir.lmirStmtKindToTag(s.kind).toText());
+        mut b.append(s.kind.value.toText());
         mut b.append(",");
         mut b.append(s.intVal.toText());
         mut b.append(",");
@@ -5874,13 +5874,7 @@ icfCanonicalFnKey := fn(m: lmir.LmirModule, f: lmir.LmirFn): String {
     mut b.append(if f.noPanic { "1" } else { "0" });
     mut b.append(if f.noSuspend { "1" } else { "0" });
     mut b.append(",");
-    effTag := match f.effect {
-        .Pure { "0" }
-        .ReadOnly { "1" }
-        .Mutating { "2" }
-        .HostIo { "3" }
-    };
-    mut b.append(effTag);
+    mut b.append(f.effect.value.toText());
     mut b.append(",P");
     mut b.append(f.paramCount.toText());
     mut b.append("(");
@@ -5916,7 +5910,7 @@ icfPreBucketFp := fn(m: lmir.LmirModule, f: lmir.LmirFn): Int {
         loop si < blk.stmtCount {
             s := m.stmts[blk.stmtStart + si];
             if s.kind =!= .Nop {
-                tag := lmir.lmirStmtKindToTag(s.kind);
+                tag := s.kind.value;
                 if liveStmts == 0 { firstTag = tag; }
                 lastTag = tag;
                 liveStmts += 1;
@@ -6030,6 +6024,7 @@ tb := import "core/text-builder";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Map } := import "type/map";
+{ Type } := import "type/meta";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Unit } := import "type/unit";

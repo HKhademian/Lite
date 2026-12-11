@@ -116,19 +116,19 @@ pub LspRenameResult := record {
 };
 
 /** Typed LSP `SymbolKind` enum for `textDocument/documentSymbol`. */
-pub LspSymbolKind := enum {
-    Module;
-    Property;
-    Field;
-    Method;
-    Enum;
-    Interface;
-    Function;
-    Variable;
-    Constant;
-    EnumMember;
-    Struct;
-    TypeParameter;
+pub LspSymbolKind := enum : Int {
+    Module = 2;
+    Method = 6;
+    Property = 7;
+    Field = 8;
+    Enum = 10;
+    Interface = 11;
+    Function = 12;
+    Variable = 13;
+    Constant = 14;
+    EnumMember = 22;
+    Struct = 23;
+    TypeParameter = 26;
 };
 
 /** Wire-compatible string label for `k`. */
@@ -150,22 +150,7 @@ pub LspSymbolKind.label := fn(k: Self): String {
 };
 
 /** Standard LSP `SymbolKind` numeric code for `k`. */
-pub LspSymbolKind.lspNum := fn(k: Self): Int {
-    match k {
-        .Module { 2 }
-        .Method { 6 }
-        .Property { 7 }
-        .Field { 8 }
-        .Enum { 10 }
-        .Interface { 11 }
-        .Function { 12 }
-        .Variable { 13 }
-        .Constant { 14 }
-        .EnumMember { 22 }
-        .Struct { 23 }
-        .TypeParameter { 26 }
-    }
-};
+pub LspSymbolKind.lspNum := fn(k: Self): Int { k.value };
 
 /** One outline symbol reported by `documentSymbolsForFile`. */
 pub LspSymbol := record {

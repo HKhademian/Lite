@@ -1719,35 +1719,21 @@ pub getModule := fn(sess: CheckSession, modPath: String): ast.ModuleAst {
 };
 
 /** Typed compact declaration tag stored in `CheckSession.declKindByKey`. */
-DeclTag := enum {
-    TagOther;
-    TagRecord;
-    TagEnum;
-    TagDistinct;
-    TagInterface;
-    TagAlias;
-    TagImport;
-    TagDestrImport;
-    TagProperty;
-    TagDestr;
-    TagModule;
+DeclTag := enum : Int {
+    TagOther = 0;
+    TagRecord = 1;
+    TagEnum = 2;
+    TagDistinct = 3;
+    TagInterface = 4;
+    TagAlias = 5;
+    TagImport = 6;
+    TagDestrImport = 7;
+    TagProperty = 8;
+    TagDestr = 9;
+    TagModule = 10;
 };
 
-DeclTag.code := fn(t: Self): Int {
-    match t {
-        .TagOther { 0 }
-        .TagRecord { 1 }
-        .TagEnum { 2 }
-        .TagDistinct { 3 }
-        .TagInterface { 4 }
-        .TagAlias { 5 }
-        .TagImport { 6 }
-        .TagDestrImport { 7 }
-        .TagProperty { 8 }
-        .TagDestr { 9 }
-        .TagModule { 10 }
-    }
-};
+DeclTag.code := fn(t: Self): Int { t.value };
 
 declKindTagOf := fn(k: ast.DeclKind): Int {
     tag: DeclTag = match k {

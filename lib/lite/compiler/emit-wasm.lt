@@ -45,167 +45,87 @@ emitOp := fn(out: mut List<Int>, op: WasmOpcode): Unit {
 };
 
 /** Typed 0xFD SIMD128 sub-opcodes (WebAssembly SIMD128 specification). */
-WasmSimdOp := enum {
-    V128Load;
-    V128Store;
-    V128Const;
-    I8x16Shuffle;
-    I8x16Swizzle;
-    I8x16Splat;
-    I16x8Splat;
-    I32x4Splat;
-    I64x2Splat;
-    F32x4Splat;
-    F64x2Splat;
-    I8x16ExtractLaneS;
-    I8x16ExtractLaneU;
-    I8x16ReplaceLane;
-    I16x8ExtractLaneS;
-    I16x8ExtractLaneU;
-    I16x8ReplaceLane;
-    I32x4ExtractLane;
-    I32x4ReplaceLane;
-    I64x2ExtractLane;
-    I64x2ReplaceLane;
-    F32x4ExtractLane;
-    F32x4ReplaceLane;
-    F64x2ExtractLane;
-    F64x2ReplaceLane;
-    I8x16Eq;
-    I16x8Eq;
-    I32x4Eq;
-    F32x4Eq;
-    F64x2Eq;
-    V128Not;
-    V128And;
-    V128Or;
-    V128Xor;
-    V128Bitselect;
-    I8x16Add;
-    I8x16Sub;
-    I8x16MinS;
-    I8x16MinU;
-    I8x16MaxS;
-    I8x16MaxU;
-    I16x8ExtendLowI8x16U;
-    I16x8ExtendHighI8x16U;
-    I16x8Add;
-    I16x8Sub;
-    I16x8Mul;
-    I16x8MinS;
-    I16x8MinU;
-    I16x8MaxS;
-    I16x8MaxU;
-    I32x4Add;
-    I32x4Sub;
-    I32x4Mul;
-    I32x4MinS;
-    I32x4MinU;
-    I32x4MaxS;
-    I32x4MaxU;
-    I64x2Add;
-    I64x2Sub;
-    I64x2Mul;
-    I64x2Eq;
-    I64x2LtS;
-    I64x2GtS;
-    F32x4Sqrt;
-    F32x4Add;
-    F32x4Sub;
-    F32x4Mul;
-    F32x4Div;
-    F32x4Min;
-    F32x4Max;
-    F64x2Sqrt;
-    F64x2Add;
-    F64x2Sub;
-    F64x2Mul;
-    F64x2Div;
-    F64x2Min;
-    F64x2Max;
+WasmSimdOp := enum : Int {
+    V128Load = 0;
+    V128Store = 11;
+    V128Const = 12;
+    I8x16Shuffle = 13;
+    I8x16Swizzle = 14;
+    I8x16Splat = 15;
+    I16x8Splat = 16;
+    I32x4Splat = 17;
+    I64x2Splat = 18;
+    F32x4Splat = 19;
+    F64x2Splat = 20;
+    I8x16ExtractLaneS = 21;
+    I8x16ExtractLaneU = 22;
+    I8x16ReplaceLane = 23;
+    I16x8ExtractLaneS = 24;
+    I16x8ExtractLaneU = 25;
+    I16x8ReplaceLane = 26;
+    I32x4ExtractLane = 27;
+    I32x4ReplaceLane = 28;
+    I64x2ExtractLane = 29;
+    I64x2ReplaceLane = 30;
+    F32x4ExtractLane = 31;
+    F32x4ReplaceLane = 32;
+    F64x2ExtractLane = 33;
+    F64x2ReplaceLane = 34;
+    I8x16Eq = 35;
+    I16x8Eq = 45;
+    I32x4Eq = 55;
+    F32x4Eq = 65;
+    F64x2Eq = 71;
+    V128Not = 77;
+    V128And = 78;
+    V128Or = 80;
+    V128Xor = 81;
+    V128Bitselect = 82;
+    I8x16Add = 110;
+    I8x16Sub = 113;
+    I8x16MinS = 118;
+    I8x16MinU = 119;
+    I8x16MaxS = 120;
+    I8x16MaxU = 121;
+    I16x8ExtendLowI8x16U = 137;
+    I16x8ExtendHighI8x16U = 138;
+    I16x8Add = 142;
+    I16x8Sub = 145;
+    I16x8Mul = 149;
+    I16x8MinS = 150;
+    I16x8MinU = 151;
+    I16x8MaxS = 152;
+    I16x8MaxU = 153;
+    I32x4Add = 174;
+    I32x4Sub = 177;
+    I32x4Mul = 181;
+    I32x4MinS = 182;
+    I32x4MinU = 183;
+    I32x4MaxS = 184;
+    I32x4MaxU = 185;
+    I64x2Add = 206;
+    I64x2Sub = 209;
+    I64x2Mul = 213;
+    I64x2Eq = 214;
+    I64x2LtS = 216;
+    I64x2GtS = 217;
+    F32x4Sqrt = 227;
+    F32x4Add = 228;
+    F32x4Sub = 229;
+    F32x4Mul = 230;
+    F32x4Div = 231;
+    F32x4Min = 232;
+    F32x4Max = 233;
+    F64x2Sqrt = 239;
+    F64x2Add = 240;
+    F64x2Sub = 241;
+    F64x2Mul = 242;
+    F64x2Div = 243;
+    F64x2Min = 244;
+    F64x2Max = 245;
 };
 
-WasmSimdOp.code := fn(op: Self): Int {
-    match op {
-        .V128Load { 0 }
-        .V128Store { 11 }
-        .V128Const { 12 }
-        .I8x16Shuffle { 13 }
-        .I8x16Swizzle { 14 }
-        .I8x16Splat { 15 }
-        .I16x8Splat { 16 }
-        .I32x4Splat { 17 }
-        .I64x2Splat { 18 }
-        .F32x4Splat { 19 }
-        .F64x2Splat { 20 }
-        .I8x16ExtractLaneS { 21 }
-        .I8x16ExtractLaneU { 22 }
-        .I8x16ReplaceLane { 23 }
-        .I16x8ExtractLaneS { 24 }
-        .I16x8ExtractLaneU { 25 }
-        .I16x8ReplaceLane { 26 }
-        .I32x4ExtractLane { 27 }
-        .I32x4ReplaceLane { 28 }
-        .I64x2ExtractLane { 29 }
-        .I64x2ReplaceLane { 30 }
-        .F32x4ExtractLane { 31 }
-        .F32x4ReplaceLane { 32 }
-        .F64x2ExtractLane { 33 }
-        .F64x2ReplaceLane { 34 }
-        .I8x16Eq { 35 }
-        .I16x8Eq { 45 }
-        .I32x4Eq { 55 }
-        .F32x4Eq { 65 }
-        .F64x2Eq { 71 }
-        .V128Not { 77 }
-        .V128And { 78 }
-        .V128Or { 80 }
-        .V128Xor { 81 }
-        .V128Bitselect { 82 }
-        .I8x16Add { 110 }
-        .I8x16Sub { 113 }
-        .I8x16MinS { 118 }
-        .I8x16MinU { 119 }
-        .I8x16MaxS { 120 }
-        .I8x16MaxU { 121 }
-        .I16x8ExtendLowI8x16U { 137 }
-        .I16x8ExtendHighI8x16U { 138 }
-        .I16x8Add { 142 }
-        .I16x8Sub { 145 }
-        .I16x8Mul { 149 }
-        .I16x8MinS { 150 }
-        .I16x8MinU { 151 }
-        .I16x8MaxS { 152 }
-        .I16x8MaxU { 153 }
-        .I32x4Add { 174 }
-        .I32x4Sub { 177 }
-        .I32x4Mul { 181 }
-        .I32x4MinS { 182 }
-        .I32x4MinU { 183 }
-        .I32x4MaxS { 184 }
-        .I32x4MaxU { 185 }
-        .I64x2Add { 206 }
-        .I64x2Sub { 209 }
-        .I64x2Mul { 213 }
-        .I64x2Eq { 214 }
-        .I64x2LtS { 216 }
-        .I64x2GtS { 217 }
-        .F32x4Sqrt { 227 }
-        .F32x4Add { 228 }
-        .F32x4Sub { 229 }
-        .F32x4Mul { 230 }
-        .F32x4Div { 231 }
-        .F32x4Min { 232 }
-        .F32x4Max { 233 }
-        .F64x2Sqrt { 239 }
-        .F64x2Add { 240 }
-        .F64x2Sub { 241 }
-        .F64x2Mul { 242 }
-        .F64x2Div { 243 }
-        .F64x2Min { 244 }
-        .F64x2Max { 245 }
-    }
-};
+WasmSimdOp.code := fn(op: Self): Int { op.value };
 
 emitSimd := fn(out: mut List<Int>, op: WasmSimdOp): Unit {
     emitOp(mut out, .PrefixSimd);
@@ -5275,7 +5195,7 @@ uwExprKey := fn(m: lmir.LmirModule, exprId: Int, b: mut tb.TextBuilder, depth: I
         return;
     }
     e := m.exprs[exprId];
-    mut b.append(lmir.lmirExprKindToTag(e.kind).toText());
+    mut b.append(e.kind.value.toText());
     mut b.append(",");
     mut b.append(e.typeId.toText());
     mut b.append(",");
@@ -5304,7 +5224,7 @@ uwSingleStmtKey := fn(m: lmir.LmirModule, stmtId: Int, b: mut tb.TextBuilder, de
     }
     s := m.stmts[stmtId];
     mut b.append("S");
-    mut b.append(lmir.lmirStmtKindToTag(s.kind).toText());
+    mut b.append(s.kind.value.toText());
     mut b.append(",");
     mut b.append(s.intVal.toText());
     mut b.append(",");

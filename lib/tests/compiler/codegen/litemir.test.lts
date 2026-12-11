@@ -371,9 +371,12 @@ test.check("repo root found", root =!= "");
     dump02 := litemir.dumpLmir(mNatRaw);
     test.check("step02 LMIR contains typed intrinsics", dump02.contains("#intrinsic.intAddWrap") and dump02.contains("#intrinsic.signedIntLt") and dump02.contains("#intrinsic.signedIntAddOverflow"));
 
-    lvmRes := litevm.evalLmir(mNat, "runStep02", []);
-    test.check("step02 LVM eval ok: " + lvmRes.error, lvmRes.ok);
-    test.checkInt("step02 LVM result == 6411111", 6411111, lvmRes.value.intVal);
+    lvmOvfRes := litevm.evalLmir(mNat, "checkOverflow", []);
+    test.check("step02 LVM checkOverflow ok: " + lvmOvfRes.error, lvmOvfRes.ok);
+    test.checkInt("step02 LVM checkOverflow == 11111", 11111, lvmOvfRes.value.intVal);
+    lvmWbRes := litevm.evalLmir(mNat, "checkWordBits", []);
+    test.check("step02 LVM checkWordBits ok: " + lvmWbRes.error, lvmWbRes.ok);
+    test.checkInt("step02 LVM checkWordBits == 64", 64, lvmWbRes.value.intVal);
     lvmMainRes := litevm.evalLmir(mNat, "$main", []);
     test.check("step02 LVM $main ok: " + lvmMainRes.error, lvmMainRes.ok);
 
@@ -456,6 +459,56 @@ test.check("repo root found", root =!= "");
     test.check("step05a emitWasm rejects LmirBinaryOp.None", not wBad.ok and wBad.error.contains("unsupported binary op"));
 }
 
+/* 10. Wave 17B.1: Exact legacy LMIR/LTBC wire-tag round-trip assertions for enum : Int / enum : String codecs. */
+{
+    test.checkInt("wire LvmValKind.Unit == 0", 0, litevm.LvmValKind.Unit.value);
+    test.checkInt("wire LvmValKind.Enum == 6", 6, litevm.LvmValKind.Enum.value);
+    test.check("wire LvmValKind.from(6) == Enum", Type<litevm.LvmValKind>.from(6).unwrapOr(.Unit) == .Enum);
+    test.check("wire LvmValKind.from(7) is None", Type<litevm.LvmValKind>.from(7).isNone());
+
+    test.checkInt("wire LvmOpKind.SimdOp == 52", 52, litevm.LvmOpKind.SimdOp.value);
+    test.checkInt("wire LvmOpKind.Nop == 53", 53, litevm.LvmOpKind.Nop.value);
+    test.checkInt("wire LvmOpKind.Halt == 54", 54, litevm.LvmOpKind.Halt.value);
+    test.checkInt("wire LvmOpKind.MemAlloc == 55", 55, litevm.LvmOpKind.MemAlloc.value);
+    test.checkInt("wire LvmOpKind.ErasedAlloca == 78", 78, litevm.LvmOpKind.ErasedAlloca.value);
+    test.check("wire LvmOpKind.from(53) == Nop", Type<litevm.LvmOpKind>.from(53).unwrapOr(.Halt) == .Nop);
+    test.check("wire LvmOpKind.from(55) == MemAlloc", Type<litevm.LvmOpKind>.from(55).unwrapOr(.Nop) == .MemAlloc);
+    test.check("wire LvmOpKind.from(79) is None", Type<litevm.LvmOpKind>.from(79).isNone());
+
+    test.checkInt("wire LmirTypeKind.Enum == 12", 12, litemir.LmirTypeKind.Enum.value);
+    test.check("wire LmirTypeKind.from(13) is None", Type<litemir.LmirTypeKind>.from(13).isNone());
+    test.checkInt("wire LmirTypeKind.Union == 14", 14, litemir.LmirTypeKind.Union.value);
+    test.check("wire LmirTypeKind.from(15) is None", Type<litemir.LmirTypeKind>.from(15).isNone());
+    test.checkInt("wire LmirTypeKind.Tuple == 16", 16, litemir.LmirTypeKind.Tuple.value);
+    test.checkInt("wire LmirTypeKind.Any == 20", 20, litemir.LmirTypeKind.Any.value);
+
+    test.checkInt("wire LmirExprKind.FieldGet == 13", 13, litemir.LmirExprKind.FieldGet.value);
+    test.check("wire LmirExprKind.from(14) is None", Type<litemir.LmirExprKind>.from(14).isNone());
+    test.checkInt("wire LmirExprKind.RecordInit == 15", 15, litemir.LmirExprKind.RecordInit.value);
+    test.check("wire LmirExprKind.from(20) is None", Type<litemir.LmirExprKind>.from(20).isNone());
+    test.check("wire LmirExprKind.from(21) is None", Type<litemir.LmirExprKind>.from(21).isNone());
+    test.checkInt("wire LmirExprKind.Cast == 22", 22, litemir.LmirExprKind.Cast.value);
+    test.checkInt("wire LmirExprKind.SizeOf == 26", 26, litemir.LmirExprKind.SizeOf.value);
+    test.checkInt("wire LmirExprKind.PtrDerefMut == 29", 29, litemir.LmirExprKind.PtrDerefMut.value);
+    test.checkInt("wire LmirExprKind.ErasedAlloca == 34", 34, litemir.LmirExprKind.ErasedAlloca.value);
+
+    test.checkInt("wire LmirStmtKind.FieldSet == 2", 2, litemir.LmirStmtKind.FieldSet.value);
+    test.check("wire LmirStmtKind.from(3) is None", Type<litemir.LmirStmtKind>.from(3).isNone());
+    test.checkInt("wire LmirStmtKind.PtrStore == 4", 4, litemir.LmirStmtKind.PtrStore.value);
+    test.checkInt("wire LmirStmtKind.ErasedDrop == 21", 21, litemir.LmirStmtKind.ErasedDrop.value);
+
+    test.checkInt("wire LmirBinaryOp.Or == 2", 2, litemir.LmirBinaryOp.Or.value);
+    test.checkInt("wire LmirUnaryOp.Not == 1", 1, litemir.LmirUnaryOp.Not.value);
+    test.checkInt("wire InlinePolicy.Required == 4", 4, litemir.InlinePolicy.Required.value);
+    test.checkInt("wire LmirEffect.HostIo == 3", 3, litemir.LmirEffect.HostIo.value);
+    test.checkInt("wire LmirSimdLane.LaneI32 == 1", 1, litemir.LmirSimdLane.LaneI32.tag());
+    test.checkInt("wire LmirSimdLane.LaneF64 == 10", 10, litemir.LmirSimdLane.LaneF64.tag());
+    test.check("wire simdLaneFromTag(10) == LaneF64", litemir.simdLaneFromTag(10) == .LaneF64);
+    test.checkText("wire LmirIntrinsicOp.Trap", "trap", litemir.LmirIntrinsicOp.Trap.canonicalName());
+    test.check("wire intrinsicOpFromName unreachable -> Trap", litemir.intrinsicOpFromName("unreachable") == .Trap);
+    test.check("wire intrinsicOpFromName signedIntAddOverflow", litemir.intrinsicOpFromName("signedIntAddOverflow") == .SignedIntAddOverflow);
+}
+
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
@@ -472,4 +525,5 @@ project := import "lite/test-host";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ Type } := import "type/meta";
 { String } := import "type/string";
