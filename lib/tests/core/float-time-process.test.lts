@@ -38,7 +38,9 @@
     f32NegZero: Float32 = -0.0;
     f32One: Float32 = 1.0;
     f32Ten: Float32 = 10.0;
-    f32Pi: Float32 = 314.0 / 100.0;
+    f32Num: Float32 = 314.0;
+    f32Den: Float32 = 100.0;
+    f32Pi := f32Num / f32Den;
     f32Sub: Float32 = 1.4e-45;
     f32Inf: Float32 = f32One / f32Zero;
     f32NegInf: Float32 = (-f32One) / f32Zero;
