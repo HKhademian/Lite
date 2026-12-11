@@ -87,16 +87,16 @@ lvmF32ToBytes := fn(fv: Float): List<Int> {
             }
         }
     }
-    bits := (if neg { 2147483648 } else { 0 }).bitOr(exp.shiftLeft(23)).bitOr(mant);
-    [bits.bitAnd(255), bits.shiftRight(8).bitAnd(255), bits.shiftRight(16).bitAnd(255), bits.shiftRight(24).bitAnd(255)]
+    bits := (if neg { 2147483648 } else { 0 }).bitOr(exp.trappingShiftLeft(23)).bitOr(mant);
+    [bits.bitAnd(255), bits.trappingShiftRight(8).bitAnd(255), bits.trappingShiftRight(16).bitAnd(255), bits.trappingShiftRight(24).bitAnd(255)]
 };
 
 lvmBytesToF32 := fn(b0: Int, b1: Int, b2: Int, b3: Int): Float {
-    bits := b0.bitAnd(255).bitOr(b1.bitAnd(255).shiftLeft(8)).bitOr(b2.bitAnd(255).shiftLeft(16)).bitOr(
-        b3.bitAnd(255).shiftLeft(24)
+    bits := b0.bitAnd(255).bitOr(b1.bitAnd(255).trappingShiftLeft(8)).bitOr(b2.bitAnd(255).trappingShiftLeft(16)).bitOr(
+        b3.bitAnd(255).trappingShiftLeft(24)
     );
-    sign := bits.shiftRight(31).bitAnd(1);
-    exp := bits.shiftRight(23).bitAnd(255);
+    sign := bits.trappingShiftRight(31).bitAnd(1);
+    exp := bits.trappingShiftRight(23).bitAnd(255);
     mant := bits.bitAnd(8388607);
     if exp == 255 {
         if mant == 0 { return if sign =!= 0 { -1.0 / 0.0 } else { 1.0 / 0.0 }; }
@@ -186,22 +186,22 @@ lvmF64ToBytes := fn(fv: Float): List<Int> {
             }
         }
     }
-    hi32 := (if neg { 2147483648 } else { 0 }).bitOr(exp.shiftLeft(20)).bitOr(hi20);
+    hi32 := (if neg { 2147483648 } else { 0 }).bitOr(exp.trappingShiftLeft(20)).bitOr(hi20);
     [
-        lo32.bitAnd(255), lo32.shiftRight(8).bitAnd(255), lo32.shiftRight(16).bitAnd(255), lo32.shiftRight(24).bitAnd(255),
-        hi32.bitAnd(255), hi32.shiftRight(8).bitAnd(255), hi32.shiftRight(16).bitAnd(255), hi32.shiftRight(24).bitAnd(255)
+        lo32.bitAnd(255), lo32.trappingShiftRight(8).bitAnd(255), lo32.trappingShiftRight(16).bitAnd(255), lo32.trappingShiftRight(24).bitAnd(255),
+        hi32.bitAnd(255), hi32.trappingShiftRight(8).bitAnd(255), hi32.trappingShiftRight(16).bitAnd(255), hi32.trappingShiftRight(24).bitAnd(255)
     ]
 };
 
 lvmBytesToF64 := fn(bs: List<Int>, off: Int): Float {
-    lo32 := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).shiftLeft(8)).bitOr(bs[off + 2].bitAnd(255).shiftLeft(16)).bitOr(
-        bs[off + 3].bitAnd(255).shiftLeft(24)
+    lo32 := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).trappingShiftLeft(8)).bitOr(bs[off + 2].bitAnd(255).trappingShiftLeft(16)).bitOr(
+        bs[off + 3].bitAnd(255).trappingShiftLeft(24)
     );
-    hi32 := bs[off + 4].bitAnd(255).bitOr(bs[off + 5].bitAnd(255).shiftLeft(8)).bitOr(
-        bs[off + 6].bitAnd(255).shiftLeft(16)
-    ).bitOr(bs[off + 7].bitAnd(255).shiftLeft(24));
-    sign := hi32.shiftRight(31).bitAnd(1);
-    exp := hi32.shiftRight(20).bitAnd(2047);
+    hi32 := bs[off + 4].bitAnd(255).bitOr(bs[off + 5].bitAnd(255).trappingShiftLeft(8)).bitOr(
+        bs[off + 6].bitAnd(255).trappingShiftLeft(16)
+    ).bitOr(bs[off + 7].bitAnd(255).trappingShiftLeft(24));
+    sign := hi32.trappingShiftRight(31).bitAnd(1);
+    exp := hi32.trappingShiftRight(20).bitAnd(2047);
     hi20 := hi32.bitAnd(1048575);
     if exp == 2047 {
         if hi20 == 0 and lo32 == 0 { return if sign =!= 0 { -1.0 / 0.0 } else { 1.0 / 0.0 }; }
@@ -278,22 +278,22 @@ lvmSimdReadIntLane := fn(bs: List<Int>, tag: Int, idx: Int): Int {
         return if tag == 3 and u >= 128 { u - 256 } else { u };
     }
     if eb == 2 {
-        u := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).shiftLeft(8));
+        u := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).trappingShiftLeft(8));
         return if tag == 5 and u >= 32768 { u - 65536 } else { u };
     }
     if eb == 4 {
-        u := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).shiftLeft(8)).bitOr(
-            bs[off + 2].bitAnd(255).shiftLeft(16)
-        ).bitOr(bs[off + 3].bitAnd(255).shiftLeft(24));
+        u := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).trappingShiftLeft(8)).bitOr(
+            bs[off + 2].bitAnd(255).trappingShiftLeft(16)
+        ).bitOr(bs[off + 3].bitAnd(255).trappingShiftLeft(24));
         return if (tag == 0 or tag == 1) and u >= 2147483648 { u - 4294967296 } else { u };
     }
-    lo := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).shiftLeft(8)).bitOr(bs[off + 2].bitAnd(255).shiftLeft(16)).bitOr(
-        bs[off + 3].bitAnd(255).shiftLeft(24)
+    lo := bs[off].bitAnd(255).bitOr(bs[off + 1].bitAnd(255).trappingShiftLeft(8)).bitOr(bs[off + 2].bitAnd(255).trappingShiftLeft(16)).bitOr(
+        bs[off + 3].bitAnd(255).trappingShiftLeft(24)
     );
-    hi := bs[off + 4].bitAnd(255).bitOr(bs[off + 5].bitAnd(255).shiftLeft(8)).bitOr(
-        bs[off + 6].bitAnd(255).shiftLeft(16)
-    ).bitOr(bs[off + 7].bitAnd(255).shiftLeft(24));
-    lo.bitOr(hi.shiftLeft(32))
+    hi := bs[off + 4].bitAnd(255).bitOr(bs[off + 5].bitAnd(255).trappingShiftLeft(8)).bitOr(
+        bs[off + 6].bitAnd(255).trappingShiftLeft(16)
+    ).bitOr(bs[off + 7].bitAnd(255).trappingShiftLeft(24));
+    lo.bitOr(hi.trappingShiftLeft(32))
 };
 
 lvmSimdWriteIntLane := fn(bs: mut List<Int>, tag: Int, idx: Int, val: Int): Unit {
@@ -301,7 +301,7 @@ lvmSimdWriteIntLane := fn(bs: mut List<Int>, tag: Int, idx: Int, val: Int): Unit
     off := idx * eb;
     var k := 0;
     loop k < eb {
-        mut bs.setAt(off + k, val.shiftRight(k * 8).bitAnd(255));
+        mut bs.setAt(off + k, val.trappingShiftRight(k * 8).bitAnd(255));
         k += 1;
     }
 };
@@ -338,9 +338,9 @@ lvmLtU64 := fn(a: Int, b: Int): Bool {
 
 lvmWrapAdd64 := fn(a: Int, b: Int): Int {
     lo := a.bitAnd(4294967295) + b.bitAnd(4294967295);
-    carry := lo.shiftRight(32).bitAnd(1);
-    hi := (a.shiftRight(32).bitAnd(4294967295) + b.shiftRight(32).bitAnd(4294967295) + carry).bitAnd(4294967295);
-    lo.bitAnd(4294967295).bitOr(hi.shiftLeft(32))
+    carry := lo.trappingShiftRight(32).bitAnd(1);
+    hi := (a.trappingShiftRight(32).bitAnd(4294967295) + b.trappingShiftRight(32).bitAnd(4294967295) + carry).bitAnd(4294967295);
+    lo.bitAnd(4294967295).bitOr(hi.trappingShiftLeft(32))
 };
 
 lvmWrapSub64 := fn(a: Int, b: Int): Int {
@@ -348,13 +348,13 @@ lvmWrapSub64 := fn(a: Int, b: Int): Int {
 };
 
 lvmWrapMul64 := fn(a: Int, b: Int): Int {
-    a0 := a.bitAnd(65535); a1 := a.shiftRight(16).bitAnd(65535); a2 := a.shiftRight(32).bitAnd(65535); a3 := a.shiftRight(48).bitAnd(65535);
-    b0 := b.bitAnd(65535); b1 := b.shiftRight(16).bitAnd(65535); b2 := b.shiftRight(32).bitAnd(65535); b3 := b.shiftRight(48).bitAnd(65535);
+    a0 := a.bitAnd(65535); a1 := a.trappingShiftRight(16).bitAnd(65535); a2 := a.trappingShiftRight(32).bitAnd(65535); a3 := a.trappingShiftRight(48).bitAnd(65535);
+    b0 := b.bitAnd(65535); b1 := b.trappingShiftRight(16).bitAnd(65535); b2 := b.trappingShiftRight(32).bitAnd(65535); b3 := b.trappingShiftRight(48).bitAnd(65535);
     p0 := a0 * b0;
-    p1 := a0 * b1 + a1 * b0 + p0.shiftRight(16);
-    p2 := a0 * b2 + a1 * b1 + a2 * b0 + p1.shiftRight(16);
-    p3 := (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + p2.shiftRight(16)).bitAnd(65535);
-    p0.bitAnd(65535).bitOr(p1.bitAnd(65535).shiftLeft(16)).bitOr(p2.bitAnd(65535).shiftLeft(32)).bitOr(p3.shiftLeft(48))
+    p1 := a0 * b1 + a1 * b0 + p0.trappingShiftRight(16);
+    p2 := a0 * b2 + a1 * b1 + a2 * b0 + p1.trappingShiftRight(16);
+    p3 := (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + p2.trappingShiftRight(16)).bitAnd(65535);
+    p0.bitAnd(65535).bitOr(p1.bitAnd(65535).trappingShiftLeft(16)).bitOr(p2.bitAnd(65535).trappingShiftLeft(32)).bitOr(p3.trappingShiftLeft(48))
 };
 
 lvmDivU64 := fn(a: Int, b: Int): Int {
@@ -364,17 +364,17 @@ lvmDivU64 := fn(a: Int, b: Int): Int {
     var rem := 0;
     var bit := 63;
     loop bit >= 0 {
-        rem = rem.shiftLeft(1);
+        rem = rem.trappingShiftLeft(1);
         aBit := if bit == 0 { a.bitAnd(1) } else {
-            if a >= 0 { a.shiftRight(bit).bitAnd(1) }
+            if a >= 0 { a.trappingShiftRight(bit).bitAnd(1) }
             else {
-                ((a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(bit - 1).bitAnd(1)
+                ((a.bitAnd(9223372036854775807).trappingShiftRight(1)).bitOr(4611686018427387904)).trappingShiftRight(bit - 1).bitAnd(1)
             }
         };
         rem = rem.bitOr(aBit);
         if not lvmLtU64(rem, b) {
             rem = lvmWrapSub64(rem, b);
-            q = q.bitOr(1.shiftLeft(bit));
+            q = q.bitOr(1.trappingShiftLeft(bit));
         }
         bit = bit - 1;
     }
@@ -384,8 +384,8 @@ lvmDivU64 := fn(a: Int, b: Int): Int {
 lvmShrU64 := fn(x: Int, sh: Int): Int {
     if sh <= 0 { return x; }
     if sh >= 64 { return 0; }
-    if x >= 0 { return x.shiftRight(sh); }
-    ((x.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(sh - 1)
+    if x >= 0 { return x.trappingShiftRight(sh); }
+    ((x.bitAnd(9223372036854775807).trappingShiftRight(1)).bitOr(4611686018427387904)).trappingShiftRight(sh - 1)
 };
 
 lvmMul64U128 := fn(a: Int, b: Int): (hi: Int, lo: Int) {
@@ -397,7 +397,7 @@ lvmMul64U128 := fn(a: Int, b: Int): (hi: Int, lo: Int) {
     p10 := lvmWrapMul64(a1, b0);
     p11 := lvmWrapMul64(a1, b1);
     mid := lvmWrapAdd64(lvmWrapAdd64(lvmShrU64(p00, 32), p01.bitAnd(m32)), p10.bitAnd(m32));
-    lo := p00.bitAnd(m32).bitOr(mid.shiftLeft(32));
+    lo := p00.bitAnd(m32).bitOr(mid.trappingShiftLeft(32));
     hi := lvmWrapAdd64(lvmWrapAdd64(p11, lvmShrU64(p01, 32)), lvmWrapAdd64(lvmShrU64(p10, 32), lvmShrU64(mid, 32)));
     (hi = hi, lo = lo)
 };
@@ -405,13 +405,13 @@ lvmMul64U128 := fn(a: Int, b: Int): (hi: Int, lo: Int) {
 lvmF64ToBits := fn(x: Float): Int {
     bs := lvmF64ToBytes(x);
     bs[0].bitAnd(255)
-    .bitOr(bs[1].bitAnd(255).shiftLeft(8))
-    .bitOr(bs[2].bitAnd(255).shiftLeft(16))
-    .bitOr(bs[3].bitAnd(255).shiftLeft(24))
-    .bitOr(bs[4].bitAnd(255).shiftLeft(32))
-    .bitOr(bs[5].bitAnd(255).shiftLeft(40))
-    .bitOr(bs[6].bitAnd(255).shiftLeft(48))
-    .bitOr(bs[7].bitAnd(255).shiftLeft(56))
+    .bitOr(bs[1].bitAnd(255).trappingShiftLeft(8))
+    .bitOr(bs[2].bitAnd(255).trappingShiftLeft(16))
+    .bitOr(bs[3].bitAnd(255).trappingShiftLeft(24))
+    .bitOr(bs[4].bitAnd(255).trappingShiftLeft(32))
+    .bitOr(bs[5].bitAnd(255).trappingShiftLeft(40))
+    .bitOr(bs[6].bitAnd(255).trappingShiftLeft(48))
+    .bitOr(bs[7].bitAnd(255).trappingShiftLeft(56))
 };
 
 lvmBitsToF64 := fn(u: Int): Float {
@@ -435,7 +435,7 @@ lvmFmaUnpackF64 := fn(x: Float): (sgn: Int, exp2: Int, man: Int) {
         if f == 0 { return (sgn = sgn, exp2 = 0, man = 0); }
         e = 1 - 1023 - 52;
         loop lvmShrU64(f, 52) == 0 {
-            f = f.shiftLeft(1);
+            f = f.trappingShiftLeft(1);
             e -= 1;
         }
         return (sgn = sgn, exp2 = e, man = f);
@@ -458,7 +458,7 @@ lvmFmaRound192 := fn(rs: Int, rw0: Int, rw1: Int, rw2: Int, baseExp: Int): Float
     }
     if msb < 0 { return 0.0; }
     resExp := baseExp + msb;
-    signMask := rs.shiftLeft(63);
+    signMask := rs.trappingShiftLeft(63);
     infMask := 9218868437227405312;
     if resExp > 1023 { return lvmBitsToF64(signMask.bitOr(infMask)); }
     var wantLsb := msb - 52;
@@ -476,7 +476,7 @@ lvmFmaRound192 := fn(rs: Int, rw0: Int, rw1: Int, rw2: Int, baseExp: Int): Float
             if pos < 192 {
                 wi := pos / 64;
                 wv := if wi == 2 { rw2 } else if wi == 1 { rw1 } else { rw0 };
-                if lvmShrU64(wv, pos % 64).bitAnd(1) =!= 0 { sig = sig.bitOr((1).shiftLeft(bi)); }
+                if lvmShrU64(wv, pos % 64).bitAnd(1) =!= 0 { sig = sig.bitOr((1).trappingShiftLeft(bi)); }
             }
             bi += 1;
         }
@@ -487,7 +487,7 @@ lvmFmaRound192 := fn(rs: Int, rw0: Int, rw1: Int, rw2: Int, baseExp: Int): Float
             loop pos <= msb {
                 wi := pos / 64;
                 wv := if wi == 2 { rw2 } else if wi == 1 { rw1 } else { rw0 };
-                if lvmShrU64(wv, pos % 64).bitAnd(1) =!= 0 { sig = sig.bitOr((1).shiftLeft(pos + sh)); }
+                if lvmShrU64(wv, pos % 64).bitAnd(1) =!= 0 { sig = sig.bitOr((1).trappingShiftLeft(pos + sh)); }
                 pos += 1;
             }
         }
@@ -506,7 +506,7 @@ lvmFmaRound192 := fn(rs: Int, rw0: Int, rw1: Int, rw2: Int, baseExp: Int): Float
             loB := wi * 64;
             if loB >= hpos { break; }
             cnt := hpos - loB;
-            msk := if cnt >= 64 { -1 } else { lvmWrapSub64((1).shiftLeft(cnt), 1) };
+            msk := if cnt >= 64 { -1 } else { lvmWrapSub64((1).trappingShiftLeft(cnt), 1) };
             wv := if wi == 2 { rw2 } else if wi == 1 { rw1 } else { rw0 };
             if wv.bitAnd(msk) =!= 0 { sticky = true; }
             wi += 1;
@@ -522,7 +522,7 @@ lvmFmaRound192 := fn(rs: Int, rw0: Int, rw1: Int, rw2: Int, baseExp: Int): Float
             if outExpBiased >= 2047 { return lvmBitsToF64(signMask.bitOr(infMask)); }
         }
     }
-    lvmBitsToF64(signMask.bitOr(outExpBiased.shiftLeft(52)).bitOr(sig.bitAnd(4503599627370495)))
+    lvmBitsToF64(signMask.bitOr(outExpBiased.trappingShiftLeft(52)).bitOr(sig.bitAnd(4503599627370495)))
 };
 
 /** IEEE-754 single-rounding `Float64` FMA matching C11 `lt_math_fma` and Direct `.wasm` `__rt_fma_f64` (`P1-18`). */
@@ -550,23 +550,23 @@ lvmFloatFma64 := fn(a: Float, b: Float, c: Float): Float {
             pw1 = phi;
         }
         else if psh < 64 {
-            pw0 = plo.shiftLeft(psh);
-            pw1 = phi.shiftLeft(psh).bitOr(lvmShrU64(plo, 64 - psh));
+            pw0 = plo.trappingShiftLeft(psh);
+            pw1 = phi.trappingShiftLeft(psh).bitOr(lvmShrU64(plo, 64 - psh));
             pw2 = lvmShrU64(phi, 64 - psh);
         } else {
             s2 := psh - 64;
-            pw1 = if s2 == 0 { plo } else { plo.shiftLeft(s2) };
-            pw2 = if s2 == 0 { phi } else { phi.shiftLeft(s2).bitOr(lvmShrU64(plo, 64 - s2)) };
+            pw1 = if s2 == 0 { plo } else { plo.trappingShiftLeft(s2) };
+            pw2 = if s2 == 0 { phi } else { phi.trappingShiftLeft(s2).bitOr(lvmShrU64(plo, 64 - s2)) };
         }
     } else if psh < 0 {
         rsh := -psh;
         if rsh < 64 {
-            stk := if plo.bitAnd(lvmWrapSub64((1).shiftLeft(rsh), 1)) =!= 0 { 1 } else { 0 };
-            pw0 = lvmShrU64(plo, rsh).bitOr(phi.shiftLeft(64 - rsh)).bitOr(stk);
+            stk := if plo.bitAnd(lvmWrapSub64((1).trappingShiftLeft(rsh), 1)) =!= 0 { 1 } else { 0 };
+            pw0 = lvmShrU64(plo, rsh).bitOr(phi.trappingShiftLeft(64 - rsh)).bitOr(stk);
             pw1 = lvmShrU64(phi, rsh);
         } else if rsh < 106 {
             s2 := rsh - 64;
-            stk := if plo =!= 0 or (s2 > 0 and phi.bitAnd(lvmWrapSub64((1).shiftLeft(s2), 1)) =!= 0) { 1 } else { 0 };
+            stk := if plo =!= 0 or (s2 > 0 and phi.bitAnd(lvmWrapSub64((1).trappingShiftLeft(s2), 1)) =!= 0) { 1 } else { 0 };
             pw0 = (if s2 == 0 { phi } else { lvmShrU64(phi, s2) }).bitOr(stk);
         } else {
             pw0 = 1;
@@ -577,19 +577,19 @@ lvmFloatFma64 := fn(a: Float, b: Float, c: Float): Float {
     if csh >= 0 and csh <= 128 {
         if csh == 0 { cw0 = uc.man; }
         else if csh < 64 {
-            cw0 = uc.man.shiftLeft(csh);
+            cw0 = uc.man.trappingShiftLeft(csh);
             cw1 = lvmShrU64(uc.man, 64 - csh);
         }
         else if csh == 64 { cw1 = uc.man; }
         else if csh < 128 {
-            cw1 = uc.man.shiftLeft(csh - 64);
+            cw1 = uc.man.trappingShiftLeft(csh - 64);
             cw2 = lvmShrU64(uc.man, 128 - csh);
         }
         else { cw2 = uc.man; }
     } else if csh < 0 {
         rsh := -csh;
         if rsh < 53 {
-            stk := if uc.man.bitAnd(lvmWrapSub64((1).shiftLeft(rsh), 1)) =!= 0 { 1 } else { 0 };
+            stk := if uc.man.bitAnd(lvmWrapSub64((1).trappingShiftLeft(rsh), 1)) =!= 0 { 1 } else { 0 };
             cw0 = lvmShrU64(uc.man, rsh).bitOr(stk);
         } else {
             cw0 = 1;
@@ -1017,11 +1017,11 @@ lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal 
         var id := 0;
         var hi := 0;
         loop hi < hw {
-            id = id.bitOr(vm.mem[addr + hi].bitAnd(255).shiftLeft(hi * 8));
+            id = id.bitOr(vm.mem[addr + hi].bitAnd(255).trappingShiftLeft(hi * 8));
             hi += 1;
         }
         if id == 0 { return valUnit(); }
-        expectedEnc := id.shiftLeft(1).bitOr(if hw == 4 { 1 } else { 0 });
+        expectedEnc := id.trappingShiftLeft(1).bitOr(if hw == 4 { 1 } else { 0 });
         if not vm.memValHandles.has(addr) or vm.memValHandles[addr] =!= expectedEnc or id < 0 or
             id > vm.memVals.length {
             lvmMemFail(mut vm, "lvm: forged or invalid managed value handle at addr " + addr.toText());
@@ -1050,24 +1050,24 @@ lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal 
         return valInt(if kindTag == 1 and b0 >= 128 { b0 - 256 } else { b0 });
     }
     if w == 2 {
-        v16 := vm.mem[addr].bitAnd(255).bitOr(vm.mem[addr + 1].bitAnd(255).shiftLeft(8));
+        v16 := vm.mem[addr].bitAnd(255).bitOr(vm.mem[addr + 1].bitAnd(255).trappingShiftLeft(8));
         return valInt(if kindTag == 1 and v16 >= 32768 { v16 - 65536 } else { v16 });
     }
     if w == 4 {
         v32 := vm.mem[addr].bitAnd(255)
-        .bitOr(vm.mem[addr + 1].bitAnd(255).shiftLeft(8))
-        .bitOr(vm.mem[addr + 2].bitAnd(255).shiftLeft(16))
-        .bitOr(vm.mem[addr + 3].bitAnd(255).shiftLeft(24));
+        .bitOr(vm.mem[addr + 1].bitAnd(255).trappingShiftLeft(8))
+        .bitOr(vm.mem[addr + 2].bitAnd(255).trappingShiftLeft(16))
+        .bitOr(vm.mem[addr + 3].bitAnd(255).trappingShiftLeft(24));
         return valInt(if kindTag == 1 and v32 >= 2147483648 { v32 - 4294967296 } else { v32 });
     }
     v64 := vm.mem[addr].bitAnd(255)
-    .bitOr(vm.mem[addr + 1].bitAnd(255).shiftLeft(8))
-    .bitOr(vm.mem[addr + 2].bitAnd(255).shiftLeft(16))
-    .bitOr(vm.mem[addr + 3].bitAnd(255).shiftLeft(24))
-    .bitOr(vm.mem[addr + 4].bitAnd(255).shiftLeft(32))
-    .bitOr(vm.mem[addr + 5].bitAnd(255).shiftLeft(40))
-    .bitOr(vm.mem[addr + 6].bitAnd(255).shiftLeft(48))
-    .bitOr(vm.mem[addr + 7].bitAnd(255).shiftLeft(56));
+    .bitOr(vm.mem[addr + 1].bitAnd(255).trappingShiftLeft(8))
+    .bitOr(vm.mem[addr + 2].bitAnd(255).trappingShiftLeft(16))
+    .bitOr(vm.mem[addr + 3].bitAnd(255).trappingShiftLeft(24))
+    .bitOr(vm.mem[addr + 4].bitAnd(255).trappingShiftLeft(32))
+    .bitOr(vm.mem[addr + 5].bitAnd(255).trappingShiftLeft(40))
+    .bitOr(vm.mem[addr + 6].bitAnd(255).trappingShiftLeft(48))
+    .bitOr(vm.mem[addr + 7].bitAnd(255).trappingShiftLeft(56));
     valInt(v64)
 };
 
@@ -1084,11 +1084,11 @@ lvmMemStore := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int, v: LvmV
         id := vm.memVals.length;
         var hi := 0;
         loop hi < hw {
-            mut vm.mem.setAt(addr + hi, id.shiftRight(hi * 8).bitAnd(255));
+            mut vm.mem.setAt(addr + hi, id.trappingShiftRight(hi * 8).bitAnd(255));
             hi += 1;
         }
         lvmMemClearHandlesInRange(mut vm, addr, hw);
-        mut vm.memValHandles.set(addr, id.shiftLeft(1).bitOr(if hw == 4 { 1 } else { 0 }));
+        mut vm.memValHandles.set(addr, id.trappingShiftLeft(1).bitOr(if hw == 4 { 1 } else { 0 }));
         return;
     }
     w := if width == 1 or width == 2 or width == 4 or width == 8 { width } else { 8 };
@@ -1118,7 +1118,7 @@ lvmMemStore := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int, v: LvmV
     iv := if v.kind == .Bool { if v.boolVal { 1 } else { 0 } } else { v.intVal };
     var bi := 0;
     loop bi < w {
-        mut vm.mem.setAt(addr + bi, iv.shiftRight(bi * 8).bitAnd(255));
+        mut vm.mem.setAt(addr + bi, iv.trappingShiftRight(bi * 8).bitAnd(255));
         bi += 1;
     }
 };
@@ -2382,7 +2382,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                         }
                         ivF = if fv == -9223372036854775808.0 { (-9223372036854775807) - 1 } else { cast<Int>(fv) };
                     } else {
-                        half := (1).shiftLeft(bits - 1);
+                        half := (1).trappingShiftLeft(bits - 1);
                         lo := cast<Float>(-half);
                         hi := cast<Float>(half);
                         okS := if bits <= 53 { fv > lo - 1.0 and fv < hi } else { fv >= lo and fv < hi };
@@ -2397,7 +2397,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 } else {
                     hiU := if bits >= 64 {
                         18446744073709551616.0
-                    } else if bits == 63 { 9223372036854775808.0 } else { cast<Float>((1).shiftLeft(bits)) };
+                    } else if bits == 63 { 9223372036854775808.0 } else { cast<Float>((1).trappingShiftLeft(bits)) };
                     if not (fv > -1.0 and fv < hiU) {
                         vm.panicking = true;
                         vm.error = "float-to-uint cast overflow or NaN";
@@ -2419,9 +2419,9 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 if op.intArg > 0 and op.intArg < 64 {
                     if op.strArg == "s" {
                         sh := 64 - op.intArg;
-                        iv = iv.shiftLeft(sh).shiftRight(sh);
+                        iv = iv.trappingShiftLeft(sh).trappingShiftRight(sh);
                     } else if op.strArg == "u" {
-                        mask := if op.intArg >= 63 { 9223372036854775807 } else { (1).shiftLeft(op.intArg) - 1 };
+                        mask := if op.intArg >= 63 { 9223372036854775807 } else { (1).trappingShiftLeft(op.intArg) - 1 };
                         iv = iv.bitAnd(mask);
                     }
                 }
@@ -2461,13 +2461,13 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
         .Shl {
             s := asNumInt(popStack(mut vm)).bitAnd(63);
             a := asNumInt(popStack(mut vm));
-            mut vm.stack.pushBack(valInt(a.shiftLeft(s)));
+            mut vm.stack.pushBack(valInt(a.trappingShiftLeft(s)));
             vm.pc += 1;
         }
         .ShrS {
             s := asNumInt(popStack(mut vm)).bitAnd(63);
             a := asNumInt(popStack(mut vm));
-            mut vm.stack.pushBack(valInt(a.shiftRight(s)));
+            mut vm.stack.pushBack(valInt(a.trappingShiftRight(s)));
             vm.pc += 1;
         }
         .ShrU {
@@ -2476,10 +2476,10 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             var r := a;
             if s > 0 {
                 if a >= 0 {
-                    r = a.shiftRight(s);
+                    r = a.trappingShiftRight(s);
                 } else {
-                    step1 := (a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904);
-                    r = if s > 1 { step1.shiftRight(s - 1) } else { step1 };
+                    step1 := (a.bitAnd(9223372036854775807).trappingShiftRight(1)).bitOr(4611686018427387904);
+                    r = if s > 1 { step1.trappingShiftRight(s - 1) } else { step1 };
                 }
             }
             mut vm.stack.pushBack(valInt(r));
@@ -2508,11 +2508,11 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 var rem := 0;
                 var bit := 63;
                 loop bit >= 0 {
-                    rem = rem.shiftLeft(1);
+                    rem = rem.trappingShiftLeft(1);
                     aBit := if bit == 0 { a.bitAnd(1) } else {
-                        if a >= 0 { a.shiftRight(bit).bitAnd(1) }
+                        if a >= 0 { a.trappingShiftRight(bit).bitAnd(1) }
                         else {
-                            ((a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(
+                            ((a.bitAnd(9223372036854775807).trappingShiftRight(1)).bitOr(4611686018427387904)).trappingShiftRight(
                                 bit - 1
                             ).bitAnd(1)
                         }
@@ -2521,7 +2521,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                     remLtB := if (rem >= 0) == (b >= 0) { rem < b } else { rem >= 0 };
                     if not remLtB {
                         rem = rem.wrappingSub(b);
-                        q = q.bitOr((1).shiftLeft(bit));
+                        q = q.bitOr((1).trappingShiftLeft(bit));
                     }
                     bit -= 1;
                 }
@@ -2544,11 +2544,11 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 var rem := 0;
                 var bit := 63;
                 loop bit >= 0 {
-                    rem = rem.shiftLeft(1);
+                    rem = rem.trappingShiftLeft(1);
                     aBit := if bit == 0 { a.bitAnd(1) } else {
-                        if a >= 0 { a.shiftRight(bit).bitAnd(1) }
+                        if a >= 0 { a.trappingShiftRight(bit).bitAnd(1) }
                         else {
-                            ((a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(
+                            ((a.bitAnd(9223372036854775807).trappingShiftRight(1)).bitOr(4611686018427387904)).trappingShiftRight(
                                 bit - 1
                             ).bitAnd(1)
                         }
@@ -2574,12 +2574,12 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             var ovf := false;
             if bits < 64 {
                 sh := 64 - bits;
-                mask := if bits >= 63 { maxI64 } else { (1).shiftLeft(bits) - 1 };
+                mask := if bits >= 63 { maxI64 } else { (1).trappingShiftLeft(bits) - 1 };
                 if op.strArg == "signedIntAddOverflow" {
-                    sa := a.shiftLeft(sh).shiftRight(sh);
-                    sb := b.shiftLeft(sh).shiftRight(sh);
+                    sa := a.trappingShiftLeft(sh).trappingShiftRight(sh);
+                    sb := b.trappingShiftLeft(sh).trappingShiftRight(sh);
                     exact := sa.wrappingAdd(sb);
-                    resVal = exact.shiftLeft(sh).shiftRight(sh);
+                    resVal = exact.trappingShiftLeft(sh).trappingShiftRight(sh);
                     ovf = resVal =!= exact;
                 } else if op.strArg == "unsignedIntAddOverflow" {
                     ua := a.bitAnd(mask);
@@ -2588,10 +2588,10 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                     resVal = exact.bitAnd(mask);
                     ovf = resVal =!= exact;
                 } else if op.strArg == "signedIntSubOverflow" {
-                    sa := a.shiftLeft(sh).shiftRight(sh);
-                    sb := b.shiftLeft(sh).shiftRight(sh);
+                    sa := a.trappingShiftLeft(sh).trappingShiftRight(sh);
+                    sb := b.trappingShiftLeft(sh).trappingShiftRight(sh);
                     exact := sa.wrappingSub(sb);
-                    resVal = exact.shiftLeft(sh).shiftRight(sh);
+                    resVal = exact.trappingShiftLeft(sh).trappingShiftRight(sh);
                     ovf = resVal =!= exact;
                 } else if op.strArg == "unsignedIntSubOverflow" {
                     ua := a.bitAnd(mask);
@@ -2599,10 +2599,10 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                     resVal = ua.wrappingSub(ub).bitAnd(mask);
                     ovf = ua < ub;
                 } else if op.strArg == "signedIntMulOverflow" {
-                    sa := a.shiftLeft(sh).shiftRight(sh);
-                    sb := b.shiftLeft(sh).shiftRight(sh);
+                    sa := a.trappingShiftLeft(sh).trappingShiftRight(sh);
+                    sb := b.trappingShiftLeft(sh).trappingShiftRight(sh);
                     exact := sa.wrappingMul(sb);
-                    resVal = exact.shiftLeft(sh).shiftRight(sh);
+                    resVal = exact.trappingShiftLeft(sh).trappingShiftRight(sh);
                     var ovf64 := false;
                     if bits > 32 and sb =!= 0 {
                         if (sa == -1 and sb == minI64) or (sb == -1 and sa == minI64) { ovf64 = true; }
@@ -2644,11 +2644,11 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                         var rem := 0;
                         var bit := 63;
                         loop bit >= 0 {
-                            rem = rem.shiftLeft(1);
+                            rem = rem.trappingShiftLeft(1);
                             aBit := if bit == 0 { resVal.bitAnd(1) } else {
-                                if resVal >= 0 { resVal.shiftRight(bit).bitAnd(1) }
+                                if resVal >= 0 { resVal.trappingShiftRight(bit).bitAnd(1) }
                                 else {
-                                    ((resVal.bitAnd(maxI64).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(
+                                    ((resVal.bitAnd(maxI64).trappingShiftRight(1)).bitOr(4611686018427387904)).trappingShiftRight(
                                         bit - 1
                                     ).bitAnd(1)
                                 }
@@ -2657,7 +2657,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                             remLtB := if (rem >= 0) == (b >= 0) { rem < b } else { rem >= 0 };
                             if not remLtB {
                                 rem = rem.wrappingSub(b);
-                                q = q.bitOr((1).shiftLeft(bit));
+                                q = q.bitOr((1).trappingShiftLeft(bit));
                             }
                             bit -= 1;
                         }
@@ -2684,8 +2684,8 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             mode := op.intArg;
             if mode == 1 {
                 bs := lvmF32ToBytes(asNumFloat(v));
-                u32 := bs[0].bitAnd(255).bitOr(bs[1].bitAnd(255).shiftLeft(8)).bitOr(bs[2].bitAnd(255).shiftLeft(16)).bitOr(
-                    bs[3].bitAnd(255).shiftLeft(24)
+                u32 := bs[0].bitAnd(255).bitOr(bs[1].bitAnd(255).trappingShiftLeft(8)).bitOr(bs[2].bitAnd(255).trappingShiftLeft(16)).bitOr(
+                    bs[3].bitAnd(255).trappingShiftLeft(24)
                 );
                 mut vm.stack.pushBack(valInt(u32));
             } else if mode == 2 {
@@ -2694,26 +2694,26 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                     valFloat(
                         lvmBytesToF32(
                             iv.bitAnd(255),
-                            iv.shiftRight(8).bitAnd(255),
-                            iv.shiftRight(16).bitAnd(255),
-                            iv.shiftRight(24).bitAnd(255)
+                            iv.trappingShiftRight(8).bitAnd(255),
+                            iv.trappingShiftRight(16).bitAnd(255),
+                            iv.trappingShiftRight(24).bitAnd(255)
                         )
                     )
                 );
             } else if mode == 3 {
                 bs := lvmF64ToBytes(asNumFloat(v));
-                i64 := bs[0].bitAnd(255).bitOr(bs[1].bitAnd(255).shiftLeft(8)).bitOr(bs[2].bitAnd(255).shiftLeft(16)).bitOr(
-                    bs[3].bitAnd(255).shiftLeft(24)
-                ).bitOr(bs[4].bitAnd(255).shiftLeft(32)).bitOr(bs[5].bitAnd(255).shiftLeft(40)).bitOr(
-                    bs[6].bitAnd(255).shiftLeft(48)
-                ).bitOr(bs[7].bitAnd(255).shiftLeft(56));
+                i64 := bs[0].bitAnd(255).bitOr(bs[1].bitAnd(255).trappingShiftLeft(8)).bitOr(bs[2].bitAnd(255).trappingShiftLeft(16)).bitOr(
+                    bs[3].bitAnd(255).trappingShiftLeft(24)
+                ).bitOr(bs[4].bitAnd(255).trappingShiftLeft(32)).bitOr(bs[5].bitAnd(255).trappingShiftLeft(40)).bitOr(
+                    bs[6].bitAnd(255).trappingShiftLeft(48)
+                ).bitOr(bs[7].bitAnd(255).trappingShiftLeft(56));
                 mut vm.stack.pushBack(valInt(i64));
             } else if mode == 4 {
                 iv := asNumInt(v);
                 bs := [
-                    iv.bitAnd(255), iv.shiftRight(8).bitAnd(255), iv.shiftRight(16).bitAnd(255),
-                    iv.shiftRight(24).bitAnd(255), iv.shiftRight(32).bitAnd(255), iv.shiftRight(40).bitAnd(255),
-                    iv.shiftRight(48).bitAnd(255), iv.shiftRight(56).bitAnd(255)
+                    iv.bitAnd(255), iv.trappingShiftRight(8).bitAnd(255), iv.trappingShiftRight(16).bitAnd(255),
+                    iv.trappingShiftRight(24).bitAnd(255), iv.trappingShiftRight(32).bitAnd(255), iv.trappingShiftRight(40).bitAnd(255),
+                    iv.trappingShiftRight(48).bitAnd(255), iv.trappingShiftRight(56).bitAnd(255)
                 ];
                 mut vm.stack.pushBack(valFloat(lvmBytesToF64(bs, 0)));
             } else if mode == 5 {

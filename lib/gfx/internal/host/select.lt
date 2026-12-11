@@ -89,7 +89,7 @@ readU32Le := fn(buf: List<Byte>, off: Int): Int {
     b1 := cast<Int>(buf[off + 1]);
     b2 := cast<Int>(buf[off + 2]);
     b3 := cast<Int>(buf[off + 3]);
-    b0.bitOr(b1.shiftLeft(8)).bitOr(b2.shiftLeft(16)).bitOr(b3.shiftLeft(24))
+    b0.bitOr(b1.trappingShiftLeft(8)).bitOr(b2.trappingShiftLeft(16)).bitOr(b3.trappingShiftLeft(24))
 };
 
 readI32Le := fn(buf: List<Byte>, off: Int): Int {
@@ -102,7 +102,7 @@ readF64Le := fn(buf: List<Byte>, off: Int): Float {
     var i := 0;
     loop i < 8 {
         b := cast<UnsignedInt64>(cast<Int>(buf[off + i]));
-        bits = bits.bitOr(b.shiftLeft(i * 8));
+        bits = bits.bitOr(b.trappingShiftLeft(i * 8));
         i += 1;
     }
     bitCast<UnsignedInt64, Float>(bits)

@@ -104,14 +104,14 @@ io.outputLine("utf8-bytes:", utf8Bytes.map(fn(x: Int): String { x.toText() }).jo
 
 Alongside default 64-bit `Int` (`SignedInt` / `SignedInt64`) and `Float` (`Float64`), Lite supports the full fixed-width signed/unsigned ladder (`SignedInt1`..`SignedInt64` / `Int1`..`Int64`, `UnsignedInt1`..`UnsignedInt64` / `Nibble` / `Byte` / `UnsignedInt`) and compact floating-point widths (`Float8` OCP E4M3, `Float16` binary16, `Float32`, `Float64`).
 
-Ordinary `+`, `-`, `*` remain overflow-checked; when wrapping/saturating modular arithmetic or bit manipulation is intended, use explicit methods (`.wrappingAdd`, `.saturatingAdd`, `.uncheckedAdd`, `.bitAnd`, `.bitOr`, `.shiftLeft`, `.rotateRight`):
+Ordinary `+`, `-`, `*` remain overflow-checked; when wrapping/saturating modular arithmetic or bit manipulation is intended, use explicit methods (`.wrappingAdd`, `.saturatingAdd`, `.uncheckedAdd`, `.bitAnd`, `.bitOr`, `.trappingShiftLeft`, `.rotateRight`):
 
 ```lite
 io := import "core/io";
 
 nibble: Nibble = 12;
 masked: Nibble = nibble.wrappingAdd(7).bitAnd(15);
-packed: Byte = cast<Byte>(nibble).shiftLeft(4).bitOr(5);
+packed: Byte = cast<Byte>(nibble).trappingShiftLeft(4).bitOr(5);
 half: Float16 = 1.5;
 io.outputLine(nibble, masked, packed, half);
 ```

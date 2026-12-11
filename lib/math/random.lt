@@ -62,7 +62,7 @@ pub Rng.nextBool := fn(rng: mut Self): Bool {
 pub Rng.nextU64 := fn(rng: mut Self): UnsignedInt64 {
     hi := cast<UnsignedInt64>(mut rng.nextInt());
     lo := cast<UnsignedInt64>(mut rng.nextInt());
-    hi.shiftLeft(31).bitXor(lo)
+    hi.trappingShiftLeft(31).bitXor(lo)
 };
 
 pub impl Rng as RandomSource {

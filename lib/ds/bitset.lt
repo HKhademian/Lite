@@ -10,15 +10,15 @@ pub Bitset := record {
 }
 
 wordHasBit := fn(word: Int, bit: Int): Bool {
-    word.bitAnd(1.shiftLeft(bit)) =!= 0
+    word.bitAnd(1.trappingShiftLeft(bit)) =!= 0
 };
 
 wordSetBit := fn(word: Int, bit: Int): Int {
-    word.bitOr(1.shiftLeft(bit))
+    word.bitOr(1.trappingShiftLeft(bit))
 };
 
 wordClearBit := fn(word: Int, bit: Int): Int {
-    word.bitAnd(Int.bitNot(1.shiftLeft(bit)))
+    word.bitAnd(Int.bitNot(1.trappingShiftLeft(bit)))
 };
 
 wordPopcount := fn(word: Int): Int {
@@ -127,7 +127,7 @@ pub Bitset.setAll := fn(bs: mut Self): Unit {
     mut ws: List<Int> = bs.words;
     loop 0..wCount as wi {
         rem := bs.bitLen - (wi * WORD_BITS);
-        val := if rem >= WORD_BITS { FULL_WORD } else { 1.shiftLeft(rem) - 1 };
+        val := if rem >= WORD_BITS { FULL_WORD } else { 1.trappingShiftLeft(rem) - 1 };
         mut ws.setAt(wi, val);
     }
     bs.words = ws;
@@ -151,7 +151,7 @@ pub Bitset.orInto := fn(dst: mut Self, src: Self): Unit {
     loop 0..wCount as i {
         val := ws[i].bitOr(src.words[i]);
         rem := dst.bitLen - (i * WORD_BITS);
-        masked := if rem >= WORD_BITS { val } else { val.bitAnd(1.shiftLeft(rem) - 1) };
+        masked := if rem >= WORD_BITS { val } else { val.bitAnd(1.trappingShiftLeft(rem) - 1) };
         mut ws.setAt(i, masked);
     }
     dst.words = ws;
@@ -177,7 +177,7 @@ pub Bitset.xorInto := fn(dst: mut Self, src: Self): Unit {
     loop 0..wCount as i {
         val := ws[i].bitXor(src.words[i]);
         rem := dst.bitLen - (i * WORD_BITS);
-        masked := if rem >= WORD_BITS { val } else { val.bitAnd(1.shiftLeft(rem) - 1) };
+        masked := if rem >= WORD_BITS { val } else { val.bitAnd(1.trappingShiftLeft(rem) - 1) };
         mut ws.setAt(i, masked);
     }
     dst.words = ws;

@@ -35,4 +35,4 @@ nx := pvx.fma(dt, px);
 mut xs := mut swarm.columnMut(.x);
 nx.store(mut xs, 0);
 
-io.outputLine(h.kind, tagOut, sharedCopy.get(), swarm[0].x, swarm[3].x, nx.reduceAdd());
+io.outputLine(h.kind, tagOut, sharedCopy.get(), swarm[0].x, swarm[3].x, nx.trappingReduceAdd());

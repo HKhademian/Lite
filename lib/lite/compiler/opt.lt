@@ -3078,9 +3078,9 @@ normConstIntForType := fn(v: Int, bits: Int, isSigned: Bool): Int {
     if bits <= 0 or bits >= 64 { return v; }
     if isSigned {
         sh := 64 - bits;
-        return v.shiftLeft(sh).shiftRight(sh);
+        return v.trappingShiftLeft(sh).trappingShiftRight(sh);
     }
-    mask := if bits >= 63 { 9223372036854775807 } else { (1).shiftLeft(bits) - 1 };
+    mask := if bits >= 63 { 9223372036854775807 } else { (1).trappingShiftLeft(bits) - 1 };
     v.bitAnd(mask)
 };
 
@@ -3107,11 +3107,11 @@ tryEvalConstOverflowExpr := fn(m: lmir.LmirModule, e: lmir.LmirExpr): (ok: Bool,
     b := re.intVal;
     if bits > 0 and bits < 64 {
         sh := 64 - bits;
-        mask := if bits >= 63 { 9223372036854775807 } else { (1).shiftLeft(bits) - 1 };
+        mask := if bits >= 63 { 9223372036854775807 } else { (1).trappingShiftLeft(bits) - 1 };
         match e.intrinsicOp {
             .SignedIntAddOverflow {
-                sa := a.shiftLeft(sh).shiftRight(sh); sb := b.shiftLeft(sh).shiftRight(sh);
-                ex := sa.wrappingAdd(sb); wr := ex.shiftLeft(sh).shiftRight(sh);
+                sa := a.trappingShiftLeft(sh).trappingShiftRight(sh); sb := b.trappingShiftLeft(sh).trappingShiftRight(sh);
+                ex := sa.wrappingAdd(sb); wr := ex.trappingShiftLeft(sh).trappingShiftRight(sh);
                 return (ok = true, value = wr, overflow = wr =!= ex);
             }
             .UnsignedIntAddOverflow {
@@ -3120,8 +3120,8 @@ tryEvalConstOverflowExpr := fn(m: lmir.LmirModule, e: lmir.LmirExpr): (ok: Bool,
                 return (ok = true, value = wr, overflow = wr =!= ex);
             }
             .SignedIntSubOverflow {
-                sa := a.shiftLeft(sh).shiftRight(sh); sb := b.shiftLeft(sh).shiftRight(sh);
-                ex := sa.wrappingSub(sb); wr := ex.shiftLeft(sh).shiftRight(sh);
+                sa := a.trappingShiftLeft(sh).trappingShiftRight(sh); sb := b.trappingShiftLeft(sh).trappingShiftRight(sh);
+                ex := sa.wrappingSub(sb); wr := ex.trappingShiftLeft(sh).trappingShiftRight(sh);
                 return (ok = true, value = wr, overflow = wr =!= ex);
             }
             .UnsignedIntSubOverflow {
@@ -3130,8 +3130,8 @@ tryEvalConstOverflowExpr := fn(m: lmir.LmirModule, e: lmir.LmirExpr): (ok: Bool,
             }
             .SignedIntMulOverflow {
                 if bits > 32 { return (ok = false, value = 0, overflow = false); }
-                sa := a.shiftLeft(sh).shiftRight(sh); sb := b.shiftLeft(sh).shiftRight(sh);
-                ex := sa.wrappingMul(sb); wr := ex.shiftLeft(sh).shiftRight(sh);
+                sa := a.trappingShiftLeft(sh).trappingShiftRight(sh); sb := b.trappingShiftLeft(sh).trappingShiftRight(sh);
+                ex := sa.wrappingMul(sb); wr := ex.trappingShiftLeft(sh).trappingShiftRight(sh);
                 return (ok = true, value = wr, overflow = wr =!= ex);
             }
             .UnsignedIntMulOverflow {

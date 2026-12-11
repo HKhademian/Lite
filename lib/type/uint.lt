@@ -143,16 +143,16 @@ pub UnsignedInt64.bswap := fn(value: Self): Self #inline(.Hint) {
 pub UnsignedInt64.mulWide := fn(a: Self, b: Self): (lo: Self, hi: Self) {
     mask32: UnsignedInt64 = 4294967295;
     al := a.bitAnd(mask32);
-    ah := a.shiftRight(32);
+    ah := a.trappingShiftRight(32);
     bl := b.bitAnd(mask32);
-    bh := b.shiftRight(32);
+    bh := b.trappingShiftRight(32);
     p0 := al * bl;
     p1 := al * bh;
     p2 := ah * bl;
     p3 := ah * bh;
-    mid := p0.shiftRight(32) + p1.bitAnd(mask32) + p2.bitAnd(mask32);
-    hiVal := p3 + p1.shiftRight(32) + p2.shiftRight(32) + mid.shiftRight(32);
-    loVal := p0.bitAnd(mask32).bitOr(mid.bitAnd(mask32).shiftLeft(32));
+    mid := p0.trappingShiftRight(32) + p1.bitAnd(mask32) + p2.bitAnd(mask32);
+    hiVal := p3 + p1.trappingShiftRight(32) + p2.trappingShiftRight(32) + mid.trappingShiftRight(32);
+    loVal := p0.bitAnd(mask32).bitOr(mid.bitAnd(mask32).trappingShiftLeft(32));
     (lo = loVal, hi = hiVal)
 };
 
@@ -368,8 +368,8 @@ pub UnsignedInteger.bitNot := fn(self: Self): Self #inline(.Hint) {
     cast<Self>(prim.intBitNot<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
-/** Checked left shift on any `UnsignedInteger`. */
-pub UnsignedInteger.shiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
+/** Trapping left shift on any `UnsignedInteger`, faulting on out-of-range shift amounts. */
+pub UnsignedInteger.trappingShiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
     cast<Self>(
         scalarOps.intShiftLeft<Type<Self>.bitSize>(
             cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
@@ -378,8 +378,8 @@ pub UnsignedInteger.shiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint
     )
 };
 
-/** Checked logical right shift on any `UnsignedInteger`. */
-pub UnsignedInteger.shiftRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
+/** Trapping logical right shift on any `UnsignedInteger`, faulting on out-of-range shift amounts. */
+pub UnsignedInteger.trappingShiftRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
     cast<Self>(
         scalarOps.unsignedIntShiftRight<Type<Self>.bitSize>(
             cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
@@ -558,7 +558,7 @@ pub UnsignedInteger.saturatingTruncate := fn(value: Float): Self #inline(.Hint) 
         );
     }
     one: UnsignedInt64 = 1;
-    maxU := one.shiftLeft(bits) - one;
+    maxU := one.trappingShiftLeft(bits) - one;
     maxF := cast<Float>(maxU);
     if value >= maxF { return cast<Self>(maxU); }
     cast<Self>(
@@ -583,7 +583,7 @@ pub UnsignedInteger.checkedTruncate := fn(value: Float): (value: Self, ok: Bool)
         return (value = cast<Self>(0), ok = false);
     }
     one: UnsignedInt64 = 1;
-    maxU := one.shiftLeft(bits) - one;
+    maxU := one.trappingShiftLeft(bits) - one;
     maxF := cast<Float>(maxU);
     if value >= 0.0 and value < maxF + 1.0 {
         return (

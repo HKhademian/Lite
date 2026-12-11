@@ -1952,12 +1952,12 @@ f64BiMulAdd := fn(a: mut List<Int>, mul: Int, add: Int): Unit {
     loop i < a.length {
         v := a[i] * mul + carry;
         mut a.setAt(i, v.bitAnd(F64_BI_MASK));
-        carry = v.shiftRight(28);
+        carry = v.trappingShiftRight(28);
         i += 1;
     }
     loop carry > 0 {
         mut a.pushBack(carry.bitAnd(F64_BI_MASK));
-        carry = carry.shiftRight(28);
+        carry = carry.trappingShiftRight(28);
     }
 };
 
@@ -1981,7 +1981,7 @@ f64BiBitLen := fn(a: List<Int>): Int {
     var bits := 0;
     loop w > 0 {
         bits += 1;
-        w = w.shiftRight(1);
+        w = w.trappingShiftRight(1);
     }
     top * 28 + bits
 };
@@ -1999,9 +1999,9 @@ f64BiShiftLeft := fn(a: List<Int>, sh: Int): List<Int> {
     var carry := 0;
     var i := 0;
     loop i < a.length {
-        v := a[i].shiftLeft(bitSh).bitOr(carry);
+        v := a[i].trappingShiftLeft(bitSh).bitOr(carry);
         mut out.pushBack(v.bitAnd(F64_BI_MASK));
-        carry = v.shiftRight(28);
+        carry = v.trappingShiftRight(28);
         i += 1;
     }
     if carry > 0 { mut out.pushBack(carry); }
@@ -2138,7 +2138,7 @@ pub parseExactFloat64Bits := fn(text: String): UnsignedInt64 {
     var q := 0;
     var bitI := 0;
     loop bitI < prec {
-        q = q.shiftLeft(1);
+        q = q.trappingShiftLeft(1);
         if f64BiCmp(rem, den) >= 0 {
             f64BiSubInPlace(mut rem, den);
             q = q.bitOr(1);
@@ -2162,13 +2162,13 @@ pub parseExactFloat64Bits := fn(text: String): UnsignedInt64 {
     expI := if e2 < -1022 { 0 } else { e2 + 1023 };
     expField: UnsignedInt64 = cast<UnsignedInt64>(expI);
     fracField: UnsignedInt64 = cast<UnsignedInt64>(q.bitAnd(4503599627370495));
-    signBits.bitOr(expField.shiftLeft(52)).bitOr(fracField)
+    signBits.bitOr(expField.trappingShiftLeft(52)).bitOr(fracField)
 };
 
 /** Converts exact IEEE-754 binary64 bits into a `Float` value with zero rounding error. */
 pub bitsToExactFloat64 := fn(bits: UnsignedInt64): Float {
-    neg := bits.shiftRight(63).bitAnd(1) == 1;
-    exp := cast<Int>(bits.shiftRight(52).bitAnd(2047));
+    neg := bits.trappingShiftRight(63).bitAnd(1) == 1;
+    exp := cast<Int>(bits.trappingShiftRight(52).bitAnd(2047));
     frac := cast<Int>(bits.bitAnd(4503599627370495));
     if exp == 2047 {
         if frac =!= 0 { return 0.0 / 0.0; }

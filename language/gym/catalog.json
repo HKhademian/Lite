@@ -3327,7 +3327,7 @@
       "brokenStarterSyntax": false,
       "expectedStarterFailure": "wrong-output",
       "hints": [
-        "Load `rows.val` via `simd.Int32x4.load(rows.val, 0)` and scale with `.mul(simd.Int32x4.splat(scale))`.",
+        "Load `rows.val` via `simd.Int32x4.load(rows.val, 0)` and scale with `.trappingMul(simd.Int32x4.splat(scale))`.",
         "Bind the `Option<Int>` with `if .Some(n) := maybePos { ... }`."
       ],
       "relatedDocs": [

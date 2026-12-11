@@ -51,7 +51,7 @@ explicitModulesSrc := [
     "mut pts.pushBack(Pt { x = 1.5, y = 2.5 });",
     "v := simd.Float32x4.splat(2.0);",
     "vn := simd.Int32x4.splat(3);",
-    "io.outputLine(shared.get(), pts[0].x + pts[0].y, v.reduceAdd(), vn.extract(0));"
+    "io.outputLine(shared.get(), pts[0].x + pts[0].y, v.trappingReduceAdd(), vn.extract(0));"
 ].join("\n");
 runParity("explicit type/rc,soa,simd + alias", explicitModulesSrc, "preload-explicit.lts", "42 4 8 3\n");
 

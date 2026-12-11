@@ -83,7 +83,7 @@ abiProg := [
     "    .ok(a / b)",
     "};",
     "pub addVec := fn(a: simd.Int32x4, b: simd.Int32x4): simd.Int32x4 #export() {",
-    "    a.add(b)",
+    "    a.trappingAdd(b)",
     "};",
     "pub triggerPanic := fn(b: Int): Int #export() {",
     "    10 / b",

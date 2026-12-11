@@ -8,10 +8,10 @@ u8: Byte = 200;
 half: Float16 = 1.5;
 
 masked: Nibble = u4.bitAnd(12);
-shifted: Byte = cast<Byte>(u4).shiftLeft(4).bitOr(3);
+shifted: Byte = cast<Byte>(u4).trappingShiftLeft(4).bitOr(3);
 wrapped: Nibble = Nibble.wrappingAdd(14, 5);
 sat: Byte = u8.saturatingAdd(100);
 wmul := Nibble.wideningMul(15, 15);
-fmaVal := half.fma(4.0, 2.5);
+fmaVal := half.checkedFma(4.0, 2.5);
 
 io.outputLine(u4, i4, masked, shifted, wrapped, sat, wmul.lo, wmul.hi, shifted.countOnes(), fmaVal);

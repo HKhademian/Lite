@@ -169,7 +169,7 @@ pub getPixels := fn(): List<Int> {
         g := cast<Int>(canvasFb.pixels[off + 1]);
         b := cast<Int>(canvasFb.pixels[off + 2]);
         a := cast<Int>(canvasFb.pixels[off + 3]);
-        argb := a.shiftLeft(24).bitOr(r.shiftLeft(16)).bitOr(g.shiftLeft(8)).bitOr(b);
+        argb := a.trappingShiftLeft(24).bitOr(r.trappingShiftLeft(16)).bitOr(g.trappingShiftLeft(8)).bitOr(b);
         mut out.pushBack(argb);
         i += 1;
     }

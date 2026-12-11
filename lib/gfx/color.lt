@@ -85,16 +85,16 @@ hueToRgb := fn(p: Float, q: Float, rawT: Float): Float {
 };
 
 packChannelsU32 := fn(c3: Byte, c2: Byte, c1: Byte, c0: Byte): UnsignedInt32 {
-    b3 := cast<UnsignedInt32>(c3).shiftLeft(24);
-    b2 := cast<UnsignedInt32>(c2).shiftLeft(16);
-    b1 := cast<UnsignedInt32>(c1).shiftLeft(8);
+    b3 := cast<UnsignedInt32>(c3).trappingShiftLeft(24);
+    b2 := cast<UnsignedInt32>(c2).trappingShiftLeft(16);
+    b1 := cast<UnsignedInt32>(c1).trappingShiftLeft(8);
     b0 := cast<UnsignedInt32>(c0);
     b3.bitOr(b2).bitOr(b1).bitOr(b0)
 };
 
 unpackByteAt := fn(packed: UnsignedInt32, shift: Int): Byte {
     mask: UnsignedInt32 = 255;
-    cast<Byte>(packed.shiftRight(shift).bitAnd(mask))
+    cast<Byte>(packed.trappingShiftRight(shift).bitAnd(mask))
 };
 
 /** Constructs an `Rgba<T>` from explicit channel components. */

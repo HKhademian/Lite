@@ -16,20 +16,20 @@ MASK_U32 := 4294967295;
 
 /** Logical (unsigned) right shift by 1 bit on a 64-bit `Int` bit pattern. */
 pub shrU1 := fn(v: Int): Int {
-    if v >= 0 { return v.shiftRight(1); }
-    ((v.bitAnd(MAX_I64)).shiftRight(1)).bitOr(BIT_62)
+    if v >= 0 { return v.trappingShiftRight(1); }
+    ((v.bitAnd(MAX_I64)).trappingShiftRight(1)).bitOr(BIT_62)
 };
 
 /** Logical (unsigned) right shift by 7 bits on a 64-bit `Int` bit pattern. */
 pub shrU7 := fn(v: Int): Int {
-    if v >= 0 { return v.shiftRight(7); }
-    shrU1(v).shiftRight(6)
+    if v >= 0 { return v.trappingShiftRight(7); }
+    shrU1(v).trappingShiftRight(6)
 };
 
 /** Logical (unsigned) right shift by 8 bits on a 64-bit `Int` bit pattern. */
 pub shrU8 := fn(v: Int): Int {
-    if v >= 0 { return v.shiftRight(8); }
-    shrU1(v).shiftRight(7)
+    if v >= 0 { return v.trappingShiftRight(8); }
+    shrU1(v).trappingShiftRight(7)
 };
 
 /** Computes deterministic 32-bit FNV-1a checksum over `bytes[startOffset .. len)`. */
@@ -96,7 +96,7 @@ pub writeUvarint := fn(w: mut BinWriter, rawVal: Int): Unit {
 
 /** Writes a signed 64-bit `Int` via zigzag-encoded LEB128 (bijective across all 2^64 values). */
 pub writeSvarint := fn(w: mut BinWriter, v: Int): Unit {
-    zz := if v >= 0 { v.shiftLeft(1) } else { (v.shiftLeft(1)).bitXor(-1) };
+    zz := if v >= 0 { v.trappingShiftLeft(1) } else { (v.trappingShiftLeft(1)).bitXor(-1) };
     writeUvarint(mut w, zz);
 };
 
@@ -104,8 +104,8 @@ pub writeSvarint := fn(w: mut BinWriter, v: Int): Unit {
 pub shrU := fn(v: Int, n: Int): Int {
     if n <= 0 { return v; }
     if n >= 64 { return 0; }
-    if v >= 0 { return v.shiftRight(n); }
-    shrU1(v).shiftRight(n - 1)
+    if v >= 0 { return v.trappingShiftRight(n); }
+    shrU1(v).trappingShiftRight(n - 1)
 };
 
 /** Exact multiplication by `2^exp` (`exp` in `-1074..1023`) using IEEE-754 exact powers of two. */
@@ -315,7 +315,7 @@ pub f64ToBits := fn(f: Float): Int {
 
     biased := (e + 1023).bitAnd(2047);
     mant := cast<Int>((x - 1.0) * 4503599627370496.0);
-    signBit.bitOr(biased.shiftLeft(52)).bitOr(mant.bitAnd(4503599627370495))
+    signBit.bitOr(biased.trappingShiftLeft(52)).bitOr(mant.bitAnd(4503599627370495))
 };
 
 /** Portable bit-exact 64-bit `Int` bit pattern -> IEEE-754 binary64 `Float`. */
@@ -414,7 +414,7 @@ pub readU16Le := fn(r: mut BinReader): Int {
     b0 := readByte(mut r);
     b1 := readByte(mut r);
     if r.error =!= "" { return 0; }
-    b0.bitOr(b1.shiftLeft(8))
+    b0.bitOr(b1.trappingShiftLeft(8))
 };
 
 pub readU32Le := fn(r: mut BinReader): Int {
@@ -423,7 +423,7 @@ pub readU32Le := fn(r: mut BinReader): Int {
     b2 := readByte(mut r);
     b3 := readByte(mut r);
     if r.error =!= "" { return 0; }
-    b0.bitOr(b1.shiftLeft(8)).bitOr(b2.shiftLeft(16)).bitOr(b3.shiftLeft(24))
+    b0.bitOr(b1.trappingShiftLeft(8)).bitOr(b2.trappingShiftLeft(16)).bitOr(b3.trappingShiftLeft(24))
 };
 
 /** Reads an unsigned LEB128 64-bit bit pattern (at most 10 bytes). */
@@ -444,7 +444,7 @@ pub readUvarint := fn(r: mut BinReader): Int {
             return 0;
         }
         low7 := b.bitAnd(127);
-        res = res.bitOr(low7.shiftLeft(shift));
+        res = res.bitOr(low7.trappingShiftLeft(shift));
         if b.bitAnd(128) == 0 { break; }
         shift += 7;
         count += 1;
@@ -482,7 +482,7 @@ pub readF64Le := fn(r: mut BinReader): Float {
     var i := 0;
     loop i < 8 {
         b := r.bytes[r.pos + i].bitAnd(255);
-        bits = bits.bitOr(b.shiftLeft(i * 8));
+        bits = bits.bitOr(b.trappingShiftLeft(i * 8));
         i += 1;
     }
     r.pos += 8;

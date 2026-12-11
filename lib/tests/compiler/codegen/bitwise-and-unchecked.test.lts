@@ -35,7 +35,7 @@ paritySrc := [
     "io.outputLine(\"bit:\", i1.bitNot(), i4.bitXor(7), Nibble.bitAnd(u4, 12), u4.bitNot(), u8.bitOr(5), u8.bitNot(), u32.bitXor(255), u64.bitAnd(255), UnsignedInt64.bitNot(0));",
     "/* Checked shifts (arithmetic on signed, logical on unsigned) */",
     "neg8: Int8 = -16; neg32: Int32 = -128;",
-    "io.outputLine(\"shift:\", Byte.shiftLeft(1, 7), neg8.shiftRight(2), Int8.shiftLeft(1, 7), u32.shiftRight(4), neg32.shiftRight(7), Int1.shiftLeft(-1, 0), u64.shiftRight(60));",
+    "io.outputLine(\"shift:\", Byte.trappingShiftLeft(1, 7), neg8.trappingShiftRight(2), Int8.trappingShiftLeft(1, 7), u32.trappingShiftRight(4), neg32.trappingShiftRight(7), Int1.trappingShiftLeft(-1, 0), u64.trappingShiftRight(60));",
     "/* Wrapping rotates (including >= width and negative counts) */",
     "r32 := u32.rotateRight(8).rotateLeft(8);",
     "rNeg := u8.rotateLeft(-2);",
@@ -61,7 +61,7 @@ paritySrc := [
     "io.outputLine(\"wmul:\", wm64.lo, wm64.hi, wm64s.lo, wm64s.hi, wm8.lo, wm8.hi, wmU4.lo, wmU4.hi);",
     "/* Float unchecked & FMA */",
     "f64a: Float = 2.5; f32a: Float32 = 1.5; f16a: Float16 = 2.0; f8a: Float8 = 1.5;",
-    "io.outputLine(\"fma:\", f64a.fma(4.0, 1.5), Float.uncheckedFma(2.0, 3.0, 4.0), f32a.fma(2.0, 0.5), Float32.uncheckedAdd(1.0, 2.0), f16a.fma(3.0, 1.5), Float16.uncheckedMul(2.0, 3.0), f8a.fma(2.0, 1.0), Float8.uncheckedSub(5.0, 2.0));"
+    "io.outputLine(\"fma:\", f64a.checkedFma(4.0, 1.5), Float.uncheckedFma(2.0, 3.0, 4.0), f32a.checkedFma(2.0, 0.5), Float32.uncheckedAdd(1.0, 2.0), f16a.checkedFma(3.0, 1.5), Float16.uncheckedMul(2.0, 3.0), f8a.checkedFma(2.0, 1.0), Float8.uncheckedSub(5.0, 2.0));"
 ].join("\n");
 
 runTs := host.compileCheckRun(root, tsComp, paritySrc, "bitwise-parity.lts");
@@ -76,12 +76,12 @@ if ccProbe.available and not skipHeavy {
 
     /* 3. Runtime ArithmeticPanic parity on out-of-range shifts and non-finite FMA */
     panicCases: List<String> = [
-        "io := import \"core/io\"; x: UnsignedInt32 = 1; io.outputLine(x.shiftLeft(32));",
-        "io := import \"core/io\"; x: UnsignedInt32 = 1; io.outputLine(x.shiftRight(-1));",
-        "io := import \"core/io\"; x: Int8 = 1; io.outputLine(x.shiftLeft(8));",
-        "io := import \"core/io\"; x: Int1 = -1; io.outputLine(x.shiftRight(1));",
-        "io := import \"core/io\"; x: Float8 = 448.0; io.outputLine(x.fma(2.0, 1.0));",
-        "io := import \"core/io\"; x: Float16 = 65504.0; io.outputLine(x.fma(2.0, 0.0));"
+        "io := import \"core/io\"; x: UnsignedInt32 = 1; io.outputLine(x.trappingShiftLeft(32));",
+        "io := import \"core/io\"; x: UnsignedInt32 = 1; io.outputLine(x.trappingShiftRight(-1));",
+        "io := import \"core/io\"; x: Int8 = 1; io.outputLine(x.trappingShiftLeft(8));",
+        "io := import \"core/io\"; x: Int1 = -1; io.outputLine(x.trappingShiftRight(1));",
+        "io := import \"core/io\"; x: Float8 = 448.0; io.outputLine(x.checkedFma(2.0, 1.0));",
+        "io := import \"core/io\"; x: Float16 = 65504.0; io.outputLine(x.checkedFma(2.0, 0.0));"
     ];
     var pi := 0;
     loop pi < panicCases.length {

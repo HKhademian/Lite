@@ -56,8 +56,8 @@ xs: [Float32; 4] = [1.0, 2.0, 3.0, 4.0];
 ys: [Float32; 4] = [10.0, 20.0, 30.0, 40.0];
 vx := simd.Float32x4.load(xs[0..4], 0);
 vy := simd.Float32x4.load(ys[0..4], 0);
-sumVec := vx.add(vy);
-io.outputLine(sumVec.reduceAdd());
+sumVec := vx.trappingAdd(vy);
+io.outputLine(sumVec.trappingReduceAdd());
 ```
 
 For manual lifetime and shared-ownership building blocks alongside value types, combine `Rc<T>` ([type/rc](lite://module/type/rc)), `VmArena` ([ds/arena](lite://module/ds/arena)), and `SlotPool` ([ds/pool](lite://module/ds/pool)).

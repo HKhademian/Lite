@@ -135,9 +135,9 @@ pub SignedInteger.MIN: Self := comptime {
 
 /** Returns a well-distributed 64-bit hash code for `value` (SplitMix64 finalizer). */
 pub SignedInt64.hash64 := fn(value: Self): Int #inline(.Hint) {
-    h1 := value.bitXor(value.shiftRight(30)).wrappingMul(7046029254386353131);
-    h2 := h1.bitXor(h1.shiftRight(27)).wrappingMul(5871781006564002453);
-    h2.bitXor(h2.shiftRight(31))
+    h1 := value.bitXor(value.trappingShiftRight(30)).wrappingMul(7046029254386353131);
+    h2 := h1.bitXor(h1.trappingShiftRight(27)).wrappingMul(5871781006564002453);
+    h2.bitXor(h2.trappingShiftRight(31))
 };
 
 /** Returns a 64-bit hash code for any signed integer `value`. */
@@ -369,8 +369,8 @@ pub SignedInteger.bitNot := fn(self: Self): Self #inline(.Hint) {
     cast<Self>(prim.intBitNot<Type<Self>.bitSize>(cast<prim.IntegerBits<Type<Self>.bitSize>>(self)))
 };
 
-/** Checked left shift on any `SignedInteger`. */
-pub SignedInteger.shiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
+/** Trapping left shift on any `SignedInteger`, faulting on out-of-range shift amounts. */
+pub SignedInteger.trappingShiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) {
     cast<Self>(
         scalarOps.intShiftLeft<Type<Self>.bitSize>(
             cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
@@ -379,8 +379,8 @@ pub SignedInteger.shiftLeft := fn(self: Self, amount: Int): Self #inline(.Hint) 
     )
 };
 
-/** Checked arithmetic right shift on any `SignedInteger`. */
-pub SignedInteger.shiftRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
+/** Trapping arithmetic right shift on any `SignedInteger`, faulting on out-of-range shift amounts. */
+pub SignedInteger.trappingShiftRight := fn(self: Self, amount: Int): Self #inline(.Hint) {
     cast<Self>(
         scalarOps.signedIntShiftRight<Type<Self>.bitSize>(
             cast<prim.IntegerBits<Type<Self>.bitSize>>(self),
@@ -569,7 +569,7 @@ pub SignedInteger.saturatingTruncate := fn(value: Float): Self #inline(.Hint) {
             prim.IntegerBits<Type<Self>.bitSize>>(cast<prim.FloatBits<64>>(value))
         );
     }
-    half: SignedInt64 = cast<SignedInt64>(1).shiftLeft(bits - 1);
+    half: SignedInt64 = cast<SignedInt64>(1).trappingShiftLeft(bits - 1);
     minI := -half;
     maxI := half - 1;
     minF := cast<Float>(minI);
@@ -597,7 +597,7 @@ pub SignedInteger.checkedTruncate := fn(value: Float): (value: Self, ok: Bool) #
         }
         return (value = cast<Self>(0), ok = false);
     }
-    half: SignedInt64 = cast<SignedInt64>(1).shiftLeft(bits - 1);
+    half: SignedInt64 = cast<SignedInt64>(1).trappingShiftLeft(bits - 1);
     minF := cast<Float>(-half);
     maxF := cast<Float>(half - 1);
     if value > minF - 1.0 and value < maxF + 1.0 {

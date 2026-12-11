@@ -43,7 +43,7 @@ biTrim := fn(a: mut BiBuf): Unit {
 
 biSetU64 := fn(a: mut BiBuf, v: U64): Unit {
     lo := cast<U32>(v.bitAnd(MASK32));
-    hi := cast<U32>(v.shiftRight(32));
+    hi := cast<U32>(v.trappingShiftRight(32));
     biStore(a.ptr, 0, lo);
     biStore(a.ptr, 1, hi);
     zero32: U32 = 0;
@@ -85,7 +85,7 @@ biAdd := fn(a: mut BiBuf, b: BiBuf): Unit {
         vb := if i < b.n { cast<U64>(biLoad(b.ptr, i)) } else { zero64 };
         sum := va + vb + carry;
         biStore(a.ptr, i, cast<U32>(sum.bitAnd(MASK32)));
-        carry = sum.shiftRight(32);
+        carry = sum.trappingShiftRight(32);
         if i >= a.n { a.n = i + 1; }
         i += 1;
     }
@@ -120,7 +120,7 @@ biMulU32 := fn(a: mut BiBuf, m: U32): Unit {
     loop i < a.n {
         prod := cast<U64>(biLoad(a.ptr, i)) * m64 + carry;
         biStore(a.ptr, i, cast<U32>(prod.bitAnd(MASK32)));
-        carry = prod.shiftRight(32);
+        carry = prod.trappingShiftRight(32);
         i += 1;
     }
     if carry =!= zero64 and a.n < BI_CAP {
@@ -154,9 +154,9 @@ biShl := fn(a: mut BiBuf, shift: Int): Unit {
         var i := ws;
         loop i < a.n {
             cur := biLoad(a.ptr, i);
-            shifted := cast<U64>(cur).shiftLeft(bs).bitAnd(MASK32);
+            shifted := cast<U64>(cur).trappingShiftLeft(bs).bitAnd(MASK32);
             biStore(a.ptr, i, cast<U32>(shifted).bitOr(carry));
-            carry = cur.shiftRight(32 - bs);
+            carry = cur.trappingShiftRight(32 - bs);
             i += 1;
         }
         if carry =!= zero32 and a.n < BI_CAP {
@@ -282,7 +282,7 @@ dragon4ToText := fn(neg: Bool, sig: U64, e2: Int, unequal: Bool): String {
     var sigBits := 0;
     var tmpSig := sig;
     loop tmpSig > zero64 {
-        tmpSig = tmpSig.shiftRight(1);
+        tmpSig = tmpSig.trappingShiftRight(1);
         sigBits += 1;
     }
     exp2Msb := e2 + sigBits - 1;
@@ -418,11 +418,11 @@ dragon4ToText := fn(neg: Bool, sig: U64, e2: Int, unequal: Bool): String {
 pub formatFloat64 := fn(value: F64): String {
     bits := cast<U64>(prim.bitCast<F64, prim.IntegerBits<64>>(value));
     zero64: U64 = 0;
-    neg := bits.shiftRight(63) =!= zero64;
+    neg := bits.trappingShiftRight(63) =!= zero64;
     expMask: U64 = 2047;
     fracMask: U64 = 4503599627370495;
     impBit: U64 = 4503599627370496;
-    rawExp := cast<Int>(bits.shiftRight(52).bitAnd(expMask));
+    rawExp := cast<Int>(bits.trappingShiftRight(52).bitAnd(expMask));
     frac := bits.bitAnd(fracMask);
     if rawExp == 2047 {
         if frac =!= zero64 { return "NaN"; }
@@ -439,11 +439,11 @@ pub formatFloat64 := fn(value: F64): String {
 pub formatFloat32 := fn(value: F32): String {
     bits := cast<U32>(prim.bitCast<F32, prim.IntegerBits<32>>(value));
     zero32: U32 = 0;
-    neg := bits.shiftRight(31) =!= zero32;
+    neg := bits.trappingShiftRight(31) =!= zero32;
     expMask: U32 = 255;
     fracMask: U32 = 8388607;
     impBit: U32 = 8388608;
-    rawExp := cast<Int>(bits.shiftRight(23).bitAnd(expMask));
+    rawExp := cast<Int>(bits.trappingShiftRight(23).bitAnd(expMask));
     frac := bits.bitAnd(fracMask);
     if rawExp == 255 {
         if frac =!= zero32 { return "NaN"; }

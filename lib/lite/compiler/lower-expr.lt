@@ -1098,7 +1098,7 @@ lowerIfIsCheckBranches := fn(
             loop sUi < sTd.paramCount {
                 smT := mod.childIds[sTd.paramStart + sUi];
                 if smT == pmT or mod.types[smT].name == mod.types[pmT].name {
-                    matchedMask = matchedMask.bitOr(1.shiftLeft(sUi));
+                    matchedMask = matchedMask.bitOr(1.trappingShiftLeft(sUi));
                     mut icU := lmir.makeExpr(.IntConst, 2); icU.intVal = sUi + 1;
                     eqU := lowerTypes.emitPrimitiveCompare(mut mod, tagIsRef, "==", lmir.pushExpr(mut mod, icU));
                     uCond = if uCond < 0 { eqU } else { lmir.makeBinaryExpr(mut mod, .Or, 1, uCond, eqU) };
@@ -1115,7 +1115,7 @@ lowerIfIsCheckBranches := fn(
             cond = lmir.pushExpr(mut mod, bfU);
         }
     } else {
-        matchedMask = 1.shiftLeft(mIdx);
+        matchedMask = 1.trappingShiftLeft(mIdx);
         mut icM := lmir.makeExpr(.IntConst, 2); icM.intVal = mIdx + 1;
         cond = lowerTypes.emitPrimitiveCompare(mut mod, tagIsRef, "==", lmir.pushExpr(mut mod, icM));
     }
@@ -1131,7 +1131,7 @@ lowerIfIsCheckBranches := fn(
         mut dsNt := lmir.makeStmt(.LocalDecl); dsNt.strVal = narT; dsNt.exprId = lmir.pushExpr(mut mod, fgV); mut thenStmts.pushBack(dsNt);
         mut ctx.localRename.set(vName, narT);
     } else if vName =!= "" and lowerTypes.isUnionType(mod, patTy) and sTd.paramCount < 60 {
-        allBits := 1.shiftLeft(sTd.paramCount) - 1;
+        allBits := 1.trappingShiftLeft(sTd.paramCount) - 1;
         mut ctx.unionEliminatedMaskByVar.set(vName, prevElimMask.bitOr(allBits.bitXor(matchedMask)));
     }
     tdMarkIsThen := ctx.stmtTempDrops.length;
@@ -1148,7 +1148,7 @@ lowerIfIsCheckBranches := fn(
         var soleRemIdx := -1;
         var ri := 0;
         loop ri < sTd.paramCount and ri < 60 {
-            if elseElimMask.bitAnd(1.shiftLeft(ri)) == 0 {
+            if elseElimMask.bitAnd(1.trappingShiftLeft(ri)) == 0 {
                 remCnt += 1;
                 soleRemIdx = ri;
             }

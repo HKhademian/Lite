@@ -438,7 +438,7 @@ lvmTypeBits := fn(m: lmir.LmirModule, typeId: Int): Int {
 
 emitLvmMaskBits := fn(ops: mut List<LvmOp>, bits: Int): Unit {
     if bits > 0 and bits < 64 {
-        mask := if bits >= 63 { 9223372036854775807 } else { (1).shiftLeft(bits) - 1 };
+        mask := if bits >= 63 { 9223372036854775807 } else { (1).trappingShiftLeft(bits) - 1 };
         mut pOp := makeOp(.PushInt); pOp.intArg = mask; mut ops.pushBack(pOp);
         mut ops.pushBack(makeOp(.BitAnd));
     }

@@ -9317,17 +9317,17 @@ pub evalRawIntForBits := fn(rawText: String, fallbackVal: Int, bits: Int, isSign
     if isSigned {
         maxPos: UnsignedInt64 = if bits >= 64 {
             9223372036854775807
-        } else if bits <= 1 { 0 } else { cast<UnsignedInt64>(1).shiftLeft(bits - 1) - 1 };
+        } else if bits <= 1 { 0 } else { cast<UnsignedInt64>(1).trappingShiftLeft(bits - 1) - 1 };
         maxNeg: UnsignedInt64 = if bits >= 64 {
             9223372036854775808
-        } else if bits <= 1 { 1 } else { cast<UnsignedInt64>(1).shiftLeft(bits - 1) };
+        } else if bits <= 1 { 1 } else { cast<UnsignedInt64>(1).trappingShiftLeft(bits - 1) };
         fitsS := (not overflow64) and (if effNeg { acc <= maxNeg } else { acc <= maxPos });
         valS := if effNeg { cast<Int>(cast<UnsignedInt64>(0).wrappingSub(acc)) } else { cast<Int>(acc) };
         return (valInt = valS, fits = fitsS, isNeg = effNeg, decText = decText);
     }
     maxU: UnsignedInt64 = if bits >= 64 {
         18446744073709551615
-    } else if bits <= 0 { 0 } else { cast<UnsignedInt64>(1).shiftLeft(bits) - 1 };
+    } else if bits <= 0 { 0 } else { cast<UnsignedInt64>(1).trappingShiftLeft(bits) - 1 };
     fitsU := (not overflow64) and (not effNeg) and (acc <= maxU);
     (valInt = cast<Int>(acc), fits = fitsU, isNeg = effNeg, decText = decText)
 };

@@ -60,7 +60,7 @@ writeU64 := fn<H: Type<Hasher>>(h: mut H, value: UnsignedInt64): Unit {
     loop 0..8 {
         b: Byte = cast<Byte>(x.bitAnd(255));
         mut h.writeByte(b);
-        x = x.shiftRight(8);
+        x = x.trappingShiftRight(8);
     }
 };
 

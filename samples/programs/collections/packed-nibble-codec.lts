@@ -7,7 +7,7 @@ PacketMeta := record #Packed {
 };
 
 packPair := fn(hi: Nibble, lo: Nibble): Byte {
-    cast<Byte>(hi).shiftLeft(4).bitOr(cast<Byte>(lo))
+    cast<Byte>(hi).trappingShiftLeft(4).bitOr(cast<Byte>(lo))
 };
 
 mut nibbles: [Int4; 6] = [3, -2, 5, 7, -4, 1];

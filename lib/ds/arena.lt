@@ -135,9 +135,9 @@ pub Arena.writeInt32 := fn(a: mut Self, offset: Int, value: Int): Bool {
     if offset < 0 or offset + 4 > a.cap { return false; }
     if value < INT32_MIN or value > INT32_MAX { return false; }
     mut a.data.setAt(offset, cast<Byte>(value.bitAnd(BYTE_MASK)));
-    mut a.data.setAt(offset + 1, cast<Byte>(value.shiftRight(8).bitAnd(BYTE_MASK)));
-    mut a.data.setAt(offset + 2, cast<Byte>(value.shiftRight(16).bitAnd(BYTE_MASK)));
-    mut a.data.setAt(offset + 3, cast<Byte>(value.shiftRight(24).bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 1, cast<Byte>(value.trappingShiftRight(8).bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 2, cast<Byte>(value.trappingShiftRight(16).bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 3, cast<Byte>(value.trappingShiftRight(24).bitAnd(BYTE_MASK)));
     true
 };
 
@@ -148,7 +148,7 @@ pub Arena.readInt32 := fn(a: Self, offset: Int): Int {
     b1 := cast<Int>(a.data[offset + 1]);
     b2 := cast<Int>(a.data[offset + 2]);
     b3 := cast<Int>(a.data[offset + 3]);
-    raw := b0.bitOr(b1.shiftLeft(8)).bitOr(b2.shiftLeft(16)).bitOr(b3.shiftLeft(24));
+    raw := b0.bitOr(b1.trappingShiftLeft(8)).bitOr(b2.trappingShiftLeft(16)).bitOr(b3.trappingShiftLeft(24));
     if b3 >= 128 { raw - UINT32_MOD } else { raw }
 };
 
@@ -279,9 +279,9 @@ pub VmArena.writeInt32 := fn(a: mut Self, offset: Int, value: Int): Bool {
     if a.cap <= 0 or offset < 0 or offset + 4 > a.cap { return false; }
     if value < INT32_MIN or value > INT32_MAX { return false; }
     mut a.data.setAt(offset, cast<Byte>(value.bitAnd(BYTE_MASK)));
-    mut a.data.setAt(offset + 1, cast<Byte>(value.shiftRight(8).bitAnd(BYTE_MASK)));
-    mut a.data.setAt(offset + 2, cast<Byte>(value.shiftRight(16).bitAnd(BYTE_MASK)));
-    mut a.data.setAt(offset + 3, cast<Byte>(value.shiftRight(24).bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 1, cast<Byte>(value.trappingShiftRight(8).bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 2, cast<Byte>(value.trappingShiftRight(16).bitAnd(BYTE_MASK)));
+    mut a.data.setAt(offset + 3, cast<Byte>(value.trappingShiftRight(24).bitAnd(BYTE_MASK)));
     if offset + 4 > a.dirtyEnd { a.dirtyEnd = offset + 4; }
     true
 };
@@ -293,7 +293,7 @@ pub VmArena.readInt32 := fn(a: Self, offset: Int): Int {
     b1 := cast<Int>(a.data[offset + 1]);
     b2 := cast<Int>(a.data[offset + 2]);
     b3 := cast<Int>(a.data[offset + 3]);
-    raw := b0.bitOr(b1.shiftLeft(8)).bitOr(b2.shiftLeft(16)).bitOr(b3.shiftLeft(24));
+    raw := b0.bitOr(b1.trappingShiftLeft(8)).bitOr(b2.trappingShiftLeft(16)).bitOr(b3.trappingShiftLeft(24));
     if b3 >= 128 { raw - UINT32_MOD } else { raw }
 };
 

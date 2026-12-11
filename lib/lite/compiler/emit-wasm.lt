@@ -476,7 +476,7 @@ pushF64Le := fn(out: mut List<Int>, text: String): Unit {
     bits := lmir.parseExactFloat64Bits(text);
     var k := 0;
     loop k < 8 {
-        mut out.pushBack(cast<Int>(bits.shiftRight(k * 8).bitAnd(255)));
+        mut out.pushBack(cast<Int>(bits.trappingShiftRight(k * 8).bitAnd(255)));
         k += 1;
     }
 };
@@ -1604,9 +1604,9 @@ pushF32Le := fn(out: mut List<Int>, text: String): Unit {
     if exp >= 255 {
         bitsInf := signBit + (255 * 8388608);
         mut out.pushBack(bitsInf.bitAnd(255));
-        mut out.pushBack(bitsInf.shiftRight(8).bitAnd(255));
-        mut out.pushBack(bitsInf.shiftRight(16).bitAnd(255));
-        mut out.pushBack(bitsInf.shiftRight(24).bitAnd(255));
+        mut out.pushBack(bitsInf.trappingShiftRight(8).bitAnd(255));
+        mut out.pushBack(bitsInf.trappingShiftRight(16).bitAnd(255));
+        mut out.pushBack(bitsInf.trappingShiftRight(24).bitAnd(255));
         return;
     }
     var rawBits := 0;
@@ -1653,9 +1653,9 @@ pushF32Le := fn(out: mut List<Int>, text: String): Unit {
         rawBits = signBit + (exp * 8388608) + mant;
     }
     mut out.pushBack(rawBits.bitAnd(255));
-    mut out.pushBack(rawBits.shiftRight(8).bitAnd(255));
-    mut out.pushBack(rawBits.shiftRight(16).bitAnd(255));
-    mut out.pushBack(rawBits.shiftRight(24).bitAnd(255));
+    mut out.pushBack(rawBits.trappingShiftRight(8).bitAnd(255));
+    mut out.pushBack(rawBits.trappingShiftRight(16).bitAnd(255));
+    mut out.pushBack(rawBits.trappingShiftRight(24).bitAnd(255));
 };
 
 emitF32Const := fn(code: mut List<Int>, text: String): Unit {
@@ -3303,10 +3303,10 @@ wasmIntBitSize := fn(m: lmir.LmirModule, typeId: Int): Int {
 
 emitWasmMaskBits := fn(code: mut List<Int>, wt: WasmValType, bits: Int): Unit {
     if wt == WasmValType.I32 and bits > 0 and bits < 32 {
-        emitI32Const(mut code, ((1).shiftLeft(bits)) - 1);
+        emitI32Const(mut code, ((1).trappingShiftLeft(bits)) - 1);
         emitOp(mut code, .I32And);
     } else if wt == WasmValType.I64 and bits > 0 and bits < 64 {
-        emitI64Const(mut code, ((1).shiftLeft(bits)) - 1);
+        emitI64Const(mut code, ((1).trappingShiftLeft(bits)) - 1);
         emitOp(mut code, .I64And);
     }
 };
@@ -3780,7 +3780,7 @@ emitWasmFloatToIntChecked := fn(
         else { emitWasmCoerceValType(mut code, fromWt, toWt); }
         if toWt == WasmValType.I32 and dstBits > 0 and dstBits < 32 {
             t := wasmScratchPtr(mut st);
-            lim32 := if dstBits == 31 { -2147483648 } else { (1).shiftLeft(dstBits) };
+            lim32 := if dstBits == 31 { -2147483648 } else { (1).trappingShiftLeft(dstBits) };
             emitOp(mut code, .LocalTee); pushU32Leb(mut code, t);
             emitI32Const(mut code, lim32);
             emitOp(mut code, .I32GeU);
@@ -3791,7 +3791,7 @@ emitWasmFloatToIntChecked := fn(
         } else if toWt == WasmValType.I64 and dstBits > 0 and dstBits < 64 {
             t := wasmScratchI64(mut st);
             emitOp(mut code, .LocalTee); pushU32Leb(mut code, t);
-            emitI64Const(mut code, (1).shiftLeft(dstBits));
+            emitI64Const(mut code, (1).trappingShiftLeft(dstBits));
             emitOp(mut code, .I64GeU);
             emitOp(mut code, .If); mut code.pushBack(WasmValType.Void.byte());
             emitOp(mut code, .Unreachable);
@@ -3802,7 +3802,7 @@ emitWasmFloatToIntChecked := fn(
         emitWasmCoerceValType(mut code, fromWt, toWt);
         if toWt == WasmValType.I32 and dstBits > 0 and dstBits < 32 {
             t := wasmScratchPtr(mut st);
-            half := (1).shiftLeft(dstBits - 1);
+            half := (1).trappingShiftLeft(dstBits - 1);
             emitOp(mut code, .LocalTee); pushU32Leb(mut code, t);
             emitI32Const(mut code, -half);
             emitOp(mut code, .I32LtS);
@@ -3816,7 +3816,7 @@ emitWasmFloatToIntChecked := fn(
             emitOp(mut code, .LocalGet); pushU32Leb(mut code, t);
         } else if toWt == WasmValType.I64 and dstBits > 0 and dstBits < 64 {
             t := wasmScratchI64(mut st);
-            half := (1).shiftLeft(dstBits - 1);
+            half := (1).trappingShiftLeft(dstBits - 1);
             emitOp(mut code, .LocalTee); pushU32Leb(mut code, t);
             emitI64Const(mut code, -half);
             emitOp(mut code, .I64LtS);
@@ -6128,7 +6128,7 @@ readUlebAt := fn(code: List<Int>, pos: Int): (val: Int, nextPos: Int) {
     loop p < code.length {
         b := code[p];
         p += 1;
-        v = v.bitOr(b.bitAnd(127).shiftLeft(shift));
+        v = v.bitOr(b.bitAnd(127).trappingShiftLeft(shift));
         if b.bitAnd(128) == 0 { return (val = v, nextPos = p); }
         shift += 7;
     }
@@ -6144,12 +6144,12 @@ readSleb32At := fn(code: List<Int>, pos: Int): (val: Int, nextPos: Int) {
         b := code[p];
         p += 1;
         lastB = b;
-        v = v.bitOr(b.bitAnd(127).shiftLeft(shift));
+        v = v.bitOr(b.bitAnd(127).trappingShiftLeft(shift));
         shift += 7;
         if b.bitAnd(128) == 0 { break; }
     }
     if shift < 32 and lastB.bitAnd(64) =!= 0 {
-        v = v - (1.shiftLeft(shift));
+        v = v - (1.trappingShiftLeft(shift));
     } else if shift >= 32 and lastB.bitAnd(64) =!= 0 {
         /* 5-byte negative i32: sign-extend bit 31 */
         v = v.bitAnd(4294967295) - 4294967296;

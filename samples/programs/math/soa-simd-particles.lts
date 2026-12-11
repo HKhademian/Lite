@@ -30,8 +30,8 @@ integrateSimd := fn(
         i += 4;
     }
     loop i < n {
-        x[i] = vx[i].fma(dt, x[i]);
-        y[i] = vy[i].fma(dt, y[i]);
+        x[i] = vx[i].checkedFma(dt, x[i]);
+        y[i] = vy[i].checkedFma(dt, y[i]);
         i += 1;
     }
 };

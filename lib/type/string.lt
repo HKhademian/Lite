@@ -83,10 +83,10 @@ countUtf8Range := fn(ptr: prim.RawPtr<c.RawByte>, n: Int): Int {
 utf8CacheLookup := fn(ptr: prim.RawPtr<c.RawByte>, bLen: Int): Int {
     addr := strPtrAddr(ptr);
     fp := strPtrByte(ptr, 0)
-    .bitOr(strPtrByte(ptr, 1).shiftLeft(8))
-    .bitOr(strPtrByte(ptr, bLen.shiftRight(1)).shiftLeft(16))
-    .bitOr(strPtrByte(ptr, bLen.wrappingSub(1)).shiftLeft(24));
-    slot := addr.shiftRight(4).bitXor(bLen).bitAnd(63);
+    .bitOr(strPtrByte(ptr, 1).trappingShiftLeft(8))
+    .bitOr(strPtrByte(ptr, bLen.trappingShiftRight(1)).trappingShiftLeft(16))
+    .bitOr(strPtrByte(ptr, bLen.wrappingSub(1)).trappingShiftLeft(24));
+    slot := addr.trappingShiftRight(4).bitXor(bLen).bitAnd(63);
     cur := utf8Cache[slot];
     if cur.ptrAddr == addr and cur.byteLen == bLen and cur.fp == fp {
         return slot;

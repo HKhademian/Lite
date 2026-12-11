@@ -976,11 +976,11 @@ cTypeBits := fn(m: lmir.LmirModule, typeId: Int): Int {
 cNarrowMaskExpr := fn(expr: String, bits: Int, isSigned: Bool): String {
     if bits <= 0 or bits >= 64 or bits == 8 or bits == 16 or bits == 32 { return expr; }
     if bits < 8 {
-        mask := ((1).shiftLeft(bits) - 1).toText() + "u";
+        mask := ((1).trappingShiftLeft(bits) - 1).toText() + "u";
         if not isSigned {
             return "((uint32_t)(" + expr + ") & " + mask + ")";
         }
-        sign := ((1).shiftLeft(bits - 1)).toText() + "u";
+        sign := ((1).trappingShiftLeft(bits - 1)).toText() + "u";
         return "((int32_t)((((uint32_t)(" + expr + ") & " + mask + ") ^ " + sign + ") - (int32_t)" + sign + "))";
     }
     sh := (64 - bits).toText();
@@ -4106,8 +4106,8 @@ emitC11SupportAndPools := fn(em: C11Emitter, b: mut tb.TextBuilder, needs: C11Ru
                     uC := cUnsignedTypeForBits(vBits);
                     tNm := "lt_t_" + ovfTi.toText();
                     if vBits < 8 {
-                        maskU := ((1).shiftLeft(vBits) - 1).toText() + "u";
-                        signU := ((1).shiftLeft(vBits - 1)).toText() + "u";
+                        maskU := ((1).trappingShiftLeft(vBits) - 1).toText() + "u";
+                        signU := ((1).trappingShiftLeft(vBits - 1)).toText() + "u";
                         mut b.append(
                             "static inline " + tNm + " LT_UNUSED lt_ovf_sadd_" + ovfTi.toText() + "(" + vC + " a, " +
                                 vC + " b) { int32_t sa = (int32_t)((((uint32_t)a & " + maskU + ") ^ " + signU +

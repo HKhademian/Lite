@@ -366,7 +366,7 @@ pub SoftwareFramebuffer.drawText := fn(fb: mut Self, content: String, x: Float, 
                     gx := cx + (col - span.first) * p.scale;
                     var row := 0;
                     loop row < p.rows {
-                        if bits.bitAnd(1.shiftLeft(row)) =!= 0 {
+                        if bits.bitAnd(1.trappingShiftLeft(row)) =!= 0 {
                             gy := oy + row * p.scale;
                             var sy := 0;
                             loop sy < p.scale {
@@ -480,9 +480,9 @@ pub impl SoftwareFramebuffer as SurfaceBackend {
 };
 
 pushU32Be := fn(out: mut List<Byte>, v: UnsignedInt32): Unit {
-    mut out.pushBack(cast<Byte>(v.shiftRight(24).bitAnd(255)));
-    mut out.pushBack(cast<Byte>(v.shiftRight(16).bitAnd(255)));
-    mut out.pushBack(cast<Byte>(v.shiftRight(8).bitAnd(255)));
+    mut out.pushBack(cast<Byte>(v.trappingShiftRight(24).bitAnd(255)));
+    mut out.pushBack(cast<Byte>(v.trappingShiftRight(16).bitAnd(255)));
+    mut out.pushBack(cast<Byte>(v.trappingShiftRight(8).bitAnd(255)));
     mut out.pushBack(cast<Byte>(v.bitAnd(255)));
 };
 
@@ -495,8 +495,8 @@ CRC32_NIBBLE_TABLE: [UnsignedInt32; 16] = [
 
 crc32Update := fn(crcIn: UnsignedInt32, b: Byte): UnsignedInt32 {
     c0 := crcIn.bitXor(cast<UnsignedInt32>(cast<Int>(b)));
-    c1 := c0.shiftRight(4).bitXor(CRC32_NIBBLE_TABLE[cast<Int>(c0.bitAnd(15))]);
-    c1.shiftRight(4).bitXor(CRC32_NIBBLE_TABLE[cast<Int>(c1.bitAnd(15))])
+    c1 := c0.trappingShiftRight(4).bitXor(CRC32_NIBBLE_TABLE[cast<Int>(c0.bitAnd(15))]);
+    c1.trappingShiftRight(4).bitXor(CRC32_NIBBLE_TABLE[cast<Int>(c1.bitAnd(15))])
 };
 
 appendPngChunk := fn(out: mut List<Byte>, t0: Int, t1: Int, t2: Int, t3: Int, payload: List<Byte>): Unit {
@@ -558,9 +558,9 @@ pub encodePng := fn(fb: SoftwareFramebuffer): List<Byte> {
         mut zbuf.pushBack(cast<Byte>(if isLast { 1 } else { 0 }));
         nlen := chunkLen.bitXor(65535);
         mut zbuf.pushBack(cast<Byte>(chunkLen.bitAnd(255)));
-        mut zbuf.pushBack(cast<Byte>(chunkLen.shiftRight(8).bitAnd(255)));
+        mut zbuf.pushBack(cast<Byte>(chunkLen.trappingShiftRight(8).bitAnd(255)));
         mut zbuf.pushBack(cast<Byte>(nlen.bitAnd(255)));
-        mut zbuf.pushBack(cast<Byte>(nlen.shiftRight(8).bitAnd(255)));
+        mut zbuf.pushBack(cast<Byte>(nlen.trappingShiftRight(8).bitAnd(255)));
         var j := 0;
         loop j < chunkLen {
             mut zbuf.pushBack(raw[off + j]);
@@ -569,7 +569,7 @@ pub encodePng := fn(fb: SoftwareFramebuffer): List<Byte> {
         off += chunkLen;
         if isLast { break; }
     }
-    adler: UnsignedInt32 = cast<UnsignedInt32>(s2).shiftLeft(16).bitOr(cast<UnsignedInt32>(s1));
+    adler: UnsignedInt32 = cast<UnsignedInt32>(s2).trappingShiftLeft(16).bitOr(cast<UnsignedInt32>(s1));
     pushU32Be(mut zbuf, adler);
 
     mut png: List<Byte> = List<Byte>.withCapacity(zbuf.length + 128);

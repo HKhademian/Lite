@@ -10,7 +10,7 @@ ov: opt.Option<Int> = .Some(cast<Int>(p.len));
 
 mut swarm: soa.SoA<Pkt> = soa.SoA.create();
 mut swarm.pushBack(p);
-v := simd.Float32x4.splat(cast<Float32>(1.5)).add(simd.Float32x4.splat(cast<Float32>(0.5)));
+v := simd.Float32x4.splat(cast<Float32>(1.5)).trappingAdd(simd.Float32x4.splat(cast<Float32>(0.5)));
 rcVal := rc.Rc.create(50);
 
-io.outputLine(if .Some(n) := ov { n } else { 0 }, swarm[0].tag, v.reduceAdd(), rcVal.get());
+io.outputLine(if .Some(n) := ov { n } else { 0 }, swarm[0].tag, v.trappingReduceAdd(), rcVal.get());

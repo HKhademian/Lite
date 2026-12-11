@@ -47,7 +47,7 @@ pub SsoString := record {
 /** Returns 64-bit SWAR high-bit mask (`0x8080808080808080`) without overflowing signed 64-bit literals. */
 swarAsciiMask := fn(): UnsignedInt64 {
     lo: UnsignedInt64 = 2155905152; /* 0x80808080 */
-    lo.shiftLeft(32).bitOr(lo)
+    lo.trappingShiftLeft(32).bitOr(lo)
 };
 
 /** Returns true when every byte in 64-bit word `w` is ASCII (`< 0x80`). */
@@ -68,7 +68,7 @@ pub swarCountLeadBytesWord := fn(w: UnsignedInt64): Int {
     loop i < 8 {
         b := cur.bitAnd(mC0);
         if b =!= m80 { acc += 1; }
-        cur = cur.shiftRight(8);
+        cur = cur.trappingShiftRight(8);
         i += 1;
     }
     acc

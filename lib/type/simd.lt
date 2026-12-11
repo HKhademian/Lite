@@ -7,19 +7,27 @@ pub Simd := distinct<T: Type, N: Int> prim.SimdBus<N * Type<T>.bitSize>;
 pub SimdNative := alias<T: Type> Simd<T, prim.TARGET_SIMD_BITS / Type<T>.bitSize>;
 
 /** 16-lane signed 8-bit vector (128-bit baseline). */
-pub Int8x16 := alias Simd<Int8, 16>;
+pub SignedInt8x16 := alias Simd<Int8, 16>;
+/** 16-lane signed 8-bit vector shorthand alias. */
+pub Int8x16 := alias SignedInt8x16;
 /** 16-lane unsigned 8-bit vector (128-bit baseline). */
 pub UnsignedInt8x16 := alias Simd<uintLib.UnsignedInt8, 16>;
 /** 8-lane signed 16-bit vector (128-bit baseline). */
-pub Int16x8 := alias Simd<Int16, 8>;
+pub SignedInt16x8 := alias Simd<Int16, 8>;
+/** 8-lane signed 16-bit vector shorthand alias. */
+pub Int16x8 := alias SignedInt16x8;
 /** 8-lane unsigned 16-bit vector (128-bit baseline). */
 pub UnsignedInt16x8 := alias Simd<uintLib.UnsignedInt16, 8>;
 /** 4-lane signed 32-bit vector (128-bit baseline). */
-pub Int32x4 := alias Simd<Int32, 4>;
+pub SignedInt32x4 := alias Simd<Int32, 4>;
+/** 4-lane signed 32-bit vector shorthand alias. */
+pub Int32x4 := alias SignedInt32x4;
 /** 4-lane unsigned 32-bit vector (128-bit baseline). */
 pub UnsignedInt32x4 := alias Simd<uintLib.UnsignedInt32, 4>;
 /** 2-lane signed 64-bit vector (128-bit baseline). */
-pub Int64x2 := alias Simd<Int, 2>;
+pub SignedInt64x2 := alias Simd<Int, 2>;
+/** 2-lane signed 64-bit vector shorthand alias. */
+pub Int64x2 := alias SignedInt64x2;
 /** 2-lane unsigned 64-bit vector (128-bit baseline). */
 pub UnsignedInt64x2 := alias Simd<uintLib.UnsignedInt64, 2>;
 /** 4-lane IEEE-754 single-precision float vector (128-bit baseline). */
@@ -107,8 +115,8 @@ pub Simd<T, N>.store := fn(v: Self, dst: mut sliceLib.SliceMut<T>, offset: Int):
     }
 };
 
-/** Lane-wise checked addition (`a[i] + b[i]`), faulting on overflow. */
-pub Simd<T, N>.add := fn(a: Self, b: Self): Self #inline(.Always) {
+/** Lane-wise trapping addition (`a[i] + b[i]`), faulting on overflow. */
+pub Simd<T, N>.trappingAdd := fn(a: Self, b: Self): Self #inline(.Always) {
     rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(a);
     rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(b);
     var out := prim.simdSplat<T, N * Type<T>.bitSize>(
@@ -126,8 +134,8 @@ pub Simd<T, N>.add := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(out)
 };
 
-/** Lane-wise checked subtraction (`a[i] - b[i]`), faulting on overflow. */
-pub Simd<T, N>.sub := fn(a: Self, b: Self): Self #inline(.Always) {
+/** Lane-wise trapping subtraction (`a[i] - b[i]`), faulting on overflow. */
+pub Simd<T, N>.trappingSub := fn(a: Self, b: Self): Self #inline(.Always) {
     rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(a);
     rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(b);
     var out := prim.simdSplat<T, N * Type<T>.bitSize>(
@@ -145,8 +153,8 @@ pub Simd<T, N>.sub := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(out)
 };
 
-/** Lane-wise checked multiplication (`a[i] * b[i]`), faulting on overflow. */
-pub Simd<T, N>.mul := fn(a: Self, b: Self): Self #inline(.Always) {
+/** Lane-wise trapping multiplication (`a[i] * b[i]`), faulting on overflow. */
+pub Simd<T, N>.trappingMul := fn(a: Self, b: Self): Self #inline(.Always) {
     rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(a);
     rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(b);
     var out := prim.simdSplat<T, N * Type<T>.bitSize>(
@@ -164,8 +172,8 @@ pub Simd<T, N>.mul := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(out)
 };
 
-/** Lane-wise checked division (`a[i] / b[i]`), faulting on division by zero or `MIN / -1`. */
-pub Simd<T, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
+/** Lane-wise trapping division (`a[i] / b[i]`), faulting on division by zero or `MIN / -1`. */
+pub Simd<T, N>.trappingDiv := fn(a: Self, b: Self): Self #inline(.Always) {
     rawA := cast<prim.SimdBus<N * Type<T>.bitSize>>(a);
     rawB := cast<prim.SimdBus<N * Type<T>.bitSize>>(b);
     var out := prim.simdSplat<T, N * Type<T>.bitSize>(
@@ -183,8 +191,8 @@ pub Simd<T, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(out)
 };
 
-/** Lane-wise checked negation (`-v[i]`) for signed integer or float vectors. */
-pub Simd<T, N>.neg := fn(v: Self): Self #inline(.Always) {
+/** Lane-wise trapping negation (`-v[i]`) for signed integer or float vectors. */
+pub Simd<T, N>.trappingNeg := fn(v: Self): Self #inline(.Always) {
     raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
     var out := prim.simdSplat<T, N * Type<T>.bitSize>(
         -prim.simdExtractLane<T,
@@ -204,27 +212,27 @@ pub Simd<T, N>.neg := fn(v: Self): Self #inline(.Always) {
 };
 
 /** Hardware-vectorized lane-wise addition for `Simd<Float32, N>`. */
-pub Simd<Float32, N>.add := fn(a: Self, b: Self): Self #inline(.Always) {
+pub Simd<Float32, N>.trappingAdd := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneAdd<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(a), cast<prim.SimdBus<N * 32>>(b)))
 };
 
 /** Hardware-vectorized lane-wise subtraction for `Simd<Float32, N>`. */
-pub Simd<Float32, N>.sub := fn(a: Self, b: Self): Self #inline(.Always) {
+pub Simd<Float32, N>.trappingSub := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneSub<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(a), cast<prim.SimdBus<N * 32>>(b)))
 };
 
 /** Hardware-vectorized lane-wise multiplication for `Simd<Float32, N>`. */
-pub Simd<Float32, N>.mul := fn(a: Self, b: Self): Self #inline(.Always) {
+pub Simd<Float32, N>.trappingMul := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneMul<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(a), cast<prim.SimdBus<N * 32>>(b)))
 };
 
 /** Hardware-vectorized lane-wise division for `Simd<Float32, N>`. */
-pub Simd<Float32, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
+pub Simd<Float32, N>.trappingDiv := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneDiv<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(a), cast<prim.SimdBus<N * 32>>(b)))
 };
 
 /** Hardware-vectorized lane-wise negation for `Simd<Float32, N>`. */
-pub Simd<Float32, N>.neg := fn(v: Self): Self #inline(.Always) {
+pub Simd<Float32, N>.trappingNeg := fn(v: Self): Self #inline(.Always) {
     negOne: Float32 = -1.0;
     cast<Self>(
         prim.simdLaneMul<Float32,
@@ -233,27 +241,27 @@ pub Simd<Float32, N>.neg := fn(v: Self): Self #inline(.Always) {
 };
 
 /** Hardware-vectorized lane-wise addition for `Simd<Float64, N>` (including `Simd<Float, N>`). */
-pub Simd<Float64, N>.add := fn(a: Self, b: Self): Self #inline(.Always) {
+pub Simd<Float64, N>.trappingAdd := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneAdd<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(a), cast<prim.SimdBus<N * 64>>(b)))
 };
 
 /** Hardware-vectorized lane-wise subtraction for `Simd<Float64, N>` (including `Simd<Float, N>`). */
-pub Simd<Float64, N>.sub := fn(a: Self, b: Self): Self #inline(.Always) {
+pub Simd<Float64, N>.trappingSub := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneSub<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(a), cast<prim.SimdBus<N * 64>>(b)))
 };
 
 /** Hardware-vectorized lane-wise multiplication for `Simd<Float64, N>` (including `Simd<Float, N>`). */
-pub Simd<Float64, N>.mul := fn(a: Self, b: Self): Self #inline(.Always) {
+pub Simd<Float64, N>.trappingMul := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneMul<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(a), cast<prim.SimdBus<N * 64>>(b)))
 };
 
 /** Hardware-vectorized lane-wise division for `Simd<Float64, N>` (including `Simd<Float, N>`). */
-pub Simd<Float64, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
+pub Simd<Float64, N>.trappingDiv := fn(a: Self, b: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneDiv<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(a), cast<prim.SimdBus<N * 64>>(b)))
 };
 
 /** Hardware-vectorized lane-wise negation for `Simd<Float64, N>` (including `Simd<Float, N>`). */
-pub Simd<Float64, N>.neg := fn(v: Self): Self #inline(.Always) {
+pub Simd<Float64, N>.trappingNeg := fn(v: Self): Self #inline(.Always) {
     negOne: Float64 = -1.0;
     cast<Self>(
         prim.simdLaneMul<Float64,
@@ -261,9 +269,9 @@ pub Simd<Float64, N>.neg := fn(v: Self): Self #inline(.Always) {
     )
 };
 
-/** Lane-wise checked absolute value (`|v[i]|`) for signed integer or float vectors. */
+/** Lane-wise trapping absolute value (`|v[i]|`) for signed integer or float vectors. */
 pub Simd<T, N>.abs := fn(v: Self): Self #inline(.Always) {
-    v.max(v.neg())
+    v.max(v.trappingNeg())
 };
 
 /** Lane-wise minimum of `a` and `b`. */
@@ -380,8 +388,8 @@ pub Simd<T, N>.sqrt := fn(v: Self): Self #inline(.Always) {
     cast<Self>(prim.simdLaneSqrt<T, N * Type<T>.bitSize>(raw))
 };
 
-/** Strict left-to-right checked sum of all lanes (`(((v[0] + v[1]) + v[2]) + ...)`). */
-pub Simd<T, N>.reduceAdd := fn(v: Self): T #inline(.Always) {
+/** Strict left-to-right trapping sum of all lanes (`(((v[0] + v[1]) + v[2]) + ...)`). */
+pub Simd<T, N>.trappingReduceAdd := fn(v: Self): T #inline(.Always) {
     raw := cast<prim.SimdBus<N * Type<T>.bitSize>>(v);
     var acc := prim.simdExtractLane<T, N * Type<T>.bitSize>(raw, 0);
     var i := 1;
@@ -430,9 +438,9 @@ pub Simd<T, N>.reduceMax := fn(v: Self): T #inline(.Always) {
     acc
 };
 
-/** Checked lane-wise dot product `a.mul(b).reduceAdd()`. */
+/** Trapping lane-wise dot product `a.trappingMul(b).trappingReduceAdd()`. */
 pub Simd<T, N>.dot := fn(a: Self, b: Self): T #inline(.Always) {
-    a.mul(b).reduceAdd()
+    a.trappingMul(b).trappingReduceAdd()
 };
 
 /** Lane-wise blend returning `whenTrue[i]` where `mask[i]` is `true`, otherwise `whenFalse[i]`. */
@@ -475,11 +483,21 @@ pub impl<T: Type<Equatable>, N: Int> Simd<T, N> as Equatable {
     };
 };
 
-pub impl<T: Type<Plus<T, T>>, N: Int> Simd<T, N> as Plus<Self, Self>;
-pub impl<T: Type<Minus<T, T>>, N: Int> Simd<T, N> as Minus<Self, Self>;
-pub impl<T: Type<Mul<T, T>>, N: Int> Simd<T, N> as Mul<Self, Self>;
-pub impl<T: Type<Div<T, T>>, N: Int> Simd<T, N> as Div<Self, Self>;
-pub impl<T: Type<Neg<T>>, N: Int> Simd<T, N> as Neg<Self>;
+pub impl<T: Type<Plus<T, T>>, N: Int> Simd<T, N> as Plus<Self, Self> {
+    add := fn(self: Self, other: Self): Self #inline(.Always) { self.trappingAdd(other) };
+};
+pub impl<T: Type<Minus<T, T>>, N: Int> Simd<T, N> as Minus<Self, Self> {
+    sub := fn(self: Self, other: Self): Self #inline(.Always) { self.trappingSub(other) };
+};
+pub impl<T: Type<Mul<T, T>>, N: Int> Simd<T, N> as Mul<Self, Self> {
+    mul := fn(self: Self, other: Self): Self #inline(.Always) { self.trappingMul(other) };
+};
+pub impl<T: Type<Div<T, T>>, N: Int> Simd<T, N> as Div<Self, Self> {
+    div := fn(self: Self, other: Self): Self #inline(.Always) { self.trappingDiv(other) };
+};
+pub impl<T: Type<Neg<T>>, N: Int> Simd<T, N> as Neg<Self> {
+    neg := fn(self: Self): Self #inline(.Always) { self.trappingNeg() };
+};
 
 prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";

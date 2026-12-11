@@ -3,6 +3,6 @@ io := import "core/io";
 u4: Nibble = 9;
 i4: Int4 = -4;
 w: Nibble = u4.wrappingAdd(10);
-b: Byte = cast<Byte>(u4).shiftLeft(2).bitOr(1);
+b: Byte = cast<Byte>(u4).trappingShiftLeft(2).bitOr(1);
 h: Float16 = 2.5;
-io.outputLine(u4, i4, w, b, h.fma(2.0, 1.0));
+io.outputLine(u4, i4, w, b, h.checkedFma(2.0, 1.0));
