@@ -2,8 +2,8 @@
 
 /** Target-neutral 2D drawing backend contract implemented by `SoftwareFramebuffer` and custom renderers. */
 pub SurfaceBackend := interface {
-    pub width: fn(self: Self): Int;
-    pub height: fn(self: Self): Int;
+    pub getWidth: fn(self: Self): Int;
+    pub getHeight: fn(self: Self): Int;
     pub resize: fn(self: mut Self, width: Int, height: Int): Unit;
     pub clear: fn(self: mut Self, fill: Color): Unit;
     pub setClipRect: fn(self: mut Self, area: Rect): Unit;
@@ -449,8 +449,8 @@ pub SoftwareFramebuffer.blitRgbaScaled := fn(fb: mut Self, srcPixels: List<Byte>
 
 /** `SurfaceBackend` implementation for `SoftwareFramebuffer`. */
 pub impl SoftwareFramebuffer as SurfaceBackend {
-    width := fn(self: Self): Int { self.width };
-    height := fn(self: Self): Int { self.height };
+    getWidth := fn(self: Self): Int { self.width };
+    getHeight := fn(self: Self): Int { self.height };
     resize := fn(self: mut Self, width: Int, height: Int): Unit { mut self.resize(width, height); };
     clear := fn(self: mut Self, fill: Color): Unit { mut self.clear(fill); };
     setClipRect := fn(self: mut Self, area: Rect): Unit { mut self.setClipRect(area); };
