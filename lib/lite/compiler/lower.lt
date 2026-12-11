@@ -7688,6 +7688,20 @@ preRegisterEntryGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
                 }
             }
         }
+        var eiLam := 0;
+        loop eiLam < emP15.exprs.length {
+            feL := emP15.exprs[eiLam];
+            if feL.kind == .FnLit or feL.kind == .Lambda {
+                mut bndSetL: Set<String> = [];
+                var bpiL := 0;
+                loop bpiL < feL.paramCount {
+                    mut bndSetL.add(emP15.params[feL.paramStart + bpiL].name);
+                    bpiL += 1;
+                }
+                lowerCoro.collectFreeNamesExpr(emP15, feL.rhsId, mut bndSetL, mut freeTmpOut, mut topFnRefNames);
+            }
+            eiLam += 1;
+        }
         loop emP15.topDecls as dId {
             d := emP15.decls[dId];
             isAliasedFnE := d.kind == .Value and (ctx.modFnNameMap.has(normEntryPass1 + "#" + d.name) or ctx.genFnDeclByKey.has(normEntryPass1 + "#" + d.name));

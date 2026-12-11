@@ -1972,19 +1972,21 @@ lowerCoroMatchExpr := fn(
         nextCheckSt := if ai + 1 < e.armCount { cbAllocState(mut cb, true) } else { joinSt };
         savedLocLen := ctx.curFnLocals.length;
         mut preStmts: List<lmir.LmirStmt> = [];
+        mut bindStmtsCoro: List<lmir.LmirStmt> = [];
         var armCond := -1;
         var sawWild := false;
         var pi := 0;
         loop pi < arm.patCount {
             pId := m.childIds[arm.patStart + pi];
             sGet := if hasSubj { emitSelfFieldGet(mut mod, cb.frameTyId, subjFld, subjTy) } else { -1 };
-            pRes := lowerExpr.lowerMatchPatternWorkItem(mut mod, mut ctx, sess, m, modPath, e, hasSubj, pId, sGet, subjTy, mut preStmts, depth);
+            pRes := lowerExpr.lowerMatchPatternWorkItem(mut mod, mut ctx, sess, m, modPath, e, hasSubj, pId, sGet, subjTy, mut preStmts, mut bindStmtsCoro, depth);
             if pRes.itemSawAny and pRes.itemCond < 0 { sawWild = true; }
             if pRes.itemCond >= 0 {
                 armCond = if armCond < 0 { pRes.itemCond } else { lmir.makeBinaryExpr(mut mod, .Or, 1, armCond, pRes.itemCond) };
             }
             pi += 1;
         }
+        loop bindStmtsCoro as bsc { mut preStmts.pushBack(bsc); }
         /* Promote any pattern-bound locals into coroutine frame fields so they survive suspension inside the arm body */
         mut boundLocs: List<lowerTypes.LowerLocal> = [];
         var li := savedLocLen;

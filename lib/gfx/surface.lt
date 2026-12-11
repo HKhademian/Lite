@@ -65,7 +65,7 @@ pub Point.of := fn(x: Float, y: Float): Self {
 };
 
 /** Frame callback invoked once per frame by `Surface.run`; return `false` to stop the loop. */
-pub FrameCallback := alias fn(FrameInput): Bool;
+pub FrameCallback := alias #Escaping fn(FrameInput): Bool;
 
 /* Private declarative host bindings (`lite_host`) backing `Surface` and `Texture`. */
 hostSurfOpen := fn(title: String, width: Int, height: Int): Int #extern("lite_host", "surf_open");

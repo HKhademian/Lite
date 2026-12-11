@@ -1086,17 +1086,9 @@ lowerIfExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     }
     if ifLetRoot.kind == .Assign and ifLetRoot.op == ":=" {
         unwrapRhsId = ifLetRoot.rhsId;
-        mut rhsGuardRev: List<Int> = [];
         loop unwrapRhsId >= 0 and unwrapRhsId < m.exprs.length and m.exprs[unwrapRhsId].kind == .Binary and m.exprs[unwrapRhsId].op == "and" {
-            mut rhsGuardRev.pushBack(m.exprs[unwrapRhsId].rhsId);
+            mut ifLetGuards.pushBack(m.exprs[unwrapRhsId].rhsId);
             unwrapRhsId = m.exprs[unwrapRhsId].lhsId;
-        }
-        if rhsGuardRev.length > 0 {
-            var aiG := 0;
-            loop aiG < rhsGuardRev.length {
-                mut ifLetGuards.pushBack(rhsGuardRev[aiG]);
-                aiG += 1;
-            }
         }
     }
     if ifLetRoot.kind == .Assign and ifLetRoot.op == ":=" {
@@ -1112,9 +1104,15 @@ lowerIfExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         mut lgOpt := lmir.makeExpr(.LocalGet, optTy); lgOpt.strVal = optNm; optRef := lmir.pushExpr(mut mod, lgOpt);
         if ifLetRoot.lhsId >= 0 and m.exprs[ifLetRoot.lhsId].kind == .RecordPat {
             ifOptThenMarkR := ctx.scopeRenameKeys.length;
-            pResIf := lowerMatchPatternWorkItem(mut mod, mut ctx, sess, m, modPath, e, true, ifLetRoot.lhsId, optRef, optTy, mut outStmts, depth);
+            mut ifBindStmtsR: List<lmir.LmirStmt> = [];
+            pResIf := lowerMatchPatternWorkItem(mut mod, mut ctx, sess, m, modPath, e, true, ifLetRoot.lhsId, optRef, optTy, mut outStmts, mut ifBindStmtsR, depth);
             mut bTrIf := lmir.makeExpr(.BoolConst, 1); bTrIf.boolVal = true;
             var rpCond := if pResIf.itemCond >= 0 { pResIf.itemCond } else { lmir.pushExpr(mut mod, bTrIf) };
+            if ifLetGuards.length > 0 {
+                loop ifBindStmtsR as ibs { mut outStmts.pushBack(ibs); }
+            } else {
+                loop ifBindStmtsR as ibs { mut thenStmts.pushBack(ibs); }
+            }
             var giR := ifLetGuards.length - 1;
             loop giR >= 0 {
                 gCondR := lowerExpr(mut mod, mut ctx, sess, m, modPath, ifLetGuards[giR], mut outStmts, depth + 1);
@@ -1546,7 +1544,7 @@ lowerMatchPromotedEnumPat := fn(
     lmir.makeBinaryExpr(mut mod, .And, 1, cTagP, cSubP)
 };
 
-pub lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, matchExpr: ast.ExprNode, hasSubj: Bool, rootPatId: Int, rootSubj: Int, rootSubjTy: Int, preStmts: mut List<lmir.LmirStmt>, depth: Int): (itemCond: Int, itemSawAny: Bool) {
+pub lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, matchExpr: ast.ExprNode, hasSubj: Bool, rootPatId: Int, rootSubj: Int, rootSubjTy: Int, preStmts: mut List<lmir.LmirStmt>, bindStmts: mut List<lmir.LmirStmt>, depth: Int): (itemCond: Int, itemSawAny: Bool) {
     mut subIds: List<Int> = [rootPatId];
     mut subSubjs: List<Int> = [rootSubj];
     mut subTys: List<Int> = [rootSubjTy];
@@ -1602,7 +1600,7 @@ pub lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
                 mut bindDecl := lmir.makeStmt(.LocalDecl);
                 bindDecl.strVal = actPNm;
                 bindDecl.exprId = curSubj;
-                mut preStmts.pushBack(bindDecl);
+                mut bindStmts.pushBack(bindDecl);
                 itemSawAny = true;
                 continue;
             }
@@ -1614,7 +1612,7 @@ pub lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
                 mut bindDeclA := lmir.makeStmt(.LocalDecl);
                 bindDeclA.strVal = actANm;
                 bindDeclA.exprId = curSubj;
-                mut preStmts.pushBack(bindDeclA);
+                mut bindStmts.pushBack(bindDeclA);
             }
             mut subIds.pushBack(pAst.lhsId);
             mut subSubjs.pushBack(curSubj);
@@ -1687,7 +1685,7 @@ pub lowerMatchPatternWorkItem := fn(mod: mut lmir.LmirModule, ctx: mut lowerType
             patLmir := lmir.pushExpr(mut mod, ei);
             oneCond = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, "==", patLmir);
         } else if hasSubj and pAst.kind == .IsCheck and lowerTypes.isUnionType(mod, curSubjTy) {
-            oneCond = lowerMatchUnionIsCheck(mut mod, mut ctx, sess, m, modPath, matchExpr, pAst, curSubj, curSubjTy, mut preStmts, depth);
+            oneCond = lowerMatchUnionIsCheck(mut mod, mut ctx, sess, m, modPath, matchExpr, pAst, curSubj, curSubjTy, mut bindStmts, depth);
         } else if hasSubj and pAst.kind == .Call and pAst.lhsId >= 0 and (m.exprs[pAst.lhsId].kind == .DotName or m.exprs[pAst.lhsId].kind == .Field) and ctx.payloadEnumCaseIdx.has(cSubjTdName + "." + m.exprs[pAst.lhsId].text) {
             cNm := m.exprs[pAst.lhsId].text;
             cIdx := ctx.payloadEnumCaseIdx[cSubjTdName + "." + cNm];
@@ -1944,7 +1942,7 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             tdMarkPre := ctx.stmtTempDrops.length;
             var pi := 0;
             loop pi < patItems.length {
-                patRes := lowerMatchPatternWorkItem(mut mod, mut ctx, sess, m, modPath, e, hasSubj, patItems[pi], subj, subjTy, mut patBindStmts, depth);
+                patRes := lowerMatchPatternWorkItem(mut mod, mut ctx, sess, m, modPath, e, hasSubj, patItems[pi], subj, subjTy, mut preStmts, mut patBindStmts, depth);
                 if patRes.itemCond < 0 and patRes.itemSawAny {
                     if arm.guardExprId < 0 { isWild = true; }
                     pi += 1;

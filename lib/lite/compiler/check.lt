@@ -25657,6 +25657,12 @@ isInScopeConstMatchPat := fn(
         if sym.targetDeclId >= 0 and sym.targetDeclId < tm.decls.length {
             td := tm.decls[sym.targetDeclId];
             if td.kind =!= ast.DeclKind.Value or td.isVar or td.isMut { return false; }
+            tdLoc := tokLoc(tm, td.tokenId);
+            if sym.targetMod == modPath and tdLoc.line > 0 and patLoc.line > 0 and tdLoc.line >= patLoc.line { return false; }
+            if td.initExprId < 0 or td.initExprId >= tm.exprs.length { return false; }
+            initE := tm.exprs[td.initExprId];
+            isConstInit := initE.kind == .IntLit or initE.kind == .FloatLit or initE.kind == .StringLit or initE.kind == .BoolLit or initE.kind == .DotName or (initE.kind == .Unary and initE.op == "-" and initE.rhsId >= 0 and initE.rhsId < tm.exprs.length and (tm.exprs[initE.rhsId].kind == .IntLit or tm.exprs[initE.rhsId].kind == .FloatLit));
+            if not isConstInit { return false; }
             cTy := ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
             if sess.hasError { return false; }
             if subjTy > 0 and subjTy =!= TY_UNKNOWN and subjTy =!= TY_ANY and cTy > 0 and cTy =!= TY_UNKNOWN and cTy =!= TY_ANY {

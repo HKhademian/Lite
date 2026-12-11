@@ -87,7 +87,7 @@ packChannelsU32 := fn(c3: Byte, c2: Byte, c1: Byte, c0: Byte): UnsignedInt32 {
     b3.bitOr(b2).bitOr(b1).bitOr(b0)
 };
 
-unpackByteAt := fn(packed: UnsignedInt32, shift: UnsignedInt32): Byte {
+unpackByteAt := fn(packed: UnsignedInt32, shift: Int): Byte {
     mask: UnsignedInt32 = 255;
     cast<Byte>(packed.shiftRight(shift).bitAnd(mask))
 };

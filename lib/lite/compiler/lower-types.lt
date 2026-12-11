@@ -4430,6 +4430,29 @@ lowerNamedTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: chec
             if dRes >= 0 { return dRes; }
         }
     }
+    var aliasModP := modPath;
+    var aliasOrigNm := nm;
+    if ctx.modImportSymMod.has(modKey) {
+        aliasModP = ctx.modImportSymMod[modKey];
+        aliasOrigNm = ctx.modImportSymOrig.getOr(modKey, nm);
+    }
+    if aliasModP =!= "" and sess.moduleIdxByPath.has(aliasModP) {
+        amKey := aliasModP + "#" + aliasOrigNm;
+        if not aliasHasType(ctx, amKey) {
+            amAst := check.getModule(sess, aliasModP);
+            var adi := 0;
+            loop adi < amAst.decls.length {
+                ad := amAst.decls[adi];
+                if ad.kind == .Alias and ad.paramCount == 0 and ad.name == aliasOrigNm and ad.typeId >= 0 {
+                    aliasSetType(mut ctx, amKey, 6);
+                    alTy := lowerTypeNode(mut mod, mut ctx, sess, amAst, aliasModP, ad.typeId);
+                    aliasSetType(mut ctx, amKey, alTy);
+                    return alTy;
+                }
+                adi += 1;
+            }
+        }
+    }
     6
 };
 
@@ -7823,9 +7846,12 @@ pub ensureDynCoroTypeId := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess:
     mut ctx.coroDropTypeIds.add(dTyId);
     mut ctx.dynCoroTypeIds.add(dTyId);
     dMetaIdx := ctx.coroFrameMetaList.length;
+    yM := if yTy == 6 { yS } else { yTy };
+    inM := if inTy == 6 { inS } else { inTy };
+    rM := if rTy == 6 { rS } else { rTy };
     mut ctx.coroFrameMetaList.pushBack(CoroFrameMeta {
         frameName = dName, frameTyId = dTyId, stepTyId = stepTy,
-        yTyId = yTy, inTyId = inTy, rTyId = rTy,
+        yTyId = yM, inTyId = inM, rTyId = rM,
         resumeFnName = resFnNm, dropFnName = drpFnNm,
         isFlow = false, flowItemTyId = 0, hasSuspend = true
     });
@@ -7834,7 +7860,7 @@ pub ensureDynCoroTypeId := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess:
     if coroMod =!= "" {
         fKey := dTyId.toText();
         mut ctx.genInstBaseByTyKey.set(fKey, coroMod + "#Coro");
-        mut ctx.genInstSigByTyKey.set(fKey, yTy.toText() + "," + inTy.toText() + "," + rTy.toText());
+        mut ctx.genInstSigByTyKey.set(fKey, yM.toText() + "," + inM.toText() + "," + rM.toText());
         mut ctx.genInstIsConstByTyKey.set(fKey, "0,0,0");
         preRegisterGenericImplsForType(mut mod, mut ctx, sess, dTyId);
     }
