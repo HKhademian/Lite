@@ -96,10 +96,32 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
 - **Public Surface Delta:** **`+0`** (`0` edits to `lib/`, `tools/`, `bootstrap/`).
 - **Landed Content (`4b2e9f0c`):** 24 onboarding/truth doc updates (`README.md:30` fix included), 4 polished + 9 new 3-backend verified Track C micro-examples (`58/58` examples passing `verify --coverage` incl. `opt-presets-and-generics.lts`), and 3 churn-free Handbook chapters (`inline-parameterized-and-comptime-modules.md`, `resumables-async-and-flows.md`, `standard-abstract-io-and-contexts.md`).
 
+### Maintenance, Hotfixes & `[POST-17A]` Elastic DX Pool (`83a86ed6..c4b8c316`, `+0` Public Surface)
+- **`INC-20261210-03` (`9351a5b8`, `ef1f12b2`, `86bbaeda`):** GCC-16 `LT_MAY_ALIAS` + `-fno-strict-aliasing` & cold `ensureTool` `ETIMEDOUT` fix; Pages CI `48646120321` GREEN (`+0` surface).
+- **DX Pool (`640d6a1e..0b6a0bfe`, `d8748c99..025a2767`, `f534f567`, `61aad3e5`):** `DX Worker 001` polish + `DX Worker 002` `worker_threads` Pages CI speedup (`3m 54s` warm `48651642260`, resolving `INC-20261209-02` & `INC-20261210-02`), Playground `OptConfig` UI, syntax highlighters, `INC-20261210-04` (`play-stage.ts`), and `INC-20261210-06` (`ui/im` glyph snap) (`+0` surface).
+- **`INC-20261210-05` (`af52a6cc..26b83170`):** 3D `Mat.mul fn<C: Int>` + `Self<...>` + `materializeComptimeLvmVal` + `-Oz` promoted seeds (`+0` surface; Pages `48665322107` GREEN).
+- **`[POST-17A]` DX Tracks B + A (`f6227624`) & `INC-20261211-01` (`c4b8c316`):** 18 Handbook chapters wired in `site/src/docs.lt` + `24` docs/Gym/Learn updates (`f6227624`) + `orb-catcher-game/main.lts` `#export("__lite_play_onCanvas*")` & repo-wide `onCanvas*` guard (`c4b8c316`, Pages `48730406938` GREEN) (`+0` surface).
+
+### Wave 073 — Topic 073 WASM Host Purge & Shared ABI-Opaque Core (`c4b8c316..0d4f0dad`, Verifications `VERIFIED & APPROVED`, Telemetry `PASS`)
+- **Unplanned Public Surface Delta:** **`+0`** (`+0` `IntrinsicId`s, `+0` keywords, `0` LMIR wire bumps, `0` `lib/$preload.lt` changes, `0` breaking Lite API changes).
+- **Capability & Host Hardening:**
+  - `lib/lite.lt` tightened verbatim: removed `"ds/arena.lt"` from `.ExternFfi`, narrowed `"gfx/**"` → `"gfx/internal/host/**"`, added `restrictPath("gfx/internal/**", ["gfx/**", "media/**"])`, `0` `IntrinsicImport` expansion.
+  - JS host purge & shared core (`-52.0%` net JS host lines, `2,263 → 1,087`): `site/wasm-runtime.ts` (`1,497` / `1,304` → `288`), `bootstrap/compiler-wasm-host.ts` (`1,536` / `959` → `306`), shared `bootstrap/lite-wasm-host-core.ts` (`493`), `0` algorithmic JS shims, `0` `__lite_alloc`, `0` `float_to_text` imports in `emit-wasm.lt`, `24/24` 100% ABI-opaque `lite_host.*` WASM imports, and permanent **Section 18** CI guards (`zero-magic-audit.test.lts:772-810`).
+
+### Wave 17A + Wave 17A.10 — Topic 036 Soundness + Topic 008 + Topic 043 + QA Closure (`d42d019d..58fe7c0a` + `0d4f0dad..b39e3dec`, Verifications `HOLD LIFTED → VERIFIED & APPROVED`, Telemetry `PASS`, DX Curator `PASS`)
+- **Unplanned Public Surface Delta:** **`+0`** (`+0` unplanned changes beyond Owner-ratified `Topic 036`/`008`/`043`; linear commits, `0` merges, `0` protected-path edits).
+- **Ratified Section 17 Public Surface Snapshot (`b39e3dec`, 100% exact):**
+  - `lib/$preload.lt` & slice families: `-Slice` / `-SliceSugar` → `+SliceView` (`[T]`) / `+SliceMut` (`[mut T]`, `SliceMut<T>.asView`) / `+SliceViewSugar` / `+SliceMutSugar`. *(Non-blocking `Wave 17D` watchpoint retained: `lib/$preload.lt:19` `SliceMutSugar` vs `alias mut SliceMut<T>`.)*
+  - Attributes: strict `Topic 015` PascalCase `#NoEscape`, `#Escaping`, `#AutoWrap` (`0` lowercase aliases, `+0` target marker interfaces).
+  - Numerics & Keywords: `saturatingTruncate` / `checkedTruncate` (plus trapping `cast<Int/UInt>(f)` across all 3 backends & `uncheckedTruncate`), contextual `+is` (`32` contextual keywords).
+  - `IntrinsicId` Ratchet: exact **`255` leaf / `264` total** = net **`+4`** (`+5` `Attr.{NoEscape,Escaping,AutoWrap}`, `Sugar.{SliceViewType,SliceMutType}`; `-1` `Sugar.SliceType`), `100%` documented.
+- **Soundness, Lazy `$context.lt` & `P0-W17A-0..10` Closure:**
+  - Landed `Topic 036 (#1–#8)`, `Topic 008` (`08A–08E` Maranget `match`), `Topic 043` (`43C-2B` universal LHS `var`/`mut` & destructuring), lazy `$context.lt` loading (`0.0ms` overhead on non-IO scripts), and `Wave 17A.10` closure of all **11/11 live P0s (`P0-W17A-0..10`)** covered by `wave17a10-qa-soundness-closure.test.lts` (plus `option-simd-soa.lts:35` `column` → `columnMut`).
+
 ---
 
 ## `Sugar.*` Density Health Gauge (Standing Governance Metric)
 
-Tracked alongside the Section 17 `IntrinsicId` ratchet (`251` leaf / `260` entries as of Wave 16.6–16.75):
-- Tracks sugar interfaces/defaults against concrete stdlib helpers and monitors pre-Wave-18 vs. Wave `17A`–`20C` planned `IntrinsicId` budget (`+14` pre-Wave-18 [`17D +10`, `17E +3`, `17F +1`] / `+26` post-Wave-18 [`19A +11`, `19B +8`, `19C +2`, `20A +1`, `20B +3`, `20C +1`] = `+40` total after `-8` Owner-ratified trims).
+Tracked alongside the Section 17 `IntrinsicId` ratchet (`255` leaf / `264` entries as of Wave `17A`/`17A.10` @ `b39e3dec`):
+- Tracks sugar interfaces/defaults against concrete stdlib helpers and monitors pre-Wave-18 vs. Wave `17D`–`20C` planned `IntrinsicId` budget (`+14` pre-Wave-18 [`17D +10`, `17E +3`, `17F +1`] / `+26` post-Wave-18 [`19A +11`, `19B +8`, `19C +2`, `20A +1`, `20B +3`, `20C +1`] = `+40` remaining planned after `Wave 17A`'s net `+4` & `-8` Owner-ratified trims).
 - Enforced alongside the **3-Set `IntrinsicId` Triage Gate** and **1-Method Intrinsic Interface Rule** in [decisions.md](file:///Users/ho/Projects/LiteScript/.agents/ledger/decisions.md).
