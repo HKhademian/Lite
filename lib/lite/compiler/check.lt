@@ -2270,6 +2270,17 @@ expandedParamFlagBits := fn(ep: ExpandedParamEntry): Int {
     fl
 };
 
+astParamFlagBits := fn(m: ast.ModuleAst, prm: ast.ParamNode): Int {
+    var fl := 0;
+    isMutTy := prm.typeId >= 0 and prm.typeId < m.types.length and m.types[prm.typeId].kind == .Mut;
+    isVarTy := prm.typeId >= 0 and prm.typeId < m.types.length and m.types[prm.typeId].kind == .Var;
+    if prm.isMut or isMutTy { fl = fl.bitOr(1); }
+    if prm.isVar or isVarTy { fl = fl.bitOr(2); }
+    if prm.defaultExprId >= 0 { fl = fl.bitOr(4); }
+    if prm.isRest { fl = fl.bitOr(8); }
+    fl
+};
+
 pushTyChildren := fn(sess: mut CheckSession, ids: List<Int>): (start: Int, count: Int) {
     start := sess.tyChildren.length;
     loop ids as id {
@@ -19835,7 +19846,7 @@ validateImplMethodSignature := fn(
                         resolveAstTypeIn(mut sess, m, modPath, prm.typeId, targetTy, fTps)
                     } else { TY_UNKNOWN };
                     mut pTys.pushBack(pt);
-                    mut pFlags.pushBack((if prm.isMut { 1 } else { 0 }) + (if prm.isVar { 2 } else { 0 }));
+                    mut pFlags.pushBack(astParamFlagBits(m, prm));
                 }
                 pi += 1;
             }
@@ -24953,6 +24964,7 @@ checkFieldPrivateImplAccess := fn(
                                     );
                                 }
                                 mut fnPrmTysP: List<Int> = [];
+                                mut fnPrmFlagsP: List<Int> = [];
                                 var fpiP := 0;
                                 loop fpiP < fnEP.paramCount {
                                     fprmP := imP.params[fnEP.paramStart + fpiP];
@@ -24961,6 +24973,7 @@ checkFieldPrivateImplAccess := fn(
                                             resolveAstTypeIn(mut sess, imP, ieP.modPath, fprmP.typeId, recvTy, remTpsP)
                                         } else { TY_UNKNOWN };
                                         mut fnPrmTysP.pushBack(ptP);
+                                        mut fnPrmFlagsP.pushBack(astParamFlagBits(imP, fprmP));
                                     }
                                     fpiP += 1;
                                 }
@@ -24971,12 +24984,14 @@ checkFieldPrivateImplAccess := fn(
                                 }
                                 if retTyP > 0 and retTyP =!= TY_UNKNOWN {
                                     pSpP := pushTyChildren(mut sess, fnPrmTysP);
+                                    pfSpP := pushTyParamFlags(mut sess, fnPrmFlagsP);
                                     foundImplFnTy = pushTy(
                                         mut sess,
                                         TyDesc {
                                             kind = .Fn, name = memberName, modulePath = ieP.modPath,
                                             declId = ieP.declId, elemTy = recvTy, retTy = retTyP,
-                                            childStart = pSpP.start, childCount = pSpP.count
+                                            childStart = pSpP.start, childCount = pSpP.count,
+                                            paramFlagsStart = pfSpP
                                         }
                                     );
                                 }
@@ -25106,6 +25121,7 @@ lookupBlanketIfaceImplMember := fn(
                                     );
                                 }
                                 mut prmTysB: List<Int> = [];
+                                mut prmFlagsB: List<Int> = [];
                                 var piB := 0;
                                 loop piB < fnEB.paramCount {
                                     prB := imB.params[fnEB.paramStart + piB];
@@ -25115,17 +25131,20 @@ lookupBlanketIfaceImplMember := fn(
                                                 resolveAstTypeIn(mut sess, imB, ieB.modPath, prB.typeId, recvTy, fnTpsB)
                                             } else { TY_UNKNOWN }
                                         );
+                                        mut prmFlagsB.pushBack(astParamFlagBits(imB, prB));
                                     }
                                     piB += 1;
                                 }
                                 if retTyB > 0 and retTyB =!= TY_UNKNOWN {
                                     pSpB := pushTyChildren(mut sess, prmTysB);
+                                    pfSpB := pushTyParamFlags(mut sess, prmFlagsB);
                                     fnTyB = pushTy(
                                         mut sess,
                                         TyDesc {
                                             kind = .Fn, name = memberName, modulePath = ieB.modPath,
                                             declId = ieB.declId, elemTy = recvTy, retTy = retTyB,
-                                            childStart = pSpB.start, childCount = pSpB.count
+                                            childStart = pSpB.start, childCount = pSpB.count,
+                                            paramFlagsStart = pfSpB
                                         }
                                     );
                                 }
@@ -25938,6 +25957,7 @@ resolveIfaceFieldSigTy := fn(
         if de.kind == .FnLit or de.kind == .Lambda {
             mut pTys: List<Int> = [];
             mut pNames: List<String> = [];
+            mut pFlags: List<Int> = [];
             var pi := 0;
             loop pi < de.paramCount {
                 prm := m.params[de.paramStart + pi];
@@ -25948,6 +25968,7 @@ resolveIfaceFieldSigTy := fn(
                             resolveAstTypeIn(mut sess, m, modPath, prm.typeId, ifaceTyId, tParams)
                         } else { TY_UNKNOWN }
                     );
+                    mut pFlags.pushBack(astParamFlagBits(m, prm));
                 }
                 pi += 1;
             }
@@ -25956,12 +25977,13 @@ resolveIfaceFieldSigTy := fn(
             } else { TY_UNKNOWN };
             pSp := pushTyChildren(mut sess, pTys);
             fSp := pushTyFields(mut sess, pNames, pTys);
+            pfSp := pushTyParamFlags(mut sess, pFlags);
             return pushTy(
                 mut sess,
                 TyDesc {
                     kind = .Fn, name = "fn", modulePath = modPath, elemTy = ifaceTyId, retTy = retT,
                     childStart = pSp.start, childCount = pSp.count, fieldNamesStart = fSp.namesStart,
-                    fieldTypesStart = fSp.typesStart, fieldCount = fSp.count
+                    fieldTypesStart = fSp.typesStart, fieldCount = fSp.count, paramFlagsStart = pfSp
                 }
             );
         }
@@ -28466,6 +28488,7 @@ preDeclareBlockSiblings := fn(
                         mut ptList: List<Int> = [];
                         mut fTps: List<String> = [];
                         loop tParams as tp { mut fTps.pushBack(tp); }
+                        mut pFlList: List<Int> = [];
                         var fpi := 0;
                         loop fpi < pd.paramCount {
                             fprm := m.params[pd.paramStart + fpi];
@@ -28476,6 +28499,7 @@ preDeclareBlockSiblings := fn(
                                         resolveAstTypeIn(mut sess, m, modPath, fprm.typeId, selfTyId, fTps)
                                     } else { TY_ANY }
                                 );
+                                mut pFlList.pushBack(astParamFlagBits(m, fprm));
                             }
                             fpi += 1;
                         }
@@ -28486,11 +28510,12 @@ preDeclareBlockSiblings := fn(
                             } else { TY_UNIT }
                         );
                         fpSp := pushTyChildren(mut sess, ptList);
+                        fpFlSp := pushTyParamFlags(mut sess, pFlList);
                         preTy = pushTy(
                             mut sess,
                             TyDesc {
                                 kind = .Fn, name = pd.name, modulePath = modPath, elemTy = selfTyId, retTy = fRet,
-                                childStart = fpSp.start, childCount = fpSp.count
+                                childStart = fpSp.start, childCount = fpSp.count, paramFlagsStart = fpFlSp
                             }
                         );
                     } else if pd.typeId >= 0 {
