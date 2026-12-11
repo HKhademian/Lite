@@ -46,7 +46,7 @@ io.outputLine(h.kind, h.length, maybeH.isSome());
 
 ## Portable `Simd<T, N>` & Data-Oriented `SoA<R>`
 
-Import [type/simd](lite://module/type/simd) for explicit fixed-width vector math (`Simd<Float32, 4>` / `Float32x4`, `Int32x4`, `fma`, lane reductions) and [type/soa](lite://module/type/soa) for pure-Lite single-slab `SoA<R>` (over records, tuples, or fixed arrays `[T; N]`), accessing contiguous column slices via `.column(.field)` / `.column(axis)` or disjoint multi-column views via `.columns()` (`MapFields<R, SliceView>`) and `mut .columnsMut()` (`MapFields<R, SliceMut>`) for zero-stride SIMD kernels:
+Import [type/simd](lite://module/type/simd) for explicit fixed-width vector math (`Simd<Float32, 4>` / `Float32x4`, canonical signed aliases `SignedInt8x16`..`SignedInt64x2` such as `SignedInt32x4` alongside `Int32x4` shorthands, `fma`, lane reductions) and [type/soa](lite://module/type/soa) for pure-Lite single-slab `SoA<R>` (over records, tuples, or fixed arrays `[T; N]`), accessing contiguous column slices via `.column(.field)` / `.column(axis)` or disjoint multi-column views via `.columns()` (`MapFields<R, SliceView>`) and `mut .columnsMut()` (`MapFields<R, SliceMut>`) for zero-stride SIMD kernels:
 
 ```lite
 io := import "core/io";
@@ -60,7 +60,7 @@ sumVec := vx.trappingAdd(vy);
 io.outputLine(sumVec.trappingReduceAdd());
 ```
 
-For manual lifetime and shared-ownership building blocks alongside value types, combine `Rc<T>` ([type/rc](lite://module/type/rc)), `VmArena` ([ds/arena](lite://module/ds/arena)), and `SlotPool` ([ds/pool](lite://module/ds/pool)).
+For manual lifetime and shared-ownership building blocks alongside value types, combine `Rc<T>` ([type/rc](lite://module/type/rc)), `ByteArena` / `TypedArena<T>` (`ByteSpan`, `TypedSpan` in [ds/arena](lite://module/ds/arena)), and `HandlePool<T>` / `SlotPool` ([ds/pool](lite://module/ds/pool)).
 
 See [Borrowed Slices](lite://doc/slices), [Memory and Performance](lite://doc/memory-and-performance), [type/simd](lite://module/type/simd), and [type/soa](lite://module/type/soa).
 

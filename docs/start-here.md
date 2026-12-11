@@ -126,7 +126,7 @@ See the [CLI reference](lite://tool) for arguments, help, and formatting.
 - **Shipped today:** Apps & CLI tools · Games & Interactive WASM/3D
   ([Samples](lite://repo/samples/README.md)) · Reusable Libraries & Packages
   (`.lmir` & native libraries) · Systems & Low-Level Memory (`--freestanding`,
-  `Simd`, `SoA<R>`, `VmArena`) · Networking & Cooperative Async I/O (`async`,
+  `Simd`, `SoA<R>`, `ByteArena`, `HandlePool<T>`) · Networking & Cooperative Async I/O (`async`,
   `gen`, `flow`, `poll(2)`).
 - **`Planned / Roadmap Preview` (not yet shipped):** Multi-core Parallelism &
   Threads (`Topic 029`) · GPU Compute Kernels & Dispatch (`Topic 034`) ·

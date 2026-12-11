@@ -3316,7 +3316,7 @@
     {
       "id": "workouts.systems.layout.option-simd-batch",
       "slug": "option-simd-batch",
-      "title": "Option<T>, SoA<R> & Int32x4 SIMD Batch",
+      "title": "Option<T>, SoA<R> & SignedInt32x4 SIMD Batch",
       "mode": "kata",
       "belt": "emerald",
       "domain": "systems",
@@ -3327,7 +3327,7 @@
       "brokenStarterSyntax": false,
       "expectedStarterFailure": "wrong-output",
       "hints": [
-        "Load `rows.val` via `simd.Int32x4.load(rows.val, 0)` and scale with `.trappingMul(simd.Int32x4.splat(scale))`.",
+        "Load `rows.column(.val)` via `simd.SignedInt32x4.load(rows.column(.val), 0)` (shorthand `simd.Int32x4`) and scale with `.trappingMul(simd.SignedInt32x4.splat(scale))`.",
         "Bind the `Option<Int>` with `if .Some(n) := maybePos { ... }`."
       ],
       "relatedDocs": [

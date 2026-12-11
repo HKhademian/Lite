@@ -64,7 +64,9 @@ mut g.fillRect(1, 1, 3, 2, 1);
 io.outputLine(g.getOr(2, 2, -1), g.countValue(1));
 ```
 
-Explore the module references: [math/scalar](lite://module/math/scalar), [math/random](lite://module/math/random), [math/vector](lite://module/math/vector), [math/matrix](lite://module/math/matrix), [math/geom](lite://module/math/geom), and [ds/grid](lite://module/ds/grid).
+Explore the module references: [math/scalar](lite://module/math/scalar), [math/random](lite://module/math/random), [math/vector](lite://module/math/vector), [math/matrix](lite://module/math/matrix), [math/geom](lite://module/math/geom), [type/simd](lite://module/type/simd), and [ds/grid](lite://module/ds/grid).
+
+For wide data-parallel lane kernels beyond 2D–4D geometric vectors, [type/simd](lite://module/type/simd) exposes `Simd<T, N>` and `SimdNative<T>` with canonical fixed-width vector aliases: signed `SignedInt8x16`, `SignedInt16x8`, `SignedInt32x4`, `SignedInt64x2` (with `Int8x16`..`Int64x2` shorthands), unsigned `UnsignedInt8x16`..`UnsignedInt64x2`, and floating-point `Float32x4`/`Float32x8`/`Float64x2`/`Float64x4` — see [Slices, SIMD, SoA & Layout](lite://handbook/slices-simd-and-layout).
 
 ## Geometry Primitives (`math/geom`)
 

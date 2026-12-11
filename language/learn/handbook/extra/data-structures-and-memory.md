@@ -1,6 +1,6 @@
 # Data Structures & Memory Pools
 
-Alongside built-in `[T; N]`, `List<T>`, `Map<K, V>`, and `Set<T>`, Lite ships general-purpose systems data structure and memory management modules under `ds/*`. Every module runs with identical semantics on both TypeScript and native C11 (verified under ASan/UBSan).
+Alongside built-in `[T; N]`, `List<T>`, `Map<K, V>`, and `Set<T>`, Lite ships general-purpose systems data structure and memory management modules under `ds/*`. Every module runs with identical semantics across Native C11 (verified under ASan/UBSan), Direct `.wasm`, and Portable LiteVM.
 
 ## Bump Arenas & Generational Slot Pools (`ds/arena`, `ds/pool`)
 

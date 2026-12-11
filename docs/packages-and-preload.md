@@ -12,11 +12,11 @@ Implicit arbitrary module initialization and package installation scripts were d
 
 ### Package preload
 
-Implemented with default fallback [lib/$preload.lt](lite://repo/lib/$preload.lt) (`pub import "type/{attrs,collection,error,formattable,indexable,lifecycle,literal,option,resumable,scalar,sugar}";` + non-colliding `type/meta` exports including `InlineMode`, `FieldOf`, `FieldType`, `fieldOffset`, and `MapFields` + 14 `pub default Concrete as Interface;` bindings). All compiler-internal `#intrinsic(.X)` backing types and hooks live exclusively in the zero-external-import [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic) namespace (`lib/internal/` retired), governed symmetrically by `restrictPaths` and `grants` (`IntrinsicDecl`, `IntrinsicImport`, `ExternFfi`, `PluginIntrinsic`) in [`lib/lite.lt`](lite://repo/lib/lite.lt) (the same manifest access-control mechanism available to every user project). Public built-in types (`Unit`, `Never`, `Bool`, `SignedInt*`/`Int*`/`SignedInt`/`Int`, `UnsignedInt*`/`UnsignedInt`/`Nibble`/`Byte`, `Float*`/`Float`, `String`, `Array<T, N>`, `List<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Rc<T>`, `Simd<T, N>`, `SimdNative<T>`, `SoA<R>`, `Init`/`Move`/`Copy`/`Drop`, `Coro`/`Gen`/`Task`/`Flow`, `Type`/`Enum`/`Record`/`Tuple`/`Union`/`Distinct`/`Function`/`Interface`/`InlineMode`/`FieldOf`/`FieldType`/`MapFields`) are exposed as 100% pure-Lite wrappers, records, or re-exports in `lib/type/` (zero `#intrinsic` outside `lib/lite/intrinsic/`).
+Implemented with default fallback [lib/$preload.lt](lite://repo/lib/$preload.lt) (`pub import "type/{attrs,collection,error,formattable,indexable,iterable,lifecycle,literal,option,resumable,scalar,sugar,syncable}";` + 17 non-colliding `type/meta` exports: `AwaitCarrier`, `AwaitOutput`, `Distinct`, `Enum`, `EnumValue`, `FieldOf`, `FieldType`, `Function`, `InlineMode`, `Interface`, `MapFields`, `Module`, `Record`, `Tuple`, `Type`, `Union`, and `fieldOffset` + 22 `pub default Concrete as Interface;` bindings: 13 literal defaults and 9 type-sugar defaults). All compiler-internal `#intrinsic(.X)` backing types and hooks live exclusively in the zero-external-import [`lib/lite/intrinsic/`](lite://repo/lib/lite/intrinsic) namespace (`lib/internal/` retired), governed symmetrically by `restrictPaths` and `grants` (`IntrinsicDecl`, `IntrinsicImport`, `ExternFfi`, `PluginIntrinsic`) in [`lib/lite.lt`](lite://repo/lib/lite.lt) (the same manifest access-control mechanism available to every user project). Public built-in types (`Unit`, ratified `Never`, `Bool`, `SignedInt*`/`Int*`/`SignedInt`/`Int`, `UnsignedInt*`/`UnsignedInt`/`Nibble`/`Byte`, `Float*`/`Float`, `String`, `Array<T, N>`, `List<T>`, `Map<K, V>`, `Set<T>`, `SliceView<T>`, `SliceMut<T>`, `RangeExclusive`, `RangeInclusive`, `RangeFrom`, `RangeToExclusive`, `RangeToInclusive`, `RangeFull`, `Rc<T>`, `Simd<T, N>`, `SimdNative<T>`, `SoA<R>`, `Init`/`Move`/`Copy`/`Drop`, `Coro`/`Gen`/`Task`/`Flow`, `AwaitCarrier`/`AwaitOutput`/`Type`/`Enum`/`EnumValue`/`Record`/`Tuple`/`Union`/`Distinct`/`Function`/`Interface`/`Module`/`InlineMode`/`FieldOf`/`FieldType`/`MapFields`) are exposed as 100% pure-Lite wrappers, records, or re-exports in `lib/type/` (zero `#intrinsic` outside `lib/lite/intrinsic/`).
 
 #### Parameterized `default ... as ...` sugar bindings
 
-Unconstrained literals (`"hello"`, `42`, `3.14`, `true`, `[1, 2, 3]`, `["k" = v]`, `0..10`) and type-position sugars (`[T; N]`, `[T]`, `T?`, `T!`, `gen`, `task`) resolve strictly through active `default` bindings in module scope or `$preload.lt` (with optional explicit `<...>` header for parameter defaults/bounds, parameter inference + reordering/currying such as `pub default MySpecialArray<N, T, ArenaAllocator> as ArraySugar<T, N>;`, and static conformance checking):
+Unconstrained literals (`"hello"`, `42`, `3.14`, `true`, `[1, 2, 3]`, `["k" = v]`, `0..10`, `0..=10`, `0..`, `..10`, `..=10`, `..`) and type-position sugars (`[T; N]`, `[T]`, `[mut T]`, `T?`, `T!`, `panic`, `gen`, `task`, `flow`) resolve strictly through active `default` bindings in module scope or `$preload.lt` (with optional explicit `<...>` header for parameter defaults/bounds, parameter inference + reordering/currying such as `pub default MySpecialArray<N, T, ArenaAllocator> as ArraySugar<T, N>;`, and static conformance checking):
 
 ```text
 pub default Bool as BoolLiteral;
@@ -26,12 +26,19 @@ pub default String as StringLiteral;
 pub default Array<T, N> as ArrayLiteral<T, N>;
 pub default List<T> as ListLiteral<T>;
 pub default Map<K, V> as MapLiteral<K, V>;
-pub default Range as RangeLiteral<Int>;
+pub default RangeExclusive as RangeExclusiveLiteral<Int>;
+pub default RangeInclusive as RangeInclusiveLiteral<Int>;
+pub default RangeFrom as RangeFromLiteral<Int>;
+pub default RangeToExclusive as RangeToExclusiveLiteral<Int>;
+pub default RangeToInclusive as RangeToInclusiveLiteral<Int>;
+pub default RangeFull as RangeFullLiteral;
 
 pub default Array<T, N> as ArraySugar<T, N>;
-pub default Slice<T> as SliceSugar<T>; // overridable to List<T> or custom slice-like types
+pub default SliceView<T> as SliceViewSugar<T>;
+pub default SliceMut<T> as SliceMutSugar<T>;
 pub default Option<T> as OptionSugar<T>;
 pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
+pub default Panic as PanicSugar<String>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
 pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;
@@ -81,12 +88,12 @@ For instance, public operations of `Int` follow `type/int`, and every type, oper
 [fresh literals and defaults](lite://doc/types-and-inference#fresh-literals-and-default-types)
 for how literals acquire a type.
 
-Implemented preload isolation contracts (verified across TS and C11):
+Implemented preload isolation contracts (verified across Native C11, Direct `.wasm`, and LiteVM):
 
 - Without a package override, exports of Lite's `lib/$preload.lt` are available; an empty package `$preload.lt` removes them completely (including for nested modules).
 - Without `$preload.lt` fallback (inside an empty-preload package, `$preload.lt` itself, or `lib/core/`), omitted type imports fail cleanly while `type/rc`, `type/simd`, and `type/soa` stay unopened unless imported.
 - A preload export is visible inside a receiving module without leaking across unrelated package boundaries; importing that module exposes only what it explicitly publishes, while signatures preserve the declaring package's resolved types.
-- Adding, editing, removing, or shadowing a package `$preload.lt` invalidates warm TS and C11 caches cleanly.
+- Adding, editing, removing, or shadowing a package `$preload.lt` invalidates warm compiler caches cleanly.
 
 ## Separately compiled libraries and runtime agreement
 
