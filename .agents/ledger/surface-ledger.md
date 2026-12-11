@@ -123,10 +123,17 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
 - **`INC-20261211-02` (`7e07f122`):** `lib/gfx/surface.lt` in-place `alias` mutation & scratch-buffer reuse (`+0` public API changes; verified live on origin Run `48740674117`).
 - **`Wave 17B` (`1d4a1d76`):** `Topic 024` (`024` shared lowering/codegen helpers, pass decomposition, `<= 250`-line module/function shrinkage, `> 120`-char wrap, `checkUs` memoization `-62.3%`) + `Topic 025 P5` dogfooding + `P0-W073-1` (`lower-expr.lt:5516`/`5754`) + `P0-W17A10-1..3` closures. Retired `Enum↔Tag` switch tables = **`0`**; Section 17 (`verify-intrinsic-ids`) & Section 18 CI guards (`verify-wasm-host-abi`, `verify-host-js-surface`) **100% intact**.
 
+### `P2` `doctor`/Topic 031 Maintenance (`4f2bd069..2e43b97d`) + `Wave 17C` (`Topic 040` Groups C & D + `P0-W17B-1..6` + `P0-MUT-ARG-MOVE`, `2e43b97d..d6722f8e`) — `VERIFIED & APPROVED`
+- **`P2` Maintenance (`4f2bd069..2e43b97d`):** `doctor`/Topic 031 fixture cleanup (`+0` public surface).
+- **`Wave 17C` Public Surface / Section 17 (`d6722f8e`):** **`Topic 040` Groups C & D exact match, `+0` unplanned public surface, `+0` `IntrinsicId` delta (`255` leaf / `264` total unchanged), `0` LMIR wire bumps, `-1` net preloaded symbol via `pub RawIterator` (`lib/type/iterable.lt`) + `pub RawComparable` (`lib/type/ops.lt`) leak purges.**
+  - All `4` `$preload.lt` files (`$preload.lt`, `lib/$preload.lt`, `language/$preload.lt`, `samples/$preload.lt`) aligned to full 6-range symmetric default parity (`RangeExclusive`/`RangeInclusive`/`RangeToExclusive` + `*Literal`/`From*Literal`).
+  - Layer-0 `arrayDataPtrView` (`lib/lite/intrinsic/containers.lt`) & `IndexGetView` (`lib/lite/intrinsic/index.lt`); `0` retired public names (`Arena`/`ArenaSlice`/`Span`/`Pool`/`Lru*`/`String.replace`/`IndexGet`) remaining in `lib/type/` or `lib/ds/`, `0` leftover transient legacy strings in `lib/lite/compiler/`.
+  - `P0-W17B-1..6` (`a4d0a692`) & `P0-MUT-ARG-MOVE` (`106a7a82` + `a9349625`) closed; **Sections 17 (`17a–d`, incl. `RawIterator` absence guard) & 18 CI guards 100% intact.**
+
 ---
 
 ## `Sugar.*` Density Health Gauge (Standing Governance Metric)
 
-Tracked alongside the Section 17 `IntrinsicId` ratchet (`255` leaf / `264` entries as of Wave `17A`/`17B` @ `1d4a1d76`):
+Tracked alongside the Section 17 `IntrinsicId` ratchet (`255` leaf / `264` entries as of `Wave 17C` @ `d6722f8e`):
 - Tracks sugar interfaces/defaults against concrete stdlib helpers and monitors pre-Wave-18 vs. Wave `17D`–`20C` planned `IntrinsicId` budget (`+15` pre-Wave-18 [`17D +10`, `17E +3`, `17F +1`, `17H +1` Owner-ratified `Attr.TailRec`] / `+26` post-Wave-18 [`19A +11`, `19B +8`, `19C +2`, `20A +1`, `20B +3`, `20C +1`] = `+41` remaining planned after `Wave 17A`'s net `+4` & `-8` Owner-ratified trims).
 - Enforced alongside the **3-Set `IntrinsicId` Triage Gate** and **1-Method Intrinsic Interface Rule** in [decisions.md](file:///Users/ho/Projects/LiteScript/.agents/ledger/decisions.md).
