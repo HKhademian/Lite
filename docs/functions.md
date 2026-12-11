@@ -7,7 +7,7 @@ The [callable input-pack model](lite://doc/callable-input-packs) records the sel
 Implementation coverage, **2026-10-30**: the experimental
 [igniter](lite://repo/igniter/README.md#typed-user-functions) now executes explicitly
 annotated scalar fn literals, positional named-value calls, tail/explicit
-returns, direct no-earlier-target recursion, and self(...) calls. It preserves
+returns, direct no-earlier-target recursion, and explicit current-function recursion (originally prototyped as `self(...)`, now canonically `.fn(...)`). It preserves
 callee-before-arguments order and lexical/live helper binding reads, with
 separate invocation environments. Surrounding scalar captures, surrounding
 writes, later helper references, inference, and the wider callable model remain
@@ -50,7 +50,7 @@ general user-function mut parameters remain unsupported.
 The generated TS compiler (Slice 4a) also supports `fn(Params): Return`
 callable types (in aliases, tuples, lists, fixed arrays, and zero-initialized
 bindings), non-capturing first-class `fn` expressions with contextual parameter
-and return inference and `self(...)` recursion, passing top-level and imported
+and return inference and `.fn(...)` current-function recursion (superseding the retired `self(...)` spelling), passing top-level and imported
 public functions as values, local declarations overriding/shadowing top-level
 functions, and direct/indirect calls preserving callee-before-arguments
 evaluation order. Surrounding runtime variable captures (`var`/local/`mut`) and
@@ -502,7 +502,7 @@ rename := fn (user: mut User, name: String): Unit {
 
 The example assumes `name` is an accessible writable field in the implementation context. The operation requires writable access to `user`; it only reads the replacement `name` parameter. Each affected receiver or parameter needs its own `mut` marker. A read-only argument cannot satisfy a writable-access requirement.
 
-The same rule applies to a method's receiver binding. The complete method notation and whether it uses an explicit `self` parameter remain open. The Kotlin-inspired `List.push_front := fn(self, ...)` candidate and its many open questions are recorded in [method declaration syntax](lite://repo/research/investigations/INV-030-method-declaration-syntax.md); neither that spelling nor `self` as a receiver is selected. There is no additional `mut fn` or other function-level mutation marker.
+The same rule applies to a method's receiver binding. Type-attached operations declare an explicit ordinary first parameter of type `Self` or `mut Self` (commonly named `self`, which is an ordinary non-keyword identifier — not a reserved receiver keyword). There is no additional `mut fn` or other function-level mutation marker.
 
 The declaration `mut rename := fn (...) { ... }` would instead describe writable access to the held function value. It does not replace the mutation contracts on the function's parameters.
 
@@ -895,36 +895,21 @@ established. Surrounding-value eligibility remains separate.
 
 ### Explicit current-function self calls
 
-Selected **2026-10-29**, recorded 2026-10-30: self(...) explicitly calls the
-function implementation currently executing, with its current implementation
-environment. It does not resolve an ordinary binding by the function's name
-or reread the live contents of that original binding.
+Selected **2026-10-29** and updated under the non-keyword `self` cutover: **`.fn(...)`** (superseding the retired `self(...)` spelling) explicitly calls the function implementation currently executing, with its current implementation environment. Lowercase `self` is an ordinary non-keyword identifier with no implicit injection. `.fn(...)` does not resolve an ordinary binding by the function's name or reread the live contents of that original binding.
 
 ```text
 step := fn(n: Int): Int { n * 2 }
 step := fn(n: Int): Int {
-    if n == 0 { 0 } else { self(n - 1) }
+    if n == 0 { 0 } else { .fn(n - 1) }
 }
 answer := step(3); /* 0 */
 ```
 
-In this example, self calls the second implementation recursively. Replacing
-self(n - 1) with the ordinary step(n - 1) instead selects the earlier visible
-step binding and gives 4. A later shadow or permitted replacement of the source
-binding cannot redirect an explicit self call from the implementation executing.
+In this example, `.fn(n - 1)` calls the second implementation recursively. Replacing `.fn(n - 1)` with the ordinary `step(n - 1)` instead selects the earlier visible `step` binding and gives `4`. A later shadow or permitted replacement of the source binding cannot redirect an explicit `.fn(...)` call from the implementation executing.
 
-This is an ordinary function call, with ordinary argument evaluation, type and
-access checks, result checking, and failure/cleanup behavior. It is not a loop
-transfer, a tail-position-only construct, or a tail-call optimization guarantee.
-No handwritten header or extra declaration is needed. The already selected
-implicit own-name case with no earlier target remains available; self is not
-made mandatory for every recursive function by this selection.
+This is an ordinary function call, with ordinary argument evaluation, type and access checks, result checking, and failure/cleanup behavior. It is not a loop transfer, a tail-position-only construct, or a tail-call optimization guarantee. No handwritten header or extra declaration is needed. The already selected implicit own-name case with no earlier target remains available; `.fn(...)` is not made mandatory for every recursive function.
 
-The selected form is self(...). A standalone first-class self value, storing or
-returning it, other invocation spellings, parameter/local name collisions,
-global versus contextual keyword reservation, and full nested/outer-function
-target rules remain open. No object-receiver meaning is selected. This does not
-make functions tag targets or grant unrelated surrounding-value access.
+The canonical form is `.fn(...)`. Because `self` is an ordinary identifier, parameters and locals may freely be named `self` (for example `fn(self: Self): T`) with zero keyword collision. A standalone first-class `.fn` value remains outside this call form.
 
 ### Live reads of admitted surrounding bindings
 
@@ -1156,7 +1141,7 @@ require implementing deeper compiler analysis now.
 
 Destructured parameter forms need both surface grammar and a mismatch policy. The [pattern context review](lite://doc/pattern-contexts#5-function-and-closure-parameters) recommends patterns irrefutable under the declared parameter contract; no implicit runtime dispatch, skipped call, or new failure channel is selected by writing a parameter pattern.
 
-The [direct self-reference rule](#direct-self-reference-without-an-earlier-target) permits the shown no-earlier-binding recursive definition without a separate header. [Explicit self calls](#explicit-current-function-self-calls) distinguish current-implementation recursion from ordinary named binding lookup. Mutual recursion and full declaration-resolution rules remain open without making arbitrary initialization order implicit. Beyond the selected local indexed-input direction, unannotated parameter inference remains open. Whether every public signature must be explicit, generic constraints, and recursive result inference are also open.
+The [direct self-reference rule](#direct-self-reference-without-an-earlier-target) permits the shown no-earlier-binding recursive definition without a separate header. [Explicit `.fn(...)` self calls](#explicit-current-function-self-calls) distinguish current-implementation recursion from ordinary named binding lookup without reserving `self`. Mutual recursion and full declaration-resolution rules remain open without making arbitrary initialization order implicit. Beyond the selected local indexed-input direction, unannotated parameter inference remains open. Whether every public signature must be explicit, generic constraints, and recursive result inference are also open.
 
 ## Tagged exits
 

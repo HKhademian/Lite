@@ -63,10 +63,10 @@ reserved `x: Int = ?;` or reading a later binding before its initializer runs).
 When no enclosing same-name binding conflicts, the
 [direct self-reference case](lite://doc/functions#direct-self-reference-without-an-earlier-target)
 admits a function's own binding, and an
-[explicit self call](lite://doc/functions#explicit-current-function-self-calls) targets
+[explicit `.fn(...)` self call](lite://doc/functions#explicit-current-function-self-calls) targets
 the implementation currently executing instead of performing ordinary name lookup.
-Only `self(...)` is selected; standalone-value and self-named local/parameter
-collisions, mutual recursion, and nested-scope edge cases remain open. See
+Lowercase `self` is an ordinary non-keyword identifier (superseding the retired
+`self(...)` spelling); only `.fn(...)` invokes the executing function directly. See
 [executable block items](lite://doc/evaluation-order#executable-block-items) and
 [module lookup](lite://doc/modules-and-packages#module-lookup-without-header-files).
 

@@ -6,7 +6,7 @@ In the self-hosted Lite v2 compiler (C11, Direct `.wasm`, and LiteVM targets),
 fixed-parameter call routing is supported—covering interleaved positional and
 named arguments, `=name` shorthand, named replacement of an earlier positional
 contribution with source-order once-only evaluation, module-qualified calls, and
-named `self(...)` calls—verified in [example 012](lite://play/example/named-arguments)
+named `.fn(...)` self-recursion calls—verified in [example 012](lite://play/example/named-arguments)
 and compiler parity cases. Spread and full contextual tuple destination routing
 remain open.
 

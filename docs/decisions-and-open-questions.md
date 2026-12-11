@@ -1438,10 +1438,10 @@ Recorded 2026-10-30:
   targeting, and recursive inference remain open. No object-receiver meaning,
   function tags, or unrestricted surrounding access is selected.
 
-Owner: [explicit self calls](lite://doc/functions#explicit-current-function-self-calls).
+Owner: [explicit `.fn(...)` self calls](lite://doc/functions#explicit-current-function-self-calls) (note: the 2026-10-29 `self(...)` spelling was superseded by leading-dot `.fn(...)` with lowercase `self` restored as an ordinary non-keyword identifier; see entry above).
 [INV-003.02](lite://repo/research/investigations/INV-003-02-declarations-and-lookup.md#explicit-self-reference-selection-2026-10-29)
-records the selection; [grammar sketch](lite://doc/grammar-sketch#explicit-current-function-self-calls)
-remains incomplete and no compiler/runtime is implemented.
+records the original selection; [grammar sketch](lite://doc/grammar-sketch#explicit-current-function-self-calls)
+records the updated `.fn(...)` form.
 
 ## Readability and reasoning in every decision, 2026-10-29
 

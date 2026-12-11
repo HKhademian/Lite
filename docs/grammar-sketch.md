@@ -198,20 +198,19 @@ Standalone `_` is an ordinary binding identifier, not a separate wildcard produc
 
 ## Explicit current-function self calls
 
-Selected 2026-10-29; recorded 2026-10-30:
+Selected 2026-10-29; updated to `.fn(...)` (with `self` restored as an ordinary non-keyword identifier):
 
 ```text
-self_call := "self" (empty_call_arguments | nonempty_call_arguments)
+self_call := ".fn" (empty_call_arguments | nonempty_call_arguments)
 ```
 
 The argument-list fragments below describe the ordinary call-entry surface.
 The [owning function rule](lite://doc/functions#explicit-current-function-self-calls)
-makes self(...) a call to the implementation currently executing, not lookup
-of its named binding. Ordinary call evaluation, checking, and failure/cleanup
-rules apply. No first-class self value, alternative .call spelling, global
-keyword reservation, local-name collision policy, or complete expression-parser
-integration is selected by this descriptive fragment. The source form needs an
-executing function body; full nested/outer-function target rules remain open.
+makes `.fn(...)` a call to the implementation currently executing, not lookup
+of its named binding (superseding the retired `self(...)` spelling). Ordinary
+call evaluation, checking, and failure/cleanup rules apply. Lowercase `self`
+remains an ordinary identifier available for receiver parameters and locals.
+The source form needs an executing function body.
 
 ## Intrinsic callable application
 

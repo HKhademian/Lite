@@ -47,9 +47,9 @@ priority over an outer symbol](lite://doc/functions#nearer-forward-symbols-befor
 These lookup rules do not themselves grant implicit local capture. A
 [direct self-reference](lite://doc/functions#direct-self-reference-without-an-earlier-target)
 may select the function's own binding when no earlier same-name binding exists.
-An [explicit self call](lite://doc/functions#explicit-current-function-self-calls) targets
+An [explicit `.fn(...)` self call](lite://doc/functions#explicit-current-function-self-calls) targets
 the implementation currently executing; ordinary named calls keep ordinary
-binding lookup. Mutual recursion and nested-scope search
+binding lookup (and lowercase `self` is an ordinary non-keyword identifier). Mutual recursion and nested-scope search
 remain open; initial static enforcement has its own rule.
 
 ## Copy inline values; preserve reference fields

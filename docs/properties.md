@@ -25,11 +25,11 @@ pub Temperature.celsius := property: Float {
 };
 ```
 
-Concise accessor shorthands are supported alongside full `fn(...)` forms:
+Compact explicit-receiver lambda bindings are supported alongside full `fn(...)` forms (no implicit `self` or `value` injection — every accessor names its receiver explicitly via `:=`):
 
-- `get { expr }` — implicit `self: Self`.
-- `set(val) { ... }` — implicit `self: mut Self` and named value parameter `val: T`.
-- `set { ... }` — implicit `self: mut Self` and `value: T`.
+- `get := (self) { expr };` — inferred `self: Self` receiver (or any chosen parameter name such as `get := (t) { ... };`).
+- `set := (self, val) { ... };` — inferred `self: mut Self` receiver and value parameter `val: T`.
+- `modify := (self) { ... };` — inferred `self: mut Self` receiver returning `mut T`.
 
 A property may declare `get` only (read-only), `set` only (write-only), or both `get` and `set`.
 
@@ -41,8 +41,8 @@ Properties may also be declared directly inside a `record` body alongside privat
 pub Account := record {
     rawBalance: Int;
     pub balance: property: Int {
-        get { self.rawBalance };
-        set(v) { self.rawBalance = v; };
+        get := (self) { self.rawBalance };
+        set := (self, v) { self.rawBalance = v; };
     };
 };
 ```
@@ -57,18 +57,18 @@ Generic records support parameterized and specialized computed properties using 
 pub Box := record<T: Type> {
     raw: T;
     pub val: property: T {
-        get { self.raw };
-        set(v) { self.raw = v; };
+        get := (self) { self.raw };
+        set := (self, v) { self.raw = v; };
     };
 };
 
 pub Vec<T, 2>.x := property: T {
-    get { self.data[0] };
-    set(val) { var d := self.data; d[0] = val; self.data = d; };
+    get := (self) { self.data[0] };
+    set := (self, val) { var d := self.data; d[0] = val; self.data = d; };
 };
 
 pub Vec<Float, N>.length := property: Float {
-    get { math.sqrt(self.lengthSq) };
+    get := (self) { math.sqrt(self.lengthSq) };
 };
 ```
 
@@ -82,15 +82,15 @@ Interfaces may require computed properties and optionally provide default `get` 
 Meter := interface {
     count: property: Int { get; set; };
     doubled: property: Int {
-        get { self.count * 2 };
+        get := (self) { self.count * 2 };
     };
 };
 
 Step := record { cur: Int; };
 impl Step as Meter {
     count := property: Int {
-        get { self.cur };
-        set(v) { self.cur = v; };
+        get := (self) { self.cur };
+        set := (self, v) { self.cur = v; };
     };
 };
 ```

@@ -79,13 +79,13 @@ The attachment itself still requires the owner pattern.
 
 LiteLang keeps two distinct roles so receiver typing and direct recursion never collide:
 
-- **`self`** — value reference to the current function itself, preserving selected direct self-recursion `self(...)` ([functions](lite://doc/functions)).
+- **`self`** — an ordinary non-keyword identifier commonly chosen as the explicit receiver parameter name (`fn(self: Self): T`). Explicit current-function recursion uses leading-dot `.fn(...)` ([functions](lite://doc/functions#explicit-current-function-self-calls)), not `self(...)`.
 - **`Self`** — type reference to the attached specialization. It is
   available in signatures and bodies. An explicit `Self<...>` on a
   generic owner pattern can refer to a different specialization.
 
 The receiver is an ordinary named first parameter. A recursive operation
-can use both its receiver value and the `self(...)` call.
+can use both its receiver parameter (even when named `self`) and `.fn(...)` without collision.
 
 ## Unified call and value semantics
 
@@ -209,7 +209,7 @@ A separate extension-activation syntax remains open. See
 Consulted selectively from the [project reference languages](lite://doc/references#project-reference-languages):
 
 - **Zig and Rust:** zero-cost static method lowering, inherent operations traveling with the defining type, `Self` as receiver type, and coherence for separate compilation.
-- **C3 and V:** external receiver functions outside data definitions with ordinary named first parameters (avoiding receiver-keyword collision with `self(...)`).
+- **C3 and V:** external receiver functions outside data definitions with ordinary named first parameters (avoiding any special receiver-keyword collision; current-function recursion uses `.fn(...)`).
 - **Kotlin, Swift, Scala 3, and Dart:** inspiration for future explicitly scoped extension operations and generic receiver specialization without adopting classes or implicit global patching.
 
 ## Open decisions

@@ -8,7 +8,7 @@ Mark an asynchronous function with `async fn` and drive it with unified `sync <e
 
 ```lite
 doubleAsync := async fn(x: Int): Int {
-    yield TaskWait.YieldNow;
+    yield .YieldNow;
     x * 2
 };
 
@@ -18,7 +18,6 @@ io.outputLine(a, b);
 
 io := import "core/io";
 { Int } := import "type/int";
-{ TaskWait } := import "type/resumable";
 ```
 
 For lazy value streams, write `gen fn` and consume items directly with `loop ... as x`. Inside a generator, `sync subGen(...)` forwards all yielded values from a nested generator cleanly:
@@ -52,12 +51,12 @@ io := import "core/io";
 
 ```lite
 doubleAsync := async fn(x: Int): Int {
-    yield TaskWait.YieldNow;
+    yield .YieldNow;
     x * 2
 };
 
 tagAsync := async fn(label: String): String {
-    yield TaskWait.YieldNow;
+    yield .YieldNow;
     label + "!"
 };
 
@@ -65,9 +64,9 @@ ScaleReq := record {
     pub value: Int;
 };
 
-pub impl ScaleReq as Syncable<Int> {
+impl ScaleReq as Syncable<Int> {
     await := async fn(self: Self): Int {
-        yield TaskWait.YieldNow;
+        yield .YieldNow;
         self.value * 10
     };
 };
@@ -78,7 +77,7 @@ io.outputLine(num, tag, named.req, named.extra);
 
 io := import "core/io";
 { Int } := import "type/int";
-{ Syncable, TaskWait } := import "type/resumable";
+{ Syncable } := import "type/resumable";
 { String } := import "type/string";
 ```
 
@@ -90,16 +89,15 @@ Use `flow fn` when a stream needs to both `sync` async work and `yield` values d
 
 ```lite
 seed: List<Int> = [1, 2, 3, 4, 5, 6];
-var mut f1 := flow.ColdFlow<Int>.of(seed);
-var mut f2 := mut f1.filter(fn(x: Int): Bool { x % 2 == 0 });
-var mut f3 := mut f2.map(fn(x: Int): Int { x * 10 });
+var mut f1 := ColdFlow.of(seed);
+var mut f2 := mut f1.filter((x) { x % 2 == 0 });
+var mut f3 := mut f2.map((x) { x * 10 });
 var mut f4 := mut f3.buffer(16);
 items := mut f4.toList();
-io.outputLine(items.length, items[0], items[2]);
+outputLine(items.length, items[0], items[2]);
 
-flow := import "core/flow";
-io := import "core/io";
-{ Bool } := import "type/bool";
+{ ColdFlow } := import "core/flow";
+{ outputLine } := import "core/io";
 { Int } := import "type/int";
 { List } := import "type/list";
 ```

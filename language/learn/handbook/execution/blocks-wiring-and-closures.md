@@ -45,7 +45,7 @@ Use `defer { ... }` or `defer expr;` to register cleanup actions on the current 
 
 The self-hosted Lite v2 compiler (C11, Direct `.wasm`, and LiteVM) traces forward and conditional initialization across eager code and function calls: reading an uninitialized `= ?` binding along any reachable execution trace is rejected at compile time.
 
-## Functions, Named Routing, `self`, and Closures
+## Functions, Named Routing, `.fn(...)`, and Closures
 
 Functions are first-class values (`fn(Param: Type): ReturnType { ... }`):
 

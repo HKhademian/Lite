@@ -113,11 +113,11 @@ choose_handler()(first(), second());
 
 For a method-call expression, evaluate the receiver as part of evaluating the callee before the other supplied arguments. The complete method/dispatch notation remains open; this order does not choose static or dynamic dispatch.
 
-An [explicit self(...) call](lite://doc/functions#explicit-current-function-self-calls)
+An [explicit `.fn(...)` self call](lite://doc/functions#explicit-current-function-self-calls)
 selects the implementation currently executing rather than reading its original
 named binding. Prepare its arguments under the ordinary call rules. A permitted
 replacement of that named binding does not replace the current implementation
-target of self; ordinary named calls retain their selected live-read behavior.
+target of `.fn(...)`; ordinary named calls retain their selected live-read behavior.
 
 An [admitted live surrounding read](lite://doc/functions#live-reads-of-admitted-surrounding-bindings)
 observes its binding's current value when that read executes. Once a call has
