@@ -1,6 +1,6 @@
 # Enums and variants
 
-Status: **plain/payload enum matching, contextual .case shorthand, tag-only patterns, an explicit enum backing-type header, and assigned case values selected; full declaration, representation, conversion, and metadata disambiguation rules open**.
+Status: **plain/payload enum matching, contextual `.Case` shorthand, tag-only patterns, explicit enum backing-type headers, assigned case values, `EnumValue<E>` reflection, and general `#AutoWrap` (Wave 17A `Stage 17A.2`, Topic 036 `#7`) shipped across C11, Direct `.wasm`, and LiteVM**.
 
 ## Purpose
 
@@ -102,6 +102,30 @@ Swift supports floating-point raw enum values and inferred member expressions. Z
 ### Reference comparison: keep the dot
 
 Swift implicit members, Zig enum literals, Odin implicit selectors, and V enum examples all provide a leading-dot form when the owning type is known. Kotlin's when documentation describes context-sensitive resolution that can omit the enum type and leave a bare entry name, currently marked preview. LiteScript selects the dot-bearing shorthand and does not adopt bare-case contextual lookup. See the primary references above and [Kotlin when/context-sensitive resolution](https://kotlinlang.org/docs/control-flow.html#when-expressions-and-statements).
+
+## Associated-value cases & `#AutoWrap` (`Wave 17A Stage 17A.2`)
+
+A payload-bearing enum or individual single-payload variant may opt into single-step expected-type wrapping using strict PascalCase `#AutoWrap` (`lib/lite/intrinsic/attrs.lt`, Topic 036 `#7`):
+
+```text
+/* Per-variant opt-in (used by stdlib Option<T> and Result<T, E>): */
+pub Option := enum<T: Type> {
+    None;
+    #AutoWrap
+    Some(T);
+};
+
+/* Whole-enum opt-in (enables wrapping for every single-payload variant): */
+Value := enum #AutoWrap {
+    Num(Int);
+    Text(String);
+};
+v: Value = 42;      /* wraps as Value.Num(42) */
+```
+
+- **Single-step & non-transitive:** `#AutoWrap` performs at most one wrapping step toward an expected enum type; nested `Option<Option<Int>>` or chained multi-hop wrapping is never synthesized implicitly.
+- **Zero Silent Ambiguity (Law 0):** If two or more `#AutoWrap` variants on the same enum accept the supplied expression's type, compilation fails with an ambiguity error requiring explicit `.Variant(expr)`.
+- **Zero compiler special cases:** Standard `Option<T>` (`#AutoWrap Some(T)`) and `Result<T, E>` (`#AutoWrap ok(T)`) use the exact same `#AutoWrap` mechanism available to user enums.
 
 ## Associated-value cases
 

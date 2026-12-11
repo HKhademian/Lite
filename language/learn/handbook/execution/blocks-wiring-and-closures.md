@@ -43,7 +43,7 @@ Use `defer { ... }` or `defer expr;` to register cleanup actions on the current 
 
 ## Execution-Trace Safety
 
-Both the TypeScript and C11 compilers trace forward and conditional initialization across eager code and function calls: reading an uninitialized `= ?` binding along any reachable execution trace is rejected at compile time.
+The self-hosted Lite v2 compiler (C11, Direct `.wasm`, and LiteVM) traces forward and conditional initialization across eager code and function calls: reading an uninitialized `= ?` binding along any reachable execution trace is rejected at compile time.
 
 ## Functions, Named Routing, `self`, and Closures
 
@@ -52,10 +52,12 @@ Functions are first-class values (`fn(Param: Type): ReturnType { ... }`):
 - Call arguments by position, by label (`scale(factor = 3, base = 5)`), or with shorthand `=arg`.
 - Use `.fn(...)` for anonymous or refactored recursion.
 - Omit parameter/return types on inline lambdas when contextual type info exists (`mapList(nums, fn(n) { n * 2 })`).
-- Non-escaping closures capture live mutable bindings (`var` counters, `mut List<T>`) directly on the stack with zero heap allocation, while `#Escaping` closures carry immutable value captures cleanly across function boundaries:
+- **Default `#NoEscape` vs. explicit `#Escaping` closures (`Wave 17A`):** Callable parameters (`fn(...)`) default to `#NoEscape`, and closures capturing live `var`/`mut` bindings stay automatically `#NoEscape` on the stack with zero heap allocation (16-byte SBO, zero hidden heap boxing). Closures that escape their defining scope—such as returned closures or stored callbacks—opt in explicitly with strict PascalCase `#Escaping` (32-byte SBO with refcounted `Drop` spill for large captures) and capture immutable values cleanly across function boundaries:
 
 ```lite
-io := import "core/io";
+applyTwice := fn(x: Int, step: fn(Int): Int): Int {
+    step(step(x))
+};
 
 var cur := 10;
 tick := fn(): Int {
@@ -68,7 +70,10 @@ makeAdder := fn(base: Int): #Escaping fn(Int): Int {
 };
 
 addTen := makeAdder(10);
-io.outputLine(tick(), tick(), addTen(5));
+io.outputLine(tick(), tick(), applyTwice(3, fn(n: Int): Int { n + cur }), addTen(5));
+
+io := import "core/io";
+{ Int } := import "type/int";
 ```
 
 See [Blocks & Results](lite://doc/blocks-and-results), [Functions](lite://doc/functions), and [Closures](lite://doc/closures).

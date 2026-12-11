@@ -1,28 +1,22 @@
 # Tuples and patterns
 
-Status: **same-value binding/destructuring and union type-pattern narrowing established; variable-or-pattern collection selected 2026-10-23, with no combined whole-value/nested binding; complete recursive pattern syntax open**.
-
-The FVP implements flat scalar mixed tuples in written order; see
-[bounded implementation evidence](lite://repo/research/investigations/INV-022-fvp-mixed-tuples.md).
-Broader nesting, pattern and contextual routing contracts remain separate.
-Stored-value explicit typed label conversion also has
-[bounded evidence](lite://repo/research/investigations/INV-022-fvp-label-conversion.md).
+Status: **same-value binding/destructuring, union type-pattern narrowing, uniform `is Type` tests, and universal LHS `[var] [mut]` outer/per-entry destructuring (`Wave 17A / Topic 043 43C-2B`) shipped across C11, Direct `.wasm`, and LiteVM**.
 
 ## Purpose
 
 Give names to an entire value or destructure that same value without making the binding pattern change what a producer supplies.
 
-Approved implementation coverage, **2026-10-31**: the experimental
-[igniter](lite://repo/igniter/README.md#flat-fixed-tuples) supports flat scalar tuples,
-unnamed, fully named or mixed, fixed-position/literal-field reads, ordinary positional
-declaration patterns, and
-explicit tuple function inputs/results. Empty/singleton/grouped patterns keep
-their selected meanings; repeated receiver names bind in written order. Named,
-nested, typed and rest patterns, conditional/match patterns, and the wider tuple
-model remain unimplemented. See [INV-022](lite://repo/research/investigations/INV-022-fvp-fixed-tuples.md).
-The [named-field follow-up](lite://repo/research/investigations/INV-022-fvp-named-tuples.md) records
-shorthand construction and label-sensitive transfers; named patterns themselves
-remain outside this coverage.
+### Universal LHS `[var] [mut]` destructuring & place aliases (`Topic 043 43C-2B`)
+
+Shipped in Wave 17A: `var` and `mut` modifiers follow one universal LHS law across single bindings, runtime place aliases, and both outer and per-entry destructuring patterns:
+
+```text
+var (x, y) := pair;                               /* outer var applies to every bound entry */
+(mut left, mut right) := mut view.splitAtMut(2);  /* per-entry mut on destructured tuple */
+{ mut age, name } := alias user;                  /* per-entry mut on runtime place alias */
+```
+
+Writable qualifiers belong strictly on the LHS binding/entry; writing `alias mut u` on a runtime place is rejected (`alias mut T` is contract-only for access-qualified type aliases such as `[mut T]` → `alias mut SliceMut<T>`). See [mut qualifier placement](lite://doc/mut-qualifier-placement).
 
 ## Templates
 

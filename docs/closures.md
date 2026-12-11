@@ -1,10 +1,11 @@
 # Closures
 
-Status: **implemented across C11, Direct `.wasm`, and LiteVM (`Plan 12 Stage S4.2`)** — unified explicit capture lists aligned with `Plan 7 Stage C2.3` (`async { ... }` / `gen { ... }` / `flow { ... }`):
+Status: **shipped across C11, Direct `.wasm`, and LiteVM (`Plan 12 Stage S4.2` + `Wave 17A Stage 17A.4a`, Topic 036 `#5` Model `Y.E2`)** — zero hidden heap-boxing (`$Env_box_` retired), default `#NoEscape` callbacks, explicit `#Escaping` opt-in, and unified explicit capture headers aligned with `Plan 7 Stage C2.3` (`async { ... }` / `gen { ... }` / `flow { ... }`):
 
-- **Explicit capture headers:** `[offset](n: Int): Int { n + offset }`, `[mut acc](n: Int) { acc += n }`, `[var total](n: Int) { total += n }`, and `fn [caps](...) { ... }`.
-- **Movable value/handle snapshots (`[x, sem]`):** Capture the binding's current value at closure creation (unboxing `var` slots into an independent snapshot) and are freely movable, storable, and returnable.
-- **Strictly non-escaping live captures (`[mut acc]` / `[var total]`):** Mutate the outer binding's live storage directly and are strictly non-escaping: valid in immediate local calls and `#inline(.Always)` callbacks, and rejected at compile time if returned, tail-returned, stored in records/tuples/collections, or assigned to a shallower/global `var`.
+- **Default `#NoEscape` policy & implicit live captures:** Function parameters of callable type (`fn(...)`) default to `#NoEscape`, and closures capturing live `var`/`mut` outer bindings are automatically `#NoEscape` (16-byte small-buffer storage directly on the stack, zero heap allocation). Passing a `#NoEscape` closure to an `#Escaping` parameter, returning it, storing it in a record/collection, or assigning it to an escaping `var` is rejected at compile time.
+- **Explicit `#Escaping` opt-in (strict PascalCase):** Closures that outlive their defining scope opt in via `#Escaping` (`fn(...): #Escaping fn(Int): Int` or `cb: #Escaping fn(Int): Unit`), capturing movable value/handle snapshots with 32-byte SBO and automatic refcounted `Drop` spill when captures exceed 16 bytes.
+- **General `#NoEscape` views:** The same `#NoEscape` attribute (`lib/lite/intrinsic/attrs.lt`) also governs borrowed view records and aliases such as `SliceView<T>` (`[T]`) and `SliceMut<T>` (`[mut T]`).
+- **Explicit capture headers:** `[offset](n: Int): Int { n + offset }`, `[mut acc](n: Int) { acc += n }`, `[var total](n: Int) { total += n }`, and `fn [caps](...) { ... }` remain supported alongside lexical captures.
 
 The sections below retain the full design rationale and reference-language comparisons.
 

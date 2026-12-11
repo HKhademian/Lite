@@ -4,7 +4,7 @@ Lite evaluates ordinary functions at compile time with `comptime { ... }`, unifi
 
 ## Compile-Time Evaluation (`comptime { ... }`) & Pure Modules
 
-Both TypeScript and native C11 builds embed the same portable compile-time evaluator (`comptime { ... }`). Ordinary functions run identically at compile time or runtime, Stage-1 `.lt` module initializers evaluate pure constants automatically, and compile-time values flow straight into fixed array sizes `[T; N]` and owned constants:
+Native C11, Direct `.wasm`, and Portable LiteVM builds embed the same portable compile-time evaluator (`comptime { ... }`). Ordinary functions run identically at compile time or runtime, Stage-1 `.lt` module initializers evaluate pure constants automatically, and compile-time values flow straight into fixed array sizes `[T; N]` and owned constants:
 
 ```lite
 io := import "core/io";
@@ -42,20 +42,32 @@ b := mk(start = 10, count = 5);
 io.outputLine(a.start, a.end, b.start, b.end);
 ```
 
-## Callable Value Variance
+## Callable Value Variance, `#NoEscape` / `#Escaping` & `#AutoWrap`
 
-Typed callable variables (`fn(Param): Ret`) check compatibility contravariantly in value parameters, covariantly in return types and fallible `T ! E` outcomes, and invariantly in `mut` parameters—preserving implementation defaults cleanly:
+Typed callable variables (`fn(Param): Ret`) check compatibility structurally—contravariantly in value parameters, covariantly in return types and both channels of `Result<T, E>`, and invariantly in `mut`/`var` slots—with strict concrete numeric widths/signs and preserved implementation defaults. Callable parameters default to `#NoEscape` (use `#Escaping` when storing or returning a closure).
+
+For expected-type lifting without compiler magic, mark an enum or a single-payload variant with strict PascalCase `#AutoWrap` (as `Option<T>` does on `Some(T)` and `Result<T, E>` does on `ok(T)`): single-step, non-transitive wrapping applies automatically whenever an expected type uniquely matches one `#AutoWrap` variant, and overlapping candidates fail with a Law 0 ambiguity error:
 
 ```lite
-io := import "core/io";
-
 describeAny := fn(v: Int | String, pad: Int = 1): Int {
     (if v: Int { v } else { v.length }) + pad
 };
 
 useInt: fn(n: Int, pad?: Int): (Int | String) = describeAny;
 res := useInt(41);
-io.outputLine(match res { v: Int { v.toText() } s: String { s } });
+
+Boxed := enum #AutoWrap {
+    Num(Int);
+    Text(String);
+};
+wrapped: Boxed = 7;
+val := match wrapped { .Num(n) { n } .Text(s) { s.length } };
+io.outputLine(match res { v: Int { v.toText() } s: String { s } }, val);
+
+io := import "core/io";
+{ AutoWrap } := import "type/attrs";
+{ Int } := import "type/int";
+{ String } := import "type/string";
 ```
 
 See [Compile-Time Evaluation](lite://doc/compile-time-evaluation), [Type Aliases](lite://doc/type-aliases), [Callable Default Contracts](lite://doc/callable-default-contracts), and [Callable Value Variance](lite://doc/callable-value-variance).

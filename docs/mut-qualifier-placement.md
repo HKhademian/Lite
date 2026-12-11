@@ -1,6 +1,6 @@
 # Where mut belongs in typed declarations
 
-Status: **`mut name: T` selected for variable definitions and `name: mut T` for access contracts, 2026-11-27.** Implemented on both TypeScript and C11 backends: prefix `mut name: T` and `var mut name: T` (alongside aligned `context` placement and contextual static calls) are shipped, and legacy `name: mut T` whole-variable definitions are rejected.
+Status: **`mut name: T` selected for variable definitions and `name: mut T` for access contracts, 2026-11-27; extended in Wave 17A (`Topic 043 43C-2B`, `Topic 036 #8`) with universal LHS `[var] [mut]` destructuring & runtime place aliases and contract-only `alias mut T` across C11, Direct `.wasm`, and LiteVM.** Legacy `name: mut T` whole-variable definitions and runtime `alias mut u` expressions are rejected.
 
 ## Variable definitions
 
@@ -42,7 +42,7 @@ Type-side mut gives a natural representation for a possible qualified alias or u
 WritableUser := alias mut User;
 ```
 
-Alias naming cannot manufacture writable access; a source must supply the required authority. This would not declare a new nominal record type or make User globally mutable. Full access-qualified alias legality is still open.
+**Shipped in Wave 17A (`Topic 036 #8` / `Topic 043 43C-2B`):** Access-qualified transparent type aliases (`alias mut T`, such as `[mut T]` defaulting to `alias mut SliceMut<T>`) are **contract-only**—valid in parameter/type contract positions without declaring a new nominal type or manufacturing writable authority where the caller did not supply a `mut` grant. Writing `alias mut u` on a runtime place or inline `alias` expression is rejected; runtime place aliases use LHS `[var] [mut]` instead (`mut a := alias u;`).
 
 In a type contract, use a grouped operand to qualify a whole union, as in `fn(parent: mut (P | Q))`. In a variable definition, the prefix grants access to the whole value, as in `mut parent: P | Q = make_parent();`. Per-alternative `A | mut B`, further nesting, normalization, and flow rules still need separate contracts.
 
@@ -82,7 +82,7 @@ second := mut r.nextInt();
 
 - **Storage definitions.** Use the same prefix in `.lts` script bodies, function and block locals, and `.lt` module values wherever the existing storage and export rules already permit `mut`. Apply it to explicit initializers, omitted initializers, and `= ?` reserved storage wherever those forms are supported. A public writable definition uses `pub mut name: T = expression` where permitted. Existing visibility and initialization rules govern which definitions are allowed.
 - **Access contracts.** Keep `r: mut Rng` in named parameters, including closures and interface signatures, and `r: mut Self` for method receivers. Keep `mut T` in unnamed parameter types and wherever a type position already supports qualified access. Record fields and tuple element types describe the shape of a value. They do not use the variable-definition prefix merely because a field has a default.
-- **Patterns and loop binders.** This migration moves `mut` only in existing variable definitions. The compiler rejects `{ r: mut T = field } := source`, so there is no writable record-pattern spelling to migrate. Preserve the existing `match`, conditional, and loop binder grammar. After a successful match or within a loop body, an ordinary `mut` definition can initialize a writable local from the extracted payload or `.item`. It follows normal initialization and ownership rules and adds no write-through access to the source.
+- **Destructuring, runtime place aliases, and loop binders (`Topic 043 43C-2B`):** Shipped in Wave 17A: universal LHS `[var] [mut]` applies consistently to runtime place aliases (`mut a := alias u;`, `var mut slot := alias target;`) and both outer and per-entry destructuring patterns (`(mut left, mut right) := mut view.splitAtMut(mid);`, `{ mut age, name } := alias u;`, `var [lo, _, hi] := bounds;`). Writable qualifiers belong strictly on the LHS binding or pattern entry—never on the RHS (`alias mut u` on a runtime place is rejected, and `{ r: mut T = field } := source` remains rejected). Loop bodies keep `loop mut seq { ... }` for in-place element writes and ordinary `mut` locals for extracted copies.
 - **Context syntax.** The selected placement for Contexts is `context(alloc: mut Allocator)` in the function contract, `pub context mut alloc: Allocator := defaultHeapAllocator` for an ambient provider definition, and `context (alloc = mut arena) { ... }` to supply writable access in a lexical override.
 - **Call sites and type-side `var`.** Retain `advance(mut rng)`, `mut rng.nextInt()`, and writable field or index grants. Retain `fn(target: var T)` and the corresponding caller-replacement grant.
 
