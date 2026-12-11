@@ -2276,6 +2276,12 @@ resolveCalleeOverloadAndCoerceArgs := fn(
             }
         }
     }
+    if ctx.genImplMethodIdxByName.has(calleeName) {
+        specIm := lowerDecl.instantiateGenericImplMethodCall(
+            mut mod, mut ctx, sess, m, modPath, calleeNode, calleeName, argIds
+        );
+        if specIm =!= "" { calleeName = specIm; }
+    }
     if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
         specFn := tryResolveGenericFnCall(mut mod, mut ctx, sess, m, modPath, calleeNode, argIds);
         if specFn =!= "" { calleeName = specFn; }
@@ -3512,9 +3518,14 @@ pub lowerCallExpr := fn(
         m.exprs[calleeNode.lhsId].kind == .Field {
         fldC := m.exprs[calleeNode.lhsId];
         tgtModG := if fldC.lhsId >= 0 { lowerTypes.resolveLowerModExpr(ctx, m, modPath, fldC.lhsId) } else { "" };
-        calleeName = if tgtModG =!= "" {
-            ctx.modFnNameMap.getOr(lowerTypes.resolveExportedSymKey(ctx, tgtModG, fldC.text), fldC.text)
-        } else { fldC.text };
+        if tgtModG =!= "" {
+            calleeName = ctx.modFnNameMap.getOr(lowerTypes.resolveExportedSymKey(ctx, tgtModG, fldC.text), fldC.text);
+        } else {
+            fldResG := lowerFieldCalleeTarget(mut mod, mut ctx, sess, m, modPath, e, fldC, mut outStmts, depth);
+            if fldResG.handled { return fldResG.exprId; }
+            calleeName = fldResG.calleeName;
+            recvArg = fldResG.recvArg;
+        }
     } else if calleeNode.kind == .Field {
         fldRes := lowerFieldCalleeTarget(mut mod, mut ctx, sess, m, modPath, e, calleeNode, mut outStmts, depth);
         if fldRes.handled { return fldRes.exprId; }
@@ -3648,11 +3659,12 @@ pub lowerCallExpr := fn(
         return coreRes.exprId;
     }
 
-    if calleeNode.kind == .Field and recvArg >= 0 and argIds.length >= 1 {
+    if recvArg >= 0 and argIds.length >= 1 and
+        (calleeNode.kind == .Field or (calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Field)) {
         recvE := argIds[0];
         rtId := mod.exprs[recvE].typeId;
         rtKind := if rtId >= 0 and rtId < mod.types.length { mod.types[rtId].kind } else { lmir.LmirTypeKind.Any };
-        mNm := calleeNode.text;
+        mNm := if calleeNode.kind == .Field { calleeNode.text } else { m.exprs[calleeNode.lhsId].text };
         saodRes := tryLowerStringArrayOptionDynMethod(
             mut mod, mut ctx, sess, modPath, recvE, rtId, rtKind, mNm, calleeName, mut argIds, mut outStmts, depth
         );

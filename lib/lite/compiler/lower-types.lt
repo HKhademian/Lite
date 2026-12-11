@@ -118,6 +118,18 @@ pub emptyPendingErasedCall := fn(): PendingErasedCall {
     PendingErasedCall { active = false }
 };
 
+pub GenImplMethodEntry := record {
+    pub srcModPath: String;
+    pub srcExprId: Int;
+    pub targetTy: Int;
+    pub targetName: String;
+    pub ifaceName: String;
+    pub fieldName: String;
+    pub tpMap: Map<String, Int>;
+    pub cpMap: Map<String, Int>;
+    pub lifecycleTag: String;
+};
+
 pub LowerCtx := record {
     pub target: TargetProfile;
     pub optConfig: optCfg.OptConfig = optCfg.OptConfig.O1;
@@ -340,6 +352,8 @@ pub LowerCtx := record {
     pub inDrainPendingGenImpls: Bool = false;
     pub genImplLoweredTypes: Set<Int> = [];
     pub genImplRegisteredTypes: Set<Int> = [];
+    pub genImplMethods: List<GenImplMethodEntry> = [];
+    pub genImplMethodIdxByName: Map<String, Int> = [];
     pub enumIsFloatBacked: Set<String> = [];
     pub enumIsBoolBacked: Set<String> = [];
     pub enumCaseFloatStrValsPool: List<String> = [];
@@ -2332,6 +2346,26 @@ pub resolveStaticMethodInMod := fn(
     }
     if ctx.implMethodByTargetMethod.has(candDirect) { return ctx.implMethodByTargetMethod[candDirect]; }
     ""
+};
+
+/** True when a `FnLit`/`Lambda` expression declares method-level generic parameters (`fn<T>(...)`). */
+pub fnExprHasTypeParams := fn(m: ast.ModuleAst, fnE: ast.ExprNode): Bool {
+    if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda { return false; }
+    if fnE.childCount > 0 { return true; }
+    var j := 0;
+    loop j < fnE.paramCount {
+        if m.params[fnE.paramStart + j].isTypeParam { return true; }
+        j += 1;
+    }
+    false
+};
+
+/** Registers a generic `impl` method (`impl T as I { m := fn<H>(...) }`) for on-demand call-site monomorphization. */
+pub registerGenImplMethod := fn(ctx: mut LowerCtx, implFnName: String, entry: GenImplMethodEntry): Unit {
+    if ctx.genImplMethodIdxByName.has(implFnName) { return; }
+    idx := ctx.genImplMethods.length;
+    mut ctx.genImplMethods.pushBack(entry);
+    mut ctx.genImplMethodIdxByName.set(implFnName, idx);
 };
 
 /** True when a declaration has explicit type/const parameters (`fn<T>`, `record<T>`, `alias<T>`). */
@@ -4393,6 +4427,56 @@ findBlanketDropFnNameForIface := fn(sess: check.CheckSession, specName: String, 
     ""
 };
 
+/** Pre-registers return type or generic-method entry for one field of a generic `impl` block. */
+preRegisterGenImplMethodRet := fn(
+    mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession,
+    im: ast.ModuleAst, impModPath: String, iMod: ast.ModuleAst, iModPath: String,
+    rId: Int, specName: String, ifaceName: String, fldName: String, implFnName: String,
+    canonK: String, fldIntrG: String, srcModPath: String, srcExprId: Int,
+    tpMap: Map<String, Int>, cpMap: Map<String, Int>,
+): Unit {
+    var mRetTy := ctx.fnRetTypes.getOr(
+        iModPath + "#" + ifaceName + "." + fldName,
+        ctx.fnRetTypes.getOr(ifaceName + "." + fldName, 0)
+    );
+    var mRetIsMutG := false;
+    var isResumableImplG := false;
+    if srcExprId >= 0 {
+        srcMod := if srcModPath == impModPath {
+            im
+        } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
+        fnE := srcMod.exprs[srcExprId];
+        if fnExprHasTypeParams(srcMod, fnE) {
+            registerGenImplMethod(
+                mut ctx, implFnName,
+                GenImplMethodEntry {
+                    srcModPath = srcModPath, srcExprId = srcExprId, targetTy = rId, targetName = specName,
+                    ifaceName = ifaceName, fieldName = fldName, tpMap = tpMap, cpMap = cpMap, lifecycleTag = ""
+                }
+            );
+            return;
+        }
+        if (fnE.kind == .FnLit or fnE.kind == .Lambda) and
+            (fnE.op == "async" or fnE.op == "gen" or fnE.op == "flow") {
+            isResumableImplG = true;
+        }
+        if (fnE.kind == .FnLit or fnE.kind == .Lambda) and fnE.typeId >= 0 {
+            mRetTy = lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.typeId);
+            mRetIsMutG = astTypeIsMut(srcMod, fnE.typeId);
+        }
+    }
+    if fldIntrG == intrinsics.KEY_SUGAR_TO_ERROR_FN or canonK == intrinsics.KEY_SUGAR_TO_ERROR {
+        mut ctx.toErrorFnByPair.set(rId.toText() + "->" + mRetTy.toText(), implFnName);
+    }
+    if mRetIsMutG {
+        mRetTy = ensureRawPtrTypeId(mut mod, ctx, mRetTy);
+        mut ctx.fnRetIsMut.add(implFnName);
+    }
+    if not ctx.fnRetTypes.has(implFnName) and not isResumableImplG and not ctx.dynCoroTypeIds.has(mRetTy) {
+        mut ctx.fnRetTypes.set(implFnName, mRetTy);
+    }
+};
+
 /** Pre-registers matching generic `impl` signatures (`implMethodByTargetMethod`, `fnRetTypes`, `dropFnByTypeId`, `copyFnByTypeId`)
     and queues `rId` for on-demand method body lowering in `lower.lt`. */
 pub preRegisterGenericImplsForType := fn(
@@ -4600,36 +4684,10 @@ pub preRegisterGenericImplsForType := fn(
             } else if fldIntrG == intrinsics.KEY_SUGAR_PANIC_FROM_MSG_FN or canonK == intrinsics.KEY_SUGAR_PANIC_TYPE {
                 mut ctx.panicFromMsgFnByTypeId.set(rId, implFnName);
             }
-            var mRetTy := ctx.fnRetTypes.getOr(
-                iModPath + "#" + ifaceName + "." + iFld.name,
-                ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0)
+            preRegisterGenImplMethodRet(
+                mut mod, mut ctx, sess, im, impModPath, iMod, iModPath, rId, specName, ifaceName, iFld.name, implFnName,
+                canonK, fldIntrG, srcModPath, srcExprId, mRes.tpMap, mRes.cpMap
             );
-            var mRetIsMutG := false;
-            var isResumableImplG := false;
-            if srcExprId >= 0 {
-                srcMod := if srcModPath == impModPath {
-                    im
-                } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
-                fnE := srcMod.exprs[srcExprId];
-                if (fnE.kind == .FnLit or fnE.kind == .Lambda) and
-                    (fnE.op == "async" or fnE.op == "gen" or fnE.op == "flow") {
-                    isResumableImplG = true;
-                }
-                if (fnE.kind == .FnLit or fnE.kind == .Lambda) and fnE.typeId >= 0 {
-                    mRetTy = lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.typeId);
-                    mRetIsMutG = astTypeIsMut(srcMod, fnE.typeId);
-                }
-            }
-            if fldIntrG == intrinsics.KEY_SUGAR_TO_ERROR_FN or canonK == intrinsics.KEY_SUGAR_TO_ERROR {
-                mut ctx.toErrorFnByPair.set(rId.toText() + "->" + mRetTy.toText(), implFnName);
-            }
-            if mRetIsMutG {
-                mRetTy = ensureRawPtrTypeId(mut mod, ctx, mRetTy);
-                mut ctx.fnRetIsMut.add(implFnName);
-            }
-            if not ctx.fnRetTypes.has(implFnName) and not isResumableImplG and not ctx.dynCoroTypeIds.has(mRetTy) {
-                mut ctx.fnRetTypes.set(implFnName, mRetTy);
-            }
             ifi += 1;
         }
 

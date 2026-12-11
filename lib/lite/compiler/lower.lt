@@ -2432,6 +2432,12 @@ lowerImplMethodBody := fn(
             effect = .Mutating, intrinsicName = fnIntrinsicTag
         }
     );
+    if not ctx.fnParamTypeStartByName.has(implFnName) {
+        ptStIm := ctx.fnParamTypesPool.length;
+        loop paramIds as ptiIm { mut ctx.fnParamTypesPool.pushBack(ptiIm); }
+        mut ctx.fnParamTypeStartByName.set(implFnName, ptStIm);
+        mut ctx.fnParamTypeCountByName.set(implFnName, paramIds.length);
+    }
     ctx.curFnRetIsMut = prevImplRetIsMut;
     if emitTrampoline {
         emitImplMethodTrampoline(
@@ -3039,6 +3045,16 @@ lowerImplForConcreteTarget := fn(
         srcMod := if srcModPath == modPath {
             m
         } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
+        fnE := srcMod.exprs[srcExprId];
+        if lowerTypes.fnExprHasTypeParams(srcMod, fnE) {
+            lowerTypes.registerGenImplMethod(mut ctx, implFnName, lowerTypes.GenImplMethodEntry {
+                srcModPath = srcModPath, srcExprId = srcExprId, targetTy = targetTy, targetName = targetName,
+                ifaceName = ifaceName, fieldName = iFld.name, tpMap = ctx.curTypeParamMap, cpMap = ctx.curConstParamMap,
+                lifecycleTag = lifecycleTag
+            });
+            ifi += 1;
+            continue;
+        }
         var mRetTy := ctx.fnRetTypes.getOr(
             iModPath + "#" + ifaceName + "." + iFld.name,
             ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0)
@@ -3048,11 +3064,8 @@ lowerImplForConcreteTarget := fn(
             mRetTy = lowerCoro.preRegisterResumableFnExpr(
                 mut mod, mut ctx, sess, srcMod, srcModPath, implFnName, srcExprId, -1
             );
-        } else if (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) and
-            srcMod.exprs[srcExprId].typeId >= 0 {
-            mRetTy = lowerTypes.lowerTypeNode(
-                mut mod, mut ctx, sess, srcMod, srcModPath, srcMod.exprs[srcExprId].typeId
-            );
+        } else if (fnE.kind == .FnLit or fnE.kind == .Lambda) and fnE.typeId >= 0 {
+            mRetTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.typeId);
         }
         registerImplErrorSugarHook(mod, mut ctx, targetTy, implCanon, fldIntrKey, implFnName, mRetTy);
         if registerOnly {
@@ -3065,22 +3078,11 @@ lowerImplForConcreteTarget := fn(
             continue;
         }
         mut ctx.fnRetTypes.set(implFnName, mRetTy);
-        fnE := srcMod.exprs[srcExprId];
         if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda {
             emitImplAssocConstGlobal(
                 mut mod, mut ctx, sess, srcMod, srcModPath, srcExprId, iFldM, iFldMod, iFld, d.isPub, modPath,
                 targetName, canonTarget
             );
-            ifi += 1;
-            continue;
-        }
-        var hasTp := fnE.childCount > 0;
-        var tpj := 0;
-        loop not hasTp and tpj < fnE.paramCount {
-            if srcMod.params[fnE.paramStart + tpj].isTypeParam { hasTp = true; }
-            tpj += 1;
-        }
-        if hasTp {
             ifi += 1;
             continue;
         }
@@ -6144,6 +6146,142 @@ pub instantiateInterfaceTypeMember := fn(
         bi += 1;
     }
     ""
+};
+
+/** On-demand monomorphization of a generic method inside an `impl` block (e.g. `impl String as Hashable { hash := fn<H: Type<Hasher>>(...) }`). */
+pub instantiateGenericImplMethodCall := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, implFnName: String, argIds: List<Int>
+): String {
+    if not ctx.genImplMethodIdxByName.has(implFnName) { return ""; }
+    ent := ctx.genImplMethods[ctx.genImplMethodIdxByName[implFnName]];
+    if not sess.moduleIdxByPath.has(ent.srcModPath) { return ""; }
+    srcMod := check.getModule(sess, ent.srcModPath);
+    if ent.srcExprId < 0 or ent.srcExprId >= srcMod.exprs.length { return ""; }
+    fnE := srcMod.exprs[ent.srcExprId];
+    if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda { return ""; }
+
+    mut explicitTys: List<Int> = [];
+    mut explicitIsConst: List<Bool> = [];
+    mut explicitConstVals: List<Int> = [];
+    if calleeNode.kind == .Cast and calleeNode.op == "generic" {
+        var ei := 0;
+        loop ei < calleeNode.childCount {
+            argTyAstId := m.childIds[calleeNode.childStart + ei];
+            cVal := lowerTypes.evalConstBitsTypeArg(sess, mod, ctx, m, modPath, argTyAstId, -1);
+            if cVal >= 0 {
+                mut explicitTys.pushBack(cVal);
+                mut explicitIsConst.pushBack(true);
+                mut explicitConstVals.pushBack(cVal);
+            } else {
+                mut explicitTys.pushBack(lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, argTyAstId));
+                mut explicitIsConst.pushBack(false);
+                mut explicitConstVals.pushBack(0);
+            }
+            ei += 1;
+        }
+    }
+
+    mut nextTP := ent.tpMap;
+    mut nextCP := ent.cpMap;
+    mut methTpNames: List<String> = [];
+    mut methIsConst: List<Bool> = [];
+    mut methTypeParams: Set<String> = [];
+    mut methConstParams: Set<String> = [];
+    var mni := 0;
+    loop mni < fnE.childCount {
+        mp0 := srcMod.params[fnE.childStart + mni];
+        isC := mp0.typeId >= 0 and mp0.typeId < srcMod.types.length and
+            (srcMod.types[mp0.typeId].name == "Int" or srcMod.types[mp0.typeId].name == "RawInt");
+        mut methTpNames.pushBack(mp0.name);
+        mut methIsConst.pushBack(isC);
+        if mp0.name =!= "" {
+            if isC {
+                mut methConstParams.add(mp0.name);
+            } else {
+                mut methTypeParams.add(mp0.name);
+            }
+        }
+        mni += 1;
+    }
+    var mpi := 0;
+    loop mpi < fnE.paramCount {
+        mp1 := srcMod.params[fnE.paramStart + mpi];
+        if mp1.isTypeParam and mp1.name =!= "" and not methTpNames.contains(mp1.name) {
+            isC1 := mp1.typeId >= 0 and mp1.typeId < srcMod.types.length and
+                (srcMod.types[mp1.typeId].name == "Int" or srcMod.types[mp1.typeId].name == "RawInt");
+            mut methTpNames.pushBack(mp1.name);
+            mut methIsConst.pushBack(isC1);
+            if isC1 {
+                mut methConstParams.add(mp1.name);
+            } else {
+                mut methTypeParams.add(mp1.name);
+            }
+        }
+        mpi += 1;
+    }
+    mut infTP: Map<String, Int> = [];
+    mut infCP: Map<String, Int> = [];
+    var valIdx := 0;
+    var pScan := 0;
+    loop pScan < fnE.paramCount {
+        sp := srcMod.params[fnE.paramStart + pScan];
+        if not sp.isTypeParam {
+            if sp.typeId >= 0 and valIdx < argIds.length {
+                aTy := if argIds[valIdx] >= 0 and argIds[valIdx] < mod.exprs.length {
+                    mod.exprs[argIds[valIdx]].typeId
+                } else { 2 };
+                lowerTypes.unifyParamAstWithLmirType(
+                    mod, ctx, srcMod, sp.typeId, aTy, methTypeParams, methConstParams, mut infTP, mut infCP, 0
+                );
+            }
+            valIdx += 1;
+        }
+        pScan += 1;
+    }
+    var methSig := "";
+    var ti := 0;
+    loop ti < methTpNames.length {
+        tNm := methTpNames[ti];
+        if tNm =!= "" {
+            if methIsConst[ti] {
+                bC := if ti < explicitIsConst.length and explicitIsConst[ti] {
+                    explicitConstVals[ti]
+                } else if infCP.has(tNm) { infCP[tNm] } else { 0 };
+                mut nextCP.set(tNm, bC);
+                methSig = methSig + "$c" + bC.toText();
+            } else {
+                bT := if ti < explicitTys.length and explicitTys[ti] >= 0 {
+                    explicitTys[ti]
+                } else if infTP.has(tNm) { infTP[tNm] } else { 2 };
+                mut nextTP.set(tNm, bT);
+                methSig = methSig + "$t" + bT.toText();
+            }
+        }
+        ti += 1;
+    }
+    specFnName := implFnName + "$g" + methSig;
+    if mod.fnIdxByName.has(specFnName) or ctx.fnRetTypes.has(specFnName) { return specFnName; }
+
+    sv := saveFnBodyState(mut ctx);
+    prevTP := ctx.curTypeParamMap;
+    prevCP := ctx.curConstParamMap;
+    ctx.curTypeParamMap = nextTP;
+    ctx.curConstParamMap = nextCP;
+    ctx.curSelfTypeName = ent.targetName;
+    ctx.curSelfLmirTy = ent.targetTy;
+    mRetTy := if fnE.typeId >= 0 {
+        lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, srcMod, ent.srcModPath, fnE.typeId)
+    } else { 0 };
+    mut ctx.fnRetTypes.set(specFnName, mRetTy);
+    lowerImplMethodBody(
+        mut mod, mut ctx, sess, srcMod, ent.srcModPath, fnE, specFnName, ent.targetTy, ent.targetName, ent.ifaceName,
+        ent.fieldName, mRetTy, false, ent.lifecycleTag
+    );
+    restoreFnBodyState(mut ctx, sv);
+    ctx.curTypeParamMap = prevTP;
+    ctx.curConstParamMap = prevCP;
+    specFnName
 };
 
 /** On-demand monomorphization of a `TypeMember` declared on a generic record/alias. */
