@@ -50,11 +50,11 @@ render := fn(): Unit {
     canvas.fillRect(paddleX, paddleY, paddleW, paddleH, canvas.rgb(98, 192, 232));
 };
 
-onCanvasInit := fn(): Unit {
+onCanvasInit := fn(): Unit #export("__lite_play_onCanvasInit") {
     render();
 };
 
-onCanvasUpdate := fn(dt: Float): Int {
+onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") {
     acc += dt;
     if acc >= 0.025 {
         acc = 0.0;
@@ -78,7 +78,7 @@ onCanvasUpdate := fn(dt: Float): Int {
     0
 };
 
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == "ArrowLeft" or key == "a" or key == "A" {
         paddleX = clampPaddle(paddleX - 16);
         render();
@@ -93,7 +93,7 @@ onCanvasKeyDown := fn(key: String): Unit {
     }
 };
 
-onCanvasPointerMove := fn(col: Int, row: Int): Unit {
+onCanvasPointerMove := fn(col: Int, row: Int): Unit #export("__lite_play_onCanvasPointerMove") {
     _unusedRow := row;
     paddleX = clampPaddle(col - (paddleW / 2));
     render();

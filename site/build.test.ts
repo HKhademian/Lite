@@ -3359,3 +3359,81 @@ test('computeSampleCacheSalt hashes the exact live stdlib VFS file set and ignor
   withExcluded.set('/project/lib/lite/compiler/dummy.lt', Buffer.from('/* compiler */\n', 'utf8'));
   assert.equal(computeSampleCacheSalt(withExcluded), baseSalt, 'lib/tests/** and lib/lite/compiler/** must not perturb stdlib VFS cache salt');
 });
+
+test('orb-catcher-game tutorial exports Play hooks, renders non-zero pixels, and all repo onCanvas* hooks carry #export (INC-20261211-01)', async () => {
+  const tutorialRel = 'language/learn/tutorials/graphics/arcade/orb-catcher-game/main.lts';
+  const tutorialSrc = readFileSync(join(root, tutorialRel), 'utf8');
+  const compiled = await compileLiteWithWasm({
+    source: tutorialSrc,
+    file: tutorialRel,
+    emit: 'wasm',
+    opt: 'Odev',
+  });
+  assert.equal(compiled.ok, true, `${tutorialRel} wasm compile failed: ${compiled.stderr}`);
+  assert(compiled.bytes !== null && compiled.bytes.length > 0, `${tutorialRel}: empty wasm bytes`);
+
+  const mod = new WebAssembly.Module(compiled.bytes);
+  const exportNames = new Set(WebAssembly.Module.exports(mod).map((e) => e.name));
+  for (const required of [
+    '__lite_play_onCanvasInit',
+    '__lite_play_onCanvasUpdate',
+    '__lite_play_onCanvasKeyDown',
+    '__lite_play_onCanvasPointerMove',
+  ]) {
+    assert.equal(exportNames.has(required), true, `${tutorialRel}: missing required WASM export ${required}`);
+  }
+
+  const runRes = await runLiteWasm(compiled.bytes, { interactiveSurface: true });
+  assert.equal(runRes.exitCode, 0, `${tutorialRel}: unexpected exitCode=${String(runRes.exitCode)} stderr=${runRes.stderr}`);
+  assert(runRes.play !== null, `${tutorialRel}: expected active Play session`);
+  try {
+    const countNonZeroRgba = (frame: { width: number; height: number; ops?: number[]; pixels?: number[]; rgba?: Uint8Array | Uint8ClampedArray }): number => {
+      assert(frame.width > 0 && frame.height > 0, `${tutorialRel}: invalid frame dimensions ${frame.width}x${frame.height}`);
+      const rgba = new Uint8ClampedArray(frame.width * frame.height * 4);
+      renderFrameToImageData(frame, rgba, frame.width, frame.height);
+      let nonZero = 0;
+      for (let i = 0; i < rgba.length; i += 4) {
+        if ((rgba[i] ?? 0) !== 0 || (rgba[i + 1] ?? 0) !== 0 || (rgba[i + 2] ?? 0) !== 0 || (rgba[i + 3] ?? 0) !== 0) {
+          nonZero += 1;
+        }
+      }
+      return nonZero;
+    };
+
+    const initNonZero = countNonZeroRgba(runRes.play.frame());
+    assert(initNonZero > 0, `${tutorialRel}: expected non-zero rendered pixels on init, got ${initNonZero}`);
+
+    assert.equal(typeof runRes.play.update, 'function', `${tutorialRel}: expected play.update hook`);
+    runRes.play.update(40);
+    const updateNonZero = countNonZeroRgba(runRes.play.frame());
+    assert(updateNonZero > 0, `${tutorialRel}: expected non-zero rendered pixels after update, got ${updateNonZero}`);
+  } finally {
+    runRes.play.stop();
+  }
+
+  /* Ensure zero .lt/.lts files under language/ or samples/ define onCanvas* hooks without #export("__lite_play_onCanvas*"). */
+  const missingExports: string[] = [];
+  const walk = (dir: string): void => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+      } else if (ent.isFile() && (ent.name.endsWith('.lt') || ent.name.endsWith('.lts'))) {
+        const text = readFileSync(full, 'utf8');
+        const re = /\b(onCanvas(?:Init|Update|KeyDown|KeyUp|PointerDown|PointerMove|PointerUp))\s*:=\s*fn\b([^\n{]*)\{/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(text)) !== null) {
+          const hook = m[1]!;
+          const sig = m[2] ?? '';
+          const expectedAttr = `#export("__lite_play_${hook}")`;
+          if (!sig.includes(expectedAttr)) {
+            missingExports.push(`${full.slice(root.length + 1)}: ${hook} missing ${expectedAttr}`);
+          }
+        }
+      }
+    }
+  };
+  walk(join(root, 'language'));
+  walk(join(root, 'samples'));
+  assert.deepEqual(missingExports, [], `Found onCanvas* definitions missing #export("__lite_play_onCanvas*"):\n${missingExports.join('\n')}`);
+});

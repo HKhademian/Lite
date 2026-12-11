@@ -31,14 +31,14 @@ toggle := fn(): Unit {
     warm = not warm;
     draw();
 };
-onCanvasKeyDown := fn(key: String): Unit {
+onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") {
     if key == " " { toggle(); }
 };
-onCanvasPointerDown := fn(_x: Int, _y: Int, _button: Int): Unit { toggle(); };
+onCanvasPointerDown := fn(_x: Int, _y: Int, _button: Int): Unit #export("__lite_play_onCanvasPointerDown") { toggle(); };
 draw();
 ```
 
-For animation, add an `onCanvasUpdate(dt: Float): Int` callback. Return `0` to keep running. The same program can run in Play and on desktop with `./bin/lite play`.
+Annotate every Play hook (`onCanvasInit`, `onCanvasUpdate`, `onCanvasKeyDown`, `onCanvasKeyUp`, `onCanvasPointerDown`, `onCanvasPointerMove`, `onCanvasPointerUp`) with `#export("__lite_play_onCanvas*")` so dead-code elimination keeps and exports it to the Play host. For animation, add `onCanvasUpdate := fn(dt: Float): Int #export("__lite_play_onCanvasUpdate") { ... 0 };` (returning `0` to keep running). The same program can run in Play and on desktop with `./bin/lite play`.
 
 ## Native Desktop & Headless Surfaces (`gfx/surface`, `gfx/color`)
 
