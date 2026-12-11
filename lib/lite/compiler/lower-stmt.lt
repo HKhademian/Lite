@@ -255,6 +255,48 @@ pub coerceArrayInitElems := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     lmir.pushExpr(mut mod, newAi)
 };
 
+/** Coerces a fixed-size `.Array`/`.ArrayInit` expression into a matching container/array member of `dstUnionTy` (`P0-W17A-10`). */
+pub coerceArrayForUnion := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, modPath: String, dstUnionTy: Int, srcExprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    if not lowerTypes.isUnionType(mod, dstUnionTy) or srcExprId < 0 or srcExprId >= mod.exprs.length { return srcExprId; }
+    srcE := mod.exprs[srcExprId];
+    isArrInit := srcE.kind == .ArrayInit;
+    isArrTy := srcE.typeId >= 0 and srcE.typeId < mod.types.length and mod.types[srcE.typeId].kind == .Array;
+    if not isArrInit and not isArrTy { return srcExprId; }
+    uTd := mod.types[dstUnionTy];
+    var fi := 1;
+    loop fi < uTd.fieldCount {
+        if mod.fields[uTd.fieldStart + fi].typeId == srcE.typeId { return srcExprId; }
+        fi += 1;
+    }
+    srcElTy := if isArrInit and srcE.argCount > 0 { mod.exprs[mod.childIds[srcE.argStart]].typeId } else if isArrTy { mod.types[srcE.typeId].elemTypeId } else { -1 };
+    srcCnt := if isArrInit { srcE.argCount } else { mod.types[srcE.typeId].arrayLen };
+    var firstRecCand := -1;
+    fi = 1;
+    loop fi < uTd.fieldCount {
+        mTy := mod.fields[uTd.fieldStart + fi].typeId;
+        if mTy >= 0 and mTy < mod.types.length {
+            mTd := mod.types[mTy];
+            if mTd.kind == .Array and mTd.arrayLen == srcCnt {
+                return coerceArrayInitElems(mut mod, mut ctx, sess, mTy, srcExprId, mut outStmts, depth);
+            }
+            if mTd.kind == .Record {
+                hasLit := lowerDecl.ensureLitImplForType(mut mod, mut ctx, sess, mTy, intrinsics.KEY_LIT_FROM_RAW_LIST) =!= "" or (srcCnt == 0 and lowerDecl.ensureLitImplForType(mut mod, mut ctx, sess, mTy, intrinsics.KEY_LIT_FROM_RAW_MAP) =!= "");
+                if hasLit {
+                    if srcElTy < 0 or mTd.elemTypeId == srcElTy {
+                        return coerceArrayExprToList(mut mod, mut ctx, sess, modPath, mTy, srcExprId, mut outStmts, depth);
+                    }
+                    if firstRecCand < 0 { firstRecCand = mTy; }
+                }
+            }
+        }
+        fi += 1;
+    }
+    if firstRecCand >= 0 {
+        return coerceArrayExprToList(mut mod, mut ctx, sess, modPath, firstRecCand, srcExprId, mut outStmts, depth);
+    }
+    srcExprId
+};
+
 /** Coerces a fixed-size `.Array`/`.ArrayInit` expression into any `.Record` container via canonical `FromRawListLiteral`. */
 pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, modPath: String, targetRecTy: Int, srcExprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if targetRecTy < 0 or targetRecTy >= mod.types.length or mod.types[targetRecTy].kind =!= .Record { return srcExprId; }
@@ -560,6 +602,7 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
         if fv < 0 {
             fv = lowerTypes.zeroExprForLmirType(mut mod, fld.typeId);
         } else if (lowerTypes.isUnionType(mod, fld.typeId) or ctx.autoWrapStartByTypeId.has(fld.typeId)) and fv < mod.exprs.length and mod.exprs[fv].typeId =!= fld.typeId {
+            fv = coerceArrayForUnion(mut mod, mut ctx, sess, recModPath, fld.typeId, fv, mut outStmts, depth);
             fv = lowerTypes.coerceUnionExpr(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
         }
         if hasAnyAstDefault {
@@ -870,6 +913,7 @@ lowerStmtDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 initE = lowerTypes.emitRecordCopyOpt(mut mod, mut ctx, lTy, initE, mut outStmts, depth, d.isMut);
             }
             if lTy >= 0 and lTy < mod.types.length and (lowerTypes.isUnionType(mod, lTy) or ctx.autoWrapStartByTypeId.has(lTy)) and initE >= 0 and initE < mod.exprs.length and mod.exprs[initE].typeId =!= lTy {
+                initE = coerceArrayForUnion(mut mod, mut ctx, sess, modPath, lTy, initE, mut outStmts, depth);
                 initE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
             }
             if initNode.kind == .Name and lowerTypes.typeHasCustomCopy(mod, ctx, lTy, 0) {
@@ -1058,6 +1102,7 @@ lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[valExpr].typeId, mod.types[lTy].name);
             valExpr = lowerTypes.boxValueToInterface(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
         } else if lTy >= 0 and lTy < mod.types.length and (lowerTypes.isUnionType(mod, lTy) or ctx.autoWrapStartByTypeId.has(lTy)) and valExpr >= 0 and valExpr < mod.exprs.length and mod.exprs[valExpr].typeId =!= lTy {
+            valExpr = coerceArrayForUnion(mut mod, mut ctx, sess, modPath, lTy, valExpr, mut outStmts, depth);
             valExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
         }
         if lowerTypes.isLmirTypeMoveOnly(mod, ctx, lTy, 0) {
@@ -1560,6 +1605,7 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
             lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, mod.exprs[valE].typeId, mod.types[curRetT].name);
             valE = lowerTypes.boxValueToInterface(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
         } else if lowerTypes.isUnionType(mod, curRetT) {
+            valE = coerceArrayForUnion(mut mod, mut ctx, sess, modPath, curRetT, valE, mut outStmts, depth);
             valE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
         } else {
             valE = lowerTypes.coerceTupleExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);

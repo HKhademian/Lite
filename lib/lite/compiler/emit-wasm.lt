@@ -573,132 +573,17 @@ digitToFloat := fn(d: Int): Float {
     0.0
 };
 
-/** Parses decimal float text (`-12.5e-2`) into a `Float` value. */
+/** Parses decimal float text (`-12.5e-2`) into an exact IEEE-754 `Float` value. */
 parseFloatText := fn(text: String): Float {
-    s := text.trim();
-    n := s.length;
-    if n == 0 { return 0.0; }
-    var i := 0;
-    var neg := false;
-    if s.at(0) == "-" {
-        neg = true;
-        i = 1;
-    }
-    else if s.at(0) == "+" { i = 1; }
-    var intPart := 0.0;
-    loop i < n {
-        ch := s.at(i);
-        if ch < "0" or ch > "9" { break; }
-        intPart = intPart * 10.0 + digitToFloat(ch.digitValue());
-        i += 1;
-    }
-    var fracPart := 0.0;
-    var fracDiv := 1.0;
-    if i < n and s.at(i) == "." {
-        i += 1;
-        loop i < n {
-            ch := s.at(i);
-            if ch < "0" or ch > "9" { break; }
-            fracDiv = fracDiv * 10.0;
-            fracPart = fracPart + digitToFloat(ch.digitValue()) / fracDiv;
-            i += 1;
-        }
-    }
-    var val := intPart + fracPart;
-    if i < n and (s.at(i) == "e" or s.at(i) == "E") {
-        i += 1;
-        var expNeg := false;
-        if i < n and s.at(i) == "-" {
-            expNeg = true;
-            i += 1;
-        }
-        else if i < n and s.at(i) == "+" { i += 1; }
-        var expNum := 0;
-        loop i < n {
-            ch := s.at(i);
-            if ch < "0" or ch > "9" { break; }
-            expNum = expNum * 10 + ch.digitValue();
-            i += 1;
-        }
-        var k := 0;
-        loop k < expNum {
-            if expNeg { val = val / 10.0; } else { val = val * 10.0; }
-            k += 1;
-        }
-    }
-    if neg { 0.0 - val } else { val }
+    lmir.parseExactFloat64(text)
 };
 
-/** Encodes a `Float` decimal literal into 8 little-endian IEEE-754 binary64 bytes. */
+/** Encodes a `Float` decimal literal into 8 exact little-endian IEEE-754 binary64 bytes. */
 pushF64Le := fn(out: mut List<Int>, text: String): Unit {
-    s := text.trim();
-    isNegZero := s == "-0" or s == "-0.0";
-    fv := parseFloatText(s);
-    if fv == 0.0 {
-        mut out.pushBack(0); mut out.pushBack(0); mut out.pushBack(0); mut out.pushBack(0);
-        mut out.pushBack(0); mut out.pushBack(0); mut out.pushBack(0);
-        mut out.pushBack(if isNegZero { 128 } else { 0 });
-        return;
-    }
-    negSign := fv < 0.0;
-    var v := if negSign { 0.0 - fv } else { fv };
-    var exp := 1023;
-    loop v >= 2.0 and exp < 2046 {
-        v = v / 2.0;
-        exp += 1;
-    }
-    loop v < 1.0 and exp > 0 {
-        v = v * 2.0;
-        exp -= 1;
-    }
-    var frac := v - 1.0;
-    var hi20 := 0;
-    var b := 0;
-    loop b < 20 {
-        frac = frac * 2.0;
-        if frac >= 1.0 {
-            frac = frac - 1.0;
-            hi20 = hi20 * 2 + 1;
-        } else {
-            hi20 = hi20 * 2;
-        }
-        b += 1;
-    }
-    var lo32 := 0;
-    b = 0;
-    loop b < 32 {
-        frac = frac * 2.0;
-        if frac >= 1.0 {
-            frac = frac - 1.0;
-            lo32 = lo32 * 2 + 1;
-        } else {
-            lo32 = lo32 * 2;
-        }
-        b += 1;
-    }
-    if frac * 2.0 >= 1.0 {
-        lo32 += 1;
-        if lo32 >= 4294967296 {
-            lo32 = 0;
-            hi20 += 1;
-            if hi20 >= 1048576 {
-                hi20 = 0;
-                exp += 1;
-            }
-        }
-    }
-    var lo := lo32;
+    bits := lmir.parseExactFloat64Bits(text);
     var k := 0;
-    loop k < 4 {
-        mut out.pushBack(lo % 256);
-        lo = lo / 256;
-        k += 1;
-    }
-    var hi32 := (if negSign { 2147483648 } else { 0 }) + (exp * 1048576) + hi20;
-    k = 0;
-    loop k < 4 {
-        mut out.pushBack(hi32 % 256);
-        hi32 = hi32 / 256;
+    loop k < 8 {
+        mut out.pushBack(cast<Int>(bits.shiftRight(k * 8).bitAnd(255)));
         k += 1;
     }
 };
@@ -4786,6 +4671,72 @@ emitWasmStringConstExpr := fn(ctx: WasmEmitter, st: mut WasmEmitFnState, code: m
     }
 };
 
+emitWasmCastExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Unit {
+    if wasmTypes.isValueMemType(m, e.typeId) and st.framePlan.exprTempOffset.has(exprId) {
+        d := destFrame(st, st.framePlan.exprTempOffset[exprId]);
+        emitExprInto(ctx, m, mut st, mut code, exprId, d);
+        emitPushDestAddr(mut code, d, 0);
+        return;
+    }
+    toVts := valTypesForLmirType(m, e.typeId);
+    emptyFromVts: List<WasmValType> = [];
+    fromVts := if e.lhsId >= 0 and e.lhsId < m.exprs.length { valTypesForLmirType(m, m.exprs[e.lhsId].typeId) } else { emptyFromVts };
+    if toVts.length == 0 {
+        emitExpr(ctx, m, mut st, mut code, e.lhsId);
+        var diC := 0;
+        loop diC < fromVts.length {
+            emitOp(mut code, .Drop);
+            diC += 1;
+        }
+        return;
+    }
+    emitExpr(ctx, m, mut st, mut code, e.lhsId);
+    if fromVts.length == 0 {
+        loop toVts as tvC { emitWasmZeroVal(mut code, tvC); }
+        return;
+    }
+    fromWt := primaryValType(m, e.lhsId);
+    toWt := toVts[0];
+    lhsTyId := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId].typeId } else { -1 };
+    hasLhsTd := lhsTyId >= 0 and lhsTyId < m.types.length;
+    hasDstTd := e.typeId >= 0 and e.typeId < m.types.length;
+    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .FloatBits and (m.types[e.typeId].kind == .SignedBits or m.types[e.typeId].kind == .UnsignedBits) {
+        dstBitsC := wasmIntBitSize(m, e.typeId);
+        emitWasmFloatToIntChecked(mut st, mut code, fromWt, toWt, m.types[e.typeId].kind == .UnsignedBits, dstBitsC);
+        return;
+    }
+    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .UnsignedBits and m.types[e.typeId].kind == .FloatBits {
+        srcBitsU := wasmIntBitSize(m, lhsTyId);
+        emitWasmMaskBits(mut code, fromWt, srcBitsU);
+        if fromWt == WasmValType.I32 and toWt == WasmValType.F32 { emitOp(mut code, .F32ConvertI32U); }
+        else if fromWt == WasmValType.I64 and toWt == WasmValType.F32 { emitOp(mut code, .F32ConvertI64U); }
+        else if fromWt == WasmValType.I32 and toWt == WasmValType.F64 { emitOp(mut code, .F64ConvertI32U); }
+        else if fromWt == WasmValType.I64 and toWt == WasmValType.F64 { emitOp(mut code, .F64ConvertI64U); }
+        else { emitWasmCoerceValType(mut code, fromWt, toWt); }
+        return;
+    }
+    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .SignedBits and m.types[e.typeId].kind == .FloatBits {
+        srcBitsS := wasmIntBitSize(m, lhsTyId);
+        emitWasmSignExtendBits(mut code, fromWt, srcBitsS);
+        emitWasmCoerceValType(mut code, fromWt, toWt);
+        return;
+    }
+    isUnsign32 := fromWt == WasmValType.I32 and toWt == WasmValType.I64 and hasLhsTd and m.types[lhsTyId].kind == .UnsignedBits;
+    if isUnsign32 {
+        emitOp(mut code, .I64ExtendI32U);
+    } else {
+        emitWasmCoerceValType(mut code, fromWt, toWt);
+    }
+    if hasDstTd {
+        dstTdW := m.types[e.typeId];
+        if dstTdW.kind == .SignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and toWt == WasmValType.I32 {
+            emitWasmSignExtendBits(mut code, WasmValType.I32, dstTdW.bitSize);
+        } else if dstTdW.kind == .UnsignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and toWt == WasmValType.I32 {
+            emitWasmMaskBits(mut code, WasmValType.I32, dstTdW.bitSize);
+        }
+    }
+};
+
 emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int): Unit {
     if exprId < 0 or exprId >= m.exprs.length { return; }
     e := m.exprs[exprId];
@@ -4798,7 +4749,8 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
         }
         .IntConst or .SizeOf or .AlignOf or .TargetConst {
             vts := valTypesForLmirType(m, e.typeId);
-            if vts.length > 0 and vts[0] == WasmValType.I32 {
+            if vts.length == 0 { return; }
+            if vts[0] == WasmValType.I32 {
                 emitI32Const(mut code, e.intVal);
             } else {
                 emitI64Const(mut code, e.intVal);
@@ -4980,54 +4932,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             return;
         }
         .Cast or .BitCast {
-            if wasmTypes.isValueMemType(m, e.typeId) and st.framePlan.exprTempOffset.has(exprId) {
-                d := destFrame(st, st.framePlan.exprTempOffset[exprId]);
-                emitExprInto(ctx, m, mut st, mut code, exprId, d);
-                emitPushDestAddr(mut code, d, 0);
-                return;
-            }
-            emitExpr(ctx, m, mut st, mut code, e.lhsId);
-            fromWt := primaryValType(m, e.lhsId);
-            toVts := valTypesForLmirType(m, e.typeId);
-            toWt := if toVts.length > 0 { toVts[0] } else { WasmValType.I64 };
-            lhsTyId := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId].typeId } else { -1 };
-            hasLhsTd := lhsTyId >= 0 and lhsTyId < m.types.length;
-            hasDstTd := e.typeId >= 0 and e.typeId < m.types.length;
-            if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .FloatBits and (m.types[e.typeId].kind == .SignedBits or m.types[e.typeId].kind == .UnsignedBits) {
-                dstBitsC := wasmIntBitSize(m, e.typeId);
-                emitWasmFloatToIntChecked(mut st, mut code, fromWt, toWt, m.types[e.typeId].kind == .UnsignedBits, dstBitsC);
-                return;
-            }
-            if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .UnsignedBits and m.types[e.typeId].kind == .FloatBits {
-                srcBitsU := wasmIntBitSize(m, lhsTyId);
-                emitWasmMaskBits(mut code, fromWt, srcBitsU);
-                if fromWt == WasmValType.I32 and toWt == WasmValType.F32 { emitOp(mut code, .F32ConvertI32U); }
-                else if fromWt == WasmValType.I64 and toWt == WasmValType.F32 { emitOp(mut code, .F32ConvertI64U); }
-                else if fromWt == WasmValType.I32 and toWt == WasmValType.F64 { emitOp(mut code, .F64ConvertI32U); }
-                else if fromWt == WasmValType.I64 and toWt == WasmValType.F64 { emitOp(mut code, .F64ConvertI64U); }
-                else { emitWasmCoerceValType(mut code, fromWt, toWt); }
-                return;
-            }
-            if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .SignedBits and m.types[e.typeId].kind == .FloatBits {
-                srcBitsS := wasmIntBitSize(m, lhsTyId);
-                emitWasmSignExtendBits(mut code, fromWt, srcBitsS);
-                emitWasmCoerceValType(mut code, fromWt, toWt);
-                return;
-            }
-            isUnsign32 := fromWt == WasmValType.I32 and toWt == WasmValType.I64 and hasLhsTd and m.types[lhsTyId].kind == .UnsignedBits;
-            if isUnsign32 {
-                emitOp(mut code, .I64ExtendI32U);
-            } else {
-                emitWasmCoerceValType(mut code, fromWt, toWt);
-            }
-            if hasDstTd {
-                dstTdW := m.types[e.typeId];
-                if dstTdW.kind == .SignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and toWt == WasmValType.I32 {
-                    emitWasmSignExtendBits(mut code, WasmValType.I32, dstTdW.bitSize);
-                } else if dstTdW.kind == .UnsignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and toWt == WasmValType.I32 {
-                    emitWasmMaskBits(mut code, WasmValType.I32, dstTdW.bitSize);
-                }
-            }
+            emitWasmCastExpr(ctx, m, mut st, mut code, exprId, e);
             return;
         }
         _ { }

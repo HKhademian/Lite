@@ -7980,6 +7980,7 @@ lowerEntryTopLevelValueDecl := fn(
         }
     }
     if gTy >= 0 and gTy < mod.types.length and (lowerTypes.isUnionType(mod, gTy) or ctx.autoWrapStartByTypeId.has(gTy)) and gInit >= 0 and gInit < mod.exprs.length and mod.exprs[gInit].typeId =!= gTy {
+        gInit = lowerStmt.coerceArrayForUnion(mut mod, mut ctx, sess, normEntry, gTy, gInit, mut topStmts, 0);
         gInit = lowerTypes.coerceUnionExpr(mut mod, mut ctx, gTy, gInit, mut topStmts, 0);
     }
     needDrop := gTy >= 0 and gTy < mod.types.length and ctx.dropFnByTypeId.has(gTy);

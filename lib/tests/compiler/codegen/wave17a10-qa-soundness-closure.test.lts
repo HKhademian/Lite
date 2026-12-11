@@ -1,0 +1,333 @@
+/** Wave 17A.10 Surgical Soundness Closure verification (`P0-W17A-0..10`):
+    - P0-W17A-0: Reject `SliceView<T>` / immutable `List<T>` -> `SliceMut<T>` bypass
+    - P0-W17A-1: Reject `#NoEscape` / live-capture closure escape through generic `T` params
+    - P0-W17A-2: Reject borrowed `SliceView` / `SliceMut` escape into global or outer `var`
+    - P0-W17A-3: Reject mutating backing `List<T>` while `SliceView` / `SliceMut` is live
+    - P0-W17A-4: Invalidate `is`-narrowing on closure-captured `var` across calls (`6B-1`)
+    - P0-W17A-5: `0b`/`0B` binary & `0o`/`0O` octal integer literals (3-backend `-O0`/`-Oz`)
+    - P0-W17A-6: Exact 0-ULP IEEE-754 binary64 float literal parser (3-backend `-O0`/`-Oz`)
+    - P0-W17A-7: Direct `.wasm` validation & runtime for `Result<Int, Never>` single-arm `match`
+    - P0-W17A-8: `swapVar<Unit>` across all 4 `--generics` strategies × C11 (Clang ASan+UBSan & GCC-16), Direct `.wasm`, LiteVM
+    - P0-W17A-9: LiteVM loop inline-array aliasing (`Vec`/`FMat4`/`Mat.mul`) + `AddrOf(GlobalGet)` `swapV<T>`
+    - P0-W17A-10: Array literal initializing/assigning union `Int | List<Int>` (3-backend `-O0`/`-Oz`) */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+gcc16Bin := "/opt/homebrew/bin/gcc-16";
+hasGcc16 := fs.kind(gcc16Bin) == fs.FILE_KIND_FILE;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17a10-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+checkReject := fn(label: String, src: String, wantSub: String): Unit {
+    var mut sess := check.newCheckSession(root);
+    virt := path.join(wsDir, "__w17a10_neg_" + label + ".lts");
+    check.setVirtualFile(mut sess, virt, src);
+    res := check.checkProject(mut sess, virt, .ActiveAll);
+    test.check(label + " must fail (got ok)", not res.ok);
+    if wantSub =!= "" {
+        test.check(label + " err contains '" + wantSub + "' (got: " + res.error + ")", res.error.contains(wantSub));
+    }
+};
+
+checkAccept := fn(label: String, src: String): Unit {
+    var mut sess := check.newCheckSession(root);
+    virt := path.join(wsDir, "__w17a10_pos_" + label + ".lts");
+    check.setVirtualFile(mut sess, virt, src);
+    res := check.checkProject(mut sess, virt, .ActiveAll);
+    test.check(label + " must succeed (got: " + res.error + ")", res.ok);
+};
+
+runAll3WithCfg := fn(label: String, src: String, expOut: String, cfg: optCfg.OptConfig, checkGcc: Bool): Unit {
+    virt := path.join(root, "__w17a10_" + label + ".lts");
+
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProjectWithConfig(mut sessC, virt, lower.native64Profile(), true, cfg);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccRes := proc.run(ccBin, ["-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt(label + " C Clang ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    if ccRes.status == 0 {
+        cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt(label + " C Clang run ok: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " C Clang stdout", expOut, cRun.stdout);
+    }
+    if checkGcc and hasGcc16 {
+        gccBinOut := path.join(wsDir, label + "_gcc16.bin");
+        gRes := proc.run(gcc16Bin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", gccBinOut, "-lm"], wsDir, emptyEnv, true, "");
+        test.checkInt(label + " C GCC-16 -O2 -Werror build: " + gRes.stderr, 0, gRes.status);
+        if gRes.status == 0 {
+            gRun := proc.run(gccBinOut, [], wsDir, emptyEnv, true, "");
+            test.checkInt(label + " C GCC-16 run ok: " + gRun.stderr, 0, gRun.status);
+            test.checkText(label + " C GCC-16 stdout", expOut, gRun.stdout);
+        }
+    }
+
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProjectWithConfig(mut sessW, virt, lower.wasm32Profile(), true, cfg);
+    test.check(label + " Wasm lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const bytes = new Uint8Array(readFileSync(\"" + wPath + "\")); new WebAssembly.Module(bytes); const r = await runLiteWasm(bytes); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(label + " Wasm validate+run ok: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " Wasm stdout", expOut, wRun.stdout);
+
+    progV := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LiteVM compile ok: " + progV.error, progV.ok);
+    vmRun := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 5000000, []);
+    test.check(label + " LiteVM run ok: " + vmRun.error, vmRun.ok);
+    test.checkText(label + " LiteVM stdout", expOut, vmRun.stdout);
+};
+
+/* ============================================================================
+ * 1. P0-W17A-0: SliceView<T> / List<T> -> SliceMut<T> rejection (neg + pos)
+ * ============================================================================ */
+checkReject("p0_0_view_to_mut_param",
+    "{ List } := import \"type/list\";\n{ Int } := import \"type/int\";\nwrite0 := fn(s: [mut Int]): Unit { s[0] = 99; };\nf := fn(): Unit { xs := [1, 2, 3]; v: [Int] = xs[0..2]; write0(v); };\n",
+    "");
+checkReject("p0_0_list_to_mut_param",
+    "{ List } := import \"type/list\";\n{ Int } := import \"type/int\";\nwrite0 := fn(s: [mut Int]): Unit { s[0] = 99; };\nf := fn(): Unit { xs := [1, 2, 3]; write0(xs); };\n",
+    "");
+checkReject("p0_0_view_to_mut_var",
+    "{ List } := import \"type/list\";\n{ Int } := import \"type/int\";\nf := fn(): Unit { xs := [1, 2, 3]; v: [Int] = xs[0..2]; m: [mut Int] = v; _ := m[0]; };\n",
+    "");
+checkAccept("p0_0_mut_and_list_to_view",
+    "{ List } := import \"type/list\";\n{ Int } := import \"type/int\";\nread0 := fn(s: [Int]): Int { s[0] };\nf := fn(): Int { mut xs := [1, 2, 3]; m := mut xs[0..2]; read0(m) + read0(xs) };\n");
+
+/* ============================================================================
+ * 2. P0-W17A-1: #NoEscape closure escape via generic T param (neg + pos)
+ * ============================================================================ */
+checkReject("p0_1_generic_put_var_escape",
+    "{ Int } := import \"type/int\";\nput := fn<T: Type>(slot: var T, v: T): Unit { slot = v; };\nf := fn(): Int {\n    var g: fn(): Int = fn(): Int { 0 };\n    do {\n        var x := 1;\n        put(var g, fn(): Int { x += 1; x });\n    }\n    g()\n};\n",
+    "");
+checkReject("p0_1_list_pushback_noescape_closure",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\n{ Escaping } := import \"type/attrs\";\nf := fn(): Int {\n    mut cbs: List<#Escaping fn(Int): Int> = [];\n    do {\n        var x := 1;\n        mut cbs.pushBack(fn(a: Int): Int { x += a; x });\n    }\n    cbs[0](2)\n};\n",
+    "");
+checkReject("p0_1_generic_box_escape",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nboxFn := fn<T: Type>(v: T): List<T> { [v] };\nf := fn(): Int { var x := 1; xs := boxFn(fn(): Int { x += 1; x }); xs[0]() };\n",
+    "");
+checkAccept("p0_1_transparent_hof_and_escaping_list",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\n{ Escaping } := import \"type/attrs\";\nf := fn(): Int {\n    var base := 10;\n    xs := [1, 2, 3];\n    ys := xs.map(fn(v: Int): Int { v + base });\n    mut cbs: List<#Escaping fn(Int): Int> = [];\n    mut cbs.pushBack(fn [base](a: Int): Int { a + base });\n    ys[0] + cbs[0](5)\n};\n");
+
+/* ============================================================================
+ * 3. P0-W17A-2: Borrowed SliceView/SliceMut escape into global or outer var
+ * ============================================================================ */
+checkReject("p0_2_global_var_slice_view",
+    "{ Int } := import \"type/int\";\n{ Option } := import \"type/option\";\n{ SliceView } := import \"type/slice\";\nvar saved: Option<SliceView<Int>> = .None;\n",
+    "");
+checkReject("p0_2_global_var_slice_mut",
+    "{ Int } := import \"type/int\";\n{ Option } := import \"type/option\";\n{ SliceMut } := import \"type/slice\";\nvar saved: Option<SliceMut<Int>> = .None;\n",
+    "");
+checkReject("p0_2_outer_var_slice_assign",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\n{ Option } := import \"type/option\";\n{ SliceView } := import \"type/slice\";\nf := fn(): Int {\n    var saved: Option<SliceView<Int>> = .None;\n    do {\n        xs := [10, 20, 30];\n        saved = .Some(xs[0..2]);\n    }\n    match saved { .Some(s) { s[0] } .None { 0 } }\n};\n",
+    "");
+checkAccept("p0_2_local_slice_ok",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\n{ Option } := import \"type/option\";\n{ SliceView } := import \"type/slice\";\nf := fn(): Int { xs := [10, 20, 30]; opt: Option<SliceView<Int>> = .Some(xs[0..2]); match opt { .Some(s) { s[0] } .None { 0 } } };\n");
+
+/* ============================================================================
+ * 4. P0-W17A-3: Mutating backing List<T> while SliceView/SliceMut is live
+ * ============================================================================ */
+checkReject("p0_3_pushback_invalidates_slice_view",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nf := fn(): Int { mut xs := [1, 2, 3]; s := xs[0..2]; mut xs.pushBack(4); s[0] };\n",
+    "");
+checkReject("p0_3_clear_invalidates_slice_mut",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nf := fn(): Int { mut xs := [1, 2, 3]; s := mut xs[0..2]; mut xs.clear(); s[0] };\n",
+    "");
+checkReject("p0_3_top_level_pushback_invalidates_slice",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nmut xs := [1, 2, 3];\ns := xs[0..2];\nmut xs.pushBack(4);\n_ := s[0];\n",
+    "");
+checkReject("p0_3_reassign_invalidates_slice",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nf := fn(): Int { var xs := [1, 2, 3]; s := xs[0..2]; xs = [9, 8]; s[0] };\n",
+    "");
+checkAccept("p0_3_dead_slice_before_mutation_ok",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nf := fn(): Int { mut xs := [1, 2, 3]; s := xs[0..2]; a := s[0]; mut xs.pushBack(4); a + xs[3] };\n");
+checkAccept("p0_3_split_at_mut_disjoint_ok",
+    "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nf := fn(): Int { mut xs := [1, 2, 3, 4]; mut s := mut xs[0..4]; (mut l, mut r) := mut s.splitAtMut(2); l[0] = 10; r[0] = 20; l[0] + r[0] };\n");
+
+/* ============================================================================
+ * 5. P0-W17A-4: 6B-1 is-narrowing invalidated by closure mutation (neg + pos)
+ * ============================================================================ */
+checkReject("p0_4_write_only_closure_invalidates_narrowing",
+    "{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\nf := fn(): Int {\n    var x: Int | String = 1;\n    clobber := fn(): Unit { x = \"boom\"; };\n    if x is Int {\n        clobber();\n        return x + 1;\n    }\n    0\n};\n",
+    "");
+checkReject("p0_4_rw_closure_invalidates_narrowing",
+    "{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\nf := fn(): Int {\n    var x: Int | String = 1;\n    clobber := fn(): Unit { _ := x; x = \"boom\"; };\n    if x is Int {\n        clobber();\n        return x + 1;\n    }\n    0\n};\n",
+    "");
+checkReject("p0_4_inline_hof_closure_invalidates_narrowing",
+    "{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\nrun := fn(g: fn(): Unit): Unit { g(); };\nf := fn(): Int {\n    var x: Int | String = 1;\n    if x is Int {\n        run(fn(): Unit { x = \"boom\"; });\n        return x + 1;\n    }\n    0\n};\n",
+    "");
+checkAccept("p0_4_uncaptured_call_preserves_narrowing",
+    "{ Int } := import \"type/int\";\n{ String } := import \"type/string\";\nnoop := fn(): Unit { };\nf := fn(): Int {\n    var x: Int | String = 1;\n    if x is Int {\n        noop();\n        return x + 1;\n    }\n    0\n};\n");
+
+/* ============================================================================
+ * 6. P0-W17A-5, 6, 7, 9, 10: 3-Backend Parity Matrix (-O0 & -Oz)
+ * ============================================================================ */
+parityCoreSrc := [
+    "io := import \"core/io\";",
+    "mat := import \"math/matrix\";",
+    "{ Int } := import \"type/int\";",
+    "{ UnsignedInt64 } := import \"type/uint\";",
+    "{ Float } := import \"type/float\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "",
+    "/* P0-W17A-9a: array-in-record loop aliasing */",
+    "MiniVec := record<T: Type, N: Int> { pub data: [T; N]; };",
+    "",
+    "/* P0-W17A-9b: AddrOf(GlobalGet) swapV<T> on top-level var globals */",
+    "Pair := record { pub a: Int; pub b: String; };",
+    "swapV := fn<T: Type>(a: var T, b: var T): Unit { t := a; a = b; b = t; };",
+    "var gIntA := 10;",
+    "var gIntB := 20;",
+    "var gStrA := \"alpha\";",
+    "var gStrB := \"beta\";",
+    "var gPairA := Pair { a = 1, b = \"x\" };",
+    "var gPairB := Pair { a = 2, b = \"y\" };",
+    "",
+    "/* P0-W17A-10: array literal initializing top-level union var */",
+    "var gUnion: Int | List<Int> = [10, 20, 30, 40];",
+    "",
+    "/* P0-W17A-5: binary & octal integer literals */",
+    "b1 := 0b1010;",
+    "b2 := 0B1111_0000;",
+    "o1 := 0o10;",
+    "o2 := 0O77;",
+    "io.outputLine(\"P5:\" + b1.toText() + \",\" + b2.toText() + \",\" + o1.toText() + \",\" + o2.toText());",
+    "",
+    "/* P0-W17A-6: exact 0-ULP IEEE-754 float64 literal parsing */",
+    "tMin := Int.checkedTruncate(-9223372036854775808.0);",
+    "tOverI := Int.checkedTruncate(9223372036854775808.0);",
+    "tOverU := UnsignedInt64.checkedTruncate(18446744073709551616.0);",
+    "tExact := Int.checkedTruncate(9007199254740991.0);",
+    "io.outputLine(\"P6:\" + tMin.ok.toText() + \":\" + tMin.value.toText() + \",\" + tOverI.ok.toText() + \",\" + tOverU.ok.toText() + \",\" + tExact.ok.toText() + \":\" + tExact.value.toText());",
+    "",
+    "/* P0-W17A-7: Result<Int, Never> single-arm match */",
+    "rNever: Result<Int, Never> = .ok(41);",
+    "vNever := match rNever { .ok(x) { x + 1 } };",
+    "io.outputLine(\"P7:\" + vNever.toText());",
+    "",
+    "/* P0-W17A-9a: loop inline-array aliasing + FMat4.identity + Mat.mul */",
+    "var outArr: [MiniVec<Float, 2>; 2];",
+    "loop 0..2 as r {",
+    "    var row: [Float; 2];",
+    "    row[r] = 1.0;",
+    "    outArr[r] = MiniVec<Float, 2> { data = row };",
+    "}",
+    "id4 := mat.FMat4.identity();",
+    "prod4 := id4.mul(id4);",
+    "io.outputLine(\"P9a:\" + outArr[0].data[0].toText() + \",\" + outArr[0].data[1].toText() + \"|\" + outArr[1].data[0].toText() + \",\" + outArr[1].data[1].toText() + \"|\" + prod4.rows[0].data[0].toText() + \",\" + prod4.rows[3].data[3].toText() + \",\" + prod4.rows[0].data[3].toText());",
+    "",
+    "/* P0-W17A-9b: global var swapV<T> */",
+    "swapV(var gIntA, var gIntB);",
+    "swapV(var gStrA, var gStrB);",
+    "swapV(var gPairA, var gPairB);",
+    "io.outputLine(\"P9b:\" + gIntA.toText() + \",\" + gIntB.toText() + \"|\" + gStrA + \",\" + gStrB + \"|\" + gPairA.a.toText() + \":\" + gPairA.b + \",\" + gPairB.a.toText() + \":\" + gPairB.b);",
+    "",
+    "/* P0-W17A-10: union initialized & assigned with array literals */",
+    "checkUnion := fn(): Unit {",
+    "    var lUnion: Int | List<Int> = [1, 2, 3];",
+    "    gv := gUnion;",
+    "    gSum := if gv is List<Int> { gv.length * 100 + gv[3] } else { -1 };",
+    "    lSum1 := if lUnion is List<Int> { lUnion[0] + lUnion[2] } else { -1 };",
+    "    lUnion = [7, 8];",
+    "    lSum2 := if lUnion is List<Int> { lUnion[0] + lUnion[1] } else { -1 };",
+    "    io.outputLine(\"P10:\" + gSum.toText() + \",\" + lSum1.toText() + \",\" + lSum2.toText());",
+    "};",
+    "checkUnion();"
+].join("\n") + "\n";
+
+expCore := [
+    "P5:10,240,8,63",
+    "P6:true:-9223372036854775808,false,false,true:9007199254740991",
+    "P7:42",
+    "P9a:1,0|0,1|1,1,0",
+    "P9b:20,10|beta,alpha|2:y,1:x",
+    "P10:440,4,15"
+].join("\n") + "\n";
+
+runAll3WithCfg("core_O0", parityCoreSrc, expCore, optCfg.OptConfig.O0, true);
+runAll3WithCfg("core_Oz", parityCoreSrc, expCore, optCfg.OptConfig.Oz, true);
+
+/* ============================================================================
+ * 7. P0-W17A-8: swapVar<Unit> across ALL 4 --generics strategies × -O0 / -Oz
+ * ============================================================================ */
+swapUnitSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ Unit } := import \"type/unit\";",
+    "",
+    "swapVar := fn<T: Type>(a: var T, b: var T): Unit {",
+    "    t := a;",
+    "    a = b;",
+    "    b = t;",
+    "};",
+    "",
+    "var gU1: Unit = ();",
+    "var gU2: Unit = ();",
+    "var gN1 := 3;",
+    "var gN2 := 7;",
+    "swapVar(var gU1, var gU2);",
+    "swapVar(var gN1, var gN2);",
+    "var lU1: Unit = ();",
+    "var lU2: Unit = ();",
+    "swapVar(var lU1, var lU2);",
+    "io.outputLine(\"U:\" + gN1.toText() + \",\" + gN2.toText());"
+].join("\n") + "\n";
+
+expSwapUnit := "U:7,3\n";
+
+stratList := [
+    (name = "mono", s = optCfg.GenericStrategy.Mono),
+    (name = "abi", s = optCfg.GenericStrategy.AbiShare),
+    (name = "stack", s = optCfg.GenericStrategy.StackErased),
+    (name = "boxed", s = optCfg.GenericStrategy.BoxedErased)
+];
+loop stratList as st {
+    var mut cfgO0 := optCfg.OptConfig.O0;
+    cfgO0.generics = st.s;
+    runAll3WithCfg("swap_unit_" + st.name + "_O0", swapUnitSrc, expSwapUnit, cfgO0, true);
+    var mut cfgOz := optCfg.OptConfig.Oz;
+    cfgOz.generics = st.s;
+    runAll3WithCfg("swap_unit_" + st.name + "_Oz", swapUnitSrc, expSwapUnit, cfgOz, false);
+}
+
+_rm := fs.remove(wsDir);
+test.done("wave17a10-qa-soundness-closure");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

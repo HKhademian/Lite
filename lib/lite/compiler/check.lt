@@ -205,6 +205,8 @@ pub LocalBinding := record {
     pub placeAliasIdx: Int = -1;
     pub isNarrowedVar: Bool = false;
     pub narrowOrigTy: CheckTypeId = -1;
+    pub sliceBackingName: String = "";
+    pub sliceInvalidatedBy: String = "";
     pub declLoopDepth: Int = 0;
     pub depth: Int;
     pub line: Int;
@@ -529,6 +531,9 @@ pub CheckSession := record {
     pub curLoopLoc: lexer.SourcePos = lexer.SourcePos { offset = 0, line = 1, column = 1 };
     pub currentCheckLoc: lexer.SourcePos = lexer.SourcePos { offset = 0, line = 1, column = 1 };
     pub curFnCapMutOrNoEscapeName: String = "";
+    pub mutCapturedVarNames: Set<String> = [];
+    pub topSliceBacking: Map<String, String> = [];
+    pub topSliceInvalidatedBy: Map<String, String> = [];
     pub inParamTypeContext: Bool = false;
     pub inMutIndexGrant: Bool = false;
     pub mutContractTypeKeys: Set<String> = [];
@@ -3093,17 +3098,20 @@ extractListSugarInfo := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: In
     (ok = false, elemTy = TY_UNKNOWN)
 };
 
-/** Extracts `elemTy` from a borrowed slice (`SliceViewSugar` or `SliceMutSugar`). */
-extractBorrowedSliceInfo := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: Int) {
-    if tyId < 0 or tyId >= sess.types.length { return (ok = false, elemTy = TY_UNKNOWN); }
+/** Extracts `elemTy` and mutability (`isMut`) from a borrowed slice (`SliceViewSugar` or `SliceMutSugar`). */
+extractBorrowedSliceInfo := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: Int, isMut: Bool) {
+    if tyId < 0 or tyId >= sess.types.length { return (ok = false, elemTy = TY_UNKNOWN, isMut = false); }
     td := sess.types[tyId];
-    if td.kind == .Slice { return (ok = true, elemTy = td.elemTy); }
-    if td.kind == .Record and td.name =!= "" and td.childCount >= 1 and
-        (sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_SUGAR_SLICE_VIEW_TYPE) or
-            sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_SUGAR_SLICE_MUT_TYPE)) {
-        return (ok = true, elemTy = sess.tyChildren[td.childStart]);
+    if td.kind == .Slice { return (ok = true, elemTy = td.elemTy, isMut = false); }
+    if td.kind == .Record and td.name =!= "" and td.childCount >= 1 {
+        if sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_SUGAR_SLICE_MUT_TYPE) {
+            return (ok = true, elemTy = sess.tyChildren[td.childStart], isMut = true);
+        }
+        if sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_SUGAR_SLICE_VIEW_TYPE) {
+            return (ok = true, elemTy = sess.tyChildren[td.childStart], isMut = false);
+        }
     }
-    (ok = false, elemTy = TY_UNKNOWN)
+    (ok = false, elemTy = TY_UNKNOWN, isMut = false)
 };
 
 /** Extracts `elemTy` from any type implementing canonical `RawOption<T>` (`#intrinsic(.Sugar.OptionRaw)`). */
@@ -3502,6 +3510,7 @@ typesCompatibleEx := fn(sess: CheckSession, expected: Int, actual: Int, allowAut
     aSlRec := extractBorrowedSliceInfo(sess, actual);
     aLsRec := extractListSugarInfo(sess, actual);
     if eSlRec.ok and (aSlRec.ok or aLsRec.ok) {
+        if eSlRec.isMut and not (aSlRec.ok and aSlRec.isMut) { return false; }
         aEl := if aSlRec.ok { aSlRec.elemTy } else { aLsRec.elemTy };
         return typesCompatibleEx(sess, eSlRec.elemTy, aEl, false) and typesCompatibleEx(sess, aEl, eSlRec.elemTy, false);
     }
@@ -18144,6 +18153,19 @@ resolveValueOrVarDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
         }
         res = if annTy =!= TY_UNKNOWN { annTy } else { initTy };
     }
+    if d.isVar and containsBorrowedSliceType(sess, res, 0) {
+        _remSl := mut sess.resolvingConsts.remove(key);
+        setError(mut sess, modPath, loc.line, loc.column, "global var '" + d.name + "' cannot hold borrowed slice or #NoEscape type " + formatType(sess, res));
+        return TY_ERROR;
+    }
+    if not d.isVar and d.name =!= "" and d.initExprId >= 0 and containsBorrowedSliceType(sess, res, 0) {
+        emptyLTop: List<LocalBinding> = [];
+        bkTop := extractSliceBackingName(sess, modPath, m, d.initExprId, emptyLTop, 0);
+        if bkTop =!= "" {
+            mut sess.topSliceBacking.set(modPath + "#" + d.name, bkTop);
+            _rmInv := mut sess.topSliceInvalidatedBy.remove(modPath + "#" + d.name);
+        }
+    }
     _rem := mut sess.resolvingConsts.remove(key);
     res
 };
@@ -18958,6 +18980,117 @@ invalidateNarrowedLocal := fn(locals: mut List<LocalBinding>, varName: String): 
     }
 };
 
+/** Returns `true` when `exprId` is a range-slice index expression (`xs[a..b]` / `xs[..]`) rather than a container mutation. */
+isRangeSliceExpr := fn(m: ast.ModuleAst, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length { return false; }
+    en := m.exprs[exprId];
+    if en.kind == .Index and en.rhsId >= 0 and en.rhsId < m.exprs.length {
+        rk := m.exprs[en.rhsId].kind;
+        return rk == .Range;
+    }
+    false
+};
+
+/** Extracts the root backing container binding name for a borrowed slice initializer expression (`P0-W17A-3`). */
+extractSliceBackingName := fn(sess: CheckSession, modPath: String, m: ast.ModuleAst, exprId: Int, locals: List<LocalBinding>, depth: Int): String {
+    if depth > 12 or exprId < 0 or exprId >= m.exprs.length { return ""; }
+    en := m.exprs[exprId];
+    if en.kind == .Name {
+        lr := lookupLocal(locals, en.text);
+        if lr.found {
+            return if lr.binding.sliceBackingName =!= "" { lr.binding.sliceBackingName } else { en.text };
+        }
+        topK := modPath + "#" + en.text;
+        if sess.topSliceBacking.has(topK) { return sess.topSliceBacking[topK]; }
+        return en.text;
+    }
+    if en.kind == .Unary and (en.op == "mut" or en.op == "var") {
+        return extractSliceBackingName(sess, modPath, m, en.rhsId, locals, depth + 1);
+    }
+    if en.kind == .Index {
+        return extractSliceBackingName(sess, modPath, m, en.lhsId, locals, depth + 1);
+    }
+    if en.kind == .Field {
+        return extractSliceBackingName(sess, modPath, m, en.lhsId, locals, depth + 1);
+    }
+    if en.kind == .Call {
+        if en.lhsId >= 0 and en.lhsId < m.exprs.length {
+            lh := m.exprs[en.lhsId];
+            if lh.kind == .Field {
+                return extractSliceBackingName(sess, modPath, m, lh.lhsId, locals, depth + 1);
+            }
+            if lh.kind == .DotName and en.childCount >= 1 {
+                return extractSliceBackingName(sess, modPath, m, m.childIds[en.childStart], locals, depth + 1);
+            }
+        }
+    }
+    ""
+};
+
+/** Marks all active borrowed slice bindings backed by `rootName` as invalidated (`P0-W17A-3`). */
+invalidateSlicesBackedBy := fn(sess: mut CheckSession, modPath: String, locals: mut List<LocalBinding>, rootName: String): Unit {
+    if rootName == "" { return; }
+    var i := 0;
+    loop i < locals.length {
+        b := locals[i];
+        if b.sliceBackingName == rootName {
+            var upd := b;
+            upd.sliceInvalidatedBy = rootName;
+            mut locals.setAt(i, upd);
+        }
+        i += 1;
+    }
+    prefix := modPath + "#";
+    loop sess.topSliceBacking.keys() as tk {
+        if tk.startsWith(prefix) and sess.topSliceBacking[tk] == rootName {
+            mut sess.topSliceInvalidatedBy.set(tk, rootName);
+        }
+    }
+};
+
+/** Invalidates narrowed `var` locals and borrowed slices backed by closure-captured mutable variables on any call (`P0-W17A-4`). */
+invalidateClosureCapturedOnCall := fn(sess: mut CheckSession, modPath: String, locals: mut List<LocalBinding>, calleeCapName: String): Unit {
+    if calleeCapName =!= "" {
+        invalidateNarrowedLocal(mut locals, calleeCapName);
+        invalidateSlicesBackedBy(mut sess, modPath, mut locals, calleeCapName);
+    }
+    if sess.mutCapturedVarNames.size == 0 { return; }
+    var i := 0;
+    loop i < locals.length {
+        b := locals[i];
+        if b.isNarrowedVar and b.narrowOrigTy > 0 and sess.mutCapturedVarNames.has(b.name) {
+            var upd := b;
+            upd.typeId = b.narrowOrigTy;
+            upd.isNarrowedVar = false;
+            mut locals.setAt(i, upd);
+        }
+        if b.sliceBackingName =!= "" and sess.mutCapturedVarNames.has(b.sliceBackingName) {
+            var updS := locals[i];
+            updS.sliceInvalidatedBy = b.sliceBackingName;
+            mut locals.setAt(i, updS);
+        }
+        i += 1;
+    }
+};
+
+/** Rejects passing a `#NoEscape` or live-capture closure into an `#Escaping` or generic `T` parameter (`P0-W17A-1`). */
+checkCallArgNoEscape := fn(
+    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, valId: Int, aTy: Int,
+    rawParamExp: Int, effParamExp: Int, calleeIsTransparentHof: Bool, locals: List<LocalBinding>
+): Bool {
+    if calleeIsTransparentHof or valId < 0 or valId >= m.exprs.length { return true; }
+    rawIsTp := rawParamExp > 0 and rawParamExp < sess.types.length and sess.types[rawParamExp].kind == .TypeParam;
+    effIsEscFn := effParamExp > 0 and effParamExp < sess.types.length and sess.types[effParamExp].kind == .Fn and not sess.types[effParamExp].isNoEscape;
+    if not rawIsTp and not effIsEscFn { return true; }
+    aLoc := tokLoc(m, m.exprs[valId].tokenId);
+    if not rejectNonEscapingClosure(mut sess, m, modPath, valId, locals, aLoc, "pass") { return false; }
+    if aTy > 0 and aTy < sess.types.length and sess.types[aTy].kind == .Fn and sess.types[aTy].isNoEscape {
+        setError(mut sess, modPath, aLoc.line, aLoc.column, "cannot pass #NoEscape closure to escaping or generic parameter");
+        return false;
+    }
+    true
+};
+
 /** Returns `true` if AST subtree `exprId` references identifier `targetName` (`6B-1` global/field narrowing check). */
 exprMentionsName := fn(m: ast.ModuleAst, exprId: Int, targetName: String): Bool {
     if exprId < 0 or exprId >= m.exprs.length or targetName == "" { return false; }
@@ -19674,6 +19807,10 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
             setError(mut sess, modPath, loc.line, loc.column, "cannot assign to immutable local " + e.text);
             return (ok = false, expectedTy = TY_ERROR);
         }
+        if locRes.binding.declFnDepth < sess.curFnDepth {
+            if sess.curFnCapMutOrNoEscapeName == "" { sess.curFnCapMutOrNoEscapeName = e.text; }
+            mut sess.mutCapturedVarNames.add(e.text);
+        }
         effBindTy := if locRes.binding.isNarrowedVar and locRes.binding.narrowOrigTy > 0 { locRes.binding.narrowOrigTy } else { locRes.binding.typeId };
         if not typesCompatible(sess, effBindTy, rhsTy) {
             setError(mut sess, modPath, loc.line, loc.column, "cannot assign " + formatType(sess, rhsTy) + " to " + formatType(sess, effBindTy));
@@ -20108,6 +20245,10 @@ checkAssignNoEscapeStore := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
         setError(mut sess, modPath, loc.line, loc.column, "cannot store #NoEscape closure in escaping or outer-scope location");
         return false;
     }
+    if isEscAssign and containsBorrowedSliceType(sess, rhsTy, 0) {
+        setError(mut sess, modPath, loc.line, loc.column, "cannot store borrowed slice or #NoEscape value in escaping or outer-scope location");
+        return false;
+    }
     if not isEscAssign and lhsAE.kind == .Name {
         rhsCapNm := lookupNonEscapingClosureCap(sess, m, modPath, rhsId, locals);
         rhsIsNoEscFn := rhsTy > 0 and rhsTy < sess.types.length and sess.types[rhsTy].kind == .Fn and sess.types[rhsTy].isNoEscape;
@@ -20122,6 +20263,45 @@ checkAssignNoEscapeStore := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
         }
     }
     true
+};
+
+tagDestrSliceBacking := fn(sess: CheckSession, m: ast.ModuleAst, modPath: String, initExprId: Int, prevDestrLen: Int, locals: mut List<LocalBinding>): Unit {
+    if initExprId < 0 { return; }
+    destrBk := extractSliceBackingName(sess, modPath, m, initExprId, locals, 0);
+    if destrBk == "" { return; }
+    var dni := prevDestrLen;
+    loop dni < locals.length {
+        if containsBorrowedSliceType(sess, locals[dni].typeId, 0) {
+            var updD := locals[dni];
+            updD.sliceBackingName = destrBk;
+            mut locals.setAt(dni, updD);
+        }
+        dni += 1;
+    }
+};
+
+checkCompoundAssignStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, st: ast.StmtNode, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
+    caExpTy := inferAssignTargetExpTy(mut sess, m, modPath, st.lhsId, selfTyId, tParams, mut locals, depth);
+    if sess.hasError { return TY_ERROR; }
+    rhsTy := checkExpr(mut sess, m, modPath, st.rhsId, caExpTy, selfTyId, tParams, mut locals, depth);
+    if sess.hasError { return TY_ERROR; }
+    if caExpTy > 0 and caExpTy < sess.types.length and st.op.length > 1 {
+        baseOp := st.op.slice(0, st.op.length - 1);
+        if not isDeferredOpTy(sess, caExpTy) and not isDeferredOpTy(sess, rhsTy) {
+            caRes := resolveBinarySugarImpl(mut sess, modPath, caExpTy, rhsTy, baseOp);
+            if not caRes.found {
+                stLocC := tokLoc(m, st.tokenId);
+                if caRes.hasAny {
+                    setError(mut sess, modPath, stLocC.line, stLocC.column, "cannot mix " + formatType(sess, caExpTy) + " and " + formatType(sess, rhsTy) + " operands for operator '" + st.op + "'");
+                } else {
+                    setError(mut sess, modPath, stLocC.line, stLocC.column, "type " + formatType(sess, caExpTy) + " does not implement canonical " + caRes.label + " for operator '" + st.op + "'");
+                }
+                return TY_ERROR;
+            }
+        }
+    }
+    _res := checkAssignTargetIn(mut sess, m, modPath, st.lhsId, rhsTy, st.op, mut locals);
+    TY_UNIT
 };
 
 checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtId: Int, retExpectedTy: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int): Int {
@@ -20151,30 +20331,12 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             if not checkAssignNoEscapeStore(mut sess, m, modPath, st.lhsId, st.rhsId, rhsTy, loc, mut locals, depth) { return TY_ERROR; }
             if not consumeMoveOnlyValue(mut sess, m, modPath, st.rhsId, rhsTy, mut locals) { return TY_ERROR; }
             _res := checkAssignTargetIn(mut sess, m, modPath, st.lhsId, rhsTy, "=", mut locals);
+            assRoot := rootBindingNameOf(m, st.lhsId);
+            if assRoot =!= "" { invalidateSlicesBackedBy(mut sess, modPath, mut locals, assRoot); }
             return TY_UNIT;
         }
         .CompoundAssign {
-            caExpTy := inferAssignTargetExpTy(mut sess, m, modPath, st.lhsId, selfTyId, tParams, mut locals, depth);
-            if sess.hasError { return TY_ERROR; }
-            rhsTy := checkExpr(mut sess, m, modPath, st.rhsId, caExpTy, selfTyId, tParams, mut locals, depth);
-            if sess.hasError { return TY_ERROR; }
-            if caExpTy > 0 and caExpTy < sess.types.length and st.op.length > 1 {
-                baseOp := st.op.slice(0, st.op.length - 1);
-                if not isDeferredOpTy(sess, caExpTy) and not isDeferredOpTy(sess, rhsTy) {
-                    caRes := resolveBinarySugarImpl(mut sess, modPath, caExpTy, rhsTy, baseOp);
-                    if not caRes.found {
-                        stLocC := tokLoc(m, st.tokenId);
-                        if caRes.hasAny {
-                            setError(mut sess, modPath, stLocC.line, stLocC.column, "cannot mix " + formatType(sess, caExpTy) + " and " + formatType(sess, rhsTy) + " operands for operator '" + st.op + "'");
-                        } else {
-                            setError(mut sess, modPath, stLocC.line, stLocC.column, "type " + formatType(sess, caExpTy) + " does not implement canonical " + caRes.label + " for operator '" + st.op + "'");
-                        }
-                        return TY_ERROR;
-                    }
-                }
-            }
-            _res := checkAssignTargetIn(mut sess, m, modPath, st.lhsId, rhsTy, st.op, mut locals);
-            return TY_UNIT;
+            return checkCompoundAssignStmt(mut sess, m, modPath, st, selfTyId, tParams, mut locals, depth);
         }
         .Defer {
             prevDefCoro := sess.coroInDropOrFinally;
@@ -20311,6 +20473,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                     }
                 } else { 0 };
                 nonEscCap := if d.initExprId >= 0 { lookupNonEscapingClosureCap(sess, m, modPath, d.initExprId, locals) } else { "" };
+                slBacking := if d.initExprId >= 0 and containsBorrowedSliceType(sess, valTy, 0) { extractSliceBackingName(sess, modPath, m, d.initExprId, locals, 0) } else { "" };
                 bound := LocalBinding {
                     name = d.name, typeId = valTy, isMut = d.isMut, isVar = d.isVar or d.isUninit,
                     isUninit = d.isUninit, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = fnBodyId,
@@ -20318,6 +20481,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                     createdEpoch = sess.coroSuspendEpoch, isBorrowView = isSliceVal or initIsMutBorrow,
                     isComptime = isCtLoc, isNonEscapingClosure = nonEscCap =!= "" or (valTy > 0 and valTy < sess.types.length and sess.types[valTy].kind == .Fn and sess.types[valTy].isNoEscape), nonEscapingCapName = if nonEscCap =!= "" { nonEscCap } else { d.name },
                     polyLitKind = polyKind, polyLitBoundTy = -1, localDeclId = st.declId,
+                    sliceBackingName = slBacking, sliceInvalidatedBy = "",
                     declLoopDepth = sess.curLoopDepth,
                     depth = depth, line = dLoc.line, column = dLoc.column
                 };
@@ -20328,9 +20492,11 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 }
             } else if d.kind == ast.DeclKind.Destructure {
                 destrIsMut := d.isMut;
+                prevDestrLen := locals.length;
                 if not bindCopyDestrEntries(mut sess, m, modPath, d.destrStart, d.destrCount, valTy, d.specifier, destrIsMut, d.isVar, selfTyId, tParams, mut locals, depth) {
                     return TY_ERROR;
                 }
+                tagDestrSliceBacking(sess, m, modPath, d.initExprId, prevDestrLen, mut locals);
             }
             return TY_UNIT;
         }
@@ -20429,6 +20595,10 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
                 return expectedTy;
             }
         }
+        if locRes.binding.sliceInvalidatedBy =!= "" {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot use borrowed slice '" + e.text + "' after its backing container '" + locRes.binding.sliceInvalidatedBy + "' was mutated");
+            return TY_ERROR;
+        }
         bIsSlice := containsBorrowedSliceType(sess, bTyId, 0);
         if sess.coroActive and locRes.binding.declFnDepth == sess.curFnDepth and sess.coroSuspendEpoch > locRes.binding.createdEpoch and (locRes.binding.isBorrowView or bIsSlice or locRes.binding.isNonEscapingClosure) {
             setError(mut sess, modPath, loc.line, loc.column, "non-escaping borrow/slice " + e.text + " cannot remain live across a suspension point");
@@ -20442,6 +20612,9 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
             if locRes.binding.isMut or locRes.binding.isVar or locRes.binding.isNonEscapingClosure or bIsSlice or isTypeMoveOnly(sess, bTyId) {
                 if sess.curFnCapMutOrNoEscapeName == "" {
                     sess.curFnCapMutOrNoEscapeName = e.text;
+                }
+                if locRes.binding.isMut or locRes.binding.isVar {
+                    mut sess.mutCapturedVarNames.add(e.text);
                 }
             }
         }
@@ -20482,6 +20655,10 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
         }
         if sym.kind == .Decl and sess.curFnDepth == 0 and sess.uninitTopVars.has(sym.targetMod + "#" + e.text) {
             setError(mut sess, modPath, loc.line, loc.column, "cannot read uninitialized variable " + e.text);
+            return TY_ERROR;
+        }
+        if sym.kind == .Decl and sess.curFnDepth == 0 and sess.topSliceInvalidatedBy.has(sym.targetMod + "#" + e.text) {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot use borrowed slice '" + e.text + "' after its backing container '" + sess.topSliceInvalidatedBy[sym.targetMod + "#" + e.text] + "' was mutated");
             return TY_ERROR;
         }
         if sym.kind == .Decl and sess.coroActive and sess.coroSuspendEpoch > 0 {
@@ -21410,7 +21587,12 @@ checkUnaryExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
             return TY_ERROR;
         }
         mutInvRoot := rootBindingNameOf(m, e.rhsId);
-        if mutInvRoot =!= "" { invalidateNarrowedLocal(mut locals, mutInvRoot); }
+        if mutInvRoot =!= "" {
+            invalidateNarrowedLocal(mut locals, mutInvRoot);
+            if not isRangeSliceExpr(m, e.rhsId) {
+                invalidateSlicesBackedBy(mut sess, modPath, mut locals, mutInvRoot);
+            }
+        }
         prevMutIdx := sess.inMutIndexGrant;
         if e.op == "mut" and e.rhsId >= 0 and e.rhsId < m.exprs.length and m.exprs[e.rhsId].kind == ast.ExprKind.Index {
             sess.inMutIndexGrant = true;
@@ -23857,6 +24039,7 @@ checkCallArgsNormal := fn(
                 }
                 return false;
             }
+            if not checkCallArgNoEscape(mut sess, m, modPath, valId, aTy, rawParamExp, effParamExp, calleeIsTransparentHof, locals) { return false; }
             if effParamExp > 0 and effParamExp < sess.types.length and aTy > 0 and aTy < sess.types.length and paramSlotFlags.bitAnd(3) =!= 0 {
                 needInv := paramSlotFlags.bitAnd(2) =!= 0 or sess.types[effParamExp].kind =!= .Interface;
                 if needInv and sess.types[effParamExp].kind =!= .TypeParam and sess.types[aTy].kind =!= .TypeParam and not typesCompatibleEx(sess, aTy, effParamExp, false) {
@@ -23983,14 +24166,16 @@ checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
         return TY_ERROR;
     }
     var calleeIsTransparentHof := false;
+    var calleeCapInv := "";
     if lhsE.kind == ast.ExprKind.Name {
         calleeIsTransparentHof = checkCallUninitAndTransparent(mut sess, m, modPath, lhsE.text, loc, locals);
         if sess.hasError { return TY_ERROR; }
         cLocInv := lookupLocal(locals, lhsE.text);
         if cLocInv.found and cLocInv.binding.isNonEscapingClosure and cLocInv.binding.nonEscapingCapName =!= "" {
-            invalidateNarrowedLocal(mut locals, cLocInv.binding.nonEscapingCapName);
+            calleeCapInv = cLocInv.binding.nonEscapingCapName;
         }
     }
+    invalidateClosureCapturedOnCall(mut sess, modPath, mut locals, calleeCapInv);
     effCalleeTy := resolveCallArityOverload(mut sess, m, modPath, e, lhsE, calleeTy, locals);
     if effCalleeTy >= 0 and effCalleeTy < sess.types.length {
         ecTd := sess.types[effCalleeTy];
@@ -24020,6 +24205,7 @@ checkCallExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
             return TY_ERROR;
         }
     }
+    invalidateClosureCapturedOnCall(mut sess, modPath, mut locals, "");
     if not checkCallMutExclusivity(mut sess, m, modPath, e, [], locals, loc) {
         return TY_ERROR;
     }
@@ -26684,6 +26870,7 @@ bindClosureExplicitCaps := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
                 return false;
             }
             if mutCapNm == "" { mutCapNm = cp.name; }
+            mut sess.mutCapturedVarNames.add(cp.name);
             var bMut := makeLocalBinding(cp.name, lr.binding.typeId, cp.isMut, cp.isVar, depth + 1, cLoc.line, cLoc.column);
             bMut.declFnDepth = sess.curFnDepth + 1;
             bMut.declLoopDepth = sess.curLoopDepth;
@@ -27080,7 +27267,12 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         prevFnModF := sess.currentFnMod;
         prevFnLocF := sess.currentFnLoc;
         prevCapNoEsc := sess.curFnCapMutOrNoEscapeName;
+        prevMutCaps := sess.mutCapturedVarNames;
         sess.curFnCapMutOrNoEscapeName = "";
+        if sess.curFnDepth == 0 {
+            emptyMCaps: Set<String> = [];
+            sess.mutCapturedVarNames = emptyMCaps;
+        }
         sess.currentFnRetTy = effBodyExpRet;
         sess.currentFnTy = curFnTy;
         sess.currentFnMod = modPath;
@@ -27093,6 +27285,7 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         tailNonEscOk := if not sess.hasError { rejectNonEscapingClosure(mut sess, m, modPath, e.rhsId, locals, loc, "return") } else { true };
         bodyCapNoEsc := sess.curFnCapMutOrNoEscapeName;
         sess.curFnCapMutOrNoEscapeName = prevCapNoEsc;
+        if sess.curFnDepth == 1 { sess.mutCapturedVarNames = prevMutCaps; }
         sess.lastSingleIfCondId = -1;
         sess.lastSingleIfDepth = -1;
         sess.curFnDepth -= 1;
