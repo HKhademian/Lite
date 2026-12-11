@@ -39,17 +39,12 @@ pub CacheSession := record {
 
 /** Creates a fresh empty 3-layer incremental cache session. */
 pub newCacheSession := fn(): CacheSession {
-    emptyAsts: List<ast.ModuleAst> = [];
-    emptyAstIds: Map<ContentHash, Int> = [];
-    emptyIfaces: Map<ContentHash, ContentHash> = [];
-    emptyChecked: List<CachedCheckEntry> = [];
-    emptyCheckedIds: Map<ModulePath, Int> = [];
     CacheSession {
-        astList = emptyAsts,
-        astIdByHash = emptyAstIds,
-        ifaceByHash = emptyIfaces,
-        checkedList = emptyChecked,
-        checkedIdByPath = emptyCheckedIds,
+        astList = [],
+        astIdByHash = [],
+        ifaceByHash = [],
+        checkedList = [],
+        checkedIdByPath = [],
         astHits = 0,
         astMisses = 0,
         checkHits = 0,

@@ -51,7 +51,6 @@ pub LintLimits := record {
 
 /** Returns canonical default lint limits matching `manifest.defaultLintConfig()`. */
 pub defaultLintLimits := fn(): LintLimits {
-    emptyRules: Map<String, LintLevel> = [];
     LintLimits {
         enabled = true,
         denyWarnings = false,
@@ -70,7 +69,7 @@ pub defaultLintLimits := fn(): LintLimits {
         maxLineSymbols = 20,
         maxFileLines = 600,
         maxFileDecls = 40,
-        rules = emptyRules
+        rules = []
     }
 };
 

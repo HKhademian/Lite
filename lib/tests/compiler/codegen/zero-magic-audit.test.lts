@@ -237,9 +237,9 @@ test.check("lvm-rt.lt retired lvmFloorDiv/lvmFloorRem/lvmIntPow/lvmFloatPow", (m
         not (lvmRtRd else { "" }).contains("lvmFloatPow"));
 lmirRd := fs.readText(path.join(libRoot, "lite/compiler/lmir.lt"));
 test.check("lmir.lt shrank LmirBinaryOp to { None; And; Or; }", (match lmirRd { .ok(_) { true } .err(_) { false } }) and
-        (lmirRd else { "" }).contains("pub LmirBinaryOp := enum {\n    None;\n    And;\n    Or;\n};"));
+        (lmirRd else { "" }).contains("pub LmirBinaryOp := enum : Int {\n    None = 0;\n    And = 1;\n    Or = 2;\n};"));
 test.check("lmir.lt shrank LmirUnaryOp to { None; Not; }",
-    (lmirRd else { "" }).contains("pub LmirUnaryOp := enum {\n    None;\n    Not;\n};"));
+    (lmirRd else { "" }).contains("pub LmirUnaryOp := enum : Int {\n    None = 0;\n    Not = 1;\n};"));
 opsRd := fs.readText(path.join(libRoot, "type/ops.lt"));
 test.check("type/ops.lt exports RawComparable and has zero circular impls", (match opsRd { .ok(_) { true } .err(_) { false } }) and
         (opsRd else { "" }).contains("pub RawComparable :=") and
@@ -807,6 +807,13 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     floatSrc := fs.readText(path.join(libRoot, "type/float.lt")) else { "" };
     test.check("type/float.lt routes Float toText through pure-Lite float-fmt (zero intrinsic floatToText)",
         floatSrc.contains("type/internal/float-fmt") and not floatSrc.contains("fmt.float64ToText") and not floatSrc.contains("fmt.float32ToText"));
+    lmirSrc17b := fs.readText(path.join(libRoot, "lite/compiler/lmir.lt")) else { "" };
+    test.check("Wave 17B: lmir.lt uses enum : Int / enum : String for wire tags (zero manual *ToTag codecs)",
+        lmirSrc17b.contains("LmirTypeKind := enum : Int") and lmirSrc17b.contains("LmirIntrinsicOp := enum : String") and
+            not lmirSrc17b.contains("lmirTypeKindToTag :=") and not lmirSrc17b.contains("tagToLmirExprKind :="));
+    lvmCodecSrc17b := fs.readText(path.join(libRoot, "lite/vm/lvm-codec.lt")) else { "" };
+    test.check("Wave 17B: lvm-codec.lt uses enum : Int value/from (zero valKindToTag/opKindToTag)",
+        not lvmCodecSrc17b.contains("valKindToTag :=") and not lvmCodecSrc17b.contains("opKindToTag :="));
 }
 
 fs := import "core/file";

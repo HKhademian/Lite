@@ -6182,10 +6182,11 @@ propagateAllZeroLocals := fn(m: mut lmir.LmirModule): Unit {
     var fi := 0;
     loop fi < m.fns.length {
         f := m.fns[fi];
-        if f.isExtern or f.isIntrinsic or f.bodyBlockId < 0 {
+        if f.isExtern or f.isIntrinsic or f.bodyBlockId < 0 or f.localCount <= f.paramCount {
             fi += 1;
             continue;
         }
+        var hasImmutLocal := false;
         mut baseDisq: Set<String> = [];
         mut locTyByName: Map<String, Int> = [];
         mut locNeedsDrop: Set<String> = [];
@@ -6194,8 +6195,13 @@ propagateAllZeroLocals := fn(m: mut lmir.LmirModule): Unit {
             loc := m.locals[f.localStart + li];
             mut locTyByName.set(loc.name, loc.typeId);
             if li < f.paramCount or loc.isMut { mut baseDisq.add(loc.name); }
+            else { hasImmutLocal = true; }
             if loc.needsDrop { mut locNeedsDrop.add(loc.name); }
             li += 1;
+        }
+        if not hasImmutLocal {
+            fi += 1;
+            continue;
         }
         var round := 0;
         loop round < 4 {

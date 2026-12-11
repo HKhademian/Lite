@@ -393,12 +393,9 @@ maskSpanWithSpaces := fn(src: String, fromOff: Int, toOff: Int): String {
 
 clearTransientCheckErrors := fn(sess: mut checker.CheckSession): Unit {
     sess.hasError = false;
-    emptySet1: Set<String> = [];
-    emptySet2: Set<String> = [];
-    emptySet3: Set<String> = [];
-    sess.resolvingLayouts = emptySet1;
-    sess.resolvingAliases = emptySet2;
-    sess.resolvingConsts = emptySet3;
+    sess.resolvingLayouts = [];
+    sess.resolvingAliases = [];
+    sess.resolvingConsts = [];
 };
 
 /** Evaluates `sourceText` into `sess`, optionally tolerating incomplete trailing `.` near cursor. */
@@ -2373,16 +2370,15 @@ isValidIdentName := fn(s: String): Bool {
 
 /** Computes scope-aware symbol rename edits across comments- & strings-excluded identifier tokens. */
 pub renameAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: String, line: Int, column: Int, newName: String): LspRenameResult {
-    emptyEdits: List<LspTextEdit> = [];
     if not isValidIdentName(newName) {
-        return LspRenameResult { ok = false, oldName = "", newName = newName, edits = emptyEdits, error = "invalid identifier name \"" + newName + "\"" };
+        return LspRenameResult { ok = false, oldName = "", newName = newName, edits = [], error = "invalid identifier name \"" + newName + "\"" };
     }
     prep := prepareSessionForFile(mut sess, filePath, sourceText, line, column, false);
     norm := prep.normPath;
     lr := lexer.tokenize(sourceText);
     tokenId := findTokIdxAt(lr.tokens, line, column, false);
     if tokenId < 0 or lr.tokens[tokenId].kind =!= lexer.TokenKind.Name {
-        return LspRenameResult { ok = false, oldName = "", newName = newName, edits = emptyEdits, error = "cursor is not on an identifier" };
+        return LspRenameResult { ok = false, oldName = "", newName = newName, edits = [], error = "cursor is not on an identifier" };
     }
     oldName := lr.tokens[tokenId].text;
     curOff := lr.tokens[tokenId].offset;

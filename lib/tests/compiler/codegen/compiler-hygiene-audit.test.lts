@@ -113,6 +113,40 @@ checkNoBareExternDir := fn(dirPath: String, relPrefix: String): Unit {
 };
 checkNoBareExternDir(libRoot, "");
 
+/* 3. Ban reintroduction of retired manual enum<->tag codecs (Wave 17B / Topic 024) */
+retiredCodecNames: List<String> = [
+    "lmirTypeKindToTag",
+    "tagToLmirTypeKind",
+    "lmirExprKindToTag",
+    "tagToLmirExprKind",
+    "lmirStmtKindToTag",
+    "tagToLmirStmtKind",
+    "lmirBinOpToTag",
+    "tagToLmirBinOp",
+    "lmirUnaryOpToTag",
+    "tagToLmirUnaryOp",
+    "lmirIntrinsicOpToTag",
+    "tagToLmirIntrinsicOp",
+    "lmirSimdLaneToTag",
+    "tagToLmirSimdLane",
+    "valKindToTag",
+    "tagToValKind",
+    "opKindToTag",
+    "tagToOpKind"
+];
+checkNoRetiredCodecs := fn(dirPath: String, relPrefix: String): Unit {
+    entries := fs.listDir(dirPath) else { [] };
+    loop entries as ent {
+        if not ent.endsWith(".lt") { continue; }
+        src := fs.readText(path.join(dirPath, ent)) else { "" };
+        loop retiredCodecNames as nm {
+            test.check(relPrefix + "/" + ent + " does not reintroduce " + nm, not src.contains(nm + " :="));
+        }
+    }
+};
+checkNoRetiredCodecs(compDir, "lite/compiler");
+checkNoRetiredCodecs(path.join(libRoot, "lite/vm"), "lite/vm");
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";

@@ -303,12 +303,7 @@ lowerRecordTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx
     prevRecId := if ctx.modTypeIdMap.has(modKey) { ctx.modTypeIdMap[modKey] } else { -1 };
     hasDrp := prevRecId >= 0 and (ctx.dropFnByTypeId.has(prevRecId) or (prevRecId < mod.types.length and mod.types[prevRecId].hasDrop));
     hasCp := prevRecId >= 0 and (ctx.copyFnByTypeId.has(prevRecId) or (prevRecId < mod.types.length and mod.types[prevRecId].hasCopy));
-    recTd := lmir.LmirType {
-        kind = .Record, name = fullName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAln,
-        isPacked = packed, isOverlap = overlap, explicitAlign = expAln, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = hasDrp, hasCopy = hasCp, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-        arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-    };
+    recTd := lmir.LmirType { kind = .Record, name = fullName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAln, isPacked = packed, isOverlap = overlap, explicitAlign = expAln, hasDrop = hasDrp, hasCopy = hasCp, fieldStart = fSpan.start, fieldCount = fSpan.count };
     var finalRId := -1;
     if ctx.modTypeIdMap.has(modKey) {
         finalRId = ctx.modTypeIdMap[modKey];
@@ -394,12 +389,7 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
             if fld.hasGet {
                 emptyGP: List<Int> = [];
                 gpSpan := lmir.pushChildren(mut mod, emptyGP);
-                gFnTy := lmir.pushType(mut mod, lmir.LmirType {
-                    kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8,
-                    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
-                    hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = propTyI,
-                    arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = gpSpan.start, paramCount = gpSpan.count
-                    }, "");
+                gFnTy := lmir.pushType(mut mod, lmir.LmirType { kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8, hasNiche = true, nicheTagBits = 1, retTypeId = propTyI, paramStart = gpSpan.start, paramCount = gpSpan.count }, "");
                 mut flds.pushBack(lmir.LmirField { name = fld.name + "$get", typeId = gFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
                 mut ctx.fnRetTypes.set(modKey + "." + fld.name + "$get", propTyI);
                 if modPath == ctx.normEntryPath or not ctx.fnRetTypes.has(fullName + "." + fld.name + "$get") {
@@ -409,12 +399,7 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
             }
             if fld.hasSet {
                 spSpan := lmir.pushChildren(mut mod, [propTyI]);
-                sFnTy := lmir.pushType(mut mod, lmir.LmirType {
-                    kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8,
-                    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
-                    hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = 0,
-                    arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = spSpan.start, paramCount = spSpan.count
-                    }, "");
+                sFnTy := lmir.pushType(mut mod, lmir.LmirType { kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8, hasNiche = true, nicheTagBits = 1, retTypeId = 0, paramStart = spSpan.start, paramCount = spSpan.count }, "");
                 mut flds.pushBack(lmir.LmirField { name = fld.name + "$set", typeId = sFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
                 mut ctx.fnRetTypes.set(modKey + "." + fld.name + "$set", 0);
                 if modPath == ctx.normEntryPath or not ctx.fnRetTypes.has(fullName + "." + fld.name + "$set") {
@@ -477,12 +462,7 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
         }
         mpSpan := lmir.pushChildren(mut mod, mParamTys);
         ptrB := ctx.target.ptrBits;
-        mFnTy := lmir.pushType(mut mod, lmir.LmirType {
-            kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8,
-            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
-            hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = mRetTy,
-            arrayLen = mMutMask, fieldStart = 0, fieldCount = 0, paramStart = mpSpan.start, paramCount = mpSpan.count
-            }, "");
+        mFnTy := lmir.pushType(mut mod, lmir.LmirType { kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8, hasNiche = true, nicheTagBits = 1, retTypeId = mRetTy, arrayLen = mMutMask, paramStart = mpSpan.start, paramCount = mpSpan.count }, "");
         mut flds.pushBack(lmir.LmirField { name = fld.name, typeId = mFnTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
         mut ctx.fnRetTypes.set(modKey + "." + fld.name, mRetTy);
         if modPath == ctx.normEntryPath or not ctx.fnRetTypes.has(fullName + "." + fld.name) {
@@ -494,12 +474,7 @@ lowerInterfaceTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lower
     fSpan := lmir.pushFields(mut mod, flds);
     totalBytes := byteOff;
     vtableAlign := if byteOff > 0 { ctx.target.ptrBits / 8 } else { 1 };
-    ifTd := lmir.LmirType {
-        kind = .Record, name = fullName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = vtableAlign,
-        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-        arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
-    };
+    ifTd := lmir.LmirType { kind = .Record, name = fullName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = vtableAlign, fieldStart = fSpan.start, fieldCount = fSpan.count };
     if ctx.modTypeIdMap.has(modKey) {
         iTyId := ctx.modTypeIdMap[modKey];
         mut mod.types.setAt(iTyId, ifTd);
@@ -867,13 +842,7 @@ lowerDistinctTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
     }
     bTd := mod.types[baseTy];
     packedD := lowerTypes.getDeclAttr(sess, modPath, m, d, .Packed).found;
-    dtTd := lmir.LmirType {
-        kind = bTd.kind, name = fullName, bitSize = bTd.bitSize, byteSize = bTd.byteSize, byteAlign = bTd.byteAlign,
-        isPacked = bTd.isPacked or packedD, explicitAlign = bTd.explicitAlign, noNiche = bTd.noNiche, hasNiche = bTd.hasNiche,
-        nicheTagBits = bTd.nicheTagBits, hasDrop = bTd.hasDrop, hasCopy = bTd.hasCopy,
-        elemTypeId = bTd.elemTypeId, keyTypeId = bTd.keyTypeId, retTypeId = bTd.retTypeId,
-        arrayLen = bTd.arrayLen, fieldStart = bTd.fieldStart, fieldCount = bTd.fieldCount, paramStart = 0, paramCount = 0
-    };
+    dtTd := lmir.LmirType { kind = bTd.kind, name = fullName, bitSize = bTd.bitSize, byteSize = bTd.byteSize, byteAlign = bTd.byteAlign, isPacked = bTd.isPacked or packedD, explicitAlign = bTd.explicitAlign, noNiche = bTd.noNiche, hasNiche = bTd.hasNiche, nicheTagBits = bTd.nicheTagBits, hasDrop = bTd.hasDrop, hasCopy = bTd.hasCopy, elemTypeId = bTd.elemTypeId, keyTypeId = bTd.keyTypeId, retTypeId = bTd.retTypeId, arrayLen = bTd.arrayLen, fieldStart = bTd.fieldStart, fieldCount = bTd.fieldCount };
     var dId := -1;
     if ctx.modTypeIdMap.has(modKey) {
         dId = ctx.modTypeIdMap[modKey];
@@ -987,8 +956,7 @@ lowerPropertyAccessors := fn(
     prevLocals := ctx.curFnLocals;
     prevCleanups := ctx.cleanupStack;
     prevStmtTempDrops := ctx.stmtTempDrops;
-    emptyStmtTdP: List<String> = [];
-    ctx.stmtTempDrops = emptyStmtTdP;
+    ctx.stmtTempDrops = [];
     prevLR := ctx.localRename;
     prevPreDecl := ctx.preDeclaredLocals;
     prevVarRefs := ctx.varRefParamInnerTy;
@@ -1020,10 +988,8 @@ lowerPropertyAccessors := fn(
             ctx.curFnLocals = emptyLocs;
             ctx.cleanupStack = emptyClns;
             ctx.localRename = emptyLR;
-            emptyPreG: Set<String> = [];
-            emptyVarG: Map<String, Int> = [];
-            ctx.preDeclaredLocals = emptyPreG;
-            ctx.varRefParamInnerTy = emptyVarG;
+            ctx.preDeclaredLocals = [];
+            ctx.varRefParamInnerTy = [];
             ctx.scopeRenameKeys = emptySK;
             ctx.scopeRenamePrev = emptySP;
             ctx.scopeRenameHad = emptySH;
@@ -1053,7 +1019,7 @@ lowerPropertyAccessors := fn(
                 }
                 bodyExprId = fnE.rhsId;
             }
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = selfNm, typeId = oTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = selfNm, typeId = oTy });
             savedPeG := ctx.curExpectedPayloadEnumTy;
             savedEnG := ctx.curExpectedEnumTy;
             savedRecG := ctx.curExpectedRecordTy;
@@ -1088,13 +1054,7 @@ lowerPropertyAccessors := fn(
             }
             lSpan := lmir.pushLocals(mut mod, locs);
             pSpan := lmir.pushChildren(mut mod, pIds);
-            _f := lmir.pushFn(mut mod, lmir.LmirFn {
-                name = getFnName, fnTypeId = -1, retTypeId = pTy,
-                paramStart = pSpan.start, paramCount = pSpan.count,
-                localStart = lSpan.start, localCount = lSpan.count,
-                bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-                inlinePolicy = getPol, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-            });
+            _f := lmir.pushFn(mut mod, lmir.LmirFn { name = getFnName, retTypeId = pTy, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bId, noPanic = not ctx.fnMayPanic, inlinePolicy = getPol, effect = .Mutating });
         }
     }
 
@@ -1165,10 +1125,8 @@ lowerPropertyAccessors := fn(
                 ctx.curFnLocals = emptyLocs;
                 ctx.cleanupStack = emptyClns;
                 ctx.localRename = emptyLR;
-                emptyPreS: Set<String> = [];
-                emptyVarS: Map<String, Int> = [];
-                ctx.preDeclaredLocals = emptyPreS;
-                ctx.varRefParamInnerTy = emptyVarS;
+                ctx.preDeclaredLocals = [];
+                ctx.varRefParamInnerTy = [];
                 ctx.scopeRenameKeys = emptySK;
                 ctx.scopeRenamePrev = emptySP;
                 ctx.scopeRenameHad = emptySH;
@@ -1179,8 +1137,8 @@ lowerPropertyAccessors := fn(
                 ctx.curFnRetTy = 0;
 
                 mut pIds: List<Int> = [oTy, curValTy];
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = selfNm, typeId = oTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = valNm, typeId = curValTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0 });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = selfNm, typeId = oTy, isMut = true });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = valNm, typeId = curValTy });
                 _re := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, bodyExprId, mut setStmts, 1);
                 lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut setStmts, 0, 1, false);
                 bId := lmir.pushBlock(mut mod, setStmts, -1);
@@ -1190,13 +1148,7 @@ lowerPropertyAccessors := fn(
                 }
                 lSpan := lmir.pushLocals(mut mod, locs);
                 pSpan := lmir.pushChildren(mut mod, pIds);
-                _f := lmir.pushFn(mut mod, lmir.LmirFn {
-                    name = setFnName, fnTypeId = -1, retTypeId = 0,
-                    paramStart = pSpan.start, paramCount = pSpan.count,
-                    localStart = lSpan.start, localCount = lSpan.count,
-                    bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-                    inlinePolicy = pol, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-                });
+                _f := lmir.pushFn(mut mod, lmir.LmirFn { name = setFnName, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bId, noPanic = not ctx.fnMayPanic, inlinePolicy = pol, effect = .Mutating });
             }
             si += 1;
         }
@@ -1355,16 +1307,10 @@ registerLowerFnParamLocals := fn(
             mut paramIds.pushBack(pTyE);
             isBorrowedRecvE := d.ownerType =!= "" and epi == 0 and ctx.curSelfLmirTy >= 0 and pTyE == ctx.curSelfLmirTy;
             isOwnedMoveParam := not pMutE and not isBorrowedRecvE and lowerTypes.isLmirTypeMoveOnly(mod, ctx, pTyE, 0);
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = pNmE, typeId = pTyE, isMut = pMutE,
-                hasInitGuard = false, needsDrop = isOwnedMoveParam, defInit = true, scopeDepth = 0
-            });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = pNmE, typeId = pTyE, isMut = pMutE, needsDrop = isOwnedMoveParam });
             if isOwnedMoveParam {
                 alivePNm := "$alive_" + pNmE;
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = alivePNm, typeId = 1, isMut = true,
-                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-                });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = alivePNm, typeId = 1, isMut = true });
                 mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
                     scopeDepth = 0, isLoopBoundary = false, isDrop = true, targetName = pNmE, exprId = -1, astBlockId = -1
                 });
@@ -1399,10 +1345,7 @@ registerLowerFnParamLocals := fn(
             pIsMutL := if pIsVarL { false } else { check.isParamContractMut(sess, m, modPath, prm) };
             isBorrowedRecvP := d.ownerType =!= "" and paramIds.length == 1 and ctx.curSelfLmirTy >= 0 and pTy == ctx.curSelfLmirTy;
             isOwnedMoveParam := not pIsMutL and not pIsVarL and not isBorrowedRecvP and lowerTypes.isLmirTypeMoveOnly(mod, ctx, pTy, 0);
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pStoreTyL, isMut = pIsMutL,
-                hasInitGuard = false, needsDrop = isOwnedMoveParam, defInit = true, scopeDepth = 0
-            });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = prm.name, typeId = pStoreTyL, isMut = pIsMutL, needsDrop = isOwnedMoveParam });
             if pIsVarL and prm.name =!= "" {
                 mut ctx.varRefParamInnerTy.set(prm.name, pTy);
             }
@@ -1414,10 +1357,7 @@ registerLowerFnParamLocals := fn(
     }
     loop pendingAliveParams as aliveTargetNm {
         alivePNm := "$alive_" + aliveTargetNm;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = alivePNm, typeId = 1, isMut = true,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = alivePNm, typeId = 1, isMut = true });
         mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
             scopeDepth = 0, isLoopBoundary = false, isDrop = true, targetName = aliveTargetNm, exprId = -1, astBlockId = -1
         });
@@ -1479,24 +1419,15 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     ctx.curFnName = fnName;
     ctx.curFnRetTy = retTy;
     ctx.curFnRetIsMut = fnRetIsMut;
-    emptyLocals: List<lowerTypes.LowerLocal> = [];
-    emptyCleanups: List<lowerTypes.CleanupEntry> = [];
-    emptyStmtTempDrops: List<String> = [];
-    emptyLR: Map<String, String> = [];
-    emptySK: List<String> = [];
-    emptySP: List<String> = [];
-    emptySH: List<Bool> = [];
-    ctx.curFnLocals = emptyLocals;
-    ctx.cleanupStack = emptyCleanups;
-    ctx.stmtTempDrops = emptyStmtTempDrops;
-    ctx.localRename = emptyLR;
-    emptyPreFn: Set<String> = [];
-    emptyVarFn: Map<String, Int> = [];
-    ctx.preDeclaredLocals = emptyPreFn;
-    ctx.varRefParamInnerTy = emptyVarFn;
-    ctx.scopeRenameKeys = emptySK;
-    ctx.scopeRenamePrev = emptySP;
-    ctx.scopeRenameHad = emptySH;
+    ctx.curFnLocals = [];
+    ctx.cleanupStack = [];
+    ctx.stmtTempDrops = [];
+    ctx.localRename = [];
+    ctx.preDeclaredLocals = [];
+    ctx.varRefParamInnerTy = [];
+    ctx.scopeRenameKeys = [];
+    ctx.scopeRenamePrev = [];
+    ctx.scopeRenameHad = [];
     ctx.fnMayPanic = false;
 
     mut paramIds: List<Int> = [];
@@ -1756,13 +1687,7 @@ emitImplMethodTrampoline := fn(
     wBlk := lmir.pushBlock(mut mod, wStmts, -1);
     wlSpan := lmir.pushLocals(mut mod, wLocs);
     wpSpan := lmir.pushChildren(mut mod, wParamIds);
-    _wf := lmir.pushFn(mut mod, lmir.LmirFn {
-        name = wName, fnTypeId = -1, retTypeId = retTy,
-        paramStart = wpSpan.start, paramCount = wpSpan.count,
-        localStart = wlSpan.start, localCount = wlSpan.count,
-        bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = noPanic, noSuspend = false,
-        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-    });
+    _wf := lmir.pushFn(mut mod, lmir.LmirFn { name = wName, retTypeId = retTy, paramStart = wpSpan.start, paramCount = wpSpan.count, localStart = wlSpan.start, localCount = wlSpan.count, bodyBlockId = wBlk, noPanic = noPanic, effect = .Mutating });
     mut ctx.fnRetTypes.set(wName, retTy);
     /* Emit matching pointer-backed in-place `mut` borrow trampoline (`$_ifwm_...`) alongside `$_ifw_...`. */
     if wName.startsWith("$_ifw_") {
@@ -1865,13 +1790,7 @@ emitImplMutRefMethodTrampoline := fn(
     wBlk := lmir.pushBlock(mut mod, wStmts, -1);
     wlSpan := lmir.pushLocals(mut mod, wLocs);
     wpSpan := lmir.pushChildren(mut mod, wParamIds);
-    _wf := lmir.pushFn(mut mod, lmir.LmirFn {
-        name = wName, fnTypeId = -1, retTypeId = retTy,
-        paramStart = wpSpan.start, paramCount = wpSpan.count,
-        localStart = wlSpan.start, localCount = wlSpan.count,
-        bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = noPanic, noSuspend = false,
-        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-    });
+    _wf := lmir.pushFn(mut mod, lmir.LmirFn { name = wName, retTypeId = retTy, paramStart = wpSpan.start, paramCount = wpSpan.count, localStart = wlSpan.start, localCount = wlSpan.count, bodyBlockId = wBlk, noPanic = noPanic, effect = .Mutating });
     mut ctx.fnRetTypes.set(wName, retTy);
 };
 
@@ -1911,13 +1830,7 @@ emitImplPropSetterTrampoline := fn(
     wSBlk := lmir.pushBlock(mut mod, wSSts, -1);
     wSLSp := lmir.pushLocals(mut mod, wSLocs);
     wSPSp := lmir.pushChildren(mut mod, wSPIds);
-    _wfs := lmir.pushFn(mut mod, lmir.LmirFn {
-        name = wSetNm, fnTypeId = -1, retTypeId = 0,
-        paramStart = wSPSp.start, paramCount = wSPSp.count,
-        localStart = wSLSp.start, localCount = wSLSp.count,
-        bodyBlockId = wSBlk, cleanupBlockId = -1, noPanic = false, noSuspend = false,
-        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-    });
+    _wfs := lmir.pushFn(mut mod, lmir.LmirFn { name = wSetNm, paramStart = wSPSp.start, paramCount = wSPSp.count, localStart = wSLSp.start, localCount = wSLSp.count, bodyBlockId = wSBlk, effect = .Mutating });
     mut ctx.fnRetTypes.set(wSetNm, 0);
     if wSetNm.startsWith("$_ifw_") {
         wmSetNm := "$_ifwm_" + wSetNm.slice(6, wSetNm.length);
@@ -2133,22 +2046,14 @@ lowerImplMethodBody := fn(
     prevImplRetIsMut := ctx.curFnRetIsMut;
     ctx.curFnRetTy = effImplRetTy;
     ctx.curFnRetIsMut = implRetIsMut;
-    emptyLocs: List<lowerTypes.LowerLocal> = [];
-    emptyClns: List<lowerTypes.CleanupEntry> = [];
-    emptyLR: Map<String, String> = [];
-    emptySK: List<String> = [];
-    emptySP: List<String> = [];
-    emptySH: List<Bool> = [];
-    ctx.curFnLocals = emptyLocs;
-    ctx.cleanupStack = emptyClns;
-    ctx.localRename = emptyLR;
-    emptyPreI: Set<String> = [];
-    emptyVarI: Map<String, Int> = [];
-    ctx.preDeclaredLocals = emptyPreI;
-    ctx.varRefParamInnerTy = emptyVarI;
-    ctx.scopeRenameKeys = emptySK;
-    ctx.scopeRenamePrev = emptySP;
-    ctx.scopeRenameHad = emptySH;
+    ctx.curFnLocals = [];
+    ctx.cleanupStack = [];
+    ctx.localRename = [];
+    ctx.preDeclaredLocals = [];
+    ctx.varRefParamInnerTy = [];
+    ctx.scopeRenameKeys = [];
+    ctx.scopeRenamePrev = [];
+    ctx.scopeRenameHad = [];
     ctx.fnMayPanic = false;
 
     mut paramIds: List<Int> = [];
@@ -2161,10 +2066,7 @@ lowerImplMethodBody := fn(
             pTy := if rawPTy == 0 { 2 } else { rawPTy };
             if paramIds.length > 0 { mut extraParamTys.pushBack(pTy); }
             mut paramIds.pushBack(pTy);
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, srcMod, srcModPath, prm),
-                hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-            });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, srcMod, srcModPath, prm) });
         }
         pi += 1;
     }
@@ -2229,14 +2131,7 @@ lowerImplMethodBody := fn(
     }
     lSpan := lmir.pushLocals(mut mod, lmirLocals);
     pSpan := lmir.pushChildren(mut mod, paramIds);
-    _fid := lmir.pushFn(mut mod, lmir.LmirFn {
-        name = implFnName, fnTypeId = -1, retTypeId = effImplRetTy, retIsMut = implRetIsMut,
-        paramStart = pSpan.start, paramCount = pSpan.count,
-        localStart = lSpan.start, localCount = lSpan.count,
-        bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
-        inlinePolicy = lowerTypes.inlinePolicyOfAttrSpan(sess, srcModPath, fnE.armStart, fnE.armCount, .Default),
-        effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = fnIntrinsicTag
-    });
+    _fid := lmir.pushFn(mut mod, lmir.LmirFn { name = implFnName, retTypeId = effImplRetTy, retIsMut = implRetIsMut, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlkId, noPanic = not ctx.fnMayPanic, inlinePolicy = lowerTypes.inlinePolicyOfAttrSpan(sess, srcModPath, fnE.armStart, fnE.armCount, .Default), effect = .Mutating, intrinsicName = fnIntrinsicTag });
     ctx.curFnRetIsMut = prevImplRetIsMut;
     if emitTrampoline {
         emitImplMethodTrampoline(mut mod, mut ctx, "$_ifw_" + targetName + "_" + ifaceName + "_" + fieldName, targetTy, implFnName, effImplRetTy, extraParamTys, not ctx.fnMayPanic);
@@ -2393,13 +2288,7 @@ emitViaDelegationMethod := fn(
     bodyBlk := lmir.pushBlock(mut mod, bodyStmts, -1);
     lSpan := lmir.pushLocals(mut mod, lmirLocals);
     pSpan := lmir.pushChildren(mut mod, paramIds);
-    _fid := lmir.pushFn(mut mod, lmir.LmirFn {
-        name = implFnName, fnTypeId = -1, retTypeId = mRetTy,
-        paramStart = pSpan.start, paramCount = pSpan.count,
-        localStart = lSpan.start, localCount = lSpan.count,
-        bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = false, noSuspend = false,
-        inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-    });
+    _fid := lmir.pushFn(mut mod, lmir.LmirFn { name = implFnName, retTypeId = mRetTy, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlk, effect = .Mutating });
     ptStart := ctx.fnParamTypesPool.length;
     loop paramIds as ptI { mut ctx.fnParamTypesPool.pushBack(ptI); }
     mut ctx.fnParamTypeStartByName.set(implFnName, ptStart);
@@ -2577,8 +2466,7 @@ lowerImplForConcreteTarget := fn(
     prevLocals := ctx.curFnLocals;
     prevCleanups := ctx.cleanupStack;
     prevStmtTempDrops := ctx.stmtTempDrops;
-    emptyStmtTdP: List<String> = [];
-    ctx.stmtTempDrops = emptyStmtTdP;
+    ctx.stmtTempDrops = [];
     prevLR := ctx.localRename;
     prevPreDecl := ctx.preDeclaredLocals;
     prevVarRefs := ctx.varRefParamInnerTy;
@@ -2714,10 +2602,7 @@ lowerImplForConcreteTarget := fn(
                 mut initStmtsC: List<lmir.LmirStmt> = [];
                 initE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, srcMod, srcModPath, srcExprId, mut initStmtsC, 0);
                 effConstTy := if initE >= 0 and mod.exprs[initE].typeId >= 0 and constTyI == 6 { mod.exprs[initE].typeId } else { constTyI };
-                mut mod.globals.pushBack(lmir.LmirGlobal {
-                    name = glbName, typeId = effConstTy, initExprId = initE,
-                    isMut = false, isPub = d.isPub, isIntrinsic = false
-                });
+                mut mod.globals.pushBack(lmir.LmirGlobal { name = glbName, typeId = effConstTy, initExprId = initE, isPub = d.isPub });
                 mut ctx.globalVarTypes.set(glbName, effConstTy);
                 mut ctx.modConstGlobalName.set(modPath + "#" + glbName, glbName);
                 if canonTarget =!= "" and canonTarget =!= targetName {
@@ -3388,10 +3273,7 @@ registerGenFnCallParams := fn(
             }
             isOwnedMoveG := not useErased and not pIsVarG and not pIsMutG and prm.name =!= "" and lowerTypes.isLmirTypeMoveOnly(mod, ctx, pTy, 0);
             mut gParamIds.pushBack(pStoreTyG);
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = prm.name, typeId = pStoreTyG, isMut = pIsMutG,
-                hasInitGuard = false, needsDrop = isOwnedMoveG, defInit = true, scopeDepth = 0
-            });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = prm.name, typeId = pStoreTyG, isMut = pIsMutG, needsDrop = isOwnedMoveG });
             if isOwnedMoveG { mut pendingAliveG.pushBack(prm.name); }
             gVarBit = gVarBit * 2;
             argPos2 += 1;
@@ -3415,14 +3297,10 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     explicitIsConst := ctx.pendingExplicitIsConst;
     explicitConstVals := ctx.pendingExplicitConstVals;
     explicitErasedTps := ctx.pendingExplicitErasedTps;
-    emptyExpMods: List<String> = [];
-    emptyExpIsC: List<Bool> = [];
-    emptyExpCV: List<Int> = [];
-    emptyExpEr: List<String> = [];
-    ctx.pendingExplicitModArgs = emptyExpMods;
-    ctx.pendingExplicitIsConst = emptyExpIsC;
-    ctx.pendingExplicitConstVals = emptyExpCV;
-    ctx.pendingExplicitErasedTps = emptyExpEr;
+    ctx.pendingExplicitModArgs = [];
+    ctx.pendingExplicitIsConst = [];
+    ctx.pendingExplicitConstVals = [];
+    ctx.pendingExplicitErasedTps = [];
 
     sigParts := buildGenericFnSigParts(mod, ctx, gm, gd, fnE, argIds, explicitTys, explicitMods, explicitIsConst, explicitConstVals);
     rawSpecNm := gd.name + "$g$" + sigParts;
@@ -3470,12 +3348,10 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
 
     isResumableG := gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, gm, rawGfMod, gd.initExprId, gd.typeId);
     canShareG := not ctx.suppressAbiShare and not isResumableG and not lowerTypes.isAlwaysSpecializedGeneric(sess, rawGfMod, gm, gdDeclId, gd, fnE, ctx.optConfig, "", nextCP.size > 0, nextMP.size > 0, false);
-    emptyErTpsG: List<String> = [];
-    emptyErIfG: Map<String, String> = [];
     erF := if (ctx.optConfig.generics == .StackErased or ctx.optConfig.generics == .BoxedErased) and canShareG {
         lowerErased.tryPrepareErasedFnCall(mut mod, mut ctx, sess, rawGfMod, gdDeclId, gm, gd, fnE, tpNames, explicitErasedTps, argIds, nextTP, nextCP, nextMP, prevTP, prevCP, prevMP)
     } else {
-        (useErased = false, hit = false, canonFn = "", erasedTps = emptyErTpsG, erasedIfaceByTp = emptyErIfG, retErasedTp = "")
+        lowerErased.noErasedPlan()
     };
     if erF.useErased and erF.hit { return erF.canonFn; }
     savedErPecG := if erF.useErased { ctx.pendingErasedCall } else { lowerTypes.emptyPendingErasedCall() };
@@ -3493,14 +3369,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     }
     savedErBodyG := lowerErased.pushErasedBodyState(mut ctx, erF.useErased, erF.erasedTps, erF.erasedIfaceByTp, erF.retErasedTp);
 
-    emptyStmtTdP: List<String> = [];
-    ctx.stmtTempDrops = emptyStmtTdP;
-    emptyLocs: List<lowerTypes.LowerLocal> = [];
-    emptyClns: List<lowerTypes.CleanupEntry> = [];
-    emptyLR: Map<String, String> = [];
-    emptySK: List<String> = [];
-    emptySP: List<String> = [];
-    emptySH: List<Bool> = [];
+    ctx.stmtTempDrops = [];
 
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
@@ -3508,16 +3377,14 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
     ctx.curFnSpecModSig = if specModArgPaths.length > 0 { gdDeclId.toText() + ":" + specModArgPaths.join(",") } else { "" };
     ctx.curSelfTypeName = "";
     ctx.curSelfLmirTy = -1;
-    ctx.curFnLocals = emptyLocs;
-    ctx.cleanupStack = emptyClns;
-    ctx.localRename = emptyLR;
-    emptyPreI: Set<String> = [];
-    emptyVarI: Map<String, Int> = [];
-    ctx.preDeclaredLocals = emptyPreI;
-    ctx.varRefParamInnerTy = emptyVarI;
-    ctx.scopeRenameKeys = emptySK;
-    ctx.scopeRenamePrev = emptySP;
-    ctx.scopeRenameHad = emptySH;
+    ctx.curFnLocals = [];
+    ctx.cleanupStack = [];
+    ctx.localRename = [];
+    ctx.preDeclaredLocals = [];
+    ctx.varRefParamInnerTy = [];
+    ctx.scopeRenameKeys = [];
+    ctx.scopeRenamePrev = [];
+    ctx.scopeRenameHad = [];
     ctx.fnMayPanic = false;
 
     if isResumableG {
@@ -3539,10 +3406,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         lowerErased.appendErasedHiddenParams(mut mod, mut ctx, gm, gd, erF.erasedTps, erF.erasedIfaceByTp, erF.retErasedTp, mut gParamIds);
     }
     loop pendingAliveG as alG {
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = "$alive_" + alG, typeId = 1, isMut = true,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = "$alive_" + alG, typeId = 1, isMut = true });
         mut ctx.cleanupStack.pushBack(lowerTypes.CleanupEntry {
             scopeDepth = 0, isLoopBoundary = false, isDrop = true, targetName = alG, exprId = -1, astBlockId = -1
         });
@@ -3581,7 +3445,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
             }
             lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, resE, mut gBodyStmts);
             retTmpG := "$ret_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = retTmpG, typeId = resTyG, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 1 });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = retTmpG, typeId = resTyG, scopeDepth = 1 });
             mut dsRetG := lmir.makeStmt(.LocalDecl); dsRetG.strVal = retTmpG; dsRetG.exprId = resE; mut gBodyStmts.pushBack(dsRetG);
             mut lgRetG := lmir.makeExpr(.LocalGet, resTyG); lgRetG.strVal = retTmpG;
             resE = lmir.pushExpr(mut mod, lgRetG);
@@ -3993,10 +3857,8 @@ tryPrepareMemberErasure := fn(
     candTP: Map<String, Int>,
     candCP: Map<String, Int>,
 ): (useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>, retErasedTp: String) {
-    emptyTps: List<String> = [];
-    emptyIf: Map<String, String> = [];
     if not canShareM or (ctx.optConfig.generics =!= .StackErased and ctx.optConfig.generics =!= .BoxedErased) {
-        return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = "");
+        return lowerErased.noErasedPlan();
     }
     mTpsE := collectMemberAbiTps(ctx, sess, curOwnerModPath, curOm, gRecName, gd, fnE, candTP);
     lowerErased.tryPrepareErasedMemberCall(mut mod, mut ctx, sess, curOwnerModPath, curOm, gRecName, matchedDeclId, gd, fnE, initSig, selfTyId, candTP, candCP, mTpsE.tpNames)
@@ -4062,8 +3924,7 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     prevLocals := ctx.curFnLocals;
     prevCleanups := ctx.cleanupStack;
     prevStmtTempDrops := ctx.stmtTempDrops;
-    emptyStmtTdP: List<String> = [];
-    ctx.stmtTempDrops = emptyStmtTdP;
+    ctx.stmtTempDrops = [];
     prevLR := ctx.localRename;
     prevPreDecl := ctx.preDeclaredLocals;
     prevVarRefs := ctx.varRefParamInnerTy;
@@ -4081,12 +3942,6 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         mut ctx.curFieldLoopSlotName.set(cfParamNm, cfSl.fieldName);
     }
 
-    emptyLocs: List<lowerTypes.LowerLocal> = [];
-    emptyClns: List<lowerTypes.CleanupEntry> = [];
-    emptyLR: Map<String, String> = [];
-    emptySK: List<String> = [];
-    emptySP: List<String> = [];
-    emptySH: List<Bool> = [];
     ctx.curTypeParamMap = candTP;
     ctx.curConstParamMap = candCP;
     var mpi := 0;
@@ -4109,16 +3964,14 @@ pub instantiateGenericTypeMemberWithArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     }
     ctx.curSelfTypeName = mod.types[selfTyId].name;
     ctx.curSelfLmirTy = selfTyId;
-    ctx.curFnLocals = emptyLocs;
-    ctx.cleanupStack = emptyClns;
-    ctx.localRename = emptyLR;
-    emptyPreI: Set<String> = [];
-    emptyVarI: Map<String, Int> = [];
-    ctx.preDeclaredLocals = emptyPreI;
-    ctx.varRefParamInnerTy = emptyVarI;
-    ctx.scopeRenameKeys = emptySK;
-    ctx.scopeRenamePrev = emptySP;
-    ctx.scopeRenameHad = emptySH;
+    ctx.curFnLocals = [];
+    ctx.cleanupStack = [];
+    ctx.localRename = [];
+    ctx.preDeclaredLocals = [];
+    ctx.varRefParamInnerTy = [];
+    ctx.scopeRenameKeys = [];
+    ctx.scopeRenamePrev = [];
+    ctx.scopeRenameHad = [];
     ctx.fnMayPanic = false;
     prevMRetIsMut := ctx.curFnRetIsMut;
     if gd.initExprId >= 0 and lowerCoro.isResumableFnExpr(ctx, sess, curOm, curOwnerModPath, gd.initExprId, gd.typeId) {
@@ -5307,31 +5160,20 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
         prevTP := ctx.curTypeParamMap;
         prevCP := ctx.curConstParamMap;
 
-        emptyStmtTdI: List<String> = [];
-        emptyLocsI: List<lowerTypes.LowerLocal> = [];
-        emptyClnsI: List<lowerTypes.CleanupEntry> = [];
-        emptyLRI: Map<String, String> = [];
-        emptyPreI: Set<String> = [];
-        emptyVarI: Map<String, Int> = [];
-        emptySKI: List<String> = [];
-        emptySPI: List<String> = [];
-        emptySHI: List<Bool> = [];
-        emptyTPI: Map<String, Int> = [];
-        emptyCPI: Map<String, Int> = [];
-        ctx.stmtTempDrops = emptyStmtTdI;
+        ctx.stmtTempDrops = [];
         ctx.curSelfTypeName = targetName;
         ctx.curSelfLmirTy = selfTyId;
-        ctx.curFnLocals = emptyLocsI;
-        ctx.cleanupStack = emptyClnsI;
-        ctx.localRename = emptyLRI;
-        ctx.preDeclaredLocals = emptyPreI;
-        ctx.varRefParamInnerTy = emptyVarI;
-        ctx.scopeRenameKeys = emptySKI;
-        ctx.scopeRenamePrev = emptySPI;
-        ctx.scopeRenameHad = emptySHI;
+        ctx.curFnLocals = [];
+        ctx.cleanupStack = [];
+        ctx.localRename = [];
+        ctx.preDeclaredLocals = [];
+        ctx.varRefParamInnerTy = [];
+        ctx.scopeRenameKeys = [];
+        ctx.scopeRenamePrev = [];
+        ctx.scopeRenameHad = [];
         ctx.fnMayPanic = false;
-        ctx.curTypeParamMap = emptyTPI;
-        ctx.curConstParamMap = emptyCPI;
+        ctx.curTypeParamMap = [];
+        ctx.curConstParamMap = [];
 
         mut paramIds: List<Int> = [];
         pStart := ctx.fnParamNamesPool.length;
@@ -5347,10 +5189,7 @@ pub instantiateInterfaceTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowe
                 mut ctx.fnParamNamesPool.pushBack(prm.name);
                 mut ctx.fnParamTypesPool.pushBack(pTy);
                 pCnt += 1;
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, im, hit.ifaceMod, prm),
-                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-                });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, im, hit.ifaceMod, prm) });
             }
             pi += 1;
         }
@@ -5738,7 +5577,7 @@ ensureProcEnvResTypeId := fn(mod: mut lmir.LmirModule): Int {
         lmir.LmirField { name = "value", typeId = 4, byteOffset = sOff, bitOffset = sOff * 8 }
     ];
     fSpan := lmir.pushFields(mut mod, flds);
-    lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$ProcEnvRes", bitSize = totSz * 8, byteSize = totSz, byteAlign = sAln, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, peKey)
+    lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$ProcEnvRes", bitSize = totSz * 8, byteSize = totSz, byteAlign = sAln, fieldStart = fSpan.start, fieldCount = fSpan.count }, peKey)
 };
 
 pub inferTopExprType := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, m: ast.ModuleAst, mp: String, exprId: Int, depth: Int): Int {
@@ -5929,162 +5768,11 @@ makeInitialLowerCtx := fn(sess: check.CheckSession, entryPath: String, normEntry
     lowerTypes.LowerCtx {
         target = target,
         currentModulePath = entryPath,
-        curSelfTypeName = "",
-        curSelfLmirTy = -1,
-        curFnName = "",
-        curFnRetTy = 0,
-        curFnLocals = [],
-        cleanupStack = [],
-        stmtTempDrops = [],
-        recoverDepth = 0,
-        recoverCleanupMinDepth = 0,
-        fnMayPanic = false,
-        dropFnByTypeId = [],
-        copyFnByTypeId = [],
-        lifecycleFnNames = [],
-        coroDropTypeIds = [],
-        localProps = [],
-        propSetValTyPool = [],
-        propSetFnNamePool = [],
-        propSetStartByBase = [],
-        propSetCountByBase = [],
-        propAstModByBase = [],
-        propAstFieldIdxByBase = [],
-        inlineSubstExprByName = [],
-        wantPropPlaceExpr = false,
-        wantNextCallRecvPlace = false,
-        paramNameToAstTy = [],
-        fnRetTypes = [],
-        fnParamNamesPool = [],
-        fnParamStartByName = [],
-        fnParamCountByName = [],
-        enumCaseValsPool = [],
-        enumCaseStrValsPool = [],
-        enumIsStrBacked = [],
-        enumValStartByName = [],
-        enumValCountByName = [],
-        aliases = [],
-        loopItemListName = "",
-        loopItemListTy = -1,
-        loopItemValName = "",
-        loopItemValTy = -1,
-        loopItemIdxName = "",
-        loopItemBaseOffsetName = "",
-        loopCollectListName = "",
-        loopCollectListTy = -1,
-        curLoopTag = "",
-        curLoopValName = "",
-        curLoopCntName = "",
-        curLoopValTy = -1,
-        globalVarTypes = [],
-        overloadedFnNames = [],
-        expectedFnTypeId = -1,
-        curClosureEnvParam = "",
-        curClosureEnvTy = -1,
-        curClosureCapNames = [],
-        curClosureCapTys = [],
-        ifaceDeclModByName = [],
-        ifaceDeclIdByName = [],
-        implNamesByTarget = [],
-        payloadEnumCaseIdx = [],
-        payloadEnumTypeId = [],
-        payloadEnumNamesPool = [],
-        payloadEnumNamesStart = [],
-        payloadEnumNamesCount = [],
-        curExpectedPayloadEnumTy = -1,
-        fnParamTypesPool = [],
-        fnParamTypeStartByName = [],
-        fnParamTypeCountByName = [],
-        curExpectedEnumTy = -1,
-        curExpectedRecordTy = -1,
-        curExpectedResumableAstTy = -1,
-        curExpectedResumableModPath = "",
-        loopCollectDidMatchNm = "",
-        fnDeclModByName = [],
-        fnDeclIdByName = [],
-        localRename = [],
-        scopeRenameKeys = [],
-        scopeRenamePrev = [],
-        scopeRenameHad = [],
         normEntryPath = normEntryPath,
-        modIdxByPath = [],
-        modImportSymMod = [],
-        modImportSymOrig = [],
-        pubBarrelTargetKey = [],
-        pubBarrelTargetMod = [],
-        pubBarrelTargetOrig = [],
-        pubBarrelSubMod = [],
         virtualParentModPath = sess.virtualParentModPath,
         instModPathBySite = sess.instModPathBySite,
         resolvedComptimeModByExpr = sess.resolvedComptimeModByExpr,
-        resolvedComptimeBranchByExpr = sess.resolvedComptimeBranchByExpr,
-        modParamTypeId = [],
-        modParamConstKind = [],
-        modParamConstInt = [],
-        modParamConstStr = [],
-        modParamConstTyId = [],
-        modConstGlobalName = [],
-        modFnNameMap = [],
-        modTypeIdMap = [],
-        typeModByTypeIdKey = [],
-        anonRecCounter = 0,
-        variadicRestIdxByFn = [],
-        variadicElemTyByFn = [],
-        deferGlobalModPaths = [],
-        deferGlobalDeclIds = [],
-        deferGlobalNames = [],
-        deferGlobalTypes = [],
-        genRecModByKey = [],
-        genRecDeclByKey = [],
-        ownerTypeDeclHead = [],
-        ownerTypeDeclMod = [],
-        ownerTypeDeclId = [],
-        ownerTypeDeclNext = [],
-        curTypeParamMap = [],
-        curConstParamMap = [],
-        aliasNameByModTypeKey = [],
-        implMethodByTargetMethod = [],
-        indexImplFnByTargetKey = [],
-        iterImplFnByKey = [],
-        coroImplFnByKey = [],
-        litImplFnByKey = [],
-        litImplFnSet = [],
-        opImplFnByKey = [],
-        implAssocTypes = [],
-        curExpectedUnionTy = -1,
-        genFnModByKey = [],
-        genFnDeclByKey = [],
-        genInstBaseByTyKey = [],
-        genInstSigByTyKey = [],
-        genInstIsConstByTyKey = [],
-        genImplBasePool = [],
-        genImplModPool = [],
-        genImplDeclPool = [],
-        pendingGenImplTypes = [],
-        inDrainPendingGenImpls = false,
-        genImplLoweredTypes = [],
-        genImplRegisteredTypes = [],
-        enumIsFloatBacked = [],
-        enumIsBoolBacked = [],
-        enumCaseFloatStrValsPool = [],
-        loopWantCount = false,
-        loopWantValue = false,
-        curExprTag = "",
-        inUnwindCleanup = false,
-        tagValLocalByTag = [],
-        tagValTyByTag = [],
-        tagCleanupDepthByTag = [],
-        loopIdxByTag = [],
-        recDeclModByTyKey = [],
-        recDeclIdByTyKey = [],
-        coroFrameMetaList = [],
-        coroFrameMetaByTypeId = [],
-        coroRetFrameByFnName = [],
-        coroLoweringStack = [],
-        curLoopResultLocal = "",
-        curLoopResultTy = 0,
-        coroBlockCounter = 0,
-        tmpCounter = 0
+        resolvedComptimeBranchByExpr = sess.resolvedComptimeBranchByExpr
     }
 };
 
@@ -6518,13 +6206,7 @@ preAllocNominalShellTypes := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
                 }
                 modKey := mp + "#" + fullName;
                 shellKind: lmir.LmirTypeKind = if d.kind == .Enum { .Enum } else { .Record };
-                tid := lmir.pushType(mut mod, lmir.LmirType {
-                    kind = shellKind, name = fullName,
-                    bitSize = 64, byteSize = 8, byteAlign = 8,
-                    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                    hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
-                    arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
-                    }, modKey);
+                tid := lmir.pushType(mut mod, lmir.LmirType { kind = shellKind, name = fullName, bitSize = 64, byteSize = 8, byteAlign = 8 }, modKey);
                 mut ctx.modTypeIdMap.set(modKey, tid);
                 mut ctx.typeModByTypeIdKey.set(tid.toText(), mp);
                 if d.ownerType == "" and (mp == normEntryPass1 or not mod.typeIdxByKey.has(fullName)) {
@@ -7295,18 +6977,12 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
                                 mut ceS := lmir.makeExpr(.StringConst, sTy);
                                 ceS.strVal = m.exprs[d.initExprId].text;
                                 cIdS := lmir.pushExpr(mut mod, ceS);
-                                _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
-                                    name = gName, typeId = sTy, initExprId = cIdS,
-                                    isMut = false, isPub = d.isPub, isIntrinsic = false
-                                });
+                                _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal { name = gName, typeId = sTy, initExprId = cIdS, isPub = d.isPub });
                                 mut ctx.modConstGlobalName.set(mp + "#" + rawStNm, gName);
                                 mut ctx.declStaticGlobalByKey.set(mp + "#" + dId.toText(), gName);
                                 mut ctx.globalVarTypes.set(gName, sTy);
                             } else {
-                                _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
-                                    name = gName, typeId = sTy, initExprId = -1,
-                                    isMut = false, isPub = d.isPub, isIntrinsic = false
-                                });
+                                _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal { name = gName, typeId = sTy, initExprId = -1, isPub = d.isPub });
                                 mut ctx.modConstGlobalName.set(mp + "#" + rawStNm, gName);
                                 mut ctx.declStaticGlobalByKey.set(mp + "#" + dId.toText(), gName);
                                 mut ctx.globalVarTypes.set(gName, sTy);
@@ -7382,11 +7058,7 @@ registerModuleStaticAndConstGlobals := fn(mod: mut lmir.LmirModule, ctx: mut low
                     }
                     if cTy >= 1 and cTy =!= 6 and not (d.isUninit and d.initExprId < 0) {
                         gName := lowerTypes.mangleSymbolForMod(ctx, mp, d.name, false);
-                        _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal {
-                            name = gName, typeId = cTy, initExprId = -1,
-                            isMut = d.isMut or d.isVar or d.kind == .Context, isPub = d.isPub,
-                            isIntrinsic = false
-                        });
+                        _gi := lmir.pushGlobal(mut mod, lmir.LmirGlobal { name = gName, typeId = cTy, initExprId = -1, isMut = d.isMut or d.isVar or d.kind == .Context, isPub = d.isPub });
                         mut ctx.modConstGlobalName.set(mp + "#" + d.name, gName);
                         mut ctx.globalVarTypes.set(gName, cTy);
                         if d.kind == .Context {
@@ -7889,14 +7561,10 @@ lowerDeferredModuleGlobals := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
         dgIdx += 1;
     }
     ctx.inDeferredGlobalInit = prevInDg;
-    emptyDgLR: Map<String, String> = [];
-    emptyDgSK: List<String> = [];
-    emptyDgSP: List<String> = [];
-    emptyDgSH: List<Bool> = [];
-    ctx.localRename = emptyDgLR;
-    ctx.scopeRenameKeys = emptyDgSK;
-    ctx.scopeRenamePrev = emptyDgSP;
-    ctx.scopeRenameHad = emptyDgSH;
+    ctx.localRename = [];
+    ctx.scopeRenameKeys = [];
+    ctx.scopeRenamePrev = [];
+    ctx.scopeRenameHad = [];
     ctx.curSelfTypeName = "";
     ctx.curSelfLmirTy = -1;
 };
@@ -8035,9 +7703,7 @@ lowerEntryTopLevelValueDecl := fn(
         mut topStmts.pushBack(ds);
         if needDrop {
             aliveTopNm := "$alive_" + actualTopNm;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = aliveTopNm, typeId = 1, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-            });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = aliveTopNm, typeId = 1, isMut = true });
             mut bTopAl := lmir.makeExpr(.BoolConst, 1); bTopAl.boolVal = not (d.isUninit and gInit < 0);
             mut dsTopAl := lmir.makeStmt(.LocalDecl); dsTopAl.strVal = aliveTopNm; dsTopAl.exprId = lmir.pushExpr(mut mod, bTopAl);
             mut topStmts.pushBack(dsTopAl);
@@ -8049,22 +7715,14 @@ lowerEntryTopLevelValueDecl := fn(
 };
 
 lowerEntryMainPass2b := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, entryPath: String, prep: EntryGlobalsPrep): Unit {
-    emptyTopLocals: List<lowerTypes.LowerLocal> = [];
-    emptyTopCleanups: List<lowerTypes.CleanupEntry> = [];
-    emptyTopLR: Map<String, String> = [];
-    emptyTopSK: List<String> = [];
-    emptyTopSP: List<String> = [];
-    emptyTopSH: List<Bool> = [];
-    ctx.curFnLocals = emptyTopLocals;
-    ctx.cleanupStack = emptyTopCleanups;
-    ctx.localRename = emptyTopLR;
-    emptyTopPre: Set<String> = [];
-    emptyTopVar: Map<String, Int> = [];
-    ctx.preDeclaredLocals = emptyTopPre;
-    ctx.varRefParamInnerTy = emptyTopVar;
-    ctx.scopeRenameKeys = emptyTopSK;
-    ctx.scopeRenamePrev = emptyTopSP;
-    ctx.scopeRenameHad = emptyTopSH;
+    ctx.curFnLocals = [];
+    ctx.cleanupStack = [];
+    ctx.localRename = [];
+    ctx.preDeclaredLocals = [];
+    ctx.varRefParamInnerTy = [];
+    ctx.scopeRenameKeys = [];
+    ctx.scopeRenamePrev = [];
+    ctx.scopeRenameHad = [];
     ctx.curSelfTypeName = "";
     ctx.curSelfLmirTy = -1;
     ctx.fnMayPanic = false;
@@ -8109,14 +7767,7 @@ lowerEntryMainPass2b := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
             });
         }
         topLocSpan := lmir.pushLocals(mut mod, topLmirLocals);
-        _mainId := lmir.pushFn(mut mod, lmir.LmirFn {
-            name = lmir.ENTRY_MAIN, fnTypeId = -1, retTypeId = 0,
-            paramStart = 0, paramCount = 0,
-            localStart = topLocSpan.start, localCount = topLocSpan.count,
-            bodyBlockId = entryBlk, cleanupBlockId = -1,
-            noPanic = not ctx.fnMayPanic, noSuspend = false,
-            inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-        });
+        _mainId := lmir.pushFn(mut mod, lmir.LmirFn { name = lmir.ENTRY_MAIN, localStart = topLocSpan.start, localCount = topLocSpan.count, bodyBlockId = entryBlk, noPanic = not ctx.fnMayPanic, effect = .Mutating });
     }
 };
 
@@ -8276,16 +7927,12 @@ lowerModIfaceDefaults := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
         ctx.curSelfTypeName = "";
         retTy := ctx.fnRetTypes.getOr(fnName, 0);
         emptyLocs: List<lowerTypes.LowerLocal> = [];
-        emptyCln: List<lowerTypes.CleanupEntry> = [];
-        emptyRen: Map<String, String> = [];
-        emptySN: List<String> = [];
-        emptySV: List<String> = [];
         emptySH: List<Bool> = [];
         ctx.curFnLocals = emptyLocs;
-        ctx.cleanupStack = emptyCln;
-        ctx.localRename = emptyRen;
-        ctx.scopeRenameKeys = emptySN;
-        ctx.scopeRenamePrev = emptySV;
+        ctx.cleanupStack = [];
+        ctx.localRename = [];
+        ctx.scopeRenameKeys = [];
+        ctx.scopeRenamePrev = [];
         ctx.scopeRenameHad = emptySH;
         ctx.fnMayPanic = false;
         mut paramIds: List<Int> = [];
@@ -8295,10 +7942,7 @@ lowerModIfaceDefaults := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
             if not prm.isTypeParam {
                 pTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, ifM, ent.ifaceModPath, prm.typeId) } else { 2 };
                 mut paramIds.pushBack(pTy);
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, ifM, ent.ifaceModPath, prm),
-                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-                });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = prm.name, typeId = pTy, isMut = check.isParamContractMut(sess, ifM, ent.ifaceModPath, prm) });
             }
             pi += 1;
         }
@@ -8321,28 +7965,7 @@ lowerModIfaceDefaults := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
         }
         lSpan := lmir.pushLocals(mut mod, lmirLocals);
         pSpan := lmir.pushChildren(mut mod, paramIds);
-        _fid := lmir.pushFn(mut mod, lmir.LmirFn {
-            name = fnName,
-            fnTypeId = -1,
-            retTypeId = retTy,
-            paramStart = pSpan.start,
-            paramCount = pSpan.count,
-            localStart = lSpan.start,
-            localCount = lSpan.count,
-            bodyBlockId = bodyBlkId,
-            cleanupBlockId = -1,
-            noPanic = not ctx.fnMayPanic,
-            noSuspend = false,
-            inlinePolicy = .Hint,
-            effect = .Mutating,
-            isExport = false,
-            exportName = "",
-            isExtern = false,
-            externMod = "",
-            externName = "",
-            isIntrinsic = false,
-            intrinsicName = ""
-        });
+        _fid := lmir.pushFn(mut mod, lmir.LmirFn { name = fnName, retTypeId = retTy, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlkId, noPanic = not ctx.fnMayPanic, inlinePolicy = .Hint, effect = .Mutating });
         ctx.curModParamMap = prevMP;
         ctx.curTypeParamMap = prevTP;
         ctx.curSelfLmirTy = prevSelfTy;

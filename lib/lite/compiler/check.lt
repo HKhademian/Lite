@@ -55,17 +55,17 @@ pub TyKind := enum {
 /** Semantic type node stored flatly in `CheckSession.types`. */
 pub TyDesc := record {
     pub kind: TyKind;
-    pub name: String;
-    pub modulePath: String;
-    pub declId: Int;
-    pub elemTy: Int;
-    pub keyTy: Int;
-    pub retTy: Int;
-    pub childStart: Int;
-    pub childCount: Int;
-    pub fieldNamesStart: Int;
-    pub fieldTypesStart: Int;
-    pub fieldCount: Int;
+    pub name: String = "";
+    pub modulePath: String = "";
+    pub declId: Int = -1;
+    pub elemTy: Int = TY_UNKNOWN;
+    pub keyTy: Int = TY_UNKNOWN;
+    pub retTy: Int = TY_UNKNOWN;
+    pub childStart: Int = 0;
+    pub childCount: Int = 0;
+    pub fieldNamesStart: Int = 0;
+    pub fieldTypesStart: Int = 0;
+    pub fieldCount: Int = 0;
     pub intrinsicKey: String = "";
     pub retIsMut: Bool = false;
     pub paramFlagsStart: Int = -1;
@@ -182,16 +182,16 @@ pub PlaceAliasTarget := record {
 pub LocalBinding := record {
     pub name: String;
     pub typeId: CheckTypeId;
-    pub isMut: Bool;
-    pub isVar: Bool;
+    pub isMut: Bool = false;
+    pub isVar: Bool = false;
     pub isUninit: Bool = false;
     pub isMoved: Bool = false;
     pub declFnDepth: Int = 0;
     pub fnBodyExprId: ast.AstExprId = -1;
-    pub isModule: Bool;
-    pub modulePath: ModulePath;
-    pub isType: Bool;
-    pub representedTyId: CheckTypeId;
+    pub isModule: Bool = false;
+    pub modulePath: ModulePath = "";
+    pub isType: Bool = false;
+    pub representedTyId: CheckTypeId = TY_UNKNOWN;
     pub createdEpoch: Int = 0;
     pub isBorrowView: Bool = false;
     pub isComptime: Bool = false;
@@ -214,13 +214,7 @@ pub LocalBinding := record {
 };
 
 makeLocalBinding := fn(name: String, typeId: CheckTypeId, isMut: Bool, isVar: Bool, depth: Int, line: Int, column: Int): LocalBinding {
-    LocalBinding {
-        name = name, typeId = typeId, isMut = isMut, isVar = isVar,
-        isUninit = false, isMoved = false, declFnDepth = 0, fnBodyExprId = ast.NO_AST_EXPR_ID,
-        isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
-        createdEpoch = 0, isBorrowView = false,
-        depth = depth, line = line, column = column
-    }
+    LocalBinding { name = name, typeId = typeId, isMut = isMut, isVar = isVar, fnBodyExprId = ast.NO_AST_EXPR_ID, depth = depth, line = line, column = column }
 };
 
 /** Complete typecheck result for a root module/project check. */
@@ -413,12 +407,12 @@ pub EnumPromotedVariantEntry := record {
 /** Persistent incremental TypeChecker session supporting real FS and in-memory virtual FS (C11-compatible flat arenas). */
 pub CheckSession := record {
     pub cacheSess: cache.CacheSession;
-    pub rootDir: String;
-    pub projectRoot: String;
-    pub stdlibRoot: String;
-    pub packageRoots: Map<String, String>;
-    pub preloadPath: String;
-    pub stdlibPreloadPath: String;
+    pub rootDir: String = "";
+    pub projectRoot: String = "";
+    pub stdlibRoot: String = "";
+    pub packageRoots: Map<String, String> = [];
+    pub preloadPath: String = "";
+    pub stdlibPreloadPath: String = "";
     pub contextModPaths: List<String> = [];
     pub contextSymNames: Set<String> = [];
     pub lazyContextPaths: Set<String> = [];
@@ -426,37 +420,37 @@ pub CheckSession := record {
     pub activeCtxNames: List<String> = [];
     pub activeCtxTys: List<Int> = [];
     pub activeCtxMuts: List<Bool> = [];
-    pub virtualFiles: Map<String, String>;
-    pub hasVirtualOnly: Bool;
-    pub loadedAsts: List<ast.ModuleAst>;
-    pub moduleIdxByPath: Map<String, Int>;
-    pub modulePaths: List<String>;
-    pub importCacheList: List<CachedImportTarget>;
-    pub importCacheIdx: Map<String, Int>;
-    pub localSymList: List<CachedLocalSym>;
-    pub localSymIdx: Map<String, Int>;
-    pub typeMemberList: List<CachedTypeMember>;
-    pub typeMemberIdx: Map<String, Int>;
-    pub localBlockDeclKeys: List<String>;
-    pub localBlockDeclIds: List<Int>;
-    pub localBlockDeclMods: List<String>;
-    pub activeTpNames: List<String>;
-    pub activeTpBoundTys: List<Int>;
-    pub topDeclByModName: Map<String, Int>;
-    pub destrList: List<DestrImportEntry>;
-    pub destrStartByMod: Map<String, Int>;
-    pub destrCountByMod: Map<String, Int>;
-    pub expDeclList: List<CachedExpDecl>;
-    pub expDeclIdx: Map<String, Int>;
-    pub declKindByKey: Map<String, Int>;
-    pub declIsVarKeys: Set<String>;
-    pub declIsMutKeys: Set<String>;
-    pub implPairs: Set<String>;
-    pub implEdgeSources: List<String>;
-    pub implEdgeTargets: List<String>;
-    pub implEdgeIsPub: List<Bool>;
-    pub implEdgeModPath: List<String>;
-    pub implEdgeSet: Set<String>;
+    pub virtualFiles: Map<String, String> = [];
+    pub hasVirtualOnly: Bool = false;
+    pub loadedAsts: List<ast.ModuleAst> = [];
+    pub moduleIdxByPath: Map<String, Int> = [];
+    pub modulePaths: List<String> = [];
+    pub importCacheList: List<CachedImportTarget> = [];
+    pub importCacheIdx: Map<String, Int> = [];
+    pub localSymList: List<CachedLocalSym> = [];
+    pub localSymIdx: Map<String, Int> = [];
+    pub typeMemberList: List<CachedTypeMember> = [];
+    pub typeMemberIdx: Map<String, Int> = [];
+    pub localBlockDeclKeys: List<String> = [];
+    pub localBlockDeclIds: List<Int> = [];
+    pub localBlockDeclMods: List<String> = [];
+    pub activeTpNames: List<String> = [];
+    pub activeTpBoundTys: List<Int> = [];
+    pub topDeclByModName: Map<String, Int> = [];
+    pub destrList: List<DestrImportEntry> = [];
+    pub destrStartByMod: Map<String, Int> = [];
+    pub destrCountByMod: Map<String, Int> = [];
+    pub expDeclList: List<CachedExpDecl> = [];
+    pub expDeclIdx: Map<String, Int> = [];
+    pub declKindByKey: Map<String, Int> = [];
+    pub declIsVarKeys: Set<String> = [];
+    pub declIsMutKeys: Set<String> = [];
+    pub implPairs: Set<String> = [];
+    pub implEdgeSources: List<String> = [];
+    pub implEdgeTargets: List<String> = [];
+    pub implEdgeIsPub: List<Bool> = [];
+    pub implEdgeModPath: List<String> = [];
+    pub implEdgeSet: Set<String> = [];
     pub implEdgesBySrc: Map<String, List<String>> = [];
     pub implRevEdgesByTgt: Map<String, List<String>> = [];
     pub implDeclIndicesByTarget: Map<String, List<Int>> = [];
@@ -465,50 +459,50 @@ pub CheckSession := record {
     pub resolvedPlaceAliasByExpr: Map<String, Int> = [];
     pub topPlaceAliasByModName: Map<String, Int> = [];
     pub placeAliasByDeclKey: Map<String, Int> = [];
-    pub opImplChainCache: Map<String, String>;
-    pub currentCheckModPath: String;
-    pub implDeclList: List<ImplDeclEntry>;
-    pub implDeclIdx: Map<String, Int>;
-    pub indexImplDecls: List<IndexImplDeclRef>;
-    pub ifaceIntrinsicProtectedMethods: List<String>;
-    pub ifaceProtectedMethods: List<String>;
+    pub opImplChainCache: Map<String, String> = [];
+    pub currentCheckModPath: String = "";
+    pub implDeclList: List<ImplDeclEntry> = [];
+    pub implDeclIdx: Map<String, Int> = [];
+    pub indexImplDecls: List<IndexImplDeclRef> = [];
+    pub ifaceIntrinsicProtectedMethods: List<String> = [];
+    pub ifaceProtectedMethods: List<String> = [];
     pub resolvedMetaIntrinsicByExpr: Map<String, String> = [];
-    pub uninitTopVars: Map<String, Int>;
-    pub curFnDepth: Int;
+    pub uninitTopVars: Map<String, Int> = [];
+    pub curFnDepth: Int = 0;
     pub checkerWarnings: List<lint.Diagnostic> = [];
-    pub lastSingleIfCondId: Int;
-    pub lastSingleIfDepth: Int;
-    pub lastSingleIfInitedLocs: List<Int>;
-    pub lastSingleIfInitedTops: List<String>;
-    pub modTopDeclCountByPath: Map<String, Int>;
-    pub activeModules: Set<String>;
-    pub prevDepSrcFlat: Map<String, String>;
-    pub prevSeenRoots: Set<String>;
-    pub types: List<TyDesc>;
-    pub tyChildren: List<Int>;
-    pub tyFieldNames: List<String>;
-    pub tyFieldTypes: List<Int>;
-    pub tyFieldIsPub: List<Bool>;
-    pub tyFieldIsProp: List<Bool>;
+    pub lastSingleIfCondId: Int = -1;
+    pub lastSingleIfDepth: Int = -1;
+    pub lastSingleIfInitedLocs: List<Int> = [];
+    pub lastSingleIfInitedTops: List<String> = [];
+    pub modTopDeclCountByPath: Map<String, Int> = [];
+    pub activeModules: Set<String> = [];
+    pub prevDepSrcFlat: Map<String, String> = [];
+    pub prevSeenRoots: Set<String> = [];
+    pub types: List<TyDesc> = [];
+    pub tyChildren: List<Int> = [];
+    pub tyFieldNames: List<String> = [];
+    pub tyFieldTypes: List<Int> = [];
+    pub tyFieldIsPub: List<Bool> = [];
+    pub tyFieldIsProp: List<Bool> = [];
     pub tyParamFlags: List<Int> = [];
-    pub overlapTyIds: Set<Int>;
-    pub packedTyIds: Set<Int>;
-    pub alignByTyId: Map<Int, Int>;
-    pub declEntryList: List<DeclEntry>;
-    pub declEntryIdxByKey: Map<String, Int>;
-    pub declKeys: List<String>;
-    pub propertyList: List<PropertyInfo>;
-    pub propertyIdxByKey: Map<String, Int>;
-    pub resolvingLayouts: Set<String>;
-    pub resolvingAliases: Set<String>;
-    pub resolvingConsts: Set<String>;
-    pub pendingBodies: List<PendingBody>;
-    pub desugaredProperties: List<DesugaredPropertyAccess>;
-    pub symbols: List<SymbolInfo>;
-    pub checkedDeclsCount: Int;
-    pub checkedModulesSet: Set<String>;
-    pub currentFnRetTy: Int;
-    pub currentFnTy: Int;
+    pub overlapTyIds: Set<Int> = [];
+    pub packedTyIds: Set<Int> = [];
+    pub alignByTyId: Map<Int, Int> = [];
+    pub declEntryList: List<DeclEntry> = [];
+    pub declEntryIdxByKey: Map<String, Int> = [];
+    pub declKeys: List<String> = [];
+    pub propertyList: List<PropertyInfo> = [];
+    pub propertyIdxByKey: Map<String, Int> = [];
+    pub resolvingLayouts: Set<String> = [];
+    pub resolvingAliases: Set<String> = [];
+    pub resolvingConsts: Set<String> = [];
+    pub pendingBodies: List<PendingBody> = [];
+    pub desugaredProperties: List<DesugaredPropertyAccess> = [];
+    pub symbols: List<SymbolInfo> = [];
+    pub checkedDeclsCount: Int = 0;
+    pub checkedModulesSet: Set<String> = [];
+    pub currentFnRetTy: Int = -1;
+    pub currentFnTy: Int = -1;
     pub localAliases: Map<String, LocalAliasEntry> = [];
     pub canonicalModTyByPath: Map<String, Int> = [];
     pub canonTypeMemberIdx: Map<String, Int> = [];
@@ -537,44 +531,47 @@ pub CheckSession := record {
     pub inParamTypeContext: Bool = false;
     pub inMutIndexGrant: Bool = false;
     pub mutContractTypeKeys: Set<String> = [];
-    pub virtualParentModPath: Map<String, String>;
-    pub virtualModOriginPath: Map<String, String>;
-    pub forbiddenCaptureLocals: Set<String>;
-    pub modConstArgPool: List<ModConstArg>;
-    pub modInstMetaList: List<ModInstMeta>;
-    pub modInstMetaIdx: Map<String, Int>;
-    pub modParamLookup: Map<String, Int>;
-    pub instModPathBySite: Map<String, String>;
-    pub aliasInstCache: Map<String, Int>;
-    pub modInstDepth: Int;
-    pub coroActive: Bool;
-    pub coroKind: String;
-    pub coroYieldTy: Int;
-    pub coroInTy: Int;
-    pub coroRetTy: Int;
-    pub coroInferredYieldTy: Int;
-    pub coroInferredRetTy: Int;
-    pub coroInDropOrFinally: Bool;
-    pub coroIsBlock: Bool;
-    pub coroBlockFnDepth: Int;
-    pub coroSuspendEpoch: Int;
-    pub coroLoopResultTy: Int;
+    pub virtualParentModPath: Map<String, String> = [];
+    pub virtualModOriginPath: Map<String, String> = [];
+    pub forbiddenCaptureLocals: Set<String> = [];
+    pub modConstArgPool: List<ModConstArg> = [];
+    pub modInstMetaList: List<ModInstMeta> = [];
+    pub modInstMetaIdx: Map<String, Int> = [];
+    pub modParamLookup: Map<String, Int> = [];
+    pub instModPathBySite: Map<String, String> = [];
+    pub aliasInstCache: Map<String, Int> = [];
+    pub modInstDepth: Int = 0;
+    pub coroActive: Bool = false;
+    pub coroKind: String = "";
+    pub coroYieldTy: Int = TY_UNKNOWN;
+    pub coroInTy: Int = TY_UNIT;
+    pub coroRetTy: Int = TY_UNIT;
+    pub coroInferredYieldTy: Int = TY_UNKNOWN;
+    pub coroInferredRetTy: Int = TY_UNKNOWN;
+    pub coroInDropOrFinally: Bool = false;
+    pub coroIsBlock: Bool = false;
+    pub coroBlockFnDepth: Int = 0;
+    pub coroSuspendEpoch: Int = 0;
+    pub coroLoopResultTy: Int = TY_UNKNOWN;
     pub coroPrefixKind: String = "";
     pub coroFlowWaitTy: Int = TY_UNKNOWN;
     pub coroFlowItemTy: Int = TY_UNKNOWN;
     pub resolvedResumableBlockTyByExpr: Map<String, Int> = [];
-    pub curLoopValTy: Int;
-    pub lastLoopBodyTy: Int;
+    pub curLoopValTy: Int = TY_UNKNOWN;
+    pub lastLoopBodyTy: Int = TY_UNKNOWN;
     pub curLoopSawBreak: Bool = false;
     pub curLoopBreakValTy: Int = TY_UNKNOWN;
     pub curLoopBreakLabels: Set<String> = [];
-    pub inTransparentHofArg: Bool;
-    pub hasError: Bool;
-    pub errorMsg: String;
-    pub errorFile: ModulePath;
-    pub errorPos: lexer.SourcePos;
+    pub inTransparentHofArg: Bool = false;
+    pub hasError: Bool = false;
+    pub errorMsg: String = "";
+    pub errorFile: ModulePath = "";
+    pub errorPos: lexer.SourcePos = lexer.SourcePos { offset = 0, line = 1, column = 1 };
     pub lintLimits: lint.LintLimits = lint.disabledLintLimits();
     pub accessPolicies: List<access.PackageAccessPolicy> = [];
+    pub importAllowedOkCache: Set<String> = [];
+    pub borrowedSliceTypeCache: Map<Int, Bool> = [];
+    pub activeExtModsCache: Map<String, List<ModulePath>> = [];
     pub intrinsicIdConsts: Map<String, String> = [];
     pub boundIntrinsicByKey: Map<String, String> = [];
     pub declIntrinsicKeyByKey: Map<String, String> = [];
@@ -698,10 +695,8 @@ pub setTargetProfile := fn(
     sess.targetFreestanding = freestanding;
     if changed {
         var mut cs := sess.cacheSess;
-        emptyChkList: List<cache.CachedCheckEntry> = [];
-        emptyChkIdx: Map<String, Int> = [];
-        cs.checkedList = emptyChkList;
-        cs.checkedIdByPath = emptyChkIdx;
+        cs.checkedList = [];
+        cs.checkedIdByPath = [];
         sess.cacheSess = cs;
     }
 };
@@ -711,10 +706,8 @@ pub setExhaustiveComptime := fn(sess: mut CheckSession, enabled: Bool): Unit {
     if sess.exhaustiveComptime =!= enabled {
         sess.exhaustiveComptime = enabled;
         var mut cs := sess.cacheSess;
-        emptyChkList: List<cache.CachedCheckEntry> = [];
-        emptyChkIdx: Map<String, Int> = [];
-        cs.checkedList = emptyChkList;
-        cs.checkedIdByPath = emptyChkIdx;
+        cs.checkedList = [];
+        cs.checkedIdByPath = [];
         sess.cacheSess = cs;
     }
 };
@@ -884,12 +877,7 @@ makeCoroTyDesc := fn(sess: mut CheckSession, modPath: String, coroMod: String, y
 };
 
 baseTy := fn(k: TyKind, nm: String): TyDesc {
-    TyDesc {
-        kind = k, name = nm, modulePath = "", declId = -1,
-        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-        childStart = 0, childCount = 0,
-        fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-    }
+    TyDesc { kind = k, name = nm }
 };
 
 /** Unified checker local-alias helpers (backed by single `sess.localAliases` map). */
@@ -954,11 +942,7 @@ canonicalModuleTy := fn(sess: mut CheckSession, targetMod: String, fallbackName:
         return sess.canonicalModTyByPath[targetMod];
     }
     cNm := canonicalModDisplayName(targetMod, fallbackName);
-    tyId := pushTy(mut sess, TyDesc {
-        kind = .Module, name = cNm, modulePath = targetMod, declId = -1,
-        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-        childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-    });
+    tyId := pushTy(mut sess, TyDesc { kind = .Module, name = cNm, modulePath = targetMod });
     mut sess.canonicalModTyByPath.set(targetMod, tyId);
     tyId
 };
@@ -1007,12 +991,6 @@ pub newMultiRootCheckSession := fn(
     normPre := if preloadPath =!= "" { path.normalize(preloadPath) } else { "" };
     normStdPre := if normStd =!= "" { path.normalize(path.join(normStd, "$preload.lt")) } else { "" };
     emptyVfs: Map<String, String> = [];
-    emptyAsts: List<ast.ModuleAst> = [];
-    emptyModIdx: Map<String, Int> = [];
-    emptyPaths: List<String> = [];
-    emptyActives: Set<String> = [];
-    emptyPrevFlat: Map<String, String> = [];
-    emptyPrevRoots: Set<String> = [];
     mut initTypes: List<TyDesc> = [
         baseTy(.Unknown, "Unknown"),
         baseTy(.Unit, "Unit"),
@@ -1042,61 +1020,6 @@ pub newMultiRootCheckSession := fn(
         baseTy(.Float, "Float8"),
         baseTy(.Float, "Float16")
     ];
-    emptyInts: List<Int> = [];
-    emptyStrs: List<String> = [];
-    emptyImpList: List<CachedImportTarget> = [];
-    emptyImpIdx: Map<String, Int> = [];
-    emptyLocSymList: List<CachedLocalSym> = [];
-    emptyLocSymIdx: Map<String, Int> = [];
-    emptyTmList: List<CachedTypeMember> = [];
-    emptyTmIdx: Map<String, Int> = [];
-    emptyTopDeclIdx: Map<String, Int> = [];
-    emptyDestrList: List<DestrImportEntry> = [];
-    emptyDestrStart: Map<String, Int> = [];
-    emptyDestrCount: Map<String, Int> = [];
-    emptyExpList: List<CachedExpDecl> = [];
-    emptyExpIdx: Map<String, Int> = [];
-    emptyDeclKinds: Map<String, Int> = [];
-    emptyVarKeys: Set<String> = [];
-    emptyMutKeys: Set<String> = [];
-    emptyImplDeclList: List<ImplDeclEntry> = [];
-    emptyImplDeclIdx: Map<String, Int> = [];
-    emptyIndexImplDecls: List<IndexImplDeclRef> = [];
-    emptyIfaceIntProtM: List<String> = [];
-    emptyIfaceProtM: List<String> = [];
-    emptyUninitTop: Map<String, Int> = [];
-    emptyIfLocs: List<Int> = [];
-    emptyIfTops: List<String> = [];
-    emptyModCnt: Map<String, Int> = [];
-    emptyDeclList: List<DeclEntry> = [];
-    emptyDeclIdx: Map<String, Int> = [];
-    emptyPropList: List<PropertyInfo> = [];
-    emptyPropIdx: Map<String, Int> = [];
-    emptySet1: Set<String> = [];
-    emptySet2: Set<String> = [];
-    emptySet3: Set<String> = [];
-    emptyPending: List<PendingBody> = [];
-    emptyDesug: List<DesugaredPropertyAccess> = [];
-    emptySyms: List<SymbolInfo> = [];
-    emptyModSet: Set<String> = [];
-    emptyLocalAliases: Map<String, LocalAliasEntry> = [];
-    emptyVirtParent: Map<String, String> = [];
-    emptyVirtOrigin: Map<String, String> = [];
-    emptyForbidCap: Set<String> = [];
-    emptyModConstArgs: List<ModConstArg> = [];
-    emptyModInstMetas: List<ModInstMeta> = [];
-    emptyModInstIdx: Map<String, Int> = [];
-    emptyModParamMap: Map<String, Int> = [];
-    emptyInstSiteMap: Map<String, String> = [];
-    emptyAliasInstCache: Map<String, Int> = [];
-    emptyImplEdgeSources: List<String> = [];
-    emptyImplEdgeTargets: List<String> = [];
-    emptyImplEdgeIsPub: List<Bool> = [];
-    emptyImplEdgeMods: List<String> = [];
-    emptyImplEdgeSet: Set<String> = [];
-
-    emptyBoolsF: List<Bool> = [];
-    emptyBoolsP: List<Bool> = [];
     CheckSession {
         cacheSess = cache.newCacheSession(),
         rootDir = normProj,
@@ -1105,108 +1028,7 @@ pub newMultiRootCheckSession := fn(
         packageRoots = packageRoots,
         preloadPath = normPre,
         stdlibPreloadPath = normStdPre,
-        virtualFiles = emptyVfs,
-        hasVirtualOnly = false,
-        loadedAsts = emptyAsts,
-        moduleIdxByPath = emptyModIdx,
-        modulePaths = emptyPaths,
-        importCacheList = emptyImpList,
-        importCacheIdx = emptyImpIdx,
-        localSymList = emptyLocSymList,
-        localSymIdx = emptyLocSymIdx,
-        typeMemberList = emptyTmList,
-        typeMemberIdx = emptyTmIdx,
-        localBlockDeclKeys = emptyStrs,
-        localBlockDeclIds = emptyInts,
-        localBlockDeclMods = emptyStrs,
-        activeTpNames = emptyStrs,
-        activeTpBoundTys = emptyInts,
-        topDeclByModName = emptyTopDeclIdx,
-        destrList = emptyDestrList,
-        destrStartByMod = emptyDestrStart,
-        destrCountByMod = emptyDestrCount,
-        expDeclList = emptyExpList,
-        expDeclIdx = emptyExpIdx,
-        declKindByKey = emptyDeclKinds,
-        declIsVarKeys = emptyVarKeys,
-        declIsMutKeys = emptyMutKeys,
-        implPairs = [],
-        implEdgeSources = emptyImplEdgeSources,
-        implEdgeTargets = emptyImplEdgeTargets,
-        implEdgeIsPub = emptyImplEdgeIsPub,
-        implEdgeModPath = emptyImplEdgeMods,
-        implEdgeSet = emptyImplEdgeSet,
-        opImplChainCache = [],
-        currentCheckModPath = "",
-        implDeclList = emptyImplDeclList,
-        implDeclIdx = emptyImplDeclIdx,
-        indexImplDecls = emptyIndexImplDecls,
-        ifaceIntrinsicProtectedMethods = emptyIfaceIntProtM,
-        ifaceProtectedMethods = emptyIfaceProtM,
-        uninitTopVars = emptyUninitTop,
-        curFnDepth = 0,
-        lastSingleIfCondId = -1,
-        lastSingleIfDepth = -1,
-        lastSingleIfInitedLocs = emptyIfLocs,
-        lastSingleIfInitedTops = emptyIfTops,
-        modTopDeclCountByPath = emptyModCnt,
-        activeModules = emptyActives,
-        prevDepSrcFlat = emptyPrevFlat,
-        prevSeenRoots = emptyPrevRoots,
         types = initTypes,
-        tyChildren = emptyInts,
-        tyFieldNames = emptyStrs,
-        tyFieldTypes = emptyInts,
-        tyFieldIsPub = emptyBoolsF,
-        tyFieldIsProp = emptyBoolsP,
-        declEntryList = emptyDeclList,
-        declEntryIdxByKey = emptyDeclIdx,
-        declKeys = emptyStrs,
-        overlapTyIds = [],
-        packedTyIds = [],
-        alignByTyId = [],
-        propertyList = emptyPropList,
-        propertyIdxByKey = emptyPropIdx,
-        resolvingLayouts = emptySet1,
-        resolvingAliases = emptySet2,
-        resolvingConsts = emptySet3,
-        pendingBodies = emptyPending,
-        desugaredProperties = emptyDesug,
-        symbols = emptySyms,
-        checkedDeclsCount = 0,
-        checkedModulesSet = emptyModSet,
-        currentFnRetTy = -1,
-        currentFnTy = -1,
-        localAliases = emptyLocalAliases,
-        virtualParentModPath = emptyVirtParent,
-        virtualModOriginPath = emptyVirtOrigin,
-        forbiddenCaptureLocals = emptyForbidCap,
-        modConstArgPool = emptyModConstArgs,
-        modInstMetaList = emptyModInstMetas,
-        modInstMetaIdx = emptyModInstIdx,
-        modParamLookup = emptyModParamMap,
-        instModPathBySite = emptyInstSiteMap,
-        aliasInstCache = emptyAliasInstCache,
-        modInstDepth = 0,
-        coroActive = false,
-        coroKind = "",
-        coroYieldTy = TY_UNKNOWN,
-        coroInTy = TY_UNIT,
-        coroRetTy = TY_UNIT,
-        coroInferredYieldTy = TY_UNKNOWN,
-        coroInferredRetTy = TY_UNKNOWN,
-        coroInDropOrFinally = false,
-        coroIsBlock = false,
-        coroBlockFnDepth = 0,
-        coroSuspendEpoch = 0,
-        coroLoopResultTy = TY_UNKNOWN,
-        curLoopValTy = TY_UNKNOWN,
-        lastLoopBodyTy = TY_UNKNOWN,
-        inTransparentHofArg = false,
-        hasError = false,
-        errorMsg = "",
-        errorFile = "",
-        errorPos = lexer.zeroSourcePos(),
         accessPolicies = buildInitialAccessPolicies(normProj, normStd, packageRoots, emptyVfs)
     }
 };
@@ -1292,11 +1114,9 @@ pub CheckSession.checkProject := fn(sess: mut Self, entryPath: String, mode: Che
 
 /** Invalidates cached typecheck outcomes after manifest access policies change (AST cache stays intact). */
 invalidateCheckedCache := fn(sess: mut CheckSession): Unit {
-    emptyChecked: List<cache.CachedCheckEntry> = [];
-    emptyCheckedIds: Map<ModulePath, Int> = [];
     var mut cs := sess.cacheSess;
-    cs.checkedList = emptyChecked;
-    cs.checkedIdByPath = emptyCheckedIds;
+    cs.checkedList = [];
+    cs.checkedIdByPath = [];
     sess.cacheSess = cs;
 };
 
@@ -1326,8 +1146,7 @@ pub refreshAccessPolicies := fn(sess: mut CheckSession): Unit {
 pub setVirtualFile := fn(sess: mut CheckSession, filePath: String, content: String): Unit {
     norm := normalizeVirtualPath(filePath);
     mut sess.virtualFiles.set(norm, content);
-    emptyChkMods: Set<String> = [];
-    sess.checkedModulesSet = emptyChkMods;
+    sess.checkedModulesSet = [];
     if norm == "lite.lt" or norm.endsWith("/lite.lt") {
         refreshAccessPolicies(mut sess);
     }
@@ -1346,179 +1165,163 @@ pub normalizeVirtualPath := fn(p: String): String {
     res
 };
 
-/** Resets transitive `impl` graph and caches during session reset. */
-resetImplGraphState := fn(sess: mut CheckSession): Unit {
-    emptyImplPairsR: Set<String> = [];
-    emptyImplDeclListR: List<ImplDeclEntry> = [];
-    emptyImplDeclIdxR: Map<String, Int> = [];
-    emptyIndexImplDeclsR: List<IndexImplDeclRef> = [];
-    emptyImplEdgeSrcR: List<String> = [];
-    emptyImplEdgeDstR: List<String> = [];
-    emptyImplEdgePubR: List<Bool> = [];
-    emptyImplEdgeModR: List<String> = [];
-    emptyImplEdgeSetR: Set<String> = [];
-    emptyOpChainR: Map<String, String> = [];
-    sess.implPairs = emptyImplPairsR;
-    sess.implEdgeSources = emptyImplEdgeSrcR;
-    sess.implEdgeTargets = emptyImplEdgeDstR;
-    sess.implEdgeIsPub = emptyImplEdgePubR;
-    sess.implEdgeModPath = emptyImplEdgeModR;
-    sess.implEdgeSet = emptyImplEdgeSetR;
-    emptyImplBySrcR: Map<String, List<String>> = [];
-    emptyImplRevR: Map<String, List<String>> = [];
-    emptyImplIdxByTgtR: Map<String, List<Int>> = [];
-    emptyDropReachR: Set<String> = [];
-    sess.implEdgesBySrc = emptyImplBySrcR;
-    sess.implRevEdgesByTgt = emptyImplRevR;
-    sess.implDeclIndicesByTarget = emptyImplIdxByTgtR;
-    sess.dropReachingIfaces = emptyDropReachR;
-    sess.opImplChainCache = emptyOpChainR;
+/** Resets transient resolution, attribute, comptime-module, and place-alias tables in `sess`. */
+resetTransientTables := fn(sess: mut CheckSession): Unit {
+    sess.implPairs = [];
+    sess.implEdgeSources = [];
+    sess.implEdgeTargets = [];
+    sess.implEdgeIsPub = [];
+    sess.implEdgeModPath = [];
+    sess.implEdgeSet = [];
+    sess.implEdgesBySrc = [];
+    sess.implRevEdgesByTgt = [];
+    sess.implDeclIndicesByTarget = [];
+    sess.dropReachingIfaces = [];
+    sess.opImplChainCache = [];
     sess.currentCheckModPath = "";
-    sess.implDeclList = emptyImplDeclListR;
-    sess.implDeclIdx = emptyImplDeclIdxR;
-    sess.indexImplDecls = emptyIndexImplDeclsR;
+    sess.implDeclList = [];
+    sess.implDeclIdx = [];
+    sess.indexImplDecls = [];
+    sess.canonicalModTyByPath = [];
+    sess.canonTypeMemberIdx = [];
+    sess.canonTypeMemberList = [];
+    sess.canonIndexedMods = [];
+    sess.resolvedMemberModByExpr = [];
+    sess.resolvedMemberDeclByExpr = [];
+    sess.resolvedDotOwnerTyByExpr = [];
+    sess.resolvedLoopCollectElemTyByExpr = [];
+    sess.resolvedInlineModeByExpr = [];
+    sess.intrinsicIdConsts = [];
+    sess.boundIntrinsicByKey = [];
+    sess.declIntrinsicKeyByKey = [];
+    sess.canonicalImplKinds = [];
+    sess.canonicalImplDeclKeys = [];
+    sess.loopIsIterable = [];
+    sess.opImplPool = [];
+    sess.opImplHeadByKey = [];
+    sess.resolvedOpImplByExpr = [];
+    sess.implIfaceModByDeclKey = [];
+    sess.implIfaceIdByDeclKey = [];
+    sess.defaultBindings = [];
+    sess.defaultBindingIdxByKey = [];
+    sess.validatedDefaultDeclKeys = [];
+    sess.activeDefaultSugarKeys = [];
+    sess.topPolyLitBoundTy = [];
+    sess.modIfaceDefaults = [];
+    sess.modIfaceDefaultIdx = [];
+    sess.checkingInterfaceSelfTy = -1;
+    sess.resolvedSpreadTargetByDeclKey = [];
+    sess.resolvingSpreadDecls = [];
+    sess.validatedSpreadMods = [];
+    sess.spreadExportedSymNames = [];
+    sess.spreadExportedSymOwnerMods = [];
+    sess.spreadExportedSymDeclIds = [];
+    sess.spreadExportedSymIsMod = [];
+    sess.spreadExportedSymModTarget = [];
+    sess.spreadExportedSymIsBarrel = [];
+    sess.spreadExportedStartByMod = [];
+    sess.spreadExportedCountByMod = [];
+    sess.resolvedAttrs = [];
+    sess.resolvedAttrIdxByKey = [];
+    sess.resolvedDeclAttrStart = [];
+    sess.resolvedDeclAttrCount = [];
+    sess.resolvedDeclAttrIds = [];
+    sess.resolvedExprAttrStart = [];
+    sess.resolvedExprAttrCount = [];
+    sess.checkedAttrKeys = [];
+    sess.resolvingLayer0Attrs = false;
+    sess.scopeOwnerKeys = [];
+    sess.scopeIsDecl = [];
+    sess.scopeTags = [];
+    sess.scopeLabels = [];
+    sess.metaQueryKindByExpr = [];
+    sess.metaQueryAttrStartByExpr = [];
+    sess.metaQueryAttrCountByExpr = [];
+    sess.metaQueryAttrIds = [];
+    sess.metaQueryElemTyByExpr = [];
+    sess.metaQueryGenericTargetNameByExpr = [];
+    sess.metaQueryGenericAttrKeyByExpr = [];
+    sess.metaQueryGenericAttrNameByExpr = [];
+    sess.resolvedComptimeModByExpr = [];
+    sess.resolvedComptimeBranchByExpr = [];
+    sess.modNarrowedContracts = [];
+    sess.modContractIdxByTy = [];
+    sess.modContractIdxByDeclKey = [];
+    sess.lazyLoadedDepHashes = [];
+    sess.lazyLoadedDepSources = [];
+    sess.exhaustiveOnlyModules = [];
+    sess.modLitDeclIdByPath = [];
+    sess.hasCoroDropImpl = false;
+    sess.sugarTaskWaitTyId = -1;
+    sess.resolvingSugarTaskWait = false;
+    sess.placeAliasPool = [];
+    sess.resolvedPlaceAliasByExpr = [];
+    sess.topPlaceAliasByModName = [];
+    sess.placeAliasByDeclKey = [];
+    sess.importAllowedOkCache = [];
+    sess.borrowedSliceTypeCache = [];
+    sess.activeExtModsCache = [];
 };
 
-resetTransientResolutionMaps := fn(sess: mut CheckSession): Unit {
-    emptyIntMap: Map<String, Int> = [];
-    emptyStrMap: Map<String, String> = [];
-    emptyCanonTmListR: List<CanonTypeMember> = [];
-    emptyCanonIdxModsR: Set<String> = [];
-    sess.canonicalModTyByPath = emptyIntMap;
-    sess.canonTypeMemberIdx = emptyIntMap;
-    sess.canonTypeMemberList = emptyCanonTmListR;
-    sess.canonIndexedMods = emptyCanonIdxModsR;
-    sess.resolvedMemberModByExpr = emptyStrMap;
-    sess.resolvedMemberDeclByExpr = emptyIntMap;
-    sess.resolvedDotOwnerTyByExpr = emptyIntMap;
-    sess.resolvedLoopCollectElemTyByExpr = emptyIntMap;
-    sess.resolvedInlineModeByExpr = emptyStrMap;
-};
-
-/** Resets per-run transient error/check state while preserving the 3-layer cache and virtual FS. */
+/** Resets per-run transient error/check state while preserving the 3-layer cache, type arena, and virtual FS. */
 resetTransientState := fn(sess: mut CheckSession): Unit {
-    emptyAsts: List<ast.ModuleAst> = [];
-    emptyModIdx: Map<String, Int> = [];
-    emptyPaths: List<String> = [];
-    emptyImpList: List<CachedImportTarget> = [];
-    emptyImpIdx: Map<String, Int> = [];
-    emptyLocSymList: List<CachedLocalSym> = [];
-    emptyLocSymIdx: Map<String, Int> = [];
-    emptyTmList: List<CachedTypeMember> = [];
-    emptyTmIdx: Map<String, Int> = [];
-    emptyTopDeclIdx: Map<String, Int> = [];
-    emptyDestrList: List<DestrImportEntry> = [];
-    emptyDestrStart: Map<String, Int> = [];
-    emptyDestrCount: Map<String, Int> = [];
-    emptyExpList: List<CachedExpDecl> = [];
-    emptyExpIdx: Map<String, Int> = [];
-    emptyDeclKinds: Map<String, Int> = [];
-    emptyVarKeys: Set<String> = [];
-    emptyMutKeys: Set<String> = [];
-    emptyImplDeclList: List<ImplDeclEntry> = [];
-    emptyImplDeclIdx: Map<String, Int> = [];
-    emptyIntProtIfaces: Set<String> = [];
-    emptyProtIfaceOwners: Map<String, String> = [];
-    emptyIfaceIntProtM: List<String> = [];
-    emptyIfaceProtM: List<String> = [];
-    emptyUninitTop: Map<String, Int> = [];
-    emptyIfLocs: List<Int> = [];
-    emptyIfTops: List<String> = [];
-    emptyModCnt: Map<String, Int> = [];
-    emptyActives: Set<String> = [];
-    emptyDeclList: List<DeclEntry> = [];
-    emptyDeclIdx: Map<String, Int> = [];
-    emptyKeys: List<String> = [];
-    emptyPropList: List<PropertyInfo> = [];
-    emptyPropIdx: Map<String, Int> = [];
-    emptySet1: Set<String> = [];
-    emptySet2: Set<String> = [];
-    emptySet3: Set<String> = [];
-    emptyPending: List<PendingBody> = [];
-    emptyDesug: List<DesugaredPropertyAccess> = [];
-    emptySyms: List<SymbolInfo> = [];
-    emptyModSet: Set<String> = [];
-    emptyLocalAliases: Map<String, LocalAliasEntry> = [];
-    emptyVirtParent: Map<String, String> = [];
-    emptyVirtOrigin: Map<String, String> = [];
-    emptyForbidCap: Set<String> = [];
-    emptyModConstArgs: List<ModConstArg> = [];
-    emptyModInstMetas: List<ModInstMeta> = [];
-    emptyModInstIdx: Map<String, Int> = [];
-    emptyModParamMap: Map<String, Int> = [];
-    emptyInstSiteMap: Map<String, String> = [];
-    emptyAliasInstCache: Map<String, Int> = [];
-
-    sess.loadedAsts = emptyAsts;
-    sess.moduleIdxByPath = emptyModIdx;
-    sess.modulePaths = emptyPaths;
+    sess.loadedAsts = [];
+    sess.moduleIdxByPath = [];
+    sess.modulePaths = [];
     sess.contextModPaths = [];
     sess.contextSymNames = [];
     sess.lazyContextPaths = [];
     sess.loadedLazyContextPaths = [];
-    sess.importCacheList = emptyImpList;
-    sess.importCacheIdx = emptyImpIdx;
-    sess.localSymList = emptyLocSymList;
-    sess.localSymIdx = emptyLocSymIdx;
-    emptyBlkKeysR: List<String> = [];
-    emptyBlkIdsR: List<Int> = [];
-    emptyBlkModsR: List<String> = [];
-    emptyAtpNamesR: List<String> = [];
-    emptyAtpBoundsR: List<Int> = [];
-    sess.typeMemberList = emptyTmList;
-    sess.typeMemberIdx = emptyTmIdx;
-    sess.localBlockDeclKeys = emptyBlkKeysR;
-    sess.localBlockDeclIds = emptyBlkIdsR;
-    sess.localBlockDeclMods = emptyBlkModsR;
-    sess.activeTpNames = emptyAtpNamesR;
-    sess.activeTpBoundTys = emptyAtpBoundsR;
-    emptyInstMethR: Map<String, Bool> = [];
-    emptyTypeSingR: Map<Int, Int> = [];
-    sess.resolvedInstanceMethodCallByExpr = emptyInstMethR;
-    sess.typeSingletonCache = emptyTypeSingR;
-    sess.topDeclByModName = emptyTopDeclIdx;
-    sess.destrList = emptyDestrList;
-    sess.destrStartByMod = emptyDestrStart;
-    sess.destrCountByMod = emptyDestrCount;
-    sess.expDeclList = emptyExpList;
-    sess.expDeclIdx = emptyExpIdx;
-    sess.declKindByKey = emptyDeclKinds;
-    sess.declIsVarKeys = emptyVarKeys;
-    sess.declIsMutKeys = emptyMutKeys;
-    resetImplGraphState(mut sess);
-    emptyIfaceIntProtMR: List<String> = [];
-    emptyIfaceProtMR: List<String> = [];
-    emptyResMetaIntrR: Map<String, String> = [];
-    sess.ifaceIntrinsicProtectedMethods = emptyIfaceIntProtMR;
-    sess.ifaceProtectedMethods = emptyIfaceProtMR;
-    sess.resolvedMetaIntrinsicByExpr = emptyResMetaIntrR;
-    sess.uninitTopVars = emptyUninitTop;
+    sess.importCacheList = [];
+    sess.importCacheIdx = [];
+    sess.localSymList = [];
+    sess.localSymIdx = [];
+    sess.typeMemberList = [];
+    sess.typeMemberIdx = [];
+    sess.localBlockDeclKeys = [];
+    sess.localBlockDeclIds = [];
+    sess.localBlockDeclMods = [];
+    sess.activeTpNames = [];
+    sess.activeTpBoundTys = [];
+    sess.resolvedInstanceMethodCallByExpr = [];
+    sess.typeSingletonCache = [];
+    sess.topDeclByModName = [];
+    sess.destrList = [];
+    sess.destrStartByMod = [];
+    sess.destrCountByMod = [];
+    sess.expDeclList = [];
+    sess.expDeclIdx = [];
+    sess.declKindByKey = [];
+    sess.declIsVarKeys = [];
+    sess.declIsMutKeys = [];
+    sess.ifaceIntrinsicProtectedMethods = [];
+    sess.ifaceProtectedMethods = [];
+    sess.resolvedMetaIntrinsicByExpr = [];
+    sess.uninitTopVars = [];
     sess.curFnDepth = 0;
-    emptyChkWarnsR: List<lint.Diagnostic> = [];
-    sess.checkerWarnings = emptyChkWarnsR;
+    sess.checkerWarnings = [];
     sess.lastSingleIfCondId = -1;
     sess.lastSingleIfDepth = -1;
-    sess.lastSingleIfInitedLocs = emptyIfLocs;
-    sess.lastSingleIfInitedTops = emptyIfTops;
-    sess.modTopDeclCountByPath = emptyModCnt;
-    sess.activeModules = emptyActives;
-    sess.declEntryList = emptyDeclList;
-    sess.declEntryIdxByKey = emptyDeclIdx;
-    sess.declKeys = emptyKeys;
-    sess.propertyList = emptyPropList;
-    sess.propertyIdxByKey = emptyPropIdx;
-    sess.resolvingLayouts = emptySet1;
-    sess.resolvingAliases = emptySet2;
-    sess.resolvingConsts = emptySet3;
-    sess.pendingBodies = emptyPending;
-    sess.desugaredProperties = emptyDesug;
-    sess.symbols = emptySyms;
+    sess.lastSingleIfInitedLocs = [];
+    sess.lastSingleIfInitedTops = [];
+    sess.modTopDeclCountByPath = [];
+    sess.activeModules = [];
+    sess.declEntryList = [];
+    sess.declEntryIdxByKey = [];
+    sess.declKeys = [];
+    sess.propertyList = [];
+    sess.propertyIdxByKey = [];
+    sess.resolvingLayouts = [];
+    sess.resolvingAliases = [];
+    sess.resolvingConsts = [];
+    sess.pendingBodies = [];
+    sess.desugaredProperties = [];
+    sess.symbols = [];
     sess.checkedDeclsCount = 0;
-    sess.checkedModulesSet = emptyModSet;
+    sess.checkedModulesSet = [];
     sess.currentFnRetTy = -1;
     sess.currentFnTy = -1;
-    sess.localAliases = emptyLocalAliases;
-    resetTransientResolutionMaps(mut sess);
+    sess.localAliases = [];
     sess.cachedIntrinsicIdTy = -1;
     sess.cachedInlineModeTy = -1;
     sess.currentFnMod = "";
@@ -1528,78 +1331,16 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.curLoopMod = "";
     sess.curLoopLoc = lexer.SourcePos { offset = 0, line = 1, column = 1 };
     sess.currentCheckLoc = lexer.SourcePos { offset = 0, line = 1, column = 1 };
-    sess.virtualParentModPath = emptyVirtParent;
-    sess.virtualModOriginPath = emptyVirtOrigin;
-    sess.forbiddenCaptureLocals = emptyForbidCap;
-    sess.modConstArgPool = emptyModConstArgs;
-    sess.modInstMetaList = emptyModInstMetas;
-    sess.modInstMetaIdx = emptyModInstIdx;
-    emptyAliasInstCacheR: Map<String, Int> = [];
-    emptyIntrIdConsts: Map<String, String> = [];
-    emptyBoundIntr: Map<String, String> = [];
-    emptyDeclIntrKey: Map<String, String> = [];
-    emptyCanonImplKinds: Set<String> = [];
-    emptyCanonImplDecls: Map<String, String> = [];
-    emptyOpImplPool: List<OpImplRef> = [];
-    emptyOpImplHead: Map<String, Int> = [];
-    emptyResolvedOpImpl: Map<String, String> = [];
-    emptyImplIfaceMod: Map<String, String> = [];
-    emptyImplIfaceId: Map<String, Int> = [];
-    sess.modParamLookup = emptyModParamMap;
-    sess.instModPathBySite = emptyInstSiteMap;
-    sess.aliasInstCache = emptyAliasInstCacheR;
-    sess.intrinsicIdConsts = emptyIntrIdConsts;
-    sess.boundIntrinsicByKey = emptyBoundIntr;
-    sess.declIntrinsicKeyByKey = emptyDeclIntrKey;
-    sess.canonicalImplKinds = emptyCanonImplKinds;
-    sess.canonicalImplDeclKeys = emptyCanonImplDecls;
-    emptyLoopIter: Set<String> = [];
-    sess.loopIsIterable = emptyLoopIter;
-    sess.opImplPool = emptyOpImplPool;
-    sess.opImplHeadByKey = emptyOpImplHead;
-    sess.resolvedOpImplByExpr = emptyResolvedOpImpl;
-    sess.implIfaceModByDeclKey = emptyImplIfaceMod;
-    sess.implIfaceIdByDeclKey = emptyImplIfaceId;
-    emptyDefBindings: List<DefaultBinding> = [];
-    emptyDefIdx: Map<String, Int> = [];
-    emptyValDefKeys: Set<String> = [];
-    emptyActDefKeys: Set<String> = [];
-    emptyTopPoly: Map<String, Int> = [];
-    sess.defaultBindings = emptyDefBindings;
-    sess.defaultBindingIdxByKey = emptyDefIdx;
-    sess.validatedDefaultDeclKeys = emptyValDefKeys;
-    sess.activeDefaultSugarKeys = emptyActDefKeys;
-    sess.topPolyLitBoundTy = emptyTopPoly;
-    emptyModIfDefs: List<ModIfaceDefaultEntry> = [];
-    emptyModIfDefIdx: Map<String, Int> = [];
-    sess.modIfaceDefaults = emptyModIfDefs;
-    sess.modIfaceDefaultIdx = emptyModIfDefIdx;
-    sess.checkingInterfaceSelfTy = -1;
-    emptySpTgt: Map<String, String> = [];
-    emptySpRes: Set<String> = [];
-    emptySpVal: Set<String> = [];
-    emptySpNms: List<String> = [];
-    emptySpMods: List<String> = [];
-    emptySpDids: List<Int> = [];
-    emptySpIsM: List<Bool> = [];
-    emptySpMTgt: List<String> = [];
-    emptySpIsB: List<Bool> = [];
-    emptySpSt: Map<String, Int> = [];
-    emptySpCnt: Map<String, Int> = [];
-    sess.resolvedSpreadTargetByDeclKey = emptySpTgt;
-    sess.resolvingSpreadDecls = emptySpRes;
-    sess.validatedSpreadMods = emptySpVal;
-    sess.spreadExportedSymNames = emptySpNms;
-    sess.spreadExportedSymOwnerMods = emptySpMods;
-    sess.spreadExportedSymDeclIds = emptySpDids;
-    sess.spreadExportedSymIsMod = emptySpIsM;
-    sess.spreadExportedSymModTarget = emptySpMTgt;
-    sess.spreadExportedSymIsBarrel = emptySpIsB;
-    sess.spreadExportedStartByMod = emptySpSt;
-    sess.spreadExportedCountByMod = emptySpCnt;
-    resetResolvedAttrsState(mut sess);
-    emptyFnDist: Map<String, String> = [];
-    sess.fnDistinctModByKey = emptyFnDist;
+    sess.virtualParentModPath = [];
+    sess.virtualModOriginPath = [];
+    sess.forbiddenCaptureLocals = [];
+    sess.modConstArgPool = [];
+    sess.modInstMetaList = [];
+    sess.modInstMetaIdx = [];
+    sess.modParamLookup = [];
+    sess.instModPathBySite = [];
+    sess.aliasInstCache = [];
+    sess.fnDistinctModByKey = [];
     sess.modInstDepth = 0;
     sess.coroActive = false;
     sess.coroKind = "";
@@ -1616,98 +1357,18 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.coroPrefixKind = "";
     sess.coroFlowWaitTy = TY_UNKNOWN;
     sess.coroFlowItemTy = TY_UNKNOWN;
-    emptyResBlkMap: Map<String, Int> = [];
-    sess.resolvedResumableBlockTyByExpr = emptyResBlkMap;
+    sess.resolvedResumableBlockTyByExpr = [];
     sess.curLoopValTy = TY_UNKNOWN;
     sess.lastLoopBodyTy = TY_UNKNOWN;
     sess.curLoopSawBreak = false;
     sess.curLoopBreakValTy = TY_UNKNOWN;
-    emptyBrkLbls: Set<String> = [];
-    sess.curLoopBreakLabels = emptyBrkLbls;
+    sess.curLoopBreakLabels = [];
     sess.inTransparentHofArg = false;
     sess.hasError = false;
     sess.errorMsg = "";
     sess.errorFile = "";
     sess.errorPos = lexer.zeroSourcePos();
-};
-
-/** Resets resolved-attribute tables in `sess` before a fresh check pass. */
-resetResolvedAttrsState := fn(sess: mut CheckSession): Unit {
-    emptyResAttrs: List<ResolvedAttr> = [];
-    emptyResAttrIdx: Map<String, Int> = [];
-    emptyResDeclSt: Map<String, Int> = [];
-    emptyResDeclCnt: Map<String, Int> = [];
-    emptyResDeclIds: List<Int> = [];
-    emptyResExprSt: Map<String, Int> = [];
-    emptyResExprCnt: Map<String, Int> = [];
-    emptyChkAttrs: Set<String> = [];
-    sess.resolvedAttrs = emptyResAttrs;
-    sess.resolvedAttrIdxByKey = emptyResAttrIdx;
-    sess.resolvedDeclAttrStart = emptyResDeclSt;
-    sess.resolvedDeclAttrCount = emptyResDeclCnt;
-    sess.resolvedDeclAttrIds = emptyResDeclIds;
-    sess.resolvedExprAttrStart = emptyResExprSt;
-    sess.resolvedExprAttrCount = emptyResExprCnt;
-    sess.checkedAttrKeys = emptyChkAttrs;
-    sess.resolvingLayer0Attrs = false;
-    emptyScKeys: List<String> = [];
-    emptyScIsDecl: List<Bool> = [];
-    emptyScTags: List<String> = [];
-    emptyScLabels: List<String> = [];
-    emptyMqKind: Map<String, Int> = [];
-    emptyMqSt: Map<String, Int> = [];
-    emptyMqCnt: Map<String, Int> = [];
-    emptyMqIds: List<Int> = [];
-    emptyMqElem: Map<String, Int> = [];
-    emptyMqGenTgt: Map<String, String> = [];
-    emptyMqGenKey: Map<String, String> = [];
-    emptyMqGenNm: Map<String, String> = [];
-    sess.scopeOwnerKeys = emptyScKeys;
-    sess.scopeIsDecl = emptyScIsDecl;
-    sess.scopeTags = emptyScTags;
-    sess.scopeLabels = emptyScLabels;
-    sess.metaQueryKindByExpr = emptyMqKind;
-    sess.metaQueryAttrStartByExpr = emptyMqSt;
-    sess.metaQueryAttrCountByExpr = emptyMqCnt;
-    sess.metaQueryAttrIds = emptyMqIds;
-    sess.metaQueryElemTyByExpr = emptyMqElem;
-    sess.metaQueryGenericTargetNameByExpr = emptyMqGenTgt;
-    sess.metaQueryGenericAttrKeyByExpr = emptyMqGenKey;
-    sess.metaQueryGenericAttrNameByExpr = emptyMqGenNm;
-    resetComptimeModState(mut sess);
-};
-
-/** Resets transient Topic 017 comptime-module tables before a fresh check pass. */
-resetComptimeModState := fn(sess: mut CheckSession): Unit {
-    emptyCtMod: Map<String, String> = [];
-    emptyCtBr: Map<String, Int> = [];
-    emptyContracts: List<ModContractSet> = [];
-    emptyCTy: Map<Int, Int> = [];
-    emptyCDecl: Map<String, Int> = [];
-    emptyLazyH: Map<String, String> = [];
-    emptyLazyS: Map<String, String> = [];
-    emptyExhM: Set<String> = [];
-    emptyMlD: Map<String, Int> = [];
-    sess.resolvedComptimeModByExpr = emptyCtMod;
-    sess.resolvedComptimeBranchByExpr = emptyCtBr;
-    sess.modNarrowedContracts = emptyContracts;
-    sess.modContractIdxByTy = emptyCTy;
-    sess.modContractIdxByDeclKey = emptyCDecl;
-    sess.lazyLoadedDepHashes = emptyLazyH;
-    sess.lazyLoadedDepSources = emptyLazyS;
-    sess.exhaustiveOnlyModules = emptyExhM;
-    sess.modLitDeclIdByPath = emptyMlD;
-    sess.hasCoroDropImpl = false;
-    sess.sugarTaskWaitTyId = -1;
-    sess.resolvingSugarTaskWait = false;
-    emptyPaPool: List<PlaceAliasTarget> = [];
-    emptyPaExpr: Map<String, Int> = [];
-    emptyPaTop: Map<String, Int> = [];
-    emptyPaDecl: Map<String, Int> = [];
-    sess.placeAliasPool = emptyPaPool;
-    sess.resolvedPlaceAliasByExpr = emptyPaExpr;
-    sess.topPlaceAliasByModName = emptyPaTop;
-    sess.placeAliasByDeclKey = emptyPaDecl;
+    resetTransientTables(mut sess);
 };
 
 hasModule := fn(sess: CheckSession, modPath: String): Bool {
@@ -1841,15 +1502,13 @@ recordImplEdge := fn(sess: mut CheckSession, srcName: String, dstName: String, i
         if sess.dropReachingIfaces.has(dstName) or sess.canonicalImplKinds.has(dstName + "#" + intrinsics.KEY_LIFECYCLE_DROP) {
             markDropReaching(mut sess, srcName);
         }
-        emptyOpCh: Map<String, String> = [];
-        sess.opImplChainCache = emptyOpCh;
+        sess.opImplChainCache = [];
     } else if isPub {
         var ei := 0;
         loop ei < sess.implEdgeSources.length {
             if sess.implEdgeSources[ei] == srcName and sess.implEdgeTargets[ei] == dstName {
                 mut sess.implEdgeIsPub.setAt(ei, true);
-                emptyOpCh2: Map<String, String> = [];
-                sess.opImplChainCache = emptyOpCh2;
+                sess.opImplChainCache = [];
                 break;
             }
             ei += 1;
@@ -2048,7 +1707,7 @@ implGraphReachesInModForType := fn(sess: CheckSession, callerMod: String, startN
                     nxt := sess.implEdgeTargets[ei];
                     isTargetHit := nxt == targetIface;
                     if (isRootStep or (isTargetHit and hasTargetDesc)) and
-                        not implEdgeMatchesConcreteArgs(sess, cur, nxt, if isRootStep { aTd } else { TyDesc { kind = .Unknown, name = "", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 } }, isTargetHit and hasTargetDesc, eTd) {
+                        not implEdgeMatchesConcreteArgs(sess, cur, nxt, if isRootStep { aTd } else { TyDesc { kind = .Unknown } }, isTargetHit and hasTargetDesc, eTd) {
                         ei += 1;
                         continue;
                     }
@@ -2705,7 +2364,7 @@ typeDescReachesCanonicalDrop := fn(sess: CheckSession, td: TyDesc): Bool {
     if td.name == "" { return false; }
     dropKey := "#" + intrinsics.KEY_LIFECYCLE_DROP;
     if sess.canonicalImplKinds.has(td.name + dropKey) { return true; }
-    emptyIfD := TyDesc { kind = .Unknown, name = "", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 };
+    emptyIfD := TyDesc { kind = .Unknown };
     if sess.implEdgesBySrc.has(td.name) {
         outs0 := sess.implEdgesBySrc[td.name];
         loop outs0 as nxt {
@@ -3052,7 +2711,7 @@ typeImplementsInterfaceInMod := fn(sess: CheckSession, callerMod: String, aTd: T
         }
         _ { }
     };
-    emptyE := TyDesc { kind = .Unknown, name = "", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 };
+    emptyE := TyDesc { kind = .Unknown };
     implGraphReachesInModForType(sess, callerMod, startNodes, ifaceName, aTd, false, emptyE)
 };
 
@@ -4390,11 +4049,7 @@ makeConstIntTy := fn(sess: mut CheckSession, n: Int): Int {
     s := n.toText();
     cKey := "$const#" + s;
     if sess.aliasInstCache.has(cKey) { return sess.aliasInstCache[cKey]; }
-    cTy := pushTy(mut sess, TyDesc {
-        kind = .Int, name = s, modulePath = "$const", declId = -1,
-        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-        childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-    });
+    cTy := pushTy(mut sess, TyDesc { kind = .Int, name = s, modulePath = "$const" });
     mut sess.aliasInstCache.set(cKey, cTy);
     cTy
 };
@@ -4623,11 +4278,14 @@ validateIntrinsicDeclBinding := fn(
 checkModuleImportAllowed := fn(sess: mut CheckSession, callerModPath: String, targetModPath: String, loc: (line: Int, column: Int)): Bool {
     effCaller := sess.virtualModOriginPath.getOr(callerModPath, callerModPath);
     effTarget := sess.virtualModOriginPath.getOr(targetModPath, targetModPath);
+    okKey := effCaller + "\n" + effTarget;
+    if sess.importAllowedOkCache.has(okKey) { return true; }
     res := access.checkImportAccess(sess.accessPolicies, effCaller, effTarget, isInternalModulePath(sess, effTarget));
     if not res.ok {
         setError(mut sess, callerModPath, loc.line, loc.column, res.error);
         return false;
     }
+    mut sess.importAllowedOkCache.add(okKey);
     true
 };
 
@@ -4824,21 +4482,7 @@ pub wrapAsTypeSingleton := fn(sess: mut CheckSession, innerTy: Int): Int {
     if sess.typeSingletonCache.has(innerTy) { return sess.typeSingletonCache[innerTy]; }
     mDecl := resolveCanonicalMetaTypeDecl(mut sess);
     cSp := pushTyChildren(mut sess, [innerTy]);
-    tyId := pushTy(mut sess, TyDesc {
-        kind = .Record,
-        name = "Type",
-        modulePath = mDecl.modPath,
-        declId = mDecl.declId,
-        elemTy = innerTy,
-        keyTy = TY_UNKNOWN,
-        retTy = TY_UNKNOWN,
-        childStart = cSp.start,
-        childCount = cSp.count,
-        fieldNamesStart = 0,
-        fieldTypesStart = 0,
-        fieldCount = 0,
-        intrinsicKey = intrinsics.KEY_TYPE_META_TYPE
-    });
+    tyId := pushTy(mut sess, TyDesc { kind = .Record, name = "Type", modulePath = mDecl.modPath, declId = mDecl.declId, elemTy = innerTy, childStart = cSp.start, childCount = cSp.count, intrinsicKey = intrinsics.KEY_TYPE_META_TYPE });
     mut sess.typeSingletonCache.set(innerTy, tyId);
     tyId
 };
@@ -4848,12 +4492,7 @@ resolveEnumValueType := fn(sess: mut CheckSession, enumTy: Int): Int {
     if enumTy < 0 or enumTy >= sess.types.length { return TY_INT; }
     eTd := sess.types[enumTy];
     if eTd.kind == .TypeParam or eTd.kind == .Unknown or eTd.kind == .Any {
-        return pushTy(mut sess, TyDesc {
-            kind = .TypeParam, name = "EnumValue", modulePath = "", declId = -1,
-            elemTy = enumTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKey = intrinsics.KEY_META_ENUM_VALUE_TYPE
-        });
+        return pushTy(mut sess, TyDesc { kind = .TypeParam, name = "EnumValue", elemTy = enumTy, intrinsicKey = intrinsics.KEY_META_ENUM_VALUE_TYPE });
     }
     if eTd.kind == .Enum {
         if eTd.elemTy > 0 and eTd.elemTy < sess.types.length and eTd.elemTy =!= TY_UNKNOWN {
@@ -4927,7 +4566,7 @@ resolveExprAsTypeRef := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: St
     if e.kind == .Name {
         if lookupLocal(locals, e.text).found { return (isType = false, tyId = TY_UNKNOWN); }
         if tParams.contains(e.text) {
-            tpTy := pushTy(mut sess, TyDesc { kind = .TypeParam, name = e.text, modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            tpTy := pushTy(mut sess, TyDesc { kind = .TypeParam, name = e.text, modulePath = modPath });
             return (isType = true, tyId = tpTy);
         }
         if e.text == "Self" and selfTyId >= 0 and selfTyId < sess.types.length {
@@ -6341,12 +5980,7 @@ checkMetaAttrQuery := fn(
         mi += 1;
     }
     fSp := pushTyFields(mut sess, fNms, fTys);
-    tupT := pushTy(mut sess, TyDesc {
-        kind = .Tuple, name = "Tuple", modulePath = "", declId = -1,
-        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-        childStart = 0, childCount = 0,
-        fieldNamesStart = fSp.namesStart, fieldTypesStart = fSp.typesStart, fieldCount = fSp.count
-    });
+    tupT := pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", fieldNamesStart = fSp.namesStart, fieldTypesStart = fSp.typesStart, fieldCount = fSp.count });
     (handled = true, tyId = tupT)
 };
 
@@ -7121,11 +6755,7 @@ validateAndBuildModContract := fn(
 makeNarrowedModuleTy := fn(sess: mut CheckSession, targetModPath: String, displayName: String, contractIdx: Int): Int {
     if contractIdx < 0 { return canonicalModuleTy(mut sess, targetModPath, displayName); }
     nm := if displayName =!= "" { displayName } else { targetModPath };
-    tyId := pushTy(mut sess, TyDesc {
-        kind = .Module, name = nm, modulePath = targetModPath, declId = -1,
-        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-        childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-    });
+    tyId := pushTy(mut sess, TyDesc { kind = .Module, name = nm, modulePath = targetModPath });
     mut sess.modContractIdxByTy.set(tyId, contractIdx);
     tyId
 };
@@ -7571,7 +7201,7 @@ checkGenericCallConstraints := fn(sess: mut CheckSession, callMod: String, calle
             mut svGCNames.pushBack(stp.name);
             mut svGCHad.pushBack(false);
             mut svGCVals.pushBack(-1);
-            tpStub := pushTy(mut sess, TyDesc { kind = .TypeParam, name = stp.name, modulePath = calleeMod, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            tpStub := pushTy(mut sess, TyDesc { kind = .TypeParam, name = stp.name, modulePath = calleeMod });
             setLocalAliasType(mut sess, stp.name, tpStub);
         }
         sti += 1;
@@ -8797,12 +8427,7 @@ synthesizeMetaFieldOfTy := fn(sess: mut CheckSession, modPath: String, targetTy:
     if targetTy < 0 or targetTy >= sess.types.length { return TY_ERROR; }
     td := sess.types[targetTy];
     if td.kind == .TypeParam or td.kind == .Unknown or td.kind == .Any {
-        return pushTy(mut sess, TyDesc {
-            kind = .Enum, name = "FieldOf<" + formatType(sess, targetTy) + ">", modulePath = modPath, declId = -1,
-            elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKey = intrinsics.KEY_META_FIELD_OF
-        });
+        return pushTy(mut sess, TyDesc { kind = .Enum, name = "FieldOf<" + formatType(sess, targetTy) + ">", modulePath = modPath, elemTy = targetTy, intrinsicKey = intrinsics.KEY_META_FIELD_OF });
     }
     slots := collectProductSlots(sess, modPath, targetTy, true);
     mut vNms: List<String> = [];
@@ -8818,13 +8443,7 @@ synthesizeMetaFieldOfTy := fn(sess: mut CheckSession, modPath: String, targetTy:
         }
     }
     fSp := pushTyFields(mut sess, vNms, vTys);
-    pushTy(mut sess, TyDesc {
-        kind = .Enum, name = "FieldOf<" + formatType(sess, targetTy) + ">", modulePath = modPath, declId = slots.length,
-        elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-        childStart = 0, childCount = 0,
-        fieldNamesStart = fSp.namesStart, fieldTypesStart = fSp.typesStart, fieldCount = fSp.count,
-        intrinsicKey = intrinsics.KEY_META_FIELD_OF
-    })
+    pushTy(mut sess, TyDesc { kind = .Enum, name = "FieldOf<" + formatType(sess, targetTy) + ">", modulePath = modPath, declId = slots.length, elemTy = targetTy, fieldNamesStart = fSp.namesStart, fieldTypesStart = fSp.typesStart, fieldCount = fSp.count, intrinsicKey = intrinsics.KEY_META_FIELD_OF })
 };
 
 /** Extracts a comptime field selector `(selName, selIdx, paramName)` from AST type argument `argTypeId`. */
@@ -8878,14 +8497,9 @@ resolveMetaFieldTypeNode := fn(
     td := sess.types[targetTy];
     if td.kind == .TypeParam or td.kind == .Unknown or td.kind == .Any or isAbstractMetaProductTy(td) or sel.isAbstract {
         kTy := if sel.paramName =!= "" {
-            pushTy(mut sess, TyDesc { kind = .TypeParam, name = sel.paramName, modulePath = "$fieldparam", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+            pushTy(mut sess, TyDesc { kind = .TypeParam, name = sel.paramName, modulePath = "$fieldparam" })
         } else { TY_UNKNOWN };
-        return pushTy(mut sess, TyDesc {
-            kind = .TypeParam, name = "FieldType", modulePath = modPath, declId = sel.selIdx,
-            elemTy = targetTy, keyTy = kTy, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKey = intrinsics.KEY_META_FIELD_TYPE
-        });
+        return pushTy(mut sess, TyDesc { kind = .TypeParam, name = "FieldType", modulePath = modPath, declId = sel.selIdx, elemTy = targetTy, keyTy = kTy, intrinsicKey = intrinsics.KEY_META_FIELD_TYPE });
     }
     if not isConcreteProductTy(sess, targetTy) {
         setError(mut sess, modPath, loc.line, loc.column, "type " + formatType(sess, targetTy) + " does not satisfy constraint Record | Tuple | Array");
@@ -8935,13 +8549,7 @@ resolveMetaAwaitProjTy := fn(sess: mut CheckSession, callMod: String, projKey: S
     td := sess.types[targetTy];
     if td.kind == .TypeParam or td.kind == .Unknown or td.kind == .Any {
         pNm := if projKey == intrinsics.KEY_META_AWAIT_OUTPUT { "AwaitOutput" } else { "AwaitCarrier" };
-        return pushTy(mut sess, TyDesc {
-            kind = .TypeParam, name = pNm + "<" + formatType(sess, targetTy) + ">",
-            modulePath = callMod, declId = -1,
-            elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKey = projKey
-        });
+        return pushTy(mut sess, TyDesc { kind = .TypeParam, name = pNm + "<" + formatType(sess, targetTy) + ">", modulePath = callMod, elemTy = targetTy, intrinsicKey = projKey });
     }
     rc := resolveResumableContract(mut sess, targetTy, "await");
     if not rc.ok {
@@ -8979,22 +8587,10 @@ synthesizeMetaMapFieldsTy := fn(
     if targetTy < 0 or targetTy >= sess.types.length { return TY_ERROR; }
     td := sess.types[targetTy];
     if td.kind == .TypeParam or td.kind == .Unknown or td.kind == .Any {
-        return pushTy(mut sess, TyDesc {
-            kind = .TypeParam, name = "MapFields<" + formatType(sess, targetTy) + "," + wrapName + ">",
-            modulePath = wrapMod, declId = wrapDeclId,
-            elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKey = intrinsics.KEY_META_MAP_FIELDS
-        });
+        return pushTy(mut sess, TyDesc { kind = .TypeParam, name = "MapFields<" + formatType(sess, targetTy) + ", " + wrapName + ">", modulePath = wrapMod, declId = wrapDeclId, elemTy = targetTy, intrinsicKey = intrinsics.KEY_META_MAP_FIELDS });
     }
     if isAbstractMetaProductTy(td) {
-        return pushTy(mut sess, TyDesc {
-            kind = .TypeParam, name = "MapFields<" + formatType(sess, targetTy) + "," + wrapName + ">",
-            modulePath = wrapMod, declId = wrapDeclId,
-            elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-            intrinsicKey = intrinsics.KEY_META_MAP_FIELDS
-        });
+        return pushTy(mut sess, TyDesc { kind = .TypeParam, name = "MapFields<" + formatType(sess, targetTy) + ", " + wrapName + ">", modulePath = wrapMod, declId = wrapDeclId, elemTy = targetTy, intrinsicKey = intrinsics.KEY_META_MAP_FIELDS });
     }
     if not isConcreteProductTy(sess, targetTy) {
         setError(mut sess, callMod, loc.line, loc.column, "type " + formatType(sess, targetTy) + " does not satisfy constraint Record | Tuple | Array");
@@ -9004,11 +8600,7 @@ synthesizeMetaMapFieldsTy := fn(
     if td.kind == .Array {
         mappedEl := applyMetaWrapperToTy(mut sess, callMod, wrapMod, wrapDeclId, td.elemTy, loc);
         if sess.hasError { return TY_ERROR; }
-        return pushTy(mut sess, TyDesc {
-            kind = .Array, name = "Array", modulePath = "", declId = td.declId,
-            elemTy = mappedEl, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-        });
+        return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", declId = td.declId, elemTy = mappedEl });
     }
     slots := collectProductSlots(sess, callMod, targetTy, false);
     mut fNms: List<String> = [];
@@ -9026,22 +8618,10 @@ synthesizeMetaMapFieldsTy := fn(
     if td.kind == .Tuple {
         if fTys.length == 0 { return TY_UNIT; }
         fSpT := pushTyFields(mut sess, fNms, fTys);
-        return pushTy(mut sess, TyDesc {
-            kind = .Tuple, name = "Tuple", modulePath = "", declId = -1,
-            elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0,
-            fieldNamesStart = fSpT.namesStart, fieldTypesStart = fSpT.typesStart, fieldCount = fSpT.count
-        });
+        return pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", fieldNamesStart = fSpT.namesStart, fieldTypesStart = fSpT.typesStart, fieldCount = fSpT.count });
     }
     fSpR := pushTyFieldsWithVis(mut sess, fNms, fTys, fPubs, fProps);
-    pushTy(mut sess, TyDesc {
-        kind = .Record, name = "$MapFields<" + td.name + "," + wrapName + ">",
-        modulePath = td.modulePath, declId = -1,
-        elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-        childStart = 0, childCount = 0,
-        fieldNamesStart = fSpR.namesStart, fieldTypesStart = fSpR.typesStart, fieldCount = fSpR.count,
-        intrinsicKey = intrinsics.KEY_META_MAP_FIELDS
-    })
+    pushTy(mut sess, TyDesc { kind = .Record, name = "$MapFields<" + td.name + ", " + wrapName + ">", modulePath = td.modulePath, elemTy = targetTy, fieldNamesStart = fSpR.namesStart, fieldTypesStart = fSpR.typesStart, fieldCount = fSpR.count, intrinsicKey = intrinsics.KEY_META_MAP_FIELDS })
 };
 
 /** Shared handler for compiler-synthesized Meta generic type intrinsics (`FieldOf`, `FieldType`, `MapFields`) in type & expr positions. */
@@ -11026,9 +10606,7 @@ lookupLocalTopDeclSymbol := fn(sess: mut CheckSession, modPath: String, symName:
         if d.paramCount == 0 and d.name =!= "" {
             vPath := modPath + "::" + d.name;
             if hasModule(sess, vPath) {
-                if vis.size == 0 {
-                    _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, vPath, dId);
-                }
+                _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, vPath, dId);
                 return (found = true, kind = SymbolKind.Module, targetMod = vPath, targetDeclId = dId, cycle = false);
             }
         }
@@ -11056,14 +10634,10 @@ lookupLocalTopDeclSymbol := fn(sess: mut CheckSession, modPath: String, symName:
             }
             _ld := ensureModuleLoaded(mut sess, impRes.modPath);
             if isParameterizedFileModule(sess, impRes.modPath) {
-                if vis.size == 0 {
-                    _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, modPath, dId);
-                }
+                _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, modPath, dId);
                 return (found = true, kind = SymbolKind.Decl, targetMod = modPath, targetDeclId = dId, cycle = false);
             }
-            if vis.size == 0 {
-                _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, impRes.modPath, -1);
-            }
+            _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, impRes.modPath, -1);
             return (found = true, kind = SymbolKind.Module, targetMod = impRes.modPath, targetDeclId = -1, cycle = false);
         }
     }
@@ -11245,7 +10819,7 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
         return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = false);
     }
     symKey := modPath + "\n" + symName;
-    if sess.localSymIdx.has(symKey) and vis.size == 0 {
+    if sess.localSymIdx.has(symKey) {
         c := sess.localSymList[sess.localSymIdx[symKey]];
         return (found = c.found, kind = c.kind, targetMod = c.targetMod, targetDeclId = c.targetDeclId, cycle = false);
     }
@@ -12003,6 +11577,11 @@ collectImportsExtensionMods := fn(sess: mut CheckSession, scanMod: ModulePath, t
 
 /** Collects all modules whose inherent ops or `pub` scoped extensions are active in `currentModulePath` for `typeId`. */
 collectActiveExtensionMods := fn(sess: mut CheckSession, currentModulePath: ModulePath, typeId: CheckTypeId): List<ModulePath> {
+    preloadReady := sess.preloadPath == "" or sess.moduleIdxByPath.has(sess.preloadPath);
+    extKey := currentModulePath + "#" + typeId.toText();
+    if preloadReady and sess.activeExtModsCache.has(extKey) {
+        return sess.activeExtModsCache[extKey];
+    }
     mut outMods: List<ModulePath> = [];
     td := sess.types[typeId];
     if td.modulePath =!= "" {
@@ -12054,6 +11633,9 @@ collectActiveExtensionMods := fn(sess: mut CheckSession, currentModulePath: Modu
                 }
             }
         }
+    }
+    if preloadReady and not sess.hasError {
+        mut sess.activeExtModsCache.set(extKey, outMods);
     }
     outMods
 };
@@ -12618,7 +12200,7 @@ instantiateOwnedTypeMemberDecl := fn(
         innerTy := resolveAstTypeIn(mut sess, gm, gMod, gd.typeId, ownerTyId, []);
         cSpan := pushTyChildren(mut sess, fullArgsM);
         dNoEscM := astAttrSpanHasBuiltinKind(mut sess, gm, gMod, gd.attrStart, gd.attrCount, .NoEscape);
-        outTy = pushTy(mut sess, TyDesc { kind = .Distinct, name = fullMemberName, modulePath = gMod, declId = gId, elemTy = innerTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = cSpan.start, childCount = cSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, isNoEscape = dNoEscM });
+        outTy = pushTy(mut sess, TyDesc { kind = .Distinct, name = fullMemberName, modulePath = gMod, declId = gId, elemTy = innerTy, childStart = cSpan.start, childCount = cSpan.count, isNoEscape = dNoEscM });
     } else if gd.kind == ast.DeclKind.Record {
         mut sess.resolvingLayouts.add(cycleKey);
         cSpan := pushTyChildren(mut sess, fullArgsM);
@@ -13064,18 +12646,13 @@ makeNormalizedUnionTy := fn(sess: mut CheckSession, rawMembers: List<Int>): Int 
     if uniq.length == 0 { return TY_NEVER; }
     if uniq.length == 1 { return uniq[0]; }
     cSpan := pushTyChildren(mut sess, uniq);
-    pushTy(mut sess, TyDesc {
-        kind = .Union, name = "Union", modulePath = "", declId = -1,
-        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-        childStart = cSpan.start, childCount = cSpan.count,
-        fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-    })
+    pushTy(mut sess, TyDesc { kind = .Union, name = "Union", childStart = cSpan.start, childCount = cSpan.count })
 };
 
 resolveAstNamedType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, tn: ast.TypeNode, typeParams: List<String>): Int {
     nm := tn.name;
     if typeParams.contains(nm) {
-        return pushTy(mut sess, TyDesc { kind = .TypeParam, name = nm, modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        return pushTy(mut sess, TyDesc { kind = .TypeParam, name = nm, modulePath = modPath });
     }
     mpArg := lookupModParamArg(sess, modPath, nm);
     if mpArg.found and (mpArg.arg.kind == 0 or mpArg.arg.kind == 5) { return mpArg.arg.boundTypeId; }
@@ -13190,7 +12767,7 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
         sTdG := sess.types[selfTyId];
         if sTdG.kind == .Array {
             a0S := if tn.childCount >= 1 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart], selfTyId, typeParams) } else { TY_UNKNOWN };
-            return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", modulePath = "", declId = sTdG.declId, elemTy = a0S, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", declId = sTdG.declId, elemTy = a0S });
         }
         baseName = sTdG.name;
         genDeclMod = sTdG.modulePath;
@@ -13227,8 +12804,7 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
     );
     savedResolvingAliases := sess.resolvingAliases;
     if isNominalGenTarget and sess.resolvingAliases.size > 0 {
-        emptyRa: Set<String> = [];
-        sess.resolvingAliases = emptyRa;
+        sess.resolvingAliases = [];
     }
     a0 := if tn.childCount >= 1 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart], selfTyId, typeParams) } else { TY_UNKNOWN };
     a1 := if tn.childCount >= 2 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart + 1], selfTyId, typeParams) } else { TY_UNKNOWN };
@@ -13241,7 +12817,7 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
             evN := parseComptimeIntText(sess.types[a1].name);
             if evN.ok { arrN = evN.val; }
         }
-        return pushTy(mut sess, TyDesc { kind = .Array, name = baseName, modulePath = "", declId = arrN, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        return pushTy(mut sess, TyDesc { kind = .Array, name = baseName, declId = arrN, elemTy = a0 });
     }
     if genIntrKey == intrinsics.KEY_TYPE_CORO {
         a2 := if tn.childCount >= 3 { resolveAstTypeIn(mut sess, m, modPath, m.childIds[tn.childStart + 2], selfTyId, typeParams) } else { TY_UNIT };
@@ -13256,7 +12832,7 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
         }
         if a0 >= 0 and a0 < sess.types.length and sess.types[a0].kind == .TypeParam {
             ibSp := pushTyChildren(mut sess, [a0]);
-            return pushTy(mut sess, TyDesc { kind = .Int, name = "IntegerBits", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = ibSp.start, childCount = ibSp.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, intrinsicKey = intrinsics.KEY_TYPE_INTEGER_BITS });
+            return pushTy(mut sess, TyDesc { kind = .Int, name = "IntegerBits", childStart = ibSp.start, childCount = ibSp.count, intrinsicKey = intrinsics.KEY_TYPE_INTEGER_BITS });
         }
         return TY_INT;
     }
@@ -13281,10 +12857,10 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
     if baseTy >= 0 and baseTy < sess.types.length {
         bTd := sess.types[baseTy];
         if bTd.kind == .List and bTd.elemTy == TY_UNKNOWN and a0 =!= TY_UNKNOWN {
-            return pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            return pushTy(mut sess, TyDesc { kind = .List, name = "List", elemTy = a0 });
         }
         if bTd.kind == .Set and bTd.elemTy == TY_UNKNOWN and a0 =!= TY_UNKNOWN {
-            return pushTy(mut sess, TyDesc { kind = .Set, name = "Set", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            return pushTy(mut sess, TyDesc { kind = .Set, name = "Set", elemTy = a0 });
         }
         if bTd.kind == .Map and (bTd.keyTy == TY_UNKNOWN or bTd.elemTy == TY_UNKNOWN) and a0 =!= TY_UNKNOWN {
             return pushTy(mut sess, TyDesc { kind = .Map, name = "Map", modulePath = "", declId = -1, elemTy = if bTd.elemTy == TY_UNKNOWN { a1 } else { bTd.elemTy }, keyTy = if bTd.keyTy == TY_UNKNOWN { a0 } else { bTd.keyTy }, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
@@ -13316,7 +12892,7 @@ resolveAstGenericType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
 resolveAstInlineRecordType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int, tn: ast.TypeNode, selfTyId: Int, typeParams: List<String>): Int {
     inlKey := modPath + "#$inline_rec_" + typeId.toText();
     if sess.aliasInstCache.has(inlKey) { return sess.aliasInstCache[inlKey]; }
-    inlRecTy := pushTy(mut sess, TyDesc { kind = .Record, name = "$inline_rec_" + typeId.toText(), modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+    inlRecTy := pushTy(mut sess, TyDesc { kind = .Record, name = "$inline_rec_" + typeId.toText(), modulePath = modPath });
     mut sess.aliasInstCache.set(inlKey, inlRecTy);
     if tn.attrCount > 0 {
         mut emptyLocsIR: List<LocalBinding> = [];
@@ -13566,7 +13142,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 setError(mut sess, modPath, aLoc.line, aLoc.column, "array type sugar '[T; N]' requires a 'default ... as ArraySugar<T, N>' binding");
                 return TY_ERROR;
             }
-            return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", modulePath = "", declId = arrLen, elemTy = elem, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", declId = arrLen, elemTy = elem });
         }
         .Fallible {
             okTy := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
@@ -13645,7 +13221,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             hasNoEscFn := astAttrSpanHasBuiltinKind(mut sess, m, modPath, tn.attrStart, tn.attrCount, .NoEscape);
             hasEscFn := astAttrSpanHasBuiltinKind(mut sess, m, modPath, tn.attrStart, tn.attrCount, .Escaping);
             fnIsNoEsc := if hasEscFn { false } else if hasNoEscFn { true } else { outerParamCtx };
-            return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = ret, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = retIsMut, paramFlagsStart = pFlagsStart, isNoEscape = fnIsNoEsc, isEscaping = hasEscFn });
+            return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", retTy = ret, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = retIsMut, paramFlagsStart = pFlagsStart, isNoEscape = fnIsNoEsc, isEscaping = hasEscFn });
         }
         .Name { return resolveAstNamedType(mut sess, m, modPath, tn, typeParams); }
         .Qualified {
@@ -13706,7 +13282,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         .LiteralInt {
             cKey := "$const#" + tn.name;
             if sess.aliasInstCache.has(cKey) { return sess.aliasInstCache[cKey]; }
-            cTy := pushTy(mut sess, TyDesc { kind = .Int, name = tn.name, modulePath = "$const", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            cTy := pushTy(mut sess, TyDesc { kind = .Int, name = tn.name, modulePath = "$const" });
             mut sess.aliasInstCache.set(cKey, cTy);
             return cTy;
         }
@@ -13754,7 +13330,7 @@ checkBorrowedSliceInDropGenericArgs := fn(sess: mut CheckSession, recTyId: Int, 
     if not typeDescHasRawPtrField(sess, upd, 0) { return; }
     var bsi := 0;
     loop bsi < fullArgs.length {
-        if containsBorrowedSliceType(sess, fullArgs[bsi], 0) {
+        if containsBorrowedSliceType(mut sess, fullArgs[bsi], 0) {
             setError(mut sess, callMod, loc.line, loc.column, "#NoEscape type " + formatType(sess, fullArgs[bsi]) + " cannot be stored in heap-backed type " + upd.name);
             return;
         }
@@ -13846,13 +13422,7 @@ instantiateDeclWithTypeArgs := fn(
             cSpan := pushTyChildren(mut sess, fullArgs);
             gDistNoEsc := declHasIntrinsicAttr(sess, declMod, declId, .NoEscape) or astAttrSpanHasBuiltinKind(mut sess, dm, declMod, d.attrStart, d.attrCount, .NoEscape);
             gDistIntrKey := resolveDeclIntrinsicKey(mut sess, declMod, declId);
-            outTy = pushTy(mut sess, TyDesc {
-                kind = .Distinct, name = d.name, modulePath = declMod, declId = declId,
-                elemTy = innerTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-                childStart = cSpan.start, childCount = cSpan.count,
-                fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-                intrinsicKey = gDistIntrKey, isNoEscape = gDistNoEsc
-            });
+            outTy = pushTy(mut sess, TyDesc { kind = .Distinct, name = d.name, modulePath = declMod, declId = declId, elemTy = innerTy, childStart = cSpan.start, childCount = cSpan.count, intrinsicKey = gDistIntrKey, isNoEscape = gDistNoEsc });
         }
     } else if d.kind == ast.DeclKind.Record {
         cSpan := pushTyChildren(mut sess, fullArgs);
@@ -14511,7 +14081,7 @@ instantiateStdListTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int,
     if listSym.found and listSym.kind == .Decl {
         return instantiateDeclWithTypeArgs(mut sess, listSym.targetMod, listSym.targetDeclId, [elemTy], modPath, loc);
     }
-    pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+    pushTy(mut sess, TyDesc { kind = .List, name = "List", elemTy = elemTy })
 };
 
 instantiateStdSliceTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
@@ -14523,7 +14093,7 @@ instantiateStdSliceTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int
     if sliceSym.found and sliceSym.kind == .Decl {
         return instantiateDeclWithTypeArgs(mut sess, sliceSym.targetMod, sliceSym.targetDeclId, [elemTy], modPath, loc);
     }
-    pushTy(mut sess, TyDesc { kind = .Slice, name = "SliceView", modulePath = "", declId = -1, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, isNoEscape = true })
+    pushTy(mut sess, TyDesc { kind = .Slice, name = "SliceView", elemTy = elemTy, isNoEscape = true })
 };
 
 instantiateSugarOptionTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
@@ -14539,54 +14109,70 @@ instantiateSugarOptionTy := fn(sess: mut CheckSession, modPath: String, elemTy: 
 };
 
 /** Returns true when `tyId` is `#NoEscape` or structurally embeds a `#NoEscape` type (`Topic 041` `41C`). */
-containsBorrowedSliceType := fn(sess: CheckSession, tyId: Int, depth: Int): Bool {
+containsBorrowedSliceType := fn(sess: mut CheckSession, tyId: Int, depth: Int): Bool {
     if tyId < 0 or tyId >= sess.types.length or depth > 16 { return false; }
+    if sess.borrowedSliceTypeCache.has(tyId) { return sess.borrowedSliceTypeCache[tyId]; }
     td := sess.types[tyId];
-    if td.isNoEscape or extractBorrowedSliceInfo(sess, tyId).ok { return true; }
-    if td.kind == .Distinct {
-        return containsBorrowedSliceType(sess, td.elemTy, depth + 1);
-    }
-    if td.kind == .Union {
-        var ui := 0;
-        loop ui < td.childCount {
-            if containsBorrowedSliceType(sess, sess.tyChildren[td.childStart + ui], depth + 1) { return true; }
-            ui += 1;
-        }
-    }
-    if td.kind == .Enum {
-        var eci := 0;
-        loop eci < td.childCount {
-            if containsBorrowedSliceType(sess, sess.tyChildren[td.childStart + eci], depth + 1) { return true; }
-            eci += 1;
-        }
-        var evi := 0;
-        loop evi < td.fieldCount {
-            if containsBorrowedSliceType(sess, sess.tyFieldTypes[td.fieldTypesStart + evi], depth + 1) { return true; }
-            evi += 1;
-        }
-    }
-    if td.kind == .Array {
-        return containsBorrowedSliceType(sess, td.elemTy, depth + 1);
-    }
-    if td.kind == .Record and not td.isNoEscape {
-        var fiR := 0;
-        loop fiR < td.fieldCount {
-            if td.fieldNamesStart + fiR < sess.tyFieldIsProp.length and sess.tyFieldIsProp[td.fieldNamesStart + fiR] {
-                fiR += 1;
-                continue;
+    var res := td.isNoEscape or extractBorrowedSliceInfo(sess, tyId).ok;
+    if not res {
+        if td.kind == .Distinct or td.kind == .Array {
+            res = containsBorrowedSliceType(mut sess, td.elemTy, depth + 1);
+        } else if td.kind == .Union {
+            var ui := 0;
+            loop ui < td.childCount {
+                if containsBorrowedSliceType(mut sess, sess.tyChildren[td.childStart + ui], depth + 1) {
+                    res = true;
+                    break;
+                }
+                ui += 1;
             }
-            if containsBorrowedSliceType(sess, sess.tyFieldTypes[td.fieldTypesStart + fiR], depth + 1) { return true; }
-            fiR += 1;
+        } else if td.kind == .Enum {
+            var eci := 0;
+            loop eci < td.childCount {
+                if containsBorrowedSliceType(mut sess, sess.tyChildren[td.childStart + eci], depth + 1) {
+                    res = true;
+                    break;
+                }
+                eci += 1;
+            }
+            if not res {
+                var evi := 0;
+                loop evi < td.fieldCount {
+                    if containsBorrowedSliceType(mut sess, sess.tyFieldTypes[td.fieldTypesStart + evi], depth + 1) {
+                        res = true;
+                        break;
+                    }
+                    evi += 1;
+                }
+            }
+        } else if td.kind == .Record {
+            var fiR := 0;
+            loop fiR < td.fieldCount {
+                if td.fieldNamesStart + fiR < sess.tyFieldIsProp.length and sess.tyFieldIsProp[td.fieldNamesStart + fiR] {
+                    fiR += 1;
+                    continue;
+                }
+                if containsBorrowedSliceType(mut sess, sess.tyFieldTypes[td.fieldTypesStart + fiR], depth + 1) {
+                    res = true;
+                    break;
+                }
+                fiR += 1;
+            }
+        } else if td.kind == .Tuple {
+            var fi := 0;
+            loop fi < td.fieldCount {
+                if containsBorrowedSliceType(mut sess, sess.tyFieldTypes[td.fieldTypesStart + fi], depth + 1) {
+                    res = true;
+                    break;
+                }
+                fi += 1;
+            }
         }
     }
-    if td.kind == .Tuple {
-        var fi := 0;
-        loop fi < td.fieldCount {
-            if containsBorrowedSliceType(sess, sess.tyFieldTypes[td.fieldTypesStart + fi], depth + 1) { return true; }
-            fi += 1;
-        }
+    if depth < 16 and (res or td.kind =!= .Record or td.fieldCount > 0) {
+        mut sess.borrowedSliceTypeCache.set(tyId, res);
     }
-    false
+    res
 };
 
 /** Demand-driven resolver & checker for one top-level declaration `declId` inside `modPath`.
@@ -14851,7 +14437,7 @@ resolveTupleTypeWithSpreads := fn(sess: mut CheckSession, m: ast.ModuleAst, modP
     }
     if fTys.length == 0 { return TY_UNIT; }
     fSpan := pushTyFields(mut sess, fNames, fTys);
-    tupTyId := pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count });
+    tupTyId := pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count });
     mut tupEmbedNames: List<String> = [];
     mut tupEmbedTys: List<Int> = [];
     mut tupEmbedPubs: List<Bool> = [];
@@ -15727,7 +15313,7 @@ resolveRecordDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
     }
     recTyId := pushTy(
         mut sess,
-        TyDesc { kind = .Record, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }
+        TyDesc { kind = .Record, name = fullDeclName, modulePath = modPath, declId = declId }
     );
     storeDeclEntry(
         mut sess,
@@ -15872,7 +15458,7 @@ resolveRecordDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
     if recIsNoEsc {
         updated.isNoEscape = true;
         mut sess.types.setAt(recTyId, updated);
-    } else if containsBorrowedSliceType(sess, recTyId, 0) {
+    } else if containsBorrowedSliceType(mut sess, recTyId, 0) {
         if typeDescHasRawPtrField(sess, updated, 0) {
             _remNR := mut sess.resolvingLayouts.remove(layoutKey);
             setError(mut sess, modPath, loc.line, loc.column, "#NoEscape field cannot be stored in heap-backed record '" + d.name + "'");
@@ -15923,7 +15509,7 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         mut cNames: List<String> = []; mut cTys: List<Int> = [];
         backingTyE := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, TY_UNKNOWN, tParams) } else { TY_UNKNOWN };
         enumNoEsc := declHasIntrinsicAttr(sess, modPath, declId, .NoEscape) or astAttrSpanHasBuiltinKind(mut sess, m, modPath, d.attrStart, d.attrCount, .NoEscape);
-        enumTyId := pushTy(mut sess, TyDesc { kind = .Enum, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = backingTyE, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, isNoEscape = enumNoEsc });
+        enumTyId := pushTy(mut sess, TyDesc { kind = .Enum, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = backingTyE, isNoEscape = enumNoEsc });
         bodySelfE := if d.ownerType =!= "" { resolveOwnerTypeByName(mut sess, modPath, d.ownerType) } else { enumTyId };
         if declHasFlatSpread(m, d) {
             mut expVars: List<ExpandedFieldEntry> = [];
@@ -15956,7 +15542,7 @@ resolveEnumOrIfaceDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         return enumTyId;
     }
     ifKeyDecl := resolveDeclIntrinsicKey(mut sess, modPath, declId);
-    ifaceTyId := pushTy(mut sess, TyDesc { kind = .Interface, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, intrinsicKey = ifKeyDecl });
+    ifaceTyId := pushTy(mut sess, TyDesc { kind = .Interface, name = fullDeclName, modulePath = modPath, declId = declId, intrinsicKey = ifKeyDecl });
     prevChkIfaceSelf := sess.checkingInterfaceSelfTy;
     sess.checkingInterfaceSelfTy = ifaceTyId;
     mut mNames: List<String> = []; mut mTys: List<Int> = [];
@@ -16131,7 +15717,7 @@ resolveDistinctModuleDecl := fn(
             setError(mut sess, modPath, loc.line, loc.column, "module binding \"" + d.name + "\" must be immutable");
             return (handled = true, tyId = TY_ERROR);
         }
-        tId := pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        tId := pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = d.name, modulePath = modPath, declId = declId });
         return (handled = true, tyId = tId);
     }
     /* 2. Concrete generative module clone (`c1 := distinct import "./counter";`, `c2 := distinct mod2<String>;`) */
@@ -16274,7 +15860,7 @@ resolveMemberOnPlaceTy := fn(
                         mut vParams.pushBack(pTy);
                     }
                     vSp := pushTyChildren(mut sess, vParams);
-                    ctorTy := pushTy(mut sess, TyDesc { kind = .Fn, name = rTd.name + "." + memberName, modulePath = rTd.modulePath, declId = rTd.declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = recvTy, childStart = vSp.start, childCount = vSp.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                    ctorTy := pushTy(mut sess, TyDesc { kind = .Fn, name = rTd.name + "." + memberName, modulePath = rTd.modulePath, declId = rTd.declId, retTy = recvTy, childStart = vSp.start, childCount = vSp.count });
                     return (ok = true, memberTy = ctorTy, isMethod = false, isProperty = false, propKey = "", declMod = rTd.modulePath, declId = rTd.declId, isWritableMember = false);
                 }
                 efi += 1;
@@ -16285,7 +15871,7 @@ resolveMemberOnPlaceTy := fn(
                     return (ok = true, memberTy = recvTy, isMethod = false, isProperty = false, propKey = "", declMod = rTd.modulePath, declId = rTd.declId, isWritableMember = false);
                 }
                 vSpP := pushTyChildren(mut sess, [promV.entry.payloadTy]);
-                ctorTyP := pushTy(mut sess, TyDesc { kind = .Fn, name = rTd.name + "." + memberName, modulePath = rTd.modulePath, declId = rTd.declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = recvTy, childStart = vSpP.start, childCount = vSpP.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                ctorTyP := pushTy(mut sess, TyDesc { kind = .Fn, name = rTd.name + "." + memberName, modulePath = rTd.modulePath, declId = rTd.declId, retTy = recvTy, childStart = vSpP.start, childCount = vSpP.count });
                 return (ok = true, memberTy = ctorTyP, isMethod = false, isProperty = false, propKey = "", declMod = rTd.modulePath, declId = rTd.declId, isWritableMember = false);
             }
         }
@@ -17231,7 +16817,7 @@ resolveAliasOrDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPa
                 setError(mut sess, modPath, loc.line, loc.column, "module binding \"" + d.name + "\" must be immutable");
                 return TY_ERROR;
             }
-            return pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = tmTargetName, modulePath = tmTargetMod, declId = tmTargetDecl, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            return pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = tmTargetName, modulePath = tmTargetMod, declId = tmTargetDecl });
         }
         if d.paramCount == 0 and d.ownerType == "" and d.typeId >= 0 and d.typeId < m.types.length {
             tNodeTop := m.types[d.typeId];
@@ -17387,7 +16973,7 @@ resolveDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         if d.name == "Float32" { return TY_FLOAT32; }
         if d.name == "Float64" { return TY_FLOAT; }
         if d.name == "String" { return TY_STRING; }
-        if d.name == "Array" or d.name == "RawArray" { return pushTy(mut sess, TyDesc { kind = .Array, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }); }
+        if d.name == "Array" or d.name == "RawArray" { return pushTy(mut sess, TyDesc { kind = .Array, name = d.name, modulePath = modPath, declId = declId }); }
     }
     mut dTParams: List<String> = [];
     appendOwnerTypeParams(m, d, mut dTParams);
@@ -17411,7 +16997,7 @@ resolveDistinctDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         return TY_ERROR;
     }
     distNoEsc := declHasIntrinsicAttr(sess, modPath, declId, .NoEscape) or astAttrSpanHasBuiltinKind(mut sess, m, modPath, d.attrStart, d.attrCount, .NoEscape);
-    pushTy(mut sess, TyDesc { kind = .Distinct, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = baseTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, isNoEscape = distNoEsc })
+    pushTy(mut sess, TyDesc { kind = .Distinct, name = fullDeclName, modulePath = modPath, declId = declId, elemTy = baseTy, isNoEscape = distNoEsc })
 };
 
 resolveFnOrTypeMemberDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, declId: Int, d: ast.DeclNode, key: String, signatureOnly: Bool, loc: (line: Int, column: Int)): Int {
@@ -17603,7 +17189,7 @@ resolveFnOrTypeMemberDeclInner := fn(sess: mut CheckSession, m: ast.ModuleAst, m
         return TY_ERROR;
     }
     allowBorrowedSliceReturn := modHasIntrinsicImportCap(sess, modPath);
-    if not allowBorrowedSliceReturn and containsBorrowedSliceType(sess, retTy, 0) {
+    if not allowBorrowedSliceReturn and containsBorrowedSliceType(mut sess, retTy, 0) {
         setError(mut sess, modPath, loc.line, loc.column, "borrowed Slice<T> cannot escape via function return type");
         return TY_ERROR;
     }
@@ -17611,7 +17197,7 @@ resolveFnOrTypeMemberDeclInner := fn(sess: mut CheckSession, m: ast.ModuleAst, m
     pFlds := pushTyFields(mut sess, pNames, pTys);
     pFlStart := pushTyParamFlags(mut sess, pFlags);
     declRetIsMut := d.typeId >= 0 and d.typeId < m.types.length and m.types[d.typeId].kind == .Mut;
-    fnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = d.name, modulePath = modPath, declId = declId, elemTy = selfTy, keyTy = TY_UNKNOWN, retTy = retTy, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = declRetIsMut, paramFlagsStart = pFlStart });
+    fnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = d.name, modulePath = modPath, declId = declId, elemTy = selfTy, retTy = retTy, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = declRetIsMut, paramFlagsStart = pFlStart });
     storeDeclEntry(mut sess, key, DeclEntry { state = .SigReady, typeId = fnTy, constInt = 0, hasConstInt = false });
     if d.initExprId >= 0 {
         if signatureOnly {
@@ -17738,7 +17324,7 @@ validateImplMethodSignature := fn(
             }
             pSp := pushTyChildren(mut sess, pTys);
             fSp := pushTyParamFlags(mut sess, pFlags);
-            gotFnTy = pushTy(mut sess, TyDesc { kind = .Fn, name = ifFld.name, modulePath = modPath, declId = -1, elemTy = targetTy, keyTy = TY_UNKNOWN, retTy = rTy, childStart = pSp.start, childCount = pSp.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0, paramFlagsStart = fSp });
+            gotFnTy = pushTy(mut sess, TyDesc { kind = .Fn, name = ifFld.name, modulePath = modPath, elemTy = targetTy, retTy = rTy, childStart = pSp.start, childCount = pSp.count, paramFlagsStart = fSp });
         }
     } else {
         tm := lookupTypeOwnedMember(mut sess, modPath, targetTy, ifFld.name);
@@ -18139,12 +17725,12 @@ resolveValueOrVarDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: S
         }
         res = if annTy =!= TY_UNKNOWN { annTy } else { initTy };
     }
-    if d.isVar and containsBorrowedSliceType(sess, res, 0) {
+    if d.isVar and containsBorrowedSliceType(mut sess, res, 0) {
         _remSl := mut sess.resolvingConsts.remove(key);
         setError(mut sess, modPath, loc.line, loc.column, "global var '" + d.name + "' cannot hold borrowed slice or #NoEscape type " + formatType(sess, res));
         return TY_ERROR;
     }
-    if not d.isVar and d.name =!= "" and d.initExprId >= 0 and containsBorrowedSliceType(sess, res, 0) {
+    if not d.isVar and d.name =!= "" and d.initExprId >= 0 and containsBorrowedSliceType(mut sess, res, 0) {
         emptyLTop: List<LocalBinding> = [];
         bkTop := extractSliceBackingName(sess, modPath, m, d.initExprId, emptyLTop, 0);
         if bkTop =!= "" {
@@ -18264,7 +17850,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             } else { resultTy = TY_UNIT; }
         } else if d.paramCount > 0 {
             tmNm := if d.name =!= "" { d.name } else { modPath };
-            resultTy = pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = tmNm, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            resultTy = pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = tmNm, modulePath = modPath, declId = declId });
         } else { resultTy = TY_UNIT; }
     } else if d.kind == ast.DeclKind.PubImport and d.specifier == "" {
         if not validateModuleSpreads(mut sess, modPath, [], []) {
@@ -18281,7 +17867,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             if not cr.ok { return TY_ERROR; }
             resultTy = if isParameterizedFileModule(sess, cr.modPath) {
                 impAstC := getModule(sess, cr.modPath);
-                pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = d.name, modulePath = cr.modPath, declId = impAstC.fileModuleDeclId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+                pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = d.name, modulePath = cr.modPath, declId = impAstC.fileModuleDeclId })
             } else {
                 canonicalModuleTy(mut sess, cr.modPath, "")
             };
@@ -18306,7 +17892,7 @@ ensureDeclResolvedInner := fn(sess: mut CheckSession, modPath: String, declId: I
             resultTy = if d.kind == ast.DeclKind.Import {
                 if isParameterizedFileModule(sess, impRes.modPath) {
                     impAst := getModule(sess, impRes.modPath);
-                    pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = d.name, modulePath = impRes.modPath, declId = impAst.fileModuleDeclId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+                    pushTy(mut sess, TyDesc { kind = .ModuleTemplate, name = d.name, modulePath = impRes.modPath, declId = impAst.fileModuleDeclId })
                 } else {
                     canonicalModuleTy(mut sess, impRes.modPath, "")
                 }
@@ -18736,12 +18322,7 @@ registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: Str
 
     getSpan := pushTyChildren(mut sess, [ownerTy]);
     getFnTy := if hasGet {
-        pushTy(mut sess, TyDesc {
-            kind = .Fn, name = propName + ".get", modulePath = "", declId = -1,
-            elemTy = ownerTy, keyTy = TY_UNKNOWN, retTy = propTy,
-            childStart = getSpan.start, childCount = getSpan.count,
-            fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-        })
+        pushTy(mut sess, TyDesc { kind = .Fn, name = propName + ".get", elemTy = ownerTy, retTy = propTy, childStart = getSpan.start, childCount = getSpan.count })
     } else { TY_UNKNOWN };
 
     mut effSetValTys: List<Int> = setValTys;
@@ -18755,12 +18336,7 @@ registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: Str
         loop si < effSetValTys.length {
             vTy := effSetValTys[si];
             setSpanI := pushTyChildren(mut sess, [ownerTy, vTy]);
-            sFnTyI := pushTy(mut sess, TyDesc {
-                kind = .Fn, name = propName + ".set", modulePath = "", declId = -1,
-                elemTy = ownerTy, keyTy = TY_UNKNOWN, retTy = TY_UNIT,
-                childStart = setSpanI.start, childCount = setSpanI.count,
-                fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-            });
+            sFnTyI := pushTy(mut sess, TyDesc { kind = .Fn, name = propName + ".set", elemTy = ownerTy, retTy = TY_UNIT, childStart = setSpanI.start, childCount = setSpanI.count });
             mut setFnTys.pushBack(sFnTyI);
             if primarySetFnTy == TY_UNKNOWN or vTy == propTy {
                 primarySetFnTy = sFnTyI;
@@ -18789,11 +18365,7 @@ registerPropertyOnType := fn(sess: mut CheckSession, ownerTy: Int, propName: Str
         privModPath = ""
     });
 
-    pDescTy := pushTy(mut sess, TyDesc {
-        kind = .Property, name = oName + "." + propName, modulePath = "", declId = -1,
-        elemTy = propTy, keyTy = getFnTy, retTy = primarySetFnTy,
-        childStart = setFnSpan.start, childCount = setFnSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-    });
+    pDescTy := pushTy(mut sess, TyDesc { kind = .Property, name = oName + "." + propName, elemTy = propTy, keyTy = getFnTy, retTy = primarySetFnTy, childStart = setFnSpan.start, childCount = setFnSpan.count });
     (propDescTy = pDescTy, key = pKey)
 };
 
@@ -20231,7 +19803,7 @@ checkAssignNoEscapeStore := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
         setError(mut sess, modPath, loc.line, loc.column, "cannot store #NoEscape closure in escaping or outer-scope location");
         return false;
     }
-    if isEscAssign and containsBorrowedSliceType(sess, rhsTy, 0) {
+    if isEscAssign and containsBorrowedSliceType(mut sess, rhsTy, 0) {
         setError(mut sess, modPath, loc.line, loc.column, "cannot store borrowed slice or #NoEscape value in escaping or outer-scope location");
         return false;
     }
@@ -20251,13 +19823,13 @@ checkAssignNoEscapeStore := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath
     true
 };
 
-tagDestrSliceBacking := fn(sess: CheckSession, m: ast.ModuleAst, modPath: String, initExprId: Int, prevDestrLen: Int, locals: mut List<LocalBinding>): Unit {
+tagDestrSliceBacking := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, initExprId: Int, prevDestrLen: Int, locals: mut List<LocalBinding>): Unit {
     if initExprId < 0 { return; }
     destrBk := extractSliceBackingName(sess, modPath, m, initExprId, locals, 0);
     if destrBk == "" { return; }
     var dni := prevDestrLen;
     loop dni < locals.length {
-        if containsBorrowedSliceType(sess, locals[dni].typeId, 0) {
+        if containsBorrowedSliceType(mut sess, locals[dni].typeId, 0) {
             var updD := locals[dni];
             updD.sliceBackingName = destrBk;
             mut locals.setAt(dni, updD);
@@ -20393,13 +19965,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 fRetIsMut := d.typeId >= 0 and d.typeId < m.types.length and m.types[d.typeId].kind == .Mut;
                 fpSpan := pushTyChildren(mut sess, fPTys);
                 fpFlStart := pushTyParamFlags(mut sess, fPFlags);
-                annTy = pushTy(mut sess, TyDesc {
-                    kind = .Fn, name = d.name, modulePath = modPath, declId = -1,
-                    elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = fRet,
-                    childStart = fpSpan.start, childCount = fpSpan.count,
-                    fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0,
-                    retIsMut = fRetIsMut, paramFlagsStart = fpFlStart
-                });
+                annTy = pushTy(mut sess, TyDesc { kind = .Fn, name = d.name, modulePath = modPath, elemTy = selfTyId, retTy = fRet, childStart = fpSpan.start, childCount = fpSpan.count, retIsMut = fRetIsMut, paramFlagsStart = fpFlStart });
             } else if d.typeId >= 0 {
                 if d.kind =!= ast.DeclKind.Destructure and isModuleMetaParamType(m, d.typeId).isMod {
                     setError(mut sess, modPath, dLoc.line, dLoc.column, "module binding requires 'alias' or 'distinct'; write '" + d.name + ": Module<...> = alias ...'");
@@ -20459,7 +20025,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                     }
                 } else { 0 };
                 nonEscCap := if d.initExprId >= 0 { lookupNonEscapingClosureCap(sess, m, modPath, d.initExprId, locals) } else { "" };
-                slBacking := if d.initExprId >= 0 and containsBorrowedSliceType(sess, valTy, 0) { extractSliceBackingName(sess, modPath, m, d.initExprId, locals, 0) } else { "" };
+                slBacking := if d.initExprId >= 0 and containsBorrowedSliceType(mut sess, valTy, 0) { extractSliceBackingName(sess, modPath, m, d.initExprId, locals, 0) } else { "" };
                 bound := LocalBinding {
                     name = d.name, typeId = valTy, isMut = d.isMut, isVar = d.isVar or d.isUninit,
                     isUninit = d.isUninit, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = fnBodyId,
@@ -20482,7 +20048,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 if not bindCopyDestrEntries(mut sess, m, modPath, d.destrStart, d.destrCount, valTy, d.specifier, destrIsMut, d.isVar, selfTyId, tParams, mut locals, depth) {
                     return TY_ERROR;
                 }
-                tagDestrSliceBacking(sess, m, modPath, d.initExprId, prevDestrLen, mut locals);
+                tagDestrSliceBacking(mut sess, m, modPath, d.initExprId, prevDestrLen, mut locals);
             }
             return TY_UNIT;
         }
@@ -20585,7 +20151,7 @@ checkNameExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e
             setError(mut sess, modPath, loc.line, loc.column, "cannot use borrowed slice '" + e.text + "' after its backing container '" + locRes.binding.sliceInvalidatedBy + "' was mutated");
             return TY_ERROR;
         }
-        bIsSlice := containsBorrowedSliceType(sess, bTyId, 0);
+        bIsSlice := containsBorrowedSliceType(mut sess, bTyId, 0);
         if sess.coroActive and locRes.binding.declFnDepth == sess.curFnDepth and sess.coroSuspendEpoch > locRes.binding.createdEpoch and (locRes.binding.isBorrowView or bIsSlice or locRes.binding.isNonEscapingClosure) {
             setError(mut sess, modPath, loc.line, loc.column, "non-escaping borrow/slice " + e.text + " cannot remain live across a suspension point");
             return TY_ERROR;
@@ -21827,7 +21393,7 @@ checkFieldPrivateImplAccess := fn(sess: mut CheckSession, modPath: String, recvT
                                 }
                                 if retTyP > 0 and retTyP =!= TY_UNKNOWN {
                                     pSpP := pushTyChildren(mut sess, fnPrmTysP);
-                                    foundImplFnTy = pushTy(mut sess, TyDesc { kind = .Fn, name = memberName, modulePath = ieP.modPath, declId = ieP.declId, elemTy = recvTy, keyTy = TY_UNKNOWN, retTy = retTyP, childStart = pSpP.start, childCount = pSpP.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                                    foundImplFnTy = pushTy(mut sess, TyDesc { kind = .Fn, name = memberName, modulePath = ieP.modPath, declId = ieP.declId, elemTy = recvTy, retTy = retTyP, childStart = pSpP.start, childCount = pSpP.count });
                                 }
                             } else if fnEP.kind =!= .FnLit and fnEP.kind =!= .Lambda {
                                 if ifaceFldTyId >= 0 and ifaceFldMod =!= "" and sess.moduleIdxByPath.has(ifaceFldMod) {
@@ -21946,7 +21512,7 @@ lookupBlanketIfaceImplMember := fn(sess: mut CheckSession, modPath: String, recv
                                 }
                                 if retTyB > 0 and retTyB =!= TY_UNKNOWN {
                                     pSpB := pushTyChildren(mut sess, prmTysB);
-                                    fnTyB = pushTy(mut sess, TyDesc { kind = .Fn, name = memberName, modulePath = ieB.modPath, declId = ieB.declId, elemTy = recvTy, keyTy = TY_UNKNOWN, retTy = retTyB, childStart = pSpB.start, childCount = pSpB.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                                    fnTyB = pushTy(mut sess, TyDesc { kind = .Fn, name = memberName, modulePath = ieB.modPath, declId = ieB.declId, elemTy = recvTy, retTy = retTyB, childStart = pSpB.start, childCount = pSpB.count });
                                 }
                             }
                         } else if ifaceFldTyId >= 0 and ifaceFldMod =!= "" and sess.moduleIdxByPath.has(ifaceFldMod) {
@@ -21989,7 +21555,7 @@ checkPromotedFieldOrEnumAccess := fn(sess: mut CheckSession, modPath: String, re
             pTy := promE.entry.payloadTy;
             if pTy == TY_UNIT or pTy == TY_UNKNOWN { return (handled = true, tyId = recvTy); }
             vSpan := pushTyChildren(mut sess, [pTy]);
-            fnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = rTd.modulePath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = recvTy, childStart = vSpan.start, childCount = vSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+            fnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = rTd.modulePath, elemTy = selfTyId, retTy = recvTy, childStart = vSpan.start, childCount = vSpan.count });
             return (handled = true, tyId = fnTy);
         }
     }
@@ -22603,11 +22169,7 @@ checkTypeBaseFieldAccess := fn(
                 });
                 return (handled = true, tyId = pInfo.propTypeId);
             }
-            pDesc := pushTy(mut sess, TyDesc {
-                kind = .Property, name = pInfo.ownerName + "." + pInfo.propName, modulePath = typeBaseMod, declId = -1,
-                elemTy = pInfo.propTypeId, keyTy = pInfo.getFnTyId, retTy = pInfo.setFnTyId,
-                childStart = pInfo.setFnTyStart, childCount = pInfo.setFnTyCount, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-            });
+            pDesc := pushTy(mut sess, TyDesc { kind = .Property, name = pInfo.ownerName + "." + pInfo.propName, modulePath = typeBaseMod, elemTy = pInfo.propTypeId, keyTy = pInfo.getFnTyId, retTy = pInfo.setFnTyId, childStart = pInfo.setFnTyStart, childCount = pInfo.setFnTyCount });
             return (handled = true, tyId = pDesc);
         }
         rawMemT1 := ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
@@ -22646,12 +22208,7 @@ resolveIfaceFieldSigTy := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
             retT := if de.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, de.typeId, ifaceTyId, tParams) } else { TY_UNKNOWN };
             pSp := pushTyChildren(mut sess, pTys);
             fSp := pushTyFields(mut sess, pNames, pTys);
-            return pushTy(mut sess, TyDesc {
-                kind = .Fn, name = "fn", modulePath = modPath, declId = -1,
-                elemTy = ifaceTyId, keyTy = TY_UNKNOWN, retTy = retT,
-                childStart = pSp.start, childCount = pSp.count,
-                fieldNamesStart = fSp.namesStart, fieldTypesStart = fSp.typesStart, fieldCount = fSp.count
-            });
+            return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, elemTy = ifaceTyId, retTy = retT, childStart = pSp.start, childCount = pSp.count, fieldNamesStart = fSp.namesStart, fieldTypesStart = fSp.typesStart, fieldCount = fSp.count });
         }
     }
     TY_UNKNOWN
@@ -22737,7 +22294,7 @@ lookupBoundedTypeParamStaticMember := fn(sess: mut CheckSession, modPath: String
             bTyS := sess.activeTpBoundTys[abi];
             if bTyS >= 0 and bTyS < sess.types.length and sess.types[bTyS].kind == .Interface {
                 bTdS := sess.types[bTyS];
-                tpTyS := pushTy(mut sess, TyDesc { kind = .TypeParam, name = tpName, modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                tpTyS := pushTy(mut sess, TyDesc { kind = .TypeParam, name = tpName });
                 var bfi := 0;
                 loop bfi < bTdS.fieldCount {
                     if sess.tyFieldNames[bTdS.fieldNamesStart + bfi] == memName {
@@ -22958,7 +22515,7 @@ checkFieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
                     mut vParams.pushBack(payloadTy);
                 }
                 vSpan := pushTyChildren(mut sess, vParams);
-                return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = rTd.modulePath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = recvTy, childStart = vSpan.start, childCount = vSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = rTd.modulePath, elemTy = selfTyId, retTy = recvTy, childStart = vSpan.start, childCount = vSpan.count });
             }
             if rTd.kind == .Record and not canAccessModulePrivate(sess, modPath, rTd.modulePath) and not sess.tyFieldIsPub[rTd.fieldNamesStart + fi] {
                 kindLbl := if sess.tyFieldIsProp[rTd.fieldNamesStart + fi] { "property" } else { "field" };
@@ -23693,7 +23250,7 @@ substComptimeFieldRetTy := fn(
                 if ae.kind == .DotName or ae.kind == .Field { selText = ae.text; }
                 else if ae.kind == .IntLit { selText = ae.text; }
                 if pNm =!= "" and selText =!= "" {
-                    cTy := pushTy(mut sess, TyDesc { kind = .Unknown, name = selText, modulePath = "$const", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                    cTy := pushTy(mut sess, TyDesc { kind = .Unknown, name = selText, modulePath = "$const" });
                     mut fNames.pushBack(pNm);
                     mut fVals.pushBack(cTy);
                 }
@@ -24340,13 +23897,7 @@ registerBlockImportOrInlineMod := fn(sess: mut CheckSession, m: ast.ModuleAst, m
             }
             recordBlockModAlias(mut sess, mut snap, idDecl.name, impModPath);
             mTy := canonicalModuleTy(mut sess, impModPath, "");
-            mut locals.pushBack(LocalBinding {
-                name = idDecl.name, typeId = mTy, isMut = false, isVar = false,
-                isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
-                isModule = true, modulePath = impModPath, isType = false, representedTyId = TY_UNKNOWN,
-                createdEpoch = 0, isBorrowView = false,
-                depth = depth + 1, line = idLoc.line, column = idLoc.column
-            });
+            mut locals.pushBack(LocalBinding { name = idDecl.name, typeId = mTy, declFnDepth = sess.curFnDepth, isModule = true, modulePath = impModPath, depth = depth + 1, line = idLoc.line, column = idLoc.column });
         }
         return true;
     }
@@ -24385,13 +23936,7 @@ registerBlockImportOrInlineMod := fn(sess: mut CheckSession, m: ast.ModuleAst, m
         if sess.hasError { return false; }
         recordBlockModAlias(mut sess, mut snap, idDecl.name, vPath);
         mTy := canonicalModuleTy(mut sess, vPath, idDecl.name);
-        mut locals.pushBack(LocalBinding {
-            name = idDecl.name, typeId = mTy, isMut = false, isVar = false,
-            isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
-            isModule = true, modulePath = vPath, isType = false, representedTyId = TY_UNKNOWN,
-            createdEpoch = 0, isBorrowView = false,
-            depth = depth + 1, line = idLoc.line, column = idLoc.column
-        });
+        mut locals.pushBack(LocalBinding { name = idDecl.name, typeId = mTy, declFnDepth = sess.curFnDepth, isModule = true, modulePath = vPath, depth = depth + 1, line = idLoc.line, column = idLoc.column });
     }
     true
 };
@@ -24424,13 +23969,7 @@ bindBlockModExport := fn(
     if mExp.found {
         recordBlockModAlias(mut sess, mut snap, localNm, mExp.targetMod);
         mTy := canonicalModuleTy(mut sess, mExp.targetMod, "");
-        mut locals.pushBack(LocalBinding {
-            name = localNm, typeId = mTy, isMut = false, isVar = false,
-            isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
-            isModule = true, modulePath = mExp.targetMod, isType = false, representedTyId = TY_UNKNOWN,
-            createdEpoch = 0, isBorrowView = false,
-            depth = depth + 1, line = loc.line, column = loc.column
-        });
+        mut locals.pushBack(LocalBinding { name = localNm, typeId = mTy, declFnDepth = sess.curFnDepth, isModule = true, modulePath = mExp.targetMod, depth = depth + 1, line = loc.line, column = loc.column });
     } else {
         eTy := ensureDeclResolved(mut sess, ownerMod, declId, true);
         if sess.hasError { return false; }
@@ -24559,13 +24098,7 @@ registerBlockComptimeModDecl := fn(
     recordBlockModAlias(mut sess, mut snap, ad.name, tgtMod);
     if not hasBlockLocalAtDepth(locals, savedLen, depth + 1, ad.name) {
         mTy := makeNarrowedModuleTy(mut sess, tgtMod, ad.name, cIdx);
-        mut locals.pushBack(LocalBinding {
-            name = ad.name, typeId = mTy, isMut = false, isVar = false,
-            isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
-            isModule = true, modulePath = tgtMod, isType = false, representedTyId = TY_UNKNOWN,
-            createdEpoch = 0, isBorrowView = false, modContractIdx = cIdx,
-            depth = depth + 1, line = adLoc.line, column = adLoc.column
-        });
+        mut locals.pushBack(LocalBinding { name = ad.name, typeId = mTy, declFnDepth = sess.curFnDepth, isModule = true, modulePath = tgtMod, modContractIdx = cIdx, depth = depth + 1, line = adLoc.line, column = adLoc.column });
     }
     true
 };
@@ -24609,13 +24142,7 @@ registerBlockAliasesAndDestr := fn(sess: mut CheckSession, m: ast.ModuleAst, mod
                         recordBlockModAlias(mut sess, mut snap, ad.name, mRes.targetMod);
                         if not hasBlockLocalAtDepth(locals, savedLen, depth + 1, ad.name) {
                             mTy := makeNarrowedModuleTy(mut sess, mRes.targetMod, ad.name, cIdxB);
-                            mut locals.pushBack(LocalBinding {
-                                name = ad.name, typeId = mTy, isMut = false, isVar = false,
-                                isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
-                                isModule = true, modulePath = mRes.targetMod, isType = false, representedTyId = TY_UNKNOWN,
-                                createdEpoch = 0, isBorrowView = false, modContractIdx = cIdxB,
-                                depth = depth + 1, line = adLoc.line, column = adLoc.column
-                            });
+                            mut locals.pushBack(LocalBinding { name = ad.name, typeId = mTy, declFnDepth = sess.curFnDepth, isModule = true, modulePath = mRes.targetMod, modContractIdx = cIdxB, depth = depth + 1, line = adLoc.line, column = adLoc.column });
                         }
                     }
                 } else if ad.kind == ast.DeclKind.Distinct and ad.ownerType == "" and ad.paramCount == 0 and ad.name =!= "" and ad.typeId >= 0 {
@@ -24645,13 +24172,7 @@ registerBlockAliasesAndDestr := fn(sess: mut CheckSession, m: ast.ModuleAst, mod
                         recordBlockModAlias(mut sess, mut snap, ad.name, cl.cloneModPath);
                         if not hasBlockLocalAtDepth(locals, savedLen, depth + 1, ad.name) {
                             dTyM := makeNarrowedModuleTy(mut sess, cl.cloneModPath, ad.name, cIdxD);
-                            mut locals.pushBack(LocalBinding {
-                                name = ad.name, typeId = dTyM, isMut = false, isVar = false,
-                                isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
-                                isModule = true, modulePath = cl.cloneModPath, isType = false, representedTyId = TY_UNKNOWN,
-                                createdEpoch = 0, isBorrowView = false, modContractIdx = cIdxD,
-                                depth = depth + 1, line = adLoc.line, column = adLoc.column
-                            });
+                            mut locals.pushBack(LocalBinding { name = ad.name, typeId = dTyM, declFnDepth = sess.curFnDepth, isModule = true, modulePath = cl.cloneModPath, modContractIdx = cIdxD, depth = depth + 1, line = adLoc.line, column = adLoc.column });
                         }
                     } else if modPass == 0 and m.types[ad.typeId].kind == .Name and tParams.contains(m.types[ad.typeId].name) {
                         /* Abstract `local := distinct M;` inside generic `fn<M: Module<C>>`: concrete clone is materialized per specialization at call sites. */
@@ -24661,13 +24182,7 @@ registerBlockAliasesAndDestr := fn(sess: mut CheckSession, m: ast.ModuleAst, mod
                         }
                         tpTy := resolveAstTypeIn(mut sess, m, modPath, ad.typeId, selfTyId, tParams);
                         if not hasBlockLocalAtDepth(locals, savedLen, depth + 1, ad.name) {
-                            mut locals.pushBack(LocalBinding {
-                                name = ad.name, typeId = tpTy, isMut = false, isVar = false,
-                                isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
-                                isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
-                                createdEpoch = 0, isBorrowView = false,
-                                depth = depth + 1, line = adLoc.line, column = adLoc.column
-                            });
+                            mut locals.pushBack(LocalBinding { name = ad.name, typeId = tpTy, declFnDepth = sess.curFnDepth, depth = depth + 1, line = adLoc.line, column = adLoc.column });
                         }
                     }
                 }
@@ -24791,7 +24306,7 @@ preDeclareBlockSiblings := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
                         }
                         fRet := wrapDeclFnRetTy(mut sess, m, modPath, pd, if pd.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, pd.typeId, selfTyId, fTps) } else { TY_UNIT });
                         fpSp := pushTyChildren(mut sess, ptList);
-                        preTy = pushTy(mut sess, TyDesc { kind = .Fn, name = pd.name, modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = fRet, childStart = fpSp.start, childCount = fpSp.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                        preTy = pushTy(mut sess, TyDesc { kind = .Fn, name = pd.name, modulePath = modPath, elemTy = selfTyId, retTy = fRet, childStart = fpSp.start, childCount = fpSp.count });
                     } else if pd.typeId >= 0 {
                         preTy = resolveAstTypeIn(mut sess, m, modPath, pd.typeId, selfTyId, tParams);
                     }
@@ -25105,12 +24620,7 @@ checkIfIsCheckExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
                 elseTy = rem[0];
             } else if rem.length > 1 {
                 rSp := pushTyChildren(mut sess, rem);
-                elseTy = pushTy(mut sess, TyDesc {
-                    kind = .Union, name = "Union", modulePath = "", declId = -1,
-                    elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-                    childStart = rSp.start, childCount = rSp.count,
-                    fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-                });
+                elseTy = pushTy(mut sess, TyDesc { kind = .Union, name = "Union", childStart = rSp.start, childCount = rSp.count });
             }
         }
         elseSaved := locals.length;
@@ -25597,9 +25107,7 @@ MatDomain := record {
 };
 
 matNewPool := fn(): MatPool {
-    emptyP: List<MatPat> = [];
-    emptyS: List<Int> = [];
-    MatPool { pats = emptyP, subIds = emptyS }
+    MatPool { pats = [], subIds = [] }
 };
 
 matPushWild := fn(pool: mut MatPool): Int {
@@ -26866,7 +26374,7 @@ bindClosureExplicitCaps := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
             bMut.declLoopDepth = sess.curLoopDepth;
             mut locals.pushBack(bMut);
         } else {
-            if lr.binding.isNonEscapingClosure or containsBorrowedSliceType(sess, lr.binding.typeId, 0) {
+            if lr.binding.isNonEscapingClosure or containsBorrowedSliceType(mut sess, lr.binding.typeId, 0) {
                 if mutCapNm == "" { mutCapNm = if lr.binding.nonEscapingCapName =!= "" { lr.binding.nonEscapingCapName } else { cp.name }; }
             }
             if isTypeMoveOnly(sess, lr.binding.typeId) {
@@ -26915,7 +26423,7 @@ pushOwnerDeclTypeParamBoundsFromDecl := fn(sess: mut CheckSession, m: ast.Module
             mp := m.params[d.ownerParamStart + k];
             if mp.name =!= "" and mp.name =!= op.name {
                 mut fromNames.pushBack(op.name);
-                mut toVals.pushBack(pushTy(mut sess, TyDesc { kind = .TypeParam, name = mp.name, modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }));
+                mut toVals.pushBack(pushTy(mut sess, TyDesc { kind = .TypeParam, name = mp.name, modulePath = modPath }));
             }
         }
         k += 1;
@@ -27202,7 +26710,7 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     selfFnSpan := pushTyChildren(mut sess, pTys);
     selfFnFlds := pushTyFields(mut sess, pNames, pTys);
     selfFnFlStart := pushTyParamFlags(mut sess, pFlags);
-    curFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = selfFnFlds.namesStart, fieldTypesStart = selfFnFlds.typesStart, fieldCount = selfFnFlds.count, retIsMut = fnRetIsMut, paramFlagsStart = selfFnFlStart });
+    curFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, elemTy = selfTyId, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = selfFnFlds.namesStart, fieldTypesStart = selfFnFlds.typesStart, fieldCount = selfFnFlds.count, retIsMut = fnRetIsMut, paramFlagsStart = selfFnFlStart });
     if e.rhsId >= 0 {
         prevRetTy := sess.currentFnRetTy;
         prevFnTy := sess.currentFnTy;
@@ -27260,8 +26768,7 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         prevMutCaps := sess.mutCapturedVarNames;
         sess.curFnCapMutOrNoEscapeName = "";
         if sess.curFnDepth == 0 {
-            emptyMCaps: Set<String> = [];
-            sess.mutCapturedVarNames = emptyMCaps;
+            sess.mutCapturedVarNames = [];
         }
         sess.currentFnRetTy = effBodyExpRet;
         sess.currentFnTy = curFnTy;
@@ -27332,13 +26839,13 @@ checkFnLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
         }
         pSpan := pushTyChildren(mut sess, pTys);
         pFlds := pushTyFields(mut sess, pNames, pTys);
-        return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = finalRet, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = fnRetIsMut, paramFlagsStart = selfFnFlStart, isNoEscape = fnLitIsNoEsc, isEscaping = fnLitHasEscAttr });
+        return pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, elemTy = selfTyId, retTy = finalRet, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = fnRetIsMut, paramFlagsStart = selfFnFlStart, isNoEscape = fnLitIsNoEsc, isEscaping = fnLitHasEscAttr });
     }
     restoreLocals(mut locals, savedLen);
     popTypeParamBounds(mut sess, savedTpBoundLen);
     pSpan := pushTyChildren(mut sess, pTys);
     pFlds := pushTyFields(mut sess, pNames, pTys);
-    pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = fnRetIsMut, paramFlagsStart = selfFnFlStart })
+    pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, elemTy = selfTyId, retTy = retTy, childStart = pSpan.start, childCount = pSpan.count, fieldNamesStart = pFlds.namesStart, fieldTypesStart = pFlds.typesStart, fieldCount = pFlds.count, retIsMut = fnRetIsMut, paramFlagsStart = selfFnFlStart })
 };
 
 /** Checks an anonymous/inferred `{ ...base, field = val }` record literal, enforcing `O2` privacy and unique explicit fields. */
@@ -27422,7 +26929,7 @@ checkAnonRecordLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: 
         i += 1;
     }
     fSpan := pushTyFields(mut sess, fNames, fTys);
-    pushTy(mut sess, TyDesc { kind = .Record, name = "$AnonRec", modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count })
+    pushTy(mut sess, TyDesc { kind = .Record, name = "$AnonRec", modulePath = modPath, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count })
 };
 
 /** Validates a `...src` spread entry inside a nominal record literal, enforcing `Stage O2` field privacy. */
@@ -27766,7 +27273,7 @@ checkTupleLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Strin
     }
     if fTys.length == 0 { return TY_UNIT; }
     fSpan := pushTyFields(mut sess, fNames, fTys);
-    pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count })
+    pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", modulePath = modPath, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count })
 };
 
 /** Checks a `.ListLit` collection literal (List, Set, Array, Slice, Map, or user container). */
@@ -27924,7 +27431,7 @@ checkListLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
     }
     if hasContainerExp { return expectedTy; }
     if expWasArray {
-        return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", modulePath = "", declId = e.childCount, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", declId = e.childCount, elemTy = elemTy });
     }
     bIdxLs := lookupActiveDefaultBinding(sess, modPath, intrinsics.KEY_LIT_FROM_RAW_LIST);
     if bIdxLs >= 0 {
@@ -28411,7 +27918,7 @@ checkYieldExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, 
     if e.lhsId >= 0 {
         if not rejectModuleValueUse(mut sess, modPath, loc, valTy, "as a yielded value") { return TY_ERROR; }
         if not rejectNonEscapingClosure(mut sess, m, modPath, e.lhsId, locals, loc, "yield") { return TY_ERROR; }
-        if containsBorrowedSliceType(sess, valTy, 0) {
+        if containsBorrowedSliceType(mut sess, valTy, 0) {
             setError(mut sess, modPath, loc.line, loc.column, "cannot yield #NoEscape value of type " + formatType(sess, valTy));
             return TY_ERROR;
         }
@@ -28802,7 +28309,7 @@ checkArrayRepeatLitExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath:
         }
     }
     if expElR =!= TY_UNKNOWN and expectedTy > 0 { return expectedTy; }
-    pushTy(mut sess, TyDesc { kind = .Array, name = "Array", modulePath = "", declId = repLen, elemTy = valTyR, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 })
+    pushTy(mut sess, TyDesc { kind = .Array, name = "Array", declId = repLen, elemTy = valTyR })
 };
 
 /** Checks one expression with expected type `expectedTy`, supporting contextual dot & property desugaring. */
@@ -29110,13 +28617,13 @@ drainPendingBodies := fn(sess: mut CheckSession) {
             selfTyP := if pb.selfTyId >= 0 { pb.selfTyId } else { dTy };
             if pb.isPropSet {
                 sSpanP := pushTyChildren(mut sess, [selfTyP, pb.propTyId]);
-                pbExpTy = pushTy(mut sess, TyDesc { kind = .Fn, name = "set", modulePath = "", declId = -1, elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = TY_UNIT, childStart = sSpanP.start, childCount = sSpanP.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                pbExpTy = pushTy(mut sess, TyDesc { kind = .Fn, name = "set", elemTy = selfTyP, retTy = TY_UNIT, childStart = sSpanP.start, childCount = sSpanP.count });
             } else if pb.isPropModify {
                 mSpanP := pushTyChildren(mut sess, [selfTyP]);
-                pbExpTy = pushTy(mut sess, TyDesc { kind = .Fn, name = "modify", modulePath = "", declId = -1, elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = pb.propTyId, childStart = mSpanP.start, childCount = mSpanP.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                pbExpTy = pushTy(mut sess, TyDesc { kind = .Fn, name = "modify", elemTy = selfTyP, retTy = pb.propTyId, childStart = mSpanP.start, childCount = mSpanP.count });
             } else {
                 gSpanP := if (pbExpr.kind == ast.ExprKind.FnLit or pbExpr.kind == ast.ExprKind.Lambda) and pbExpr.paramCount == 0 { (start = 0, count = 0) } else { pushTyChildren(mut sess, [selfTyP]) };
-                pbExpTy = pushTy(mut sess, TyDesc { kind = .Fn, name = "get", modulePath = "", declId = -1, elemTy = selfTyP, keyTy = TY_UNKNOWN, retTy = pb.propTyId, childStart = gSpanP.start, childCount = gSpanP.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                pbExpTy = pushTy(mut sess, TyDesc { kind = .Fn, name = "get", elemTy = selfTyP, retTy = pb.propTyId, childStart = gSpanP.start, childCount = gSpanP.count });
             }
         } else if pbExpr.kind =!= ast.ExprKind.FnLit and pbExpr.kind =!= ast.ExprKind.Lambda {
             pbExpKey := pb.modPath + "#" + pb.declId.toText();
@@ -29555,6 +29062,17 @@ resolveLoadedComptimeModAliases := fn(sess: mut CheckSession): Unit {
     }
 };
 
+checkFailResult := fn(sess: CheckSession, sourceHash: String, ifaceHash: String, artifactKey: String): CheckResult {
+    CheckResult {
+        ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
+        exitCode = 2, sourceHash = sourceHash, ifaceHash = ifaceHash, artifactKey = artifactKey,
+        checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
+        astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
+        checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
+        desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
+    }
+};
+
 /** Typechecks `entryPath` using `mode` (`ActiveAll` or `DemandOnly`), leveraging all 3 cache layers. */
 pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMode): CheckResult {
     resetTransientState(mut sess);
@@ -29566,56 +29084,22 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         if not sess.hasError {
             setError(mut sess, normEntry, 1, 1, "cannot read module " + normEntry);
         }
-        return CheckResult {
-            ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
-            exitCode = 2, sourceHash = "", ifaceHash = "", artifactKey = "",
-            checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
-            astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
-            checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
-        };
+        return checkFailResult(sess, "", "", "");
     }
 
     /* 1b. Load configured package `$preload.lt` and stdlib package `$preload.lt` so modules resolve their package default bindings */
     if sess.preloadPath =!= "" and sess.preloadPath =!= normEntry and readModuleSource(sess, sess.preloadPath).ok {
         _preDep := collectDepGraph(mut sess, sess.preloadPath);
-        if sess.hasError {
-            return CheckResult {
-                ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
-                exitCode = 2, sourceHash = "", ifaceHash = "", artifactKey = "",
-                checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
-                astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
-                checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-                desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
-            };
-        }
+        if sess.hasError { return checkFailResult(sess, "", "", ""); }
     }
     if sess.stdlibPreloadPath =!= "" and sess.stdlibPreloadPath =!= sess.preloadPath and sess.stdlibPreloadPath =!= normEntry and readModuleSource(sess, sess.stdlibPreloadPath).ok {
         _stdPreDep := collectDepGraph(mut sess, sess.stdlibPreloadPath);
-        if sess.hasError {
-            return CheckResult {
-                ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
-                exitCode = 2, sourceHash = "", ifaceHash = "", artifactKey = "",
-                checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
-                astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
-                checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-                desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
-            };
-        }
+        if sess.hasError { return checkFailResult(sess, "", "", ""); }
     }
 
     /* 1c. Auto-discover package & stdlib `$context.lt` modules for ambient lexical contexts */
     discoverPackageContextModules(mut sess);
-    if sess.hasError {
-        return CheckResult {
-            ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
-            exitCode = 2, sourceHash = "", ifaceHash = "", artifactKey = "",
-            checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
-            astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
-            checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
-        };
-    }
+    if sess.hasError { return checkFailResult(sess, "", "", ""); }
 
     entryAst := getModule(sess, normEntry);
     entryIface := cache.computeInterfaceHash(entryAst);
@@ -29681,27 +29165,13 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
 
     /* 3. Duplicate top-level checks on active entry module */
     if not checkDuplicateTopLevelDecls(mut sess, normEntry) {
-        return CheckResult {
-            ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
-            exitCode = 2, sourceHash = entryAst.sourceHash, ifaceHash = entryIface, artifactKey = artKey,
-            checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
-            astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
-            checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
-        };
+        return checkFailResult(sess, entryAst.sourceHash, entryIface, artKey);
     }
 
     /* 3a. Pre-resolve canonical IntrinsicId identities & default bindings before spread/clone validation */
     preResolveImplIdentities(mut sess);
     if not preResolveDefaultBindings(mut sess, normEntry) {
-        return CheckResult {
-            ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
-            exitCode = 2, sourceHash = entryAst.sourceHash, ifaceHash = entryIface, artifactKey = artKey,
-            checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
-            astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
-            checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-            desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
-        };
+        return checkFailResult(sess, entryAst.sourceHash, entryIface, artKey);
     }
 
     /* 3b. Validate all module spreads across loaded modules (cycles, collisions, diamond deduplication) */
@@ -29709,14 +29179,7 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
     loop spModIdx < sess.modulePaths.length {
         spMp := sess.modulePaths[spModIdx];
         if not validateModuleSpreads(mut sess, spMp, [], []) {
-            return CheckResult {
-                ok = false, error = sess.errorMsg, errorFile = sess.errorFile, errorPos = sess.errorPos,
-                exitCode = 2, sourceHash = entryAst.sourceHash, ifaceHash = entryIface, artifactKey = artKey,
-                checkedModules = sess.checkedModulesSet.size, checkedDecls = sess.checkedDeclsCount, demandOnlyDeclsSkipped = 0,
-                astHits = sess.cacheSess.astHits, astMisses = sess.cacheSess.astMisses,
-                checkHits = sess.cacheSess.checkHits, checkMisses = sess.cacheSess.checkMisses, earlyCutoffHits = sess.cacheSess.earlyCutoffHits,
-                desugaredProperties = sess.desugaredProperties, symbols = sess.symbols
-            };
+            return checkFailResult(sess, entryAst.sourceHash, entryIface, artKey);
         }
         spModIdx += 1;
     }

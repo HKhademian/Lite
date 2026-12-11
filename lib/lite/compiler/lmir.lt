@@ -62,22 +62,22 @@ pub LmirType := record {
     pub bitSize: BitSize;
     pub byteSize: ByteSize;
     pub byteAlign: ByteAlign;
-    pub isPacked: Bool;
+    pub isPacked: Bool = false;
     pub isOverlap: Bool = false;
-    pub explicitAlign: ByteAlign;
-    pub noNiche: Bool;
-    pub hasNiche: Bool;
-    pub nicheTagBits: Int;
-    pub hasDrop: Bool;
-    pub hasCopy: Bool;
-    pub elemTypeId: LmirTypeId;
-    pub keyTypeId: LmirTypeId;
-    pub retTypeId: LmirTypeId;
-    pub arrayLen: Int;
-    pub fieldStart: Int;
-    pub fieldCount: Int;
-    pub paramStart: Int;
-    pub paramCount: Int;
+    pub explicitAlign: ByteAlign = 0;
+    pub noNiche: Bool = false;
+    pub hasNiche: Bool = false;
+    pub nicheTagBits: Int = 0;
+    pub hasDrop: Bool = false;
+    pub hasCopy: Bool = false;
+    pub elemTypeId: LmirTypeId = -1;
+    pub keyTypeId: LmirTypeId = -1;
+    pub retTypeId: LmirTypeId = -1;
+    pub arrayLen: Int = 0;
+    pub fieldStart: Int = 0;
+    pub fieldCount: Int = 0;
+    pub paramStart: Int = 0;
+    pub paramCount: Int = 0;
 };
 
 /** Field or enum variant layout entry inside `LmirModule.fields`. */
@@ -472,25 +472,25 @@ pub LmirEffect := enum : Int {
 pub LmirFn := record {
     pub name: String;
     pub fnTypeId: LmirTypeId = -1;
-    pub retTypeId: LmirTypeId;
+    pub retTypeId: LmirTypeId = 0;
     pub retIsMut: Bool = false;
-    pub paramStart: Int;
-    pub paramCount: Int;
-    pub localStart: Int;
-    pub localCount: Int;
-    pub bodyBlockId: LmirBlockId;
-    pub cleanupBlockId: LmirBlockId;
-    pub noPanic: Bool;
+    pub paramStart: Int = 0;
+    pub paramCount: Int = 0;
+    pub localStart: Int = 0;
+    pub localCount: Int = 0;
+    pub bodyBlockId: LmirBlockId = -1;
+    pub cleanupBlockId: LmirBlockId = -1;
+    pub noPanic: Bool = false;
     pub noSuspend: Bool = false;
     pub inlinePolicy: InlinePolicy = .Default;
     pub effect: LmirEffect = .HostIo;
-    pub isExport: Bool;
-    pub exportName: String;
-    pub isExtern: Bool;
-    pub externMod: String;
-    pub externName: String;
-    pub isIntrinsic: Bool;
-    pub intrinsicName: String;
+    pub isExport: Bool = false;
+    pub exportName: String = "";
+    pub isExtern: Bool = false;
+    pub externMod: String = "";
+    pub externName: String = "";
+    pub isIntrinsic: Bool = false;
+    pub intrinsicName: String = "";
 };
 
 /** Lowered module-level constant or static variable. */
@@ -498,9 +498,9 @@ pub LmirGlobal := record {
     pub name: String;
     pub typeId: LmirTypeId;
     pub initExprId: LmirExprId;
-    pub isMut: Bool;
-    pub isPub: Bool;
-    pub isIntrinsic: Bool;
+    pub isMut: Bool = false;
+    pub isPub: Bool = false;
+    pub isIntrinsic: Bool = false;
 };
 
 /** Static `.rodata` runtime type descriptor emitted for `.StackErased` / `.BoxedErased` generics (Stage 26B.4). */
@@ -523,12 +523,12 @@ pub LmirVtable := record {
 
 /** Counts of transformations performed by target-agnostic LMIR optimization passes. */
 pub LmirOptStats := record {
-    pub constFolded: Int;
-    pub copyDropElided: Int;
-    pub zeroInitElided: Int;
-    pub dceRemoved: Int;
-    pub wrappersInlined: Int;
-    pub devirtualized: Int;
+    pub constFolded: Int = 0;
+    pub copyDropElided: Int = 0;
+    pub zeroInitElided: Int = 0;
+    pub dceRemoved: Int = 0;
+    pub wrappersInlined: Int = 0;
+    pub devirtualized: Int = 0;
 };
 
 /** Complete lowered LMIR program/package module.
@@ -538,30 +538,30 @@ pub LmirOptStats := record {
     a single `distinct` ID type; read slices through typed accessors (`exprArgId`,
     `fnParamTypeId`, `typeParamId`). */
 pub LmirModule := record {
-    pub ok: Bool;
-    pub error: String;
-    pub entryPath: String;
-    pub targetOs: String;
-    pub targetArch: String;
-    pub targetPtrBits: Int;
-    pub targetWordBits: Int;
-    pub targetSimdBits: Int;
-    pub types: List<LmirType>;
-    pub typeIdxByKey: Map<String, LmirTypeId>;
-    pub fields: List<LmirField>;
-    pub childIds: List<Int>;
-    pub exprs: List<LmirExpr>;
-    pub stmts: List<LmirStmt>;
-    pub switchCases: List<LmirSwitchCase>;
-    pub blocks: List<LmirBlock>;
-    pub locals: List<LmirLocal>;
-    pub fns: List<LmirFn>;
-    pub fnIdxByName: Map<String, LmirFnId>;
-    pub globals: List<LmirGlobal>;
+    pub ok: Bool = true;
+    pub error: String = "";
+    pub entryPath: String = "";
+    pub targetOs: String = "";
+    pub targetArch: String = "";
+    pub targetPtrBits: Int = 64;
+    pub targetWordBits: Int = 64;
+    pub targetSimdBits: Int = 128;
+    pub types: List<LmirType> = [];
+    pub typeIdxByKey: Map<String, LmirTypeId> = [];
+    pub fields: List<LmirField> = [];
+    pub childIds: List<Int> = [];
+    pub exprs: List<LmirExpr> = [];
+    pub stmts: List<LmirStmt> = [];
+    pub switchCases: List<LmirSwitchCase> = [];
+    pub blocks: List<LmirBlock> = [];
+    pub locals: List<LmirLocal> = [];
+    pub fns: List<LmirFn> = [];
+    pub fnIdxByName: Map<String, LmirFnId> = [];
+    pub globals: List<LmirGlobal> = [];
     pub typeDescs: List<LmirTypeDesc> = [];
     pub vtables: List<LmirVtable> = [];
     pub vtableMethods: List<String> = [];
-    pub optStats: LmirOptStats;
+    pub optStats: LmirOptStats = LmirOptStats {};
 };
 
 /** Appends a static `.rodata` type descriptor and returns its `typeDescs` index. */
@@ -626,61 +626,24 @@ pub makeStmt := fn(kind: LmirStmtKind): LmirStmt {
 
 /** Creates an empty `LmirModule` with target profile constants pre-populated and base scalar types registered. */
 pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: Int, simdBits: Int): LmirModule {
-    emptyTypes: List<LmirType> = [];
-    emptyTypeIdx: Map<String, LmirTypeId> = [];
-    emptyFields: List<LmirField> = [];
-    emptyChildren: List<Int> = [];
-    emptyExprs: List<LmirExpr> = [];
-    emptyStmts: List<LmirStmt> = [];
-    emptySwitchCases: List<LmirSwitchCase> = [];
-    emptyBlocks: List<LmirBlock> = [];
-    emptyLocals: List<LmirLocal> = [];
-    emptyFns: List<LmirFn> = [];
-    emptyFnIdx: Map<String, LmirFnId> = [];
-    emptyGlobals: List<LmirGlobal> = [];
-    emptyStats := LmirOptStats {
-        constFolded = 0,
-        copyDropElided = 0,
-        zeroInitElided = 0,
-        dceRemoved = 0,
-        wrappersInlined = 0,
-        devirtualized = 0
-    };
-
     var mut m := LmirModule {
-        ok = true,
-        error = "",
         entryPath = entryPath,
         targetOs = os,
         targetArch = arch,
         targetPtrBits = ptrBits,
-        targetWordBits = 64,
-        targetSimdBits = simdBits,
-        types = emptyTypes,
-        typeIdxByKey = emptyTypeIdx,
-        fields = emptyFields,
-        childIds = emptyChildren,
-        exprs = emptyExprs,
-        stmts = emptyStmts,
-        switchCases = emptySwitchCases,
-        blocks = emptyBlocks,
-        locals = emptyLocals,
-        fns = emptyFns,
-        fnIdxByName = emptyFnIdx,
-        globals = emptyGlobals,
-        optStats = emptyStats
+        targetSimdBits = simdBits
     };
 
     /* Pre-register canonical core primitive TypeIds matching standard layout indices:
        0=Unit, 1=Bool, 2=Int64, 3=Float64, 4=String, 5=Never, 6=Any */
-    _t0 := pushType(mut m, LmirType { kind = .Unit, name = "Unit", bitSize = 0, byteSize = 0, byteAlign = 1, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Unit");
-    _t1 := pushType(mut m, LmirType { kind = .Bool, name = "Bool", bitSize = 1, byteSize = 1, byteAlign = 1, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 7, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Bool");
-    _t2 := pushType(mut m, LmirType { kind = .SignedBits, name = "Int", bitSize = 64, byteSize = 8, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "SignedBits<64>");
-    _t3 := pushType(mut m, LmirType { kind = .FloatBits, name = "Float", bitSize = 64, byteSize = 8, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "FloatBits<64>");
+    _t0 := pushType(mut m, LmirType { kind = .Unit, name = "Unit", bitSize = 0, byteSize = 0, byteAlign = 1 }, "Unit");
+    _t1 := pushType(mut m, LmirType { kind = .Bool, name = "Bool", bitSize = 1, byteSize = 1, byteAlign = 1, hasNiche = true, nicheTagBits = 7 }, "Bool");
+    _t2 := pushType(mut m, LmirType { kind = .SignedBits, name = "Int", bitSize = 64, byteSize = 8, byteAlign = 8 }, "SignedBits<64>");
+    _t3 := pushType(mut m, LmirType { kind = .FloatBits, name = "Float", bitSize = 64, byteSize = 8, byteAlign = 8 }, "FloatBits<64>");
     ptrBytes := ptrBits / 8;
-    _t4 := pushType(mut m, LmirType { kind = .String, name = "String", bitSize = 128, byteSize = 16, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "String");
-    _t5 := pushType(mut m, LmirType { kind = .Never, name = "Never", bitSize = 0, byteSize = 0, byteAlign = 1, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Never");
-    _t6 := pushType(mut m, LmirType { kind = .Any, name = "Any", bitSize = ptrBits, byteSize = ptrBytes, byteAlign = ptrBytes, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Any");
+    _t4 := pushType(mut m, LmirType { kind = .String, name = "String", bitSize = 128, byteSize = 16, byteAlign = 8, hasNiche = true, nicheTagBits = 1 }, "String");
+    _t5 := pushType(mut m, LmirType { kind = .Never, name = "Never", bitSize = 0, byteSize = 0, byteAlign = 1 }, "Never");
+    _t6 := pushType(mut m, LmirType { kind = .Any, name = "Any", bitSize = ptrBits, byteSize = ptrBytes, byteAlign = ptrBytes }, "Any");
     m
 };
 
@@ -1230,26 +1193,14 @@ pub LMIR_MAGIC_3 := 82;  /* 'R' */
 pub LMIR_VERSION := 4;
 
 emptyBadLmirModule := fn(err: String): LmirModule {
-    emptyTypes: List<LmirType> = [];
-    emptyTypeMap: Map<String, LmirTypeId> = [];
-    emptyFields: List<LmirField> = [];
-    emptyChilds: List<Int> = [];
-    emptyExprs: List<LmirExpr> = [];
-    emptyStmts: List<LmirStmt> = [];
-    emptySwitchCases: List<LmirSwitchCase> = [];
-    emptyBlocks: List<LmirBlock> = [];
-    emptyLocals: List<LmirLocal> = [];
-    emptyFns: List<LmirFn> = [];
-    emptyFnMap: Map<String, LmirFnId> = [];
-    emptyGlobals: List<LmirGlobal> = [];
     LmirModule {
         ok = false, error = err, entryPath = "", targetOs = "", targetArch = "",
         targetPtrBits = 64, targetWordBits = 64, targetSimdBits = 128,
-        types = emptyTypes, typeIdxByKey = emptyTypeMap, fields = emptyFields,
-        childIds = emptyChilds, exprs = emptyExprs, stmts = emptyStmts,
-        switchCases = emptySwitchCases,
-        blocks = emptyBlocks, locals = emptyLocals, fns = emptyFns,
-        fnIdxByName = emptyFnMap, globals = emptyGlobals,
+        types = [], typeIdxByKey = [], fields = [],
+        childIds = [], exprs = [], stmts = [],
+        switchCases = [],
+        blocks = [], locals = [], fns = [],
+        fnIdxByName = [], globals = [],
         optStats = LmirOptStats { constFolded = 0, copyDropElided = 0, zeroInitElided = 0, dceRemoved = 0, wrappersInlined = 0, devirtualized = 0 }
     }
 };

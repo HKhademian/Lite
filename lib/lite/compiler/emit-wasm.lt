@@ -228,20 +228,20 @@ DataEntry := record {
 };
 
 pub WasmEmitter := record {
-    pub sigs: List<WasmFuncSig>;
-    pub sigIdByKey: Map<String, WasmTypeId>;
-    pub imports: List<WasmImportEntry>;
-    pub defs: List<WasmDefFnEntry>;
-    pub fnWasmIdByName: Map<String, WasmFnId>;
-    pub fnLmirIdByName: Map<String, lmir.LmirFnId>;
-    pub globalIdByName: Map<String, Int>;
-    pub globalTypes: List<WasmValType>;
-    pub globalInitConsts: List<Int>;
-    pub globalFloatInits: List<String>;
-    pub dataEntries: List<DataEntry>;
-    pub dataIdxByStr: Map<String, Int>;
-    pub dataBytes: List<Int>;
-    pub staticBase: Int;
+    pub sigs: List<WasmFuncSig> = [];
+    pub sigIdByKey: Map<String, WasmTypeId> = [];
+    pub imports: List<WasmImportEntry> = [];
+    pub defs: List<WasmDefFnEntry> = [];
+    pub fnWasmIdByName: Map<String, WasmFnId> = [];
+    pub fnLmirIdByName: Map<String, lmir.LmirFnId> = [];
+    pub globalIdByName: Map<String, Int> = [];
+    pub globalTypes: List<WasmValType> = [.I32, .I32, .I32];
+    pub globalInitConsts: List<Int> = [65536, 65536, 0];
+    pub globalFloatInits: List<String> = ["0.0", "0.0", "0.0"];
+    pub dataEntries: List<DataEntry> = [];
+    pub dataIdxByStr: Map<String, Int> = [];
+    pub dataBytes: List<Int> = [];
+    pub staticBase: Int = wasmRt.RT_STATIC_BASE;
     pub stackSizeBytes: Int = 1048576;
     pub icf: Bool = true;
     pub wasmLocalCoalesce: Bool = false;
@@ -258,8 +258,8 @@ pub WasmEmitter := record {
     pub erasedDropSigId: Int = -1;
     pub vtableCallSigByExpr: Map<Int, Int> = [];
     pub stackBottom: Int = 0;
-    pub stackTop: Int;
-    pub heapBase: Int = 0;
+    pub stackTop: Int = 65536;
+    pub heapBase: Int = 65536;
     pub rtIds: wasmRt.WasmRtIds;
     pub wasiFdWriteFn: WasmFnId = -1;
     pub wasiFdReadFn: WasmFnId = -1;
@@ -271,39 +271,10 @@ pub WasmEmitter := record {
 
 /** Creates a clean `WasmEmitter` instance with configurable options (`stackSizeBytes` defaults to 1 MiB). */
 pub newWasmEmitterWithOptions := fn(opts: WasmEmitOptions): WasmEmitter {
-    emptySigs: List<WasmFuncSig> = [];
-    emptySigMap: Map<String, WasmTypeId> = [];
-    emptyImports: List<WasmImportEntry> = [];
-    emptyDefs: List<WasmDefFnEntry> = [];
-    emptyFnIdx: Map<String, WasmFnId> = [];
-    emptyFnLmirIdx: Map<String, lmir.LmirFnId> = [];
-    emptyGlbIdx: Map<String, Int> = [];
-    emptyGlbTys: List<WasmValType> = [.I32, .I32, .I32];
-    emptyGlbInits: List<Int> = [65536, 65536, 0];
-    emptyGlbFInits: List<String> = ["0.0", "0.0", "0.0"];
-    emptyDataEnts: List<DataEntry> = [];
-    emptyDataMap: Map<String, Int> = [];
-    emptyDataBytes: List<Int> = [];
     WasmEmitter {
-        sigs = emptySigs,
-        sigIdByKey = emptySigMap,
-        imports = emptyImports,
-        defs = emptyDefs,
-        fnWasmIdByName = emptyFnIdx,
-        fnLmirIdByName = emptyFnLmirIdx,
-        globalIdByName = emptyGlbIdx,
-        globalTypes = emptyGlbTys,
-        globalInitConsts = emptyGlbInits,
-        globalFloatInits = emptyGlbFInits,
-        dataEntries = emptyDataEnts,
-        dataIdxByStr = emptyDataMap,
-        dataBytes = emptyDataBytes,
-        staticBase = wasmRt.RT_STATIC_BASE,
         stackSizeBytes = wasmTypes.normalizeWasmStackSize(opts.stackSizeBytes),
         icf = opts.icf,
         wasmLocalCoalesce = opts.wasmLocalCoalesce,
-        stackTop = 65536,
-        heapBase = 65536,
         rtIds = wasmRt.WasmRtIds {
             allocFn = -1, freeFn = -1, strToSliceFn = -1, strToSlotFn = -1,
             strFromSliceFn = -1, listGrowFn = -1,
@@ -624,16 +595,6 @@ WasmEmitter.internDataString := fn(ctx: mut Self, s: String): DataEntry {
     if ctx.dataIdxByStr.has(s) {
         return ctx.dataEntries[ctx.dataIdxByStr[s]];
     }
-    /* Align next data item to 8 bytes inside linear memory starting at `staticBase` */
-    curLen := ctx.dataBytes.length;
-    rem := curLen % 8;
-    if rem =!= 0 {
-        var p := 8 - rem;
-        loop p > 0 {
-            mut ctx.dataBytes.pushBack(0);
-            p -= 1;
-        }
-    }
     ptr := ctx.staticBase + ctx.dataBytes.length;
     utf := s.utf8Encode();
     loop utf as uByte { mut ctx.dataBytes.pushBack(uByte); }
@@ -693,7 +654,7 @@ WasmEmitter.prepareStringsAndGlobals := fn(ctx: mut Self, m: lmir.LmirModule): U
     loop strUseCount as scEnt {
         uLen := scEnt.key.utf8Encode().length;
         isExtAscii := scEnt.key.length > 14 and uLen == scEnt.key.length;
-        minUses := if isExtAscii { 12 } else if uLen <= 1 { 12 } else if uLen <= 2 { 8 } else if uLen <= 3 { 6 } else if uLen <= 7 { 5 } else { 3 };
+        minUses := if isExtAscii { 8 } else if uLen <= 1 { 8 } else if uLen <= 2 { 6 } else if uLen <= 3 { 5 } else if uLen <= 7 { 4 } else { 2 };
         if scEnt.value >= minUses and not ctx.strConstGlobalByVal.has(scEnt.key) {
             mut strCands.pushBack(scEnt.key);
             mut strCandCnts.pushBack(scEnt.value);
@@ -1332,26 +1293,17 @@ PoolSlotEntry := record {
 };
 
 buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
-    emptySlots: List<WasmLocalSlot> = [];
-    emptyIdx: Map<String, Int> = [];
-    emptyLocTys: Map<String, lmir.LmirTypeId> = [];
-    emptyLoops: List<WasmLoopFrame> = [];
-    emptyRecDepths: List<Int> = [];
-    emptyExtraLocs: List<WasmValType> = [];
-    emptyUwPadMap: Map<String, Int> = [];
-    emptyUwStmts: List<Int> = [];
-    emptyUwNexts: List<Int> = [];
     plan := wasmFrame.buildWasmFramePlanWithOpt(m, f, ctx.wasmLocalCoalesce);
     hasSret := wasmTypes.fnHasSret(m, f);
     mut state := WasmEmitFnState {
-        slots = emptySlots,
-        slotIdxByName = emptyIdx,
-        localTypeByName = emptyLocTys,
-        loopStack = emptyLoops,
+        slots = [],
+        slotIdxByName = [],
+        localTypeByName = [],
+        loopStack = [],
         curFnRetTypeId = f.retTypeId,
         ctrlDepth = 0,
         recoverDepth = 0,
-        recoverCtrlDepths = emptyRecDepths,
+        recoverCtrlDepths = [],
         isMainFn = f.name == "$main" or f.name == "main",
         hasPanic = false,
         errorMsg = "",
@@ -1361,12 +1313,12 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
         fpLocalId = -1,
         hasFrameEpilogue = plan.hasStackFrame,
         nextLocalId = 0,
-        extraDeclLocs = emptyExtraLocs,
+        extraDeclLocs = [],
         uwExitCtrlDepth = -1,
         uwPadLocalId = -1,
-        uwPadIdByKey = emptyUwPadMap,
-        uwPadStmtIds = emptyUwStmts,
-        uwPadNextIds = emptyUwNexts
+        uwPadIdByKey = [],
+        uwPadStmtIds = [],
+        uwPadNextIds = []
     };
     mut declTypes: List<WasmValType> = [];
     var wasmLocalId: WasmLocalId = if hasSret { 1 } else { 0 };
@@ -3471,27 +3423,31 @@ emitWasmScalarBinaryIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mu
     needSignedRhs := e.intrinsicOp == .SignedIntDiv or e.intrinsicOp == .SignedIntRem or e.intrinsicOp == .SignedIntLt;
     needUnsignedRhs := e.intrinsicOp == .UnsignedIntDiv or e.intrinsicOp == .UnsignedIntRem or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .IntEq;
     isShift := e.intrinsicOp == .IntShiftLeft or e.intrinsicOp == .SignedIntShiftRight or e.intrinsicOp == .UnsignedIntShiftRight;
+    a0Ty := m.exprs[a0].typeId;
+    a1Ty := m.exprs[a1].typeId;
+    a0Canon := a0Ty >= 0 and a0Ty < m.types.length and (m.types[a0Ty].kind == .Enum or m.types[a0Ty].kind == .Bool);
+    a1Canon := a1Ty >= 0 and a1Ty < m.types.length and (m.types[a1Ty].kind == .Enum or m.types[a1Ty].kind == .Bool);
     emitExpr(ctx, m, mut st, mut code, a0);
     if wt0 == WasmValType.I32 and opWt == WasmValType.I64 and needUnsignedLhs {
-        emitWasmMaskBits(mut code, WasmValType.I32, b0);
+        if not a0Canon { emitWasmMaskBits(mut code, WasmValType.I32, b0); }
         emitOp(mut code, .I64ExtendI32U);
     } else if wt0 =!= opWt {
         emitWasmCoerceValType(mut code, wt0, opWt);
     }
     if opWt == WasmValType.I32 or opWt == WasmValType.I64 {
         if needSignedLhs { emitWasmSignExtendBits(mut code, opWt, opBits); }
-        else if needUnsignedLhs { emitWasmMaskBits(mut code, opWt, opBits); }
+        else if needUnsignedLhs and not a0Canon { emitWasmMaskBits(mut code, opWt, opBits); }
     }
     emitExpr(ctx, m, mut st, mut code, a1);
     if wt1 == WasmValType.I32 and opWt == WasmValType.I64 and needUnsignedRhs {
-        emitWasmMaskBits(mut code, WasmValType.I32, b1);
+        if not a1Canon { emitWasmMaskBits(mut code, WasmValType.I32, b1); }
         emitOp(mut code, .I64ExtendI32U);
     } else if wt1 =!= opWt {
         emitWasmCoerceValType(mut code, wt1, opWt);
     }
     if opWt == WasmValType.I32 or opWt == WasmValType.I64 {
         if needSignedRhs { emitWasmSignExtendBits(mut code, opWt, opBits); }
-        else if needUnsignedRhs { emitWasmMaskBits(mut code, opWt, opBits); }
+        else if needUnsignedRhs and not a1Canon { emitWasmMaskBits(mut code, opWt, opBits); }
         else if isShift and opBits > 0 and opBits < (if opWt == WasmValType.I64 { 64 } else { 32 }) {
             isPow2Sh := opBits == 1 or opBits == 2 or opBits == 4 or opBits == 8 or opBits == 16 or opBits == 32;
             if opBits <= 1 {
@@ -7463,17 +7419,15 @@ WasmEmitter.runBodyIcf := fn(ctx: mut Self, m: lmir.LmirModule, fnErrors: mut Li
 
 /** Emits a complete, valid WebAssembly `.wasm` binary (and matching `.wat` text) directly from `m`. */
 pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
-    emptyBytes: List<Int> = [];
-    emptyExps: List<String> = [];
     if not m.ok {
-        return WasmEmitResult { ok = false, error = m.error, bytes = emptyBytes, wat = "", exportNames = emptyExps };
+        return WasmEmitResult { ok = false, error = m.error, bytes = [], wat = "", exportNames = [] };
     }
 
     mut ctx.prepare(m);
     mut fnErrors: List<String> = [];
     finalBodies := mut ctx.runBodyIcf(m, mut fnErrors);
     if fnErrors.length > 0 {
-        return WasmEmitResult { ok = false, error = fnErrors[0], bytes = emptyBytes, wat = "", exportNames = emptyExps };
+        return WasmEmitResult { ok = false, error = fnErrors[0], bytes = [], wat = "", exportNames = [] };
     }
     mut out: List<Int> = [0, 97, 115, 109, 1, 0, 0, 0]; /* \0asm v1 */
 

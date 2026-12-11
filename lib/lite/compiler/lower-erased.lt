@@ -534,14 +534,7 @@ ensureVtableThunkForImplFn := fn(
     blkId := lmir.pushBlock(mut mod, stmts, -1);
     lSpan := lmir.pushLocals(mut mod, locs);
     pSpan := lmir.pushChildren(mut mod, pTys);
-    _f := lmir.pushFn(mut mod, lmir.LmirFn {
-        name = thunkName, fnTypeId = 0, retTypeId = implF.retTypeId, retIsMut = false,
-        paramStart = pSpan.start, paramCount = pSpan.count,
-        localStart = lSpan.start, localCount = lSpan.count,
-        bodyBlockId = blkId, cleanupBlockId = -1, noPanic = implF.noPanic, noSuspend = true,
-        inlinePolicy = .Never, effect = implF.effect, isExport = false, exportName = "",
-        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-    });
+    _f := lmir.pushFn(mut mod, lmir.LmirFn { name = thunkName, fnTypeId = 0, retTypeId = implF.retTypeId, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = blkId, noPanic = implF.noPanic, noSuspend = true, inlinePolicy = .Never, effect = implF.effect });
     mut ctx.fnRetTypes.set(thunkName, implF.retTypeId);
     thunkName
 };
@@ -716,10 +709,7 @@ pub cloneErasedBlockTailBeforeCleanup := fn(
             needCopy := ctx.erasedCopyExprIds.has(resId) or isBorrowed;
             boxExpr = emitLtBoxNewCall(mut mod, mut ctx, tdId, srcPay, needCopy);
         }
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = bfNm, typeId = bytePtrTy, isMut = false,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = bfNm, typeId = bytePtrTy, scopeDepth = depth + 1 });
         mut dsBf := lmir.makeStmt(.LocalDecl); dsBf.strVal = bfNm; dsBf.exprId = boxExpr;
         mut blkStmts.pushBack(dsBf);
         mut lgBf := lmir.makeExpr(.LocalGet, bytePtrTy); lgBf.strVal = bfNm;
@@ -729,10 +719,7 @@ pub cloneErasedBlockTailBeforeCleanup := fn(
         return (handled = true, newResId = newId);
     }
     /* .StackErased: hoist an ErasedAlloca slot and copy out before block cleanups drop local slots. */
-    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-        name = bfNm, typeId = bytePtrTy, isMut = false,
-        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1
-    });
+    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = bfNm, typeId = bytePtrTy, scopeDepth = depth + 1 });
     mut ctx.erasedPrologueAllocaNames.pushBack(bfNm);
     mut ctx.erasedPrologueAllocaTds.pushBack(tdParam);
     mut lgDst := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst.strVal = bfNm;
@@ -781,10 +768,7 @@ pub tryLowerErasedLocalDecl := fn(
     if tpName == "" or not ctx.erasedTypeParamTdParam.has(tpName) { return false; }
     tdParam := ctx.erasedTypeParamTdParam[tpName];
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
-    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-        name = localName, typeId = bytePtrTy, isMut = false,
-        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-    });
+    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = localName, typeId = bytePtrTy, scopeDepth = depth });
     if ctx.optConfig.generics == .BoxedErased {
         var boxInitId := -1;
         if initExprId >= 0 and ctx.erasedOwnedBoxExprIds.has(initExprId) {
@@ -872,10 +856,7 @@ pub tryLowerErasedAssign := fn(
         }
         tmpNm := "$eab_" + ctx.tmpCounter.toText();
         ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = tmpNm, typeId = bytePtrTy, isMut = false,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = tmpNm, typeId = bytePtrTy, scopeDepth = depth });
         mut dsT := lmir.makeStmt(.LocalDecl); dsT.strVal = tmpNm; dsT.exprId = newBoxId;
         mut outStmts.pushBack(dsT);
         mut lgOld := lmir.makeExpr(.LocalGet, bytePtrTy); lgOld.strVal = targetNm;
@@ -1141,6 +1122,13 @@ buildPendingErasedCall := fn(
 };
 
 /** Attempts to resolve or initiate a `.StackErased` instantiation for a generic top-level function. */
+/** Returns an inactive erased-call plan tuple. */
+pub noErasedPlan := fn(): (useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>, retErasedTp: String) {
+    emptyTps: List<String> = [];
+    emptyIface: Map<String, String> = [];
+    (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIface, retErasedTp = "")
+};
+
 pub tryPrepareErasedFnCall := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
@@ -1160,9 +1148,7 @@ pub tryPrepareErasedFnCall := fn(
     prevCP: Map<String, Int>,
     prevMP: Map<String, String>,
 ): (useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>, retErasedTp: String) {
-    emptyTps: List<String> = [];
-    emptyIf: Map<String, String> = [];
-    if tpNames.length == 0 { return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = ""); }
+    if tpNames.length == 0 { return noErasedPlan(); }
     mut ifaceByTp: Map<String, String> = [];
     mut constrainedBad: Set<String> = [];
     var pi := 0;
@@ -1186,7 +1172,7 @@ pub tryPrepareErasedFnCall := fn(
         fi += 1;
     }
     sel := selectErasableTypeParams(sess, ctx, gm, gd, fnE, "", "", tpNames, ifaceByTp, constrainedBad);
-    if sel.erasedTps.length == 0 { return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = ""); }
+    if sel.erasedTps.length == 0 { return noErasedPlan(); }
 
     mut erasedSet: Set<String> = [];
     loop sel.erasedTps as tp { mut erasedSet.add(tp); }
@@ -1224,13 +1210,13 @@ pub tryPrepareErasedFnCall := fn(
         if erasedSet.has(tp) {
             /* P1-W1675-1: Keep move-only Drop concrete args monomorphized so callee owns & drops unused params identically across all 4 strategies. */
             if nextTP.has(tp) and lowerTypes.isLmirTypeMoveOnly(mod, ctx, nextTP[tp], 0) {
-                return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = "");
+                return noErasedPlan();
             }
             mut keyParts.pushBack("$er");
         } else if nextTP.has(tp) {
             mut keyParts.pushBack("t" + nextTP[tp].toText());
         } else {
-            return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = "");
+            return noErasedPlan();
         }
     }
     erKey := "erfn:" + rawGfMod + "#" + gdDeclId.toText() + ":" + keyParts.join("_");
@@ -1254,7 +1240,7 @@ pub tryPrepareErasedFnCall := fn(
     ctx.curModParamMap = prevMP;
 
     built := buildPendingErasedCall(mut mod, mut ctx, sess, gm, rawGfMod, gd, sel.erasedTps, sel.erasedIfaceByTp, nextTP, callerMap, concRetF, concParamsF);
-    if not built.ok { return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = ""); }
+    if not built.ok { return noErasedPlan(); }
 
     ctx.pendingErasedCall = built.pec;
     if ctx.erasedCanonFnByKey.has(erKey) {
@@ -1281,9 +1267,7 @@ pub tryPrepareErasedMemberCall := fn(
     candCP: Map<String, Int>,
     tpNames: List<String>,
 ): (useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>, retErasedTp: String) {
-    emptyTps: List<String> = [];
-    emptyIf: Map<String, String> = [];
-    if tpNames.length == 0 { return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = ""); }
+    if tpNames.length == 0 { return noErasedPlan(); }
     mut ifaceByTp: Map<String, String> = [];
     mut constrainedBad: Set<String> = [];
     var oi := 0;
@@ -1310,7 +1294,7 @@ pub tryPrepareErasedMemberCall := fn(
         pi += 1;
     }
     sel := selectErasableTypeParams(sess, ctx, curOm, gd, fnE, curOwnerModPath, gRecName, tpNames, ifaceByTp, constrainedBad);
-    if sel.erasedTps.length == 0 { return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = ""); }
+    if sel.erasedTps.length == 0 { return noErasedPlan(); }
 
     /* Under .StackErased, keep hot primitive scalar/String type-member instantiations on fast register-passed
        .AbiShare so hot container call sites avoid shadow-stack $es_* spills while all composite/record/container
@@ -1334,7 +1318,7 @@ pub tryPrepareErasedMemberCall := fn(
             }
         }
         if allHotPrim {
-            return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = "");
+            return noErasedPlan();
         }
     }
 
@@ -1355,7 +1339,7 @@ pub tryPrepareErasedMemberCall := fn(
     loop tpNames as tp {
         if erasedSet.has(tp) { mut keyParts.pushBack("$er"); }
         else if candTP.has(tp) { mut keyParts.pushBack("t" + candTP[tp].toText()); }
-        else { return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = ""); }
+        else { return noErasedPlan(); }
     }
     erKey := "ertm:" + curOwnerModPath + "#" + matchedDeclId.toText() + ":" + initSig + ":" + keyParts.join("_");
     canonFn := lowerTypes.mangleSymbolForMod(ctx, curOwnerModPath, gRecName + "$er$" + keyParts.join("_") + "." + gd.name + initSig, false);
@@ -1385,14 +1369,14 @@ pub tryPrepareErasedMemberCall := fn(
     ctx.curSelfLmirTy = savedSelfTy;
 
     built := buildPendingErasedCall(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd, sel.erasedTps, sel.erasedIfaceByTp, candTP, callerMapM, concRetM, concParamsM);
-    if not built.ok { return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = ""); }
+    if not built.ok { return noErasedPlan(); }
 
     /* Under .StackErased, keep read-only POD-returning type-member getters (e.g. `at`/`uncheckedGet`) on
        `.AbiShare` so 1-line `IndexGet.get` wrappers inline cleanly and avoid shadow-stack `$es_*` spills at call sites. */
     if ctx.optConfig.generics == .StackErased and ctx.erasedTypeParamTdParam.size == 0 and built.pec.retIsErased and concRetM > 0 {
         selfIsMut := gd.paramCount > 0 and curOm.params[gd.paramStart].isMut;
         if not selfIsMut and not lowerTypes.typeHasCustomCopy(mod, ctx, concRetM, 0) and not lowerTypes.typeHasDrop(mod, ctx, concRetM, 0) {
-            return (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIf, retErasedTp = "");
+            return noErasedPlan();
         }
     }
 
@@ -1471,10 +1455,7 @@ emitBoxedErasedDirectCall := fn(
                     aPinned := lowerTypes.registerStmtTempDrop(mut mod, mut ctx, aId, mut outStmts, depth);
                     slotTy := if ai < pec.concParamTys.length and pec.concParamTys[ai] >= 0 { pec.concParamTys[ai] } else { mod.exprs[aPinned].typeId };
                     slotNm := "$es_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                        name = slotNm, typeId = slotTy, isMut = false,
-                        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-                    });
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = slotNm, typeId = slotTy, scopeDepth = depth });
                     mut ds := lmir.makeStmt(.LocalDecl); ds.strVal = slotNm; ds.exprId = aPinned;
                     mut outStmts.pushBack(ds);
                     mut lgS := lmir.makeExpr(.LocalGet, slotTy); lgS.strVal = slotNm;
@@ -1486,10 +1467,7 @@ emitBoxedErasedDirectCall := fn(
                 }
                 tdExpr := emitPecTdExprForTp(mut mod, ctx, pec, tpNm);
                 bxNm := "$eb_arg_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = bxNm, typeId = bytePtrTy, isMut = false,
-                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-                });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = bxNm, typeId = bytePtrTy, scopeDepth = depth });
                 mut dsBx := lmir.makeStmt(.LocalDecl); dsBx.strVal = bxNm;
                 dsBx.exprId = emitLtBoxNewCall(mut mod, mut ctx, tdExpr, payPtr, false);
                 mut outStmts.pushBack(dsBx);
@@ -1560,10 +1538,7 @@ emitBoxedErasedDirectCall := fn(
 
     if pec.retIsErased {
         retBxNm := "$eb_ret_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = retBxNm, typeId = bytePtrTy, isMut = false,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = retBxNm, typeId = bytePtrTy, scopeDepth = depth });
         mut dsR := lmir.makeStmt(.LocalDecl); dsR.strVal = retBxNm; dsR.exprId = callId;
         mut outStmts.pushBack(dsR);
         emitFreeTempArgBoxes(mut mod, ctx, tempArgBoxes, mut outStmts);
@@ -1585,10 +1560,7 @@ emitBoxedErasedDirectCall := fn(
         typedPay := lmir.makeIntrinsicCall(mut mod, .PtrCast, retPtrTy, [lmir.pushExpr(mut mod, dcPay)]);
         loadedVal := lmir.makeIntrinsicCall(mut mod, .PtrLoad, pec.concRetTy, [typedPay]);
         valNm := "$eb_val_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = valNm, typeId = pec.concRetTy, isMut = false,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = valNm, typeId = pec.concRetTy, scopeDepth = depth });
         mut dsV := lmir.makeStmt(.LocalDecl); dsV.strVal = valNm; dsV.exprId = loadedVal;
         mut outStmts.pushBack(dsV);
         emitFreeTempArgBoxes(mut mod, ctx, [retBxNm], mut outStmts);
@@ -1604,10 +1576,7 @@ emitBoxedErasedDirectCall := fn(
             return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
         }
         nrNm := "$eb_nr_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = nrNm, typeId = calleeRetTy, isMut = false,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = nrNm, typeId = calleeRetTy, scopeDepth = depth });
         mut dsNr := lmir.makeStmt(.LocalDecl); dsNr.strVal = nrNm; dsNr.exprId = callId;
         mut outStmts.pushBack(dsNr);
         emitFreeTempArgBoxes(mut mod, ctx, tempArgBoxes, mut outStmts);
@@ -1657,10 +1626,7 @@ pub emitErasedDirectCall := fn(
                 aPinned := lowerTypes.registerStmtTempDrop(mut mod, mut ctx, aId, mut outStmts, depth);
                 slotTy := if ai < pec.concParamTys.length and pec.concParamTys[ai] >= 0 { pec.concParamTys[ai] } else { mod.exprs[aPinned].typeId };
                 slotNm := "$es_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                    name = slotNm, typeId = slotTy, isMut = false,
-                    hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-                });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = slotNm, typeId = slotTy, scopeDepth = depth });
                 mut ds := lmir.makeStmt(.LocalDecl); ds.strVal = slotNm; ds.exprId = aPinned;
                 mut outStmts.pushBack(ds);
                 mut lgS := lmir.makeExpr(.LocalGet, slotTy); lgS.strVal = slotNm;
@@ -1704,10 +1670,7 @@ pub emitErasedDirectCall := fn(
         if pec.retErasedTp =!= "" and ctx.erasedTypeParamTdParam.has(pec.retErasedTp) {
             tdP := ctx.erasedTypeParamTdParam[pec.retErasedTp];
             outLocalNm = "$ea_ret_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = outLocalNm, typeId = bytePtrTy, isMut = false,
-                hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
-            });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = outLocalNm, typeId = bytePtrTy, scopeDepth = depth });
             mut ctx.erasedPrologueAllocaNames.pushBack(outLocalNm);
             mut ctx.erasedPrologueAllocaTds.pushBack(tdP);
             mut lgO := lmir.makeExpr(.LocalGet, bytePtrTy); lgO.strVal = outLocalNm;
@@ -1719,10 +1682,7 @@ pub emitErasedDirectCall := fn(
             });
         } else {
             outLocalNm = "$es_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = outLocalNm, typeId = pec.concRetTy, isMut = true,
-                hasInitGuard = false, needsDrop = false, defInit = false, scopeDepth = depth
-            });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = outLocalNm, typeId = pec.concRetTy, isMut = true, defInit = false, scopeDepth = depth });
             mut lgO := lmir.makeExpr(.LocalGet, pec.concRetTy); lgO.strVal = outLocalNm;
             outPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pec.concRetTy);
             addrO := lmir.makeIntrinsicCall(mut mod, .AddrOf, outPtrTy, [lmir.pushExpr(mut mod, lgO)]);
@@ -1910,27 +1870,18 @@ pub appendErasedHiddenParams := fn(
     }
     if retErasedTp =!= "" and ctx.optConfig.generics =!= .BoxedErased {
         mut paramIds.pushBack(bytePtrTy);
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = "$out", typeId = bytePtrTy, isMut = false,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = "$out", typeId = bytePtrTy });
     }
     loop erasedTps as tp {
         tdNm := "$td_" + tp;
         mut paramIds.pushBack(bytePtrTy);
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = tdNm, typeId = bytePtrTy, isMut = false,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = tdNm, typeId = bytePtrTy });
     }
     loop erasedTps as tp {
         if erasedIfaceByTp.has(tp) {
             vtNm := "$vt_" + tp + "_" + erasedIfaceByTp[tp];
             mut paramIds.pushBack(bytePtrTy);
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                name = vtNm, typeId = bytePtrTy, isMut = false,
-                hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 0
-            });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = vtNm, typeId = bytePtrTy });
         }
     }
 };
@@ -1952,10 +1903,7 @@ pub emitErasedTailReturnBeforeCleanup := fn(
         if bxExpr < 0 { return -1; }
         bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
         tailNm := "$eb_tail_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-            name = tailNm, typeId = bytePtrTy, isMut = false,
-            hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = 1
-        });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = tailNm, typeId = bytePtrTy, scopeDepth = 1 });
         mut dsT := lmir.makeStmt(.LocalDecl); dsT.strVal = tailNm; dsT.exprId = bxExpr;
         mut bodyStmts.pushBack(dsT);
         mut lgT := lmir.makeExpr(.LocalGet, bytePtrTy); lgT.strVal = tailNm;

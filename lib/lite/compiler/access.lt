@@ -44,18 +44,15 @@ pub PackageAccessPolicy := record {
 
 /** Creates an empty default-deny `PackageAccessPolicy` (zero grants, zero restrictions). */
 pub emptyPackagePolicy := fn(pkgName: String, rootDir: String, isRootProject: Bool, isStdlib: Bool): PackageAccessPolicy {
-    emptyR: List<PathRestrictionRule> = [];
-    emptyG: List<CapabilityGrantRule> = [];
-    emptyA: List<DepCapabilityAllowRule> = [];
     PackageAccessPolicy {
         pkgName = pkgName,
         rootDir = normalizeRootDir(rootDir),
         isRootProject = isRootProject,
         isStdlib = isStdlib,
         enforceExternFfi = not isRootProject and not isStdlib,
-        restrictPaths = emptyR,
-        grants = emptyG,
-        allowDepCapabilities = emptyA
+        restrictPaths = [],
+        grants = [],
+        allowDepCapabilities = []
     }
 };
 

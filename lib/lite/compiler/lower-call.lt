@@ -127,7 +127,7 @@ pub emitIndirectCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
     }
     iclsNm := "$icls_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
-    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = iclsNm, typeId = fnTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = iclsNm, typeId = fnTy, scopeDepth = depth });
     mut dsC := lmir.makeStmt(.LocalDecl); dsC.strVal = iclsNm; dsC.exprId = fnValExpr; mut outStmts.pushBack(dsC);
     mut lgI := lmir.makeExpr(.LocalGet, fnTy); lgI.strVal = iclsNm;
     iaSpan := lmir.pushChildren(mut mod, callArgs);
@@ -224,13 +224,7 @@ pub emitFnSubtypingAdapter := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
     blkId := lmir.pushBlock(mut mod, bodyStmts, -1);
     wlSpan := lmir.pushLocals(mut mod, wLocs);
     wpSpan := lmir.pushChildren(mut mod, wParamIds);
-    _wf := lmir.pushFn(mut mod, lmir.LmirFn {
-        name = wName, fnTypeId = -1, retTypeId = annTd.retTypeId,
-        paramStart = wpSpan.start, paramCount = wpSpan.count,
-        localStart = wlSpan.start, localCount = wlSpan.count,
-        bodyBlockId = blkId, cleanupBlockId = -1,
-        noPanic = false, noSuspend = false, inlinePolicy = .Default, effect = .Mutating, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
-    });
+    _wf := lmir.pushFn(mut mod, lmir.LmirFn { name = wName, retTypeId = annTd.retTypeId, paramStart = wpSpan.start, paramCount = wpSpan.count, localStart = wlSpan.start, localCount = wlSpan.count, bodyBlockId = blkId, effect = .Mutating });
     mut ctx.fnRetTypes.set(wName, annTd.retTypeId);
     mut ao := lmir.makeExpr(.AddrOf, annFnTy);
     ao.strVal = wName; ao.lhsId = -1;
@@ -1551,7 +1545,7 @@ lowerCallArgsWithSlots := fn(
                         dTmp := "$darg_" + ctx.tmpCounter.toText();
                         ctx.tmpCounter += 1;
                         dTy := mod.exprs[argVal].typeId;
-                        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = dTmp, typeId = dTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = dTmp, typeId = dTy, scopeDepth = depth });
                         mut dsD := lmir.makeStmt(.LocalDecl); dsD.strVal = dTmp; dsD.exprId = argVal; mut outStmts.pushBack(dsD);
                         mut lgD := lmir.makeExpr(.LocalGet, dTy); lgD.strVal = dTmp;
                         mut argIds.pushBack(lmir.pushExpr(mut mod, lgD));
@@ -1722,12 +1716,12 @@ tryLowerStringArrayOptionDynMethod := fn(
         mFnTy := fInf.typeId;
         mRetTy := if mFnTy >= 0 and mFnTy < mod.types.length and mod.types[mFnTy].kind == .Fn { mod.types[mFnTy].retTypeId } else { ctx.fnRetTypes.getOr(iTd.name + "." + mNm, 0) };
         dynNm := "$dyn_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = dynNm, typeId = rtId, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = dynNm, typeId = rtId, scopeDepth = depth });
         mut dsDyn := lmir.makeStmt(.LocalDecl); dsDyn.strVal = dynNm; dsDyn.exprId = recvE; mut outStmts.pushBack(dsDyn);
         mut lgDyn := lmir.makeExpr(.LocalGet, rtId); lgDyn.strVal = dynNm;
         mut fgCls := lmir.makeExpr(.FieldGet, mFnTy); fgCls.lhsId = lmir.pushExpr(mut mod, lgDyn); fgCls.strVal = mNm;
         iclsNm := "$icls_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = iclsNm, typeId = mFnTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = iclsNm, typeId = mFnTy, scopeDepth = depth });
         mut dsIc := lmir.makeStmt(.LocalDecl); dsIc.strVal = iclsNm; dsIc.exprId = lmir.pushExpr(mut mod, fgCls); mut outStmts.pushBack(dsIc);
         mut lgIc := lmir.makeExpr(.LocalGet, mFnTy); lgIc.strVal = iclsNm;
         mut extraArgs: List<Int> = [];
@@ -1863,7 +1857,7 @@ resolveCalleeOverloadAndCoerceArgs := fn(
         pushFnV := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, listTyV, "pushBack");
         varNm := "$varargs_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
         vNeedsDrop := lowerTypes.typeHasDrop(mod, ctx, listTyV, 0);
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = varNm, typeId = listTyV, isMut = true, hasInitGuard = false, needsDrop = vNeedsDrop, defInit = true, scopeDepth = depth });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = varNm, typeId = listTyV, isMut = true, needsDrop = vNeedsDrop, scopeDepth = depth });
         mut dcCrV := lmir.makeExpr(.DirectCall, listTyV); dcCrV.strVal = crFnV; dcCrV.argStart = 0; dcCrV.argCount = 0;
         mut dsVar := lmir.makeStmt(.LocalDecl); dsVar.strVal = varNm; dsVar.exprId = lmir.pushExpr(mut mod, dcCrV);
         mut outStmts.pushBack(dsVar);
@@ -2308,7 +2302,7 @@ tryLowerLifecycleBuiltinCall := fn(
         }
         if drElTy >= 0 and lowerTypes.typeHasDrop(mod, ctx, drElTy, 0) {
             dipNm := "$dip_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = dipNm, typeId = drElTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = dipNm, typeId = drElTy, isMut = true, scopeDepth = depth });
             ldExpr := lmir.makeIntrinsicCall(mut mod, .PtrLoad, drElTy, [argIds[0]]);
             mut dsDip := lmir.makeStmt(.LocalDecl); dsDip.strVal = dipNm; dsDip.exprId = ldExpr;
             mut outStmts.pushBack(dsDip);
@@ -2526,7 +2520,7 @@ emitCallUnwindCheck := fn(
             return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
         }
         cwNm := "$cw_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = cwNm, typeId = retTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = cwNm, typeId = retTy, scopeDepth = depth });
         mut declCw := lmir.makeStmt(.LocalDecl); declCw.strVal = cwNm; declCw.exprId = callId; mut outStmts.pushBack(declCw);
         mut uw := lmir.makeStmt(.UnwindCheck); uw.strVal = calleeName; uw.targetId = ctx.cleanupStack.length; uw.bodyBlockId = uwClnBlk; mut outStmts.pushBack(uw);
         mut lgCw := lmir.makeExpr(.LocalGet, retTy); lgCw.strVal = cwNm;
@@ -2902,9 +2896,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     savedAbiRetOuter := ctx.pendingAbiShareRetTy;
     savedAbiParamsOuter := ctx.pendingAbiShareParamTys;
     savedPecOuter := ctx.pendingErasedCall;
-    emptyAbiP0: List<Int> = [];
     ctx.pendingAbiShareRetTy = -1;
-    ctx.pendingAbiShareParamTys = emptyAbiP0;
+    ctx.pendingAbiShareParamTys = [];
     ctx.pendingErasedCall = lowerTypes.emptyPendingErasedCall();
     var calleeName := saRes.plainFn;
     var recvArg := -1;
@@ -3007,9 +3000,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     var abiShareRetTy := ctx.pendingAbiShareRetTy;
     var abiShareParamTys := ctx.pendingAbiShareParamTys;
     var pecCall := ctx.pendingErasedCall;
-    emptyAbiP1: List<Int> = [];
     ctx.pendingAbiShareRetTy = -1;
-    ctx.pendingAbiShareParamTys = emptyAbiP1;
+    ctx.pendingAbiShareParamTys = [];
     ctx.pendingErasedCall = lowerTypes.emptyPendingErasedCall();
     mut preArgIds: List<Int> = [];
     mut preArgMutFlags: List<Bool> = [];
@@ -3019,9 +3011,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         abiShareParamTys = ctx.pendingAbiShareParamTys;
     }
     if ctx.pendingErasedCall.active { pecCall = ctx.pendingErasedCall; }
-    emptyAbiP2: List<Int> = [];
     ctx.pendingAbiShareRetTy = -1;
-    ctx.pendingAbiShareParamTys = emptyAbiP2;
+    ctx.pendingAbiShareParamTys = [];
     ctx.pendingErasedCall = lowerTypes.emptyPendingErasedCall();
     calleeName = instRes.calleeName;
     if calleeNode.kind == .Field and recvArg >= 0 and not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {

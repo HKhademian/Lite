@@ -4856,10 +4856,8 @@ Parser.finalizeFileModule := fn(p: mut Self): Unit {
             fm.childCount = bSpan.count;
             mut p.m.decls.setAt(fmId, fm);
             p.m.topDecls = [fmId];
-            emptyPubIdx: Map<String, ast.AstDeclId> = [];
-            emptyPubExp: List<ast.PubExport> = [];
-            p.m.pubIndex = emptyPubIdx;
-            p.m.pubExports = emptyPubExp;
+            p.m.pubIndex = [];
+            p.m.pubExports = [];
         }
     } else {
         /* F1 (`module[<...>] { ... };`): forbid any `pub` declaration outside the braces */

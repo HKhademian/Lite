@@ -1955,13 +1955,6 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             initLvmGlobalSlotMemory(m, gMap, globAddrInfo.names, inlineBytesTypes, mut ops);
         }
         initLvmFnSlotMemory(m, f, inlineBytesTypes, mut slotMap, mut slotMemSet, mut slotMemTys, mut ops);
-        emptyL1: List<Int> = [];
-        emptyLbls: List<String> = [];
-        emptyL2: List<Int> = [];
-        emptyL3: List<Int> = [];
-        emptyL4: List<Int> = [];
-        emptyL5: List<Int> = [];
-        emptyL6: List<Int> = [];
         var mut fCtx := CompileFnCtx {
             localSlotByName = slotMap,
             fnIdxByName = fnIdxByName,
@@ -1976,13 +1969,13 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             memTmpSlot1 = f.localCount,
             memTmpSlot2 = f.localCount + 1,
             retIsVoid = f.retTypeId == 0,
-            loopHeadPcs = emptyL1,
-            loopLabels = emptyLbls,
-            breakPatchOpIdxs = emptyL2,
-            breakPatchDepths = emptyL3,
-            unwindPatchOpIdxs = emptyL4,
-            recoverPatchOpIdxs = emptyL5,
-            recoverPatchBaseStack = emptyL6
+            loopHeadPcs = [],
+            loopLabels = [],
+            breakPatchOpIdxs = [],
+            breakPatchDepths = [],
+            unwindPatchOpIdxs = [],
+            recoverPatchOpIdxs = [],
+            recoverPatchBaseStack = []
         };
         if f.bodyBlockId >= 0 {
             compileBlockToLvm(m, mut fCtx, mut ops, f.bodyBlockId);
