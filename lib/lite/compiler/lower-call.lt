@@ -118,12 +118,6 @@ pub emitIndirectCallExpr := fn(
                         mut mod, mut ctx, sess, mod.entryPath, expPTy, argE, mut outStmts, depth
                     );
                     argE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, uArgIc, mut outStmts, depth);
-                } else if mod.types[expPTy].kind == .Record {
-                    argE = lowerStmt.coerceArrayExprToList(
-                        mut mod, mut ctx, sess, mod.entryPath, expPTy, argE, mut outStmts, depth
-                    );
-                } else if mod.types[expPTy].kind == .Array {
-                    argE = lowerStmt.coerceArrayInitElems(mut mod, mut ctx, sess, expPTy, argE, mut outStmts, depth);
                 } else if mod.types[expPTy].kind == .Dyn or
                     (mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name)) {
                     lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, gotTy, mod.types[expPTy].name);
@@ -132,6 +126,16 @@ pub emitIndirectCallExpr := fn(
                     } else {
                         lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argE, mut outStmts, depth)
                     };
+                } else if mod.types[expPTy].kind == .Record and
+                    ((gotTy >= 0 and gotTy < mod.types.length and mod.types[gotTy].kind == .Array) or
+                        mod.exprs[argE].kind == .ArrayInit) {
+                    argE = lowerStmt.coerceArrayExprToList(
+                        mut mod, mut ctx, sess, mod.entryPath, expPTy, argE, mut outStmts, depth
+                    );
+                } else if mod.types[expPTy].kind == .Array and
+                    ((gotTy >= 0 and gotTy < mod.types.length and mod.types[gotTy].kind == .Array) or
+                        mod.exprs[argE].kind == .ArrayInit) {
+                    argE = lowerStmt.coerceArrayInitElems(mut mod, mut ctx, sess, expPTy, argE, mut outStmts, depth);
                 }
             }
             if not isMutP and lowerTypes.isLmirTypeMoveOnly(mod, ctx, mod.exprs[argE].typeId, 0) {
