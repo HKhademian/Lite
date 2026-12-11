@@ -26,30 +26,31 @@ pub FnvHasher := record {
 };
 
 /** Creates a fresh 64-bit FNV-1a hasher initialized to the standard offset basis. */
-pub FnvHasher.create := fn(): Self {
+pub FnvHasher.create := fn(): Self #inline(.Hint) {
     Self { state = FNV1A_64_OFFSET }
 };
 
 pub impl FnvHasher as Hasher {
-    writeByte := fn(self: mut Self, byte: Byte): Unit {
-        xored := self.state.bitXor(cast<UnsignedInt64>(byte));
-        self.state = xored.mulWide(FNV1A_64_PRIME).lo;
+    writeByte := fn(self: mut Self, byte: Byte): Unit #inline(.Hint) {
+        self.state = self.state.bitXor(cast<UnsignedInt64>(byte)).wrappingMul(FNV1A_64_PRIME);
     };
     writeBytes := fn(self: mut Self, bytes: SliceView<Byte>): Unit {
+        n := bytes.length;
         var s := self.state;
-        loop 0..bytes.length as i {
-            xored := s.bitXor(cast<UnsignedInt64>(bytes[i]));
-            s = xored.mulWide(FNV1A_64_PRIME).lo;
+        var i := 0;
+        loop i < n {
+            s = s.bitXor(cast<UnsignedInt64>(bytes.uncheckedGet(i))).wrappingMul(FNV1A_64_PRIME);
+            i = i.wrappingAdd(1);
         }
         self.state = s;
     };
-    finish := fn(self: Self): UnsignedInt64 {
-        self.state
+    finish := fn(self: Self): UnsignedInt64 #inline(.Hint) {
+        self.state.bitXor(self.state.uncheckedShiftRight(33))
     };
 };
 
 /** Computes the 64-bit FNV-1a hash digest of any `Hashable` value. */
-pub hashValue := fn<T: Type<Hashable>>(value: T): UnsignedInt64 {
+pub hashValue := fn<T: Type<Hashable>>(value: T): UnsignedInt64 #inline(.Hint) {
     mut h := FnvHasher.create();
     value.hash(mut h);
     h.finish()
@@ -57,10 +58,12 @@ pub hashValue := fn<T: Type<Hashable>>(value: T): UnsignedInt64 {
 
 writeU64 := fn<H: Type<Hasher>>(h: mut H, value: UnsignedInt64): Unit {
     var x := value;
-    loop 0..8 {
+    var i := 0;
+    loop i < 8 {
         b: Byte = cast<Byte>(x.bitAnd(255));
         mut h.writeByte(b);
-        x = x.trappingShiftRight(8);
+        x = x.uncheckedShiftRight(8);
+        i = i.wrappingAdd(1);
     }
 };
 

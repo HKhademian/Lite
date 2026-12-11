@@ -392,13 +392,13 @@ pub Set<T: Type<Hashable>>.remove := fn(s: mut Self, value: T): Bool {
     }
     var h := mem.ptrLoad<RawSetHeader>(s.hdr);
     itemsP := mem.ptrCast<Byte, T>(h.items);
-    mask := h.bCap - 1;
+    mask := h.bCap.wrappingSub(1);
     var slot := cast<Int>(hashable.hashValue(value)).bitAnd(mask);
     loop true {
         bVal := mem.ptrLoad<Int>(mem.ptrOffset<Int>(h.buckets, slot));
         if bVal == 0 { return false; }
         if bVal > 0 {
-            idx := bVal - 1;
+            idx := bVal.wrappingSub(1);
             if mem.ptrLoad<T>(mem.ptrOffset<T>(itemsP, idx)) == value {
                 mem.ptrStore<Int>(mem.ptrOffset<Int>(h.buckets, slot), -1);
                 mem.ptrStore<Byte>(mem.ptrOffset<Byte>(h.alive, idx), 0);

@@ -479,6 +479,31 @@ lowerInterfaceTypeDecl := fn(
         mut mParamTys: List<Int> = [];
         if fld.typeId >= 0 {
             ftNode := fM.types[fld.typeId];
+            prevIfTp := ctx.curTypeParamMap;
+            var tpiC := 0;
+            loop tpiC < ftNode.childCount {
+                prmT := fM.params[ftNode.childStart + tpiC];
+                if prmT.name =!= "" and prmT.typeId >= 0 and prmT.typeId < fM.types.length {
+                    bTnM := fM.types[prmT.typeId];
+                    if bTnM.kind == .Generic and bTnM.childCount >= 1 {
+                        boundTyM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, fM, fMod, fM.childIds[bTnM.childStart]);
+                        if boundTyM >= 0 and boundTyM =!= 6 { mut ctx.curTypeParamMap.set(prmT.name, boundTyM); }
+                    }
+                }
+                tpiC += 1;
+            }
+            var tpiM := 0;
+            loop tpiM < ftNode.paramCount {
+                prmT := fM.params[ftNode.paramStart + tpiM];
+                if prmT.isTypeParam and prmT.name =!= "" and prmT.typeId >= 0 and prmT.typeId < fM.types.length {
+                    bTnM := fM.types[prmT.typeId];
+                    if bTnM.kind == .Generic and bTnM.childCount >= 1 {
+                        boundTyM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, fM, fMod, fM.childIds[bTnM.childStart]);
+                        if boundTyM >= 0 and boundTyM =!= 6 { mut ctx.curTypeParamMap.set(prmT.name, boundTyM); }
+                    }
+                }
+                tpiM += 1;
+            }
             mRetTy = if ftNode.name == "async" or ftNode.name == "gen" or ftNode.name == "flow" {
                 lowerTypes.lowerPrefixSugarResumableType(mut mod, mut ctx, sess, fM, fMod, ftNode.name, ftNode.targetId)
             } else if ftNode.targetId >= 0 {
@@ -498,13 +523,14 @@ lowerInterfaceTypeDecl := fn(
                             pTyM = lowerTypes.lowerSugarOptionType(mut mod, mut ctx, sess, fMod, pTyM);
                         }
                         mut mParamTys.pushBack(pTyM);
-                        if prmM.isMut { mMutMask = mMutMask + mutBitM; }
+                        if check.isParamContractMut(sess, fM, fMod, prmM) { mMutMask = mMutMask + mutBitM; }
                         mutBitM = mutBitM * 2;
                     }
                     valIdxM += 1;
                 }
                 fpi += 1;
             }
+            ctx.curTypeParamMap = prevIfTp;
         } else if fld.defaultExprId >= 0 and
             (fM.exprs[fld.defaultExprId].kind == .FnLit or fM.exprs[fld.defaultExprId].kind == .Lambda) {
             fnE := fM.exprs[fld.defaultExprId];
@@ -9314,6 +9340,102 @@ isLmirTypePodImmutableRec := fn(mod: lmir.LmirModule, tyId: Int, depth: Int): Bo
     }
 };
 
+/** Materializes `$_ifw_*` dyn-interface trampolines for generic `impl` methods (e.g. `Hashable.hash<H: Type<Hasher>>`) when boxed into a `dyn` interface value. */
+flushPendingDynGenTrampolines := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession
+): Unit {
+    var cursor := 0;
+    loop cursor < ctx.pendingDynGenTrampolines.length {
+        p := ctx.pendingDynGenTrampolines[cursor];
+        cursor += 1;
+        if mod.fnIdxByName.has(p.wName) { continue; }
+        candKey1 := p.cName + "$" + p.ifaceName + "." + p.fieldName;
+        var implKey := if ctx.genImplMethodIdxByName.has(candKey1) {
+            candKey1
+        } else { ctx.implMethodByTargetMethod.getOr(p.cName + "." + p.fieldName, "") };
+        if not ctx.genImplMethodIdxByName.has(implKey) {
+            ensureBlanketImplForIface(mut mod, mut ctx, sess, p.targetTy, p.ifaceName);
+            implKey = if ctx.genImplMethodIdxByName.has(candKey1) {
+                candKey1
+            } else { ctx.implMethodByTargetMethod.getOr(p.cName + "." + p.fieldName, "") };
+        }
+        if not ctx.genImplMethodIdxByName.has(implKey) { continue; }
+        ent := ctx.genImplMethods[ctx.genImplMethodIdxByName[implKey]];
+        if not sess.moduleIdxByPath.has(ent.srcModPath) { continue; }
+        srcMod := check.getModule(sess, ent.srcModPath);
+        if ent.srcExprId < 0 or ent.srcExprId >= srcMod.exprs.length { continue; }
+        fnE := srcMod.exprs[ent.srcExprId];
+        if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda { continue; }
+        if p.fnTypeId < 0 or p.fnTypeId >= mod.types.length { continue; }
+        fnTd := mod.types[p.fnTypeId];
+        mut methTypeParams: Set<String> = [];
+        mut methConstParams: Set<String> = [];
+        var mni := 0;
+        loop mni < fnE.childCount {
+            mp0 := srcMod.params[fnE.childStart + mni];
+            if mp0.name =!= "" { mut methTypeParams.add(mp0.name); }
+            mni += 1;
+        }
+        var mpi := 0;
+        loop mpi < fnE.paramCount {
+            mp1 := srcMod.params[fnE.paramStart + mpi];
+            if mp1.isTypeParam and mp1.name =!= "" { mut methTypeParams.add(mp1.name); }
+            mpi += 1;
+        }
+        mut infTP: Map<String, Int> = [];
+        mut infCP: Map<String, Int> = [];
+        mut extraParamTys: List<Int> = [];
+        var fpi := 0;
+        loop fpi < fnTd.paramCount {
+            mut extraParamTys.pushBack(mod.childIds[fnTd.paramStart + fpi]);
+            fpi += 1;
+        }
+        var valIdx := 0;
+        var pScan := 0;
+        loop pScan < fnE.paramCount {
+            sp := srcMod.params[fnE.paramStart + pScan];
+            if not sp.isTypeParam {
+                if valIdx > 0 and sp.typeId >= 0 and (valIdx - 1) < extraParamTys.length {
+                    lowerTypes.unifyParamAstWithLmirType(
+                        mod, ctx, srcMod, sp.typeId, extraParamTys[valIdx - 1], methTypeParams, methConstParams,
+                        mut infTP, mut infCP, 0
+                    );
+                }
+                valIdx += 1;
+            }
+            pScan += 1;
+        }
+        mut nextTP := ent.tpMap;
+        loop methTypeParams as tpNm {
+            if infTP.has(tpNm) { mut nextTP.set(tpNm, infTP[tpNm]); }
+        }
+        dynImplFn := implKey + "$dyn";
+        if not mod.fnIdxByName.has(dynImplFn) {
+            svDyn := saveFnBodyState(ctx);
+            prevTP := ctx.curTypeParamMap;
+            prevCP := ctx.curConstParamMap;
+            ctx.curTypeParamMap = nextTP;
+            ctx.curConstParamMap = ent.cpMap;
+            mRetTy := if fnE.typeId >= 0 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, srcMod, ent.srcModPath, fnE.typeId)
+            } else { fnTd.retTypeId };
+            mut ctx.fnRetTypes.set(dynImplFn, mRetTy);
+            lowerImplMethodBody(
+                mut mod, mut ctx, sess, srcMod, ent.srcModPath, fnE, dynImplFn, ent.targetTy, ent.targetName,
+                ent.ifaceName, ent.fieldName, mRetTy, false, ent.lifecycleTag
+            );
+            restoreFnBodyState(mut ctx, svDyn);
+            ctx.curTypeParamMap = prevTP;
+            ctx.curConstParamMap = prevCP;
+        }
+        if mod.fnIdxByName.has(dynImplFn) {
+            emitImplMethodTrampoline(
+                mut mod, mut ctx, p.wName, ent.targetTy, dynImplFn, fnTd.retTypeId, extraParamTys, false
+            );
+        }
+    }
+};
+
 /** Populates structural LMIR flags (`isHeapEnv`, `isCoroFrame`, `isNoEscape`, `isPodImmutable`, `isCoroResume`, `isAddressTaken`, `isEntry`, `isSynthetic`, `isAliveGuard`). */
 finalizeStructuralLmirFlags := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, sess: check.CheckSession): Unit {
     mut addrTakenFns: Set<String> = [];
@@ -9454,6 +9576,7 @@ pub lowerProjectWithConfig := fn(
     lowerModIfaceDefaults(mut mod, mut ctx, sess);
     lowerEntryMainPass2b(mut mod, mut ctx, sess, entryPath, entryPrep);
     drainPendingGenImpls(mut mod, mut ctx, sess);
+    flushPendingDynGenTrampolines(mut mod, mut ctx, sess);
     recomputeAggregateTypeLayouts(mut mod);
     finalizeStructuralLmirFlags(mut mod, ctx, sess);
     sess.modulePaths = savedModPaths;

@@ -2017,6 +2017,15 @@ tryLowerStringArrayOptionDynMethod := fn(
             mut extraArgs.pushBack(eaId);
             eai += 1;
         }
+        if mFnTy >= 0 and mFnTy < mod.types.length and mod.types[mFnTy].kind == .Fn {
+            return (
+                handled = true,
+                exprId = emitIndirectCallExpr(
+                    mut mod, mut ctx, sess, lmir.pushExpr(mut mod, lgIc), mFnTy, extraArgs, mut outStmts, depth
+                ),
+                calleeName = calleeName
+            );
+        }
         ctx.fnMayPanic = true;
         eaSpan := lmir.pushChildren(mut mod, extraArgs);
         mut ice := lmir.makeExpr(.IndirectCall, mRetTy); ice.lhsId = lmir.pushExpr(mut mod, lgIc); ice.argStart = eaSpan.start; ice.argCount = eaSpan.count;

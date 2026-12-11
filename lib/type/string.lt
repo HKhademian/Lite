@@ -1281,7 +1281,7 @@ pub impl String as Plus<String, String> {
 
 /** Structural value equality conformance for `String`. */
 pub impl String as Equatable {
-    eq := fn(self: Self, other: Self): Bool {
+    eq := fn(self: Self, other: Self): Bool #inline(.Hint) {
         eqStrings(self, other)
     };
 };

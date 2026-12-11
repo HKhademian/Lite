@@ -130,6 +130,15 @@ pub GenImplMethodEntry := record {
     pub lifecycleTag: String;
 };
 
+pub PendingDynGenTrampoline := record {
+    pub wName: String;
+    pub cName: String;
+    pub ifaceName: String;
+    pub fieldName: String;
+    pub targetTy: Int;
+    pub fnTypeId: Int;
+};
+
 pub LowerCtx := record {
     pub target: TargetProfile;
     pub optConfig: optCfg.OptConfig = optCfg.OptConfig.O1;
@@ -359,6 +368,7 @@ pub LowerCtx := record {
     pub genImplRegisteredTypes: Set<Int> = [];
     pub genImplMethods: List<GenImplMethodEntry> = [];
     pub genImplMethodIdxByName: Map<String, Int> = [];
+    pub pendingDynGenTrampolines: List<PendingDynGenTrampoline> = [];
     pub enumIsFloatBacked: Set<String> = [];
     pub enumIsBoolBacked: Set<String> = [];
     pub enumCaseFloatStrValsPool: List<String> = [];
@@ -5763,6 +5773,31 @@ pub lowerTypeNode := fn(
             return ensureUnionTypeId(mut mod, mTys);
         }
         .Fn {
+            prevFnTp := ctx.curTypeParamMap;
+            var tpiFC := 0;
+            loop tpiFC < tn.childCount {
+                prmFC := m.params[tn.childStart + tpiFC];
+                if prmFC.name =!= "" and prmFC.typeId >= 0 and prmFC.typeId < m.types.length {
+                    bTnFC := m.types[prmFC.typeId];
+                    if bTnFC.kind == .Generic and bTnFC.childCount >= 1 {
+                        boundTyFC := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[bTnFC.childStart]);
+                        if boundTyFC >= 0 and boundTyFC =!= 6 { mut ctx.curTypeParamMap.set(prmFC.name, boundTyFC); }
+                    }
+                }
+                tpiFC += 1;
+            }
+            var tpiF := 0;
+            loop tpiF < tn.paramCount {
+                prmF := m.params[tn.paramStart + tpiF];
+                if prmF.isTypeParam and prmF.name =!= "" and prmF.typeId >= 0 and prmF.typeId < m.types.length {
+                    bTnF := m.types[prmF.typeId];
+                    if bTnF.kind == .Generic and bTnF.childCount >= 1 {
+                        boundTyF := lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[bTnF.childStart]);
+                        if boundTyF >= 0 and boundTyF =!= 6 { mut ctx.curTypeParamMap.set(prmF.name, boundTyF); }
+                    }
+                }
+                tpiF += 1;
+            }
             retTy := if tn.name == "async" or tn.name == "gen" or tn.name == "flow" {
                 lowerPrefixSugarResumableType(mut mod, mut ctx, sess, m, modPath, tn.name, tn.targetId)
             } else if tn.targetId >= 0 {
@@ -5791,6 +5826,7 @@ pub lowerTypeNode := fn(
                 }
                 pi += 1;
             }
+            ctx.curTypeParamMap = prevFnTp;
             pSpan := lmir.pushChildren(mut mod, pTys);
             ptrB := ctx.target.ptrBits;
             return lmir.pushType(
@@ -8390,6 +8426,12 @@ pub boxValueToInterface := fn(
         wName := if mod.fnIdxByName.has(wCand) or baseIName == iName {
             wCand
         } else { "$_ifw_" + cName + "_" + baseIName + "_" + ifld.name };
+        if not mod.fnIdxByName.has(wName) {
+            mut ctx.pendingDynGenTrampolines.pushBack(PendingDynGenTrampoline {
+                wName = wName, cName = cName, ifaceName = baseIName, fieldName = ifld.name,
+                targetTy = gotATy, fnTypeId = ifld.typeId
+            });
+        }
         mut ao := lmir.makeExpr(.AddrOf, ifld.typeId);
         ao.strVal = wName;
         ao.lhsId = bRef;
