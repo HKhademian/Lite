@@ -1,29 +1,29 @@
 # Slices, SIMD, SoA & Layout
 
-Lite pairs memory safety with zero-copy native layouts: borrowed non-escaping `Slice<T>` views, disjoint `splitAt`, bit-packed sub-byte slices, explicit record layout attributes, portable `Simd<T, N>`, and cache-friendly `SoA<R>` containers.
+Lite pairs memory safety with zero-copy native layouts: borrowed non-escaping slice views (`[T]` / `SliceView<T>` and `[mut T]` / `SliceMut<T>`), disjoint `splitAt` / `splitAtMut`, bit-packed sub-byte slices, explicit record layout attributes, portable `Simd<T, N>`, and cache-friendly `SoA<R>` containers.
 
-## Borrowed `Slice<T>` Views & Disjoint `splitAt(mid)`
+## Borrowed `[T]` / `[mut T]` Views & Disjoint `splitAtMut(mid)`
 
-Slice a `List<T>`, `[T; N]` array, or another `Slice<T>` with half-open `a..b` or inclusive `a..=b` ranges (`String.bytes()` returns a read-only `Slice<Byte>` / `Slice<UnsignedInt8>`). Mutating through a writable slice requires `mut` (`mut seq[a..b]`). `mut s.splitAt(mid)` produces two disjoint mutable slices and suspends parent access until both halves go out of scope:
+Slice a `List<T>`, `[T; N]` array, or another slice with half-open `a..b` or inclusive `a..=b` ranges (`String.bytes()` returns a read-only `[Byte]` / `SliceView<Byte>`). Mutating through a writable slice requires `mut` (`mut seq[a..b]`). `mut s.splitAtMut(mid)` produces two disjoint mutable slices and suspends parent access until both halves go out of scope:
 
 ```lite
 io := import "core/io";
 
-addBias := fn(s: mut Slice<Int>, delta: Int): Unit {
+addBias := fn(s: [mut Int], delta: Int): Unit {
     loop mut s { .item += delta; }
 };
 
 mut vals: List<Int> = [10, 20, 30, 40];
 do {
     mut view := mut vals[0..4];
-    (left, right) := mut view.splitAt(2);
+    (mut left, mut right) := mut view.splitAtMut(2);
     addBias(mut left, 1);
     addBias(mut right, 100);
 }
 io.outputLine(vals);
 ```
 
-Bit-packed fixed arrays `[Bool; N]`, `[Int1..4; N]`, and `[UnsignedInt1..4; N]` also support `Slice<T>`, non-byte-aligned `splitAt`, and `loop mut` element writes without copying.
+Bit-packed fixed arrays `[Bool; N]`, `[Int1..4; N]`, and `[UnsignedInt1..4; N]` also support `[T]` / `[mut T]`, non-byte-aligned `splitAtMut`, and `loop mut` element writes without copying.
 
 ## Layout Attributes (`#packed`, `#align`) & Niche Packing
 

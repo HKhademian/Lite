@@ -52,21 +52,23 @@ Functions are first-class values (`fn(Param: Type): ReturnType { ... }`):
 - Call arguments by position, by label (`scale(factor = 3, base = 5)`), or with shorthand `=arg`.
 - Use `.fn(...)` for anonymous or refactored recursion.
 - Omit parameter/return types on inline lambdas when contextual type info exists (`mapList(nums, fn(n) { n * 2 })`).
-- Closures capture mutable bindings (`var` counters, `mut List<T>`, and per-iteration loop bindings) by lexical frame:
+- Non-escaping closures capture live mutable bindings (`var` counters, `mut List<T>`) directly on the stack with zero heap allocation, while `#Escaping` closures carry immutable value captures cleanly across function boundaries:
 
 ```lite
 io := import "core/io";
 
-makeCounter := fn(start: Int): fn(): Int {
-    var cur := start;
-    fn(): Int {
-        cur += 1;
-        cur
-    }
+var cur := 10;
+tick := fn(): Int {
+    cur += 1;
+    cur
 };
 
-c := makeCounter(10);
-io.outputLine(c(), c());
+makeAdder := fn(base: Int): #Escaping fn(Int): Int {
+    fn(delta: Int): Int { base + delta }
+};
+
+addTen := makeAdder(10);
+io.outputLine(tick(), tick(), addTen(5));
 ```
 
 See [Blocks & Results](lite://doc/blocks-and-results), [Functions](lite://doc/functions), and [Closures](lite://doc/closures).

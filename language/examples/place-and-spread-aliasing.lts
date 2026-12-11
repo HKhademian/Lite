@@ -14,7 +14,7 @@ math := module {
 { bump, factor as scale } := alias math;
 
 mut users: List<User> = [User { name = "Ada", age = 29, secret = "hidden" }];
-{ name, age as years, secret as _ } := alias users[0];
+{ name, mut age as years, secret as _ } := alias users[0];
 mut users.pushBack(User { name = "Lin", age = 31, secret = "x" });
 years = bump(years) + scale;
 

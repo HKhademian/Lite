@@ -31,11 +31,9 @@ foldInts := fn(items: List<Int>, seed: Int, combine: fn(Int, Int): Int): Int {
     acc
 };
 
-makeCounter := fn(start: Int, step: Int): fn(): Int {
-    var cur := start;
-    fn(): Int {
-        cur = cur + step;
-        cur
+makeStepper := fn(start: Int, step: Int): #Escaping fn(Int): Int {
+    fn(n: Int): Int {
+        start + step * n
     }
 };
 
@@ -47,8 +45,8 @@ scaled := mapInts(raw, fn(x: Int): Int { x * factor });
 large := filterInts(scaled, fn(x: Int): Bool { x >= minVal });
 total := foldInts(large, 0, fn(a: Int, b: Int): Int { a + b });
 
-seq := makeCounter(100, 5);
-ticks: List<Int> = [seq(), seq(), seq()];
+stepAt := makeStepper(100, 5);
+ticks: List<Int> = [stepAt(1), stepAt(2), stepAt(3)];
 
 io.outputLine("scaled:", scaled.map(fn(x: Int): String { x.toText() }).join(", "));
 io.outputLine("large:", large.map(fn(x: Int): String { x.toText() }).join(", "), "sum:", total);

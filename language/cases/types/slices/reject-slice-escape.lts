@@ -1,4 +1,4 @@
-escape := fn(): Slice<Int> {
+escape := fn(): [Int] {
     local: List<Int> = [1, 2, 3];
     local[0..2]
 };

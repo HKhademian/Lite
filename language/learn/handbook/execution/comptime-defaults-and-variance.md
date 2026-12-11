@@ -55,7 +55,7 @@ describeAny := fn(v: Int | String, pad: Int = 1): Int {
 
 useInt: fn(n: Int, pad?: Int): (Int | String) = describeAny;
 res := useInt(41);
-io.outputLine(if res: Int { res.toText() } else { res });
+io.outputLine(match res { v: Int { v.toText() } s: String { s } });
 ```
 
 See [Compile-Time Evaluation](lite://doc/compile-time-evaluation), [Type Aliases](lite://doc/type-aliases), [Callable Default Contracts](lite://doc/callable-default-contracts), and [Callable Value Variance](lite://doc/callable-value-variance).
