@@ -317,7 +317,9 @@ pub impl<T: Type> SliceMut<T> as IndexGet<InclusiveRange, SliceView<T>> {
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGetMut<InclusiveRange, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: InclusiveRange): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(key.start, key.end + 1) };
+    getMut := fn(self: mut Self, key: InclusiveRange): SliceMut<T> #inline(.Hint) {
+        mut self.subsliceMut(key.start, key.end + 1)
+    };
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGet<RangeFrom, SliceView<T>> {
@@ -325,7 +327,9 @@ pub impl<T: Type> SliceMut<T> as IndexGet<RangeFrom, SliceView<T>> {
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeFrom, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: RangeFrom): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(key.start, self.len) };
+    getMut := fn(self: mut Self, key: RangeFrom): SliceMut<T> #inline(.Hint) {
+        mut self.subsliceMut(key.start, self.len)
+    };
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGet<RangeTo, SliceView<T>> {
@@ -341,7 +345,9 @@ pub impl<T: Type> SliceMut<T> as IndexGet<RangeToInclusive, SliceView<T>> {
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeToInclusive, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: RangeToInclusive): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(0, key.end + 1) };
+    getMut := fn(self: mut Self, key: RangeToInclusive): SliceMut<T> #inline(.Hint) {
+        mut self.subsliceMut(0, key.end + 1)
+    };
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGet<RangeFull, SliceView<T>> {

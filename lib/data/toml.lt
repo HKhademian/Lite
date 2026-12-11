@@ -40,13 +40,19 @@ tbPush := fn(tb: mut TomlBuilder, nd: TomlNode): Int {
 tbNewTable := fn(tb: mut TomlBuilder): Int {
     emptyK: List<String> = [];
     emptyC: List<Int> = [];
-    tbPush(mut tb, TomlNode { kind = .Table, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC })
+    tbPush(
+        mut tb,
+        TomlNode { kind = .Table, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC }
+    )
 };
 
 tbNewArray := fn(tb: mut TomlBuilder): Int {
     emptyK: List<String> = [];
     emptyC: List<Int> = [];
-    tbPush(mut tb, TomlNode { kind = .Array, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC })
+    tbPush(
+        mut tb,
+        TomlNode { kind = .Array, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC }
+    )
 };
 
 tbTableFind := fn(tb: TomlBuilder, tblId: Int, key: String): Int {
@@ -113,7 +119,11 @@ tpAdvance := fn(p: mut TomlParser): String {
 tpSkipWs := fn(p: mut TomlParser): Unit {
     loop p.pos < p.src.length {
         ch := p.src.at(p.pos);
-        if ch == " " or ch == "\t" { p.pos += 1; } else { break; }
+        if ch == " " or ch == "\t" {
+            p.pos += 1;
+        } else {
+            break;
+        }
     }
 };
 
@@ -292,14 +302,20 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
         if not p.ok { return -1; }
         emptyK: List<String> = [];
         emptyC: List<Int> = [];
-        return tbPush(mut p.tb, TomlNode { kind = .String, boolVal = false, intVal = 0, strVal = s, keys = emptyK, children = emptyC });
+        return tbPush(
+            mut p.tb,
+            TomlNode { kind = .String, boolVal = false, intVal = 0, strVal = s, keys = emptyK, children = emptyC }
+        );
     }
     if ch == "'" {
         s := tpReadLiteralString(mut p);
         if not p.ok { return -1; }
         emptyK: List<String> = [];
         emptyC: List<Int> = [];
-        return tbPush(mut p.tb, TomlNode { kind = .String, boolVal = false, intVal = 0, strVal = s, keys = emptyK, children = emptyC });
+        return tbPush(
+            mut p.tb,
+            TomlNode { kind = .String, boolVal = false, intVal = 0, strVal = s, keys = emptyK, children = emptyC }
+        );
     }
     if ch == "[" {
         _open := tpAdvance(mut p);
@@ -386,10 +402,16 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
     emptyK: List<String> = [];
     emptyC: List<Int> = [];
     if tok == "true" {
-        return tbPush(mut p.tb, TomlNode { kind = .Bool, boolVal = true, intVal = 0, strVal = "", keys = emptyK, children = emptyC });
+        return tbPush(
+            mut p.tb,
+            TomlNode { kind = .Bool, boolVal = true, intVal = 0, strVal = "", keys = emptyK, children = emptyC }
+        );
     }
     if tok == "false" {
-        return tbPush(mut p.tb, TomlNode { kind = .Bool, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC });
+        return tbPush(
+            mut p.tb,
+            TomlNode { kind = .Bool, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC }
+        );
     }
     if tok == "" {
         tpFail(mut p, "expected value");
@@ -427,7 +449,10 @@ tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
         tpFail(mut p, "invalid TOML integer '" + tok + "'");
         return -1;
     }
-    tbPush(mut p.tb, TomlNode { kind = .Int, boolVal = false, intVal = parsed.value, strVal = "", keys = emptyK, children = emptyC })
+    tbPush(
+        mut p.tb,
+        TomlNode { kind = .Int, boolVal = false, intVal = parsed.value, strVal = "", keys = emptyK, children = emptyC }
+    )
 };
 
 freezeTomlNode := fn(tb: TomlBuilder, nid: Int, doc: mut ser.DataDoc, depth: Int): Int {
@@ -739,8 +764,12 @@ pub impl TomlDecoder as ser.Decoder {
     enterObjectField := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.enterObjectField(name) };
     leaveScope := fn(self: mut Self): Unit { mut self.inner.leaveScope(); };
     readFieldArrayLen := fn(self: Self, name: String): Int ! Error { self.inner.readFieldArrayLen(name) };
-    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error { mut self.inner.enterFieldArrayItem(name, index) };
-    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error { mut self.inner.readFieldStringList(name) };
+    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error {
+        mut self.inner.enterFieldArrayItem(name, index)
+    };
+    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error {
+        mut self.inner.readFieldStringList(name)
+    };
     readFieldKeys := fn(self: Self, name: String): List<String> ! Error { self.inner.readFieldKeys(name) };
 };
 

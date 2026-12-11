@@ -13,7 +13,10 @@ erLDecl := fn(nm: String, eId: Int): lmir.LmirStmt {
 };
 
 erLocal := fn(nm: String, ty: Int, isMut: Bool): lmir.LmirLocal {
-    lmir.LmirLocal { name = nm, typeId = ty, isMut = isMut, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    lmir.LmirLocal {
+        name = nm, typeId = ty, isMut = isMut, hasInitGuard = false, needsZeroInit = false, needsDrop = false,
+        defInitProven = true
+    }
 };
 
 erPushHelperFn := fn(
@@ -54,15 +57,22 @@ pub ensureLtBoxRuntimeFns := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     pp := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, bp);
 
     if not mod.fnIdxByName.has("__lt_box_alloc_raw") {
-        erPushHelperFn(mut mod, mut ctx, "__lt_box_alloc_raw", bp, [2], [erLocal("n", 2, false)], -1, false, true, "rt_alloc_bytes");
+        erPushHelperFn(
+            mut mod, mut ctx, "__lt_box_alloc_raw", bp, [2], [erLocal("n", 2, false)], -1, false, true, "rt_alloc_bytes"
+        );
     }
     if not mod.fnIdxByName.has("__lt_box_free_raw") {
-        erPushHelperFn(mut mod, mut ctx, "__lt_box_free_raw", 0, [bp], [erLocal("p", bp, false)], -1, true, true, "rt_free_bytes");
+        erPushHelperFn(
+            mut mod, mut ctx, "__lt_box_free_raw", 0, [bp], [erLocal("p", bp, false)], -1, true, true, "rt_free_bytes"
+        );
     }
 
     mut retD := lmir.makeStmt(.Return);
     retD.exprId = lmir.makeIntrinsicCall(mut mod, .PtrAdd, bp, [erLGet(mut mod, bp, "box"), erIConst(mut mod, 16)]);
-    erPushHelperFn(mut mod, mut ctx, "__lt_box_data", bp, [bp], [erLocal("box", bp, false)], lmir.pushBlock(mut mod, [retD], -1), true, false, "");
+    erPushHelperFn(
+        mut mod, mut ctx, "__lt_box_data", bp, [bp], [erLocal("box", bp, false)], lmir.pushBlock(mut mod, [retD], -1),
+        true, false, ""
+    );
 
     mut stN: List<lmir.LmirStmt> = [];
     mut szE := lmir.makeExpr(.TypeDescField, 2); szE.lhsId = erLGet(mut mod, bp, "td"); szE.intVal = 0;
@@ -76,19 +86,48 @@ pub ensureLtBoxRuntimeFns := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     totSz := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [erLGet(mut mod, 2, "paySz"), erIConst(mut mod, 16)]);
     mut stN.pushBack(erLDecl("box", erDCall(mut mod, "__lt_box_alloc_raw", bp, [totSz])));
     hdrP := lmir.makeIntrinsicCall(mut mod, .PtrCast, pp, [erLGet(mut mod, bp, "box")]);
-    mut evH := lmir.makeStmt(.ExprEval); evH.exprId = lmir.makeIntrinsicCall(mut mod, .PtrStore, 0, [hdrP, erLGet(mut mod, bp, "td")]);
+    mut evH := lmir.makeStmt(.ExprEval); evH.exprId = lmir.makeIntrinsicCall(
+        mut mod,
+        .PtrStore,
+        0,
+        [hdrP, erLGet(mut mod, bp, "td")]
+    );
     mut stN.pushBack(evH);
-    mut stN.pushBack(erLDecl("pay", lmir.makeIntrinsicCall(mut mod, .PtrAdd, bp, [erLGet(mut mod, bp, "box"), erIConst(mut mod, 16)])));
-    mut evZ := lmir.makeStmt(.ExprEval); evZ.exprId = lmir.makeIntrinsicCall(mut mod, .MemZero, 0, [erLGet(mut mod, bp, "pay"), erLGet(mut mod, 2, "paySz")]);
-    mut ecN := lmir.makeStmt(.ErasedCopy); ecN.condId = erLGet(mut mod, bp, "td"); ecN.targetId = erLGet(mut mod, bp, "pay"); ecN.exprId = erLGet(mut mod, bp, "src");
-    mut evM := lmir.makeStmt(.ExprEval); evM.exprId = lmir.makeIntrinsicCall(mut mod, .MemCopy, 0, [erLGet(mut mod, bp, "pay"), erLGet(mut mod, bp, "src"), erLGet(mut mod, 2, "sz")]);
+    mut stN.pushBack(
+        erLDecl(
+            "pay",
+            lmir.makeIntrinsicCall(mut mod, .PtrAdd, bp, [erLGet(mut mod, bp, "box"), erIConst(mut mod, 16)])
+        )
+    );
+    mut evZ := lmir.makeStmt(.ExprEval); evZ.exprId = lmir.makeIntrinsicCall(
+        mut mod,
+        .MemZero,
+        0,
+        [erLGet(mut mod, bp, "pay"), erLGet(mut mod, 2, "paySz")]
+    );
+    mut ecN := lmir.makeStmt(.ErasedCopy); ecN.condId = erLGet(mut mod, bp, "td"); ecN.targetId = erLGet(
+        mut mod,
+        bp,
+        "pay"
+    ); ecN.exprId = erLGet(mut mod, bp, "src");
+    mut evM := lmir.makeStmt(.ExprEval); evM.exprId = lmir.makeIntrinsicCall(
+        mut mod,
+        .MemCopy,
+        0,
+        [erLGet(mut mod, bp, "pay"), erLGet(mut mod, bp, "src"), erLGet(mut mod, 2, "sz")]
+    );
     mut if0 := lmir.makeStmt(.If);
     if0.condId = lmir.makeIntrinsicCall(mut mod, .SignedIntLt, 1, [erIConst(mut mod, 0), erLGet(mut mod, 2, "sz")]);
     if0.thenBlockId = lmir.pushBlock(mut mod, [evM], -1); if0.elseBlockId = -1;
     mut ifC := lmir.makeStmt(.If); ifC.condId = erLGet(mut mod, 1, "doCopy");
     ifC.thenBlockId = lmir.pushBlock(mut mod, [ecN], -1); ifC.elseBlockId = lmir.pushBlock(mut mod, [if0], -1);
     mut ifN := lmir.makeStmt(.If);
-    ifN.condId = lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [erLGet(mut mod, bp, "src"), lmir.makeIntrinsicCall(mut mod, .PtrNull, bp, [])]);
+    ifN.condId = lmir.makeIntrinsicCall(
+        mut mod,
+        .IntEq,
+        1,
+        [erLGet(mut mod, bp, "src"), lmir.makeIntrinsicCall(mut mod, .PtrNull, bp, [])]
+    );
     ifN.thenBlockId = lmir.pushBlock(mut mod, [evZ], -1); ifN.elseBlockId = lmir.pushBlock(mut mod, [ifC], -1);
     mut stN.pushBack(ifN);
     mut retN := lmir.makeStmt(.Return); retN.exprId = erLGet(mut mod, bp, "box"); mut stN.pushBack(retN);
@@ -97,28 +136,61 @@ pub ensureLtBoxRuntimeFns := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
         erLocal("sz", 2, false), erLocal("paySz", 2, true), erLocal("box", bp, false), erLocal("pay", bp, false)
         ], lmir.pushBlock(mut mod, stN, -1), false, false, "");
 
-    tdLd := lmir.makeIntrinsicCall(mut mod, .PtrLoad, bp, [lmir.makeIntrinsicCall(mut mod, .PtrCast, pp, [erLGet(mut mod, bp, "box")])]);
+    tdLd := lmir.makeIntrinsicCall(
+        mut mod,
+        .PtrLoad,
+        bp,
+        [lmir.makeIntrinsicCall(mut mod, .PtrCast, pp, [erLGet(mut mod, bp, "box")])]
+    );
     mut edDr := lmir.makeStmt(.ErasedDrop);
     edDr.condId = erLGet(mut mod, bp, "td");
     edDr.targetId = lmir.makeIntrinsicCall(mut mod, .PtrAdd, bp, [erLGet(mut mod, bp, "box"), erIConst(mut mod, 16)]);
-    mut evFr := lmir.makeStmt(.ExprEval); evFr.exprId = erDCall(mut mod, "__lt_box_free_raw", 0, [erLGet(mut mod, bp, "box")]);
+    mut evFr := lmir.makeStmt(.ExprEval); evFr.exprId = erDCall(
+        mut mod,
+        "__lt_box_free_raw",
+        0,
+        [erLGet(mut mod, bp, "box")]
+    );
     mut ifDr := lmir.makeStmt(.If);
-    ifDr.condId = lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [erLGet(mut mod, bp, "box"), lmir.makeIntrinsicCall(mut mod, .PtrNull, bp, [])]);
+    ifDr.condId = lmir.makeIntrinsicCall(
+        mut mod,
+        .IntEq,
+        1,
+        [erLGet(mut mod, bp, "box"), lmir.makeIntrinsicCall(mut mod, .PtrNull, bp, [])]
+    );
     ifDr.thenBlockId = lmir.pushBlock(mut mod, [], -1);
     ifDr.elseBlockId = lmir.pushBlock(mut mod, [erLDecl("td", tdLd), edDr, evFr], -1);
-    erPushHelperFn(mut mod, mut ctx, "__lt_box_drop", 0, [bp], [erLocal("box", bp, false), erLocal("td", bp, false)], lmir.pushBlock(mut mod, [ifDr], -1), false, false, "");
+    erPushHelperFn(
+        mut mod, mut ctx, "__lt_box_drop", 0, [bp], [erLocal("box", bp, false), erLocal("td", bp, false)],
+        lmir.pushBlock(mut mod, [ifDr], -1), false, false, ""
+    );
 
-    mut evFo := lmir.makeStmt(.ExprEval); evFo.exprId = erDCall(mut mod, "__lt_box_free_raw", 0, [erLGet(mut mod, bp, "box")]);
+    mut evFo := lmir.makeStmt(.ExprEval); evFo.exprId = erDCall(
+        mut mod,
+        "__lt_box_free_raw",
+        0,
+        [erLGet(mut mod, bp, "box")]
+    );
     mut ifFo := lmir.makeStmt(.If);
-    ifFo.condId = lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [erLGet(mut mod, bp, "box"), lmir.makeIntrinsicCall(mut mod, .PtrNull, bp, [])]);
+    ifFo.condId = lmir.makeIntrinsicCall(
+        mut mod,
+        .IntEq,
+        1,
+        [erLGet(mut mod, bp, "box"), lmir.makeIntrinsicCall(mut mod, .PtrNull, bp, [])]
+    );
     ifFo.thenBlockId = lmir.pushBlock(mut mod, [], -1); ifFo.elseBlockId = lmir.pushBlock(mut mod, [evFo], -1);
-    erPushHelperFn(mut mod, mut ctx, "__lt_box_free_only", 0, [bp], [erLocal("box", bp, false)], lmir.pushBlock(mut mod, [ifFo], -1), true, false, "");
+    erPushHelperFn(
+        mut mod, mut ctx, "__lt_box_free_only", 0, [bp], [erLocal("box", bp, false)],
+        lmir.pushBlock(mut mod, [ifFo], -1), true, false, ""
+    );
 };
 
 /** Returns the raw payload pointer for an erased expression (calls `__lt_box_data` when `.BoxedErased` and `exprId` is an `LtBox*`). */
 erasedPayloadPtr := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, exprId: Int): Int {
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
-    basePtr := if mod.exprs[exprId].typeId == bytePtrTy { exprId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [exprId]) };
+    basePtr := if mod.exprs[exprId].typeId == bytePtrTy {
+        exprId
+    } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [exprId]) };
     if ctx.optConfig.generics == .BoxedErased and not ctx.erasedRawPtrExprIds.has(exprId) {
         aSp := lmir.pushChildren(mut mod, [basePtr]);
         mut dc := lmir.makeExpr(.DirectCall, bytePtrTy);
@@ -129,7 +201,9 @@ erasedPayloadPtr := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, exprI
 };
 
 /** Emits a `DirectCall` to `__lt_box_new(td, srcPtr, doCopy)` returning a fresh 1-word `LtBox*`. */
-emitLtBoxNewCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, tdExprId: Int, srcPtrId: Int, doCopy: Bool): Int {
+emitLtBoxNewCall := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, tdExprId: Int, srcPtrId: Int, doCopy: Bool
+): Int {
     ensureLtBoxRuntimeFns(mut mod, mut ctx);
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
     mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = doCopy;
@@ -157,7 +231,8 @@ astTypeMentionsTpNonBare := fn(gm: ast.ModuleAst, tyAstId: Int, tpSet: Set<Strin
         return false;
     }
     if tn.kind == .Generic {
-        if tn.targetId >= 0 and tn.targetId < gm.types.length and gm.types[tn.targetId].kind == .Name and gm.types[tn.targetId].name == "RawPtr" {
+        if tn.targetId >= 0 and tn.targetId < gm.types.length and gm.types[tn.targetId].kind == .Name and
+            gm.types[tn.targetId].name == "RawPtr" {
             return false;
         }
         var i := 0;
@@ -239,7 +314,12 @@ isInfixOpToken := fn(tok: String): Bool {
 };
 
 /** Looks up the canonical vtable method list for interface `ifaceName`. */
-pub collectIfaceMethodNames := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, ifaceName: String): (ok: Bool, modPath: String, declId: Int, methods: List<String>) {
+pub collectIfaceMethodNames := fn(ctx: lowerTypes.LowerCtx, sess: check.CheckSession, ifaceName: String): (
+    ok: Bool,
+    modPath: String,
+    declId: Int,
+    methods: List<String>
+) {
     mut methods: List<String> = [];
     if not ctx.ifaceDeclIdByName.has(ifaceName) or not ctx.ifaceDeclModByName.has(ifaceName) {
         return (ok = false, modPath = "", declId = -1, methods = methods);
@@ -308,11 +388,16 @@ canStackEraseSingleTp := fn(
     var ti0 := gd.tokenId;
     loop ti0 <= gd.endTokenId {
         t0 := gm.tokens[ti0].text;
-        if (t0 == "ptrLoad" or t0 == "copyValue") and ti0 + 3 <= gd.endTokenId and gm.tokens[ti0 + 1].text == "<" and gm.tokens[ti0 + 2].text == tp and gm.tokens[ti0 + 3].text == ">" {
+        if (t0 == "ptrLoad" or t0 == "copyValue") and ti0 + 3 <= gd.endTokenId and gm.tokens[ti0 + 1].text == "<" and
+            gm.tokens[ti0 + 2].text == tp and gm.tokens[ti0 + 3].text == ">" {
             if ti0 >= 3 and gm.tokens[ti0 - 2].text == ":=" { mut tpVars.add(gm.tokens[ti0 - 3].text); }
-            else if ti0 >= 4 and gm.tokens[ti0 - 1].text == "." and gm.tokens[ti0 - 3].text == ":=" { mut tpVars.add(gm.tokens[ti0 - 4].text); }
+            else if ti0 >= 4 and gm.tokens[ti0 - 1].text == "." and gm.tokens[ti0 - 3].text == ":=" {
+                mut tpVars.add(gm.tokens[ti0 - 4].text);
+            }
         }
-        if (t0 == "at" or t0 == "uncheckedGet" or t0 == "popBack") and ti0 + 1 <= gd.endTokenId and gm.tokens[ti0 + 1].text == "(" and ti0 >= 5 and gm.tokens[ti0 - 1].text == "." and gm.tokens[ti0 - 3].text == ":=" {
+        if (t0 == "at" or t0 == "uncheckedGet" or t0 == "popBack") and ti0 + 1 <= gd.endTokenId and
+            gm.tokens[ti0 + 1].text == "(" and ti0 >= 5 and gm.tokens[ti0 - 1].text == "." and
+            gm.tokens[ti0 - 3].text == ":=" {
             mut tpVars.add(gm.tokens[ti0 - 4].text);
         }
         if t0 == ":" and ti0 + 1 <= gd.endTokenId and gm.tokens[ti0 + 1].text == tp and ti0 >= 1 {
@@ -327,7 +412,8 @@ canStackEraseSingleTp := fn(
     loop ti <= gd.endTokenId {
         txt := gm.tokens[ti].text;
         if ti > bodyStartTok and txt == "fn" { return false; }
-        if txt == "comptime" or txt == "FieldOf" or txt == "Simd" or txt == "SoA" or txt == "zeroInit" or txt == "ptrDerefMut" or txt == "memMove" or txt == "memCopy" or txt == "memZero" {
+        if txt == "comptime" or txt == "FieldOf" or txt == "Simd" or txt == "SoA" or txt == "zeroInit" or
+            txt == "ptrDerefMut" or txt == "memMove" or txt == "memCopy" or txt == "memZero" {
             return false;
         }
         if (txt == "as" or txt == "is") and ti + 1 <= gd.endTokenId and gm.tokens[ti + 1].text == tp { return false; }
@@ -335,7 +421,13 @@ canStackEraseSingleTp := fn(
             var ck := ti + 2; var ca := 1;
             loop ck <= gd.endTokenId and ca > 0 {
                 ckt := gm.tokens[ck].text;
-                if ckt == "<" { ca += 1; } else if ckt == ">" { ca -= 1; } else if ckt == ">>" { ca -= 2; }
+                if ckt == "<" {
+                    ca += 1;
+                } else if ckt == ">" {
+                    ca -= 1;
+                } else if ckt == ">>" {
+                    ca -= 2;
+                }
                 else if ckt == tp { return false; }
                 ck += 1;
             }
@@ -344,7 +436,13 @@ canStackEraseSingleTp := fn(
             var k := ti + 2; var angle := 1; var sawTp := false;
             loop k <= gd.endTokenId and angle > 0 {
                 kt := gm.tokens[k].text;
-                if kt == "<" { angle += 1; } else if kt == ">" { angle -= 1; } else if kt == ">>" { angle -= 2; }
+                if kt == "<" {
+                    angle += 1;
+                } else if kt == ">" {
+                    angle -= 1;
+                } else if kt == ">>" {
+                    angle -= 2;
+                }
                 else if kt == tp { sawTp = true; }
                 k += 1;
             }
@@ -352,33 +450,46 @@ canStackEraseSingleTp := fn(
                 if k + 1 <= gd.endTokenId and gm.tokens[k].text == "." {
                     memNm := gm.tokens[k + 1].text;
                     if memNm =!= "byteSize" and memNm =!= "byteAlign" and memNm =!= "name" { return false; }
-                } else { return false; }
+                } else {
+                    return false;
+                }
             }
         }
         /* Reject `mem.ptrLoad<tp>(...) == ...` or `.method` directly on `ptrLoad<tp>(...)`. */
-        if txt == "ptrLoad" and ti + 4 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and gm.tokens[ti + 2].text == tp and gm.tokens[ti + 3].text == ">" and gm.tokens[ti + 4].text == "(" {
+        if txt == "ptrLoad" and ti + 4 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and
+            gm.tokens[ti + 2].text == tp and gm.tokens[ti + 3].text == ">" and gm.tokens[ti + 4].text == "(" {
             var pk := ti + 5; var par := 1;
             loop pk <= gd.endTokenId and par > 0 {
                 pkt := gm.tokens[pk].text;
-                if pkt == "(" { par += 1; } else if pkt == ")" { par -= 1; }
+                if pkt == "(" {
+                    par += 1;
+                } else if pkt == ")" {
+                    par -= 1;
+                }
                 pk += 1;
             }
             if pk <= gd.endTokenId {
                 afterLoad := gm.tokens[pk].text;
                 if isInfixOpToken(afterLoad) { return false; }
                 if afterLoad == "." {
-                    if ifaceName == "" or pk + 2 > gd.endTokenId or not allowedIfaceMethods.has(gm.tokens[pk + 1].text) or gm.tokens[pk + 2].text =!= "(" {
+                    if ifaceName == "" or pk + 2 > gd.endTokenId or
+                        not allowedIfaceMethods.has(gm.tokens[pk + 1].text) or gm.tokens[pk + 2].text =!= "(" {
                         return false;
                     }
                 }
             }
         }
         /* Reject `values.at(...) == ...` or `values.at(...).toText()` inside generic container methods. */
-        if gRecName =!= "" and (txt == "at" or txt == "uncheckedGet" or txt == "popBack") and ti > bodyStartTok and ti + 1 <= gd.endTokenId and gm.tokens[ti - 1].text == "." and gm.tokens[ti + 1].text == "(" {
+        if gRecName =!= "" and (txt == "at" or txt == "uncheckedGet" or txt == "popBack") and ti > bodyStartTok and
+            ti + 1 <= gd.endTokenId and gm.tokens[ti - 1].text == "." and gm.tokens[ti + 1].text == "(" {
             var ak := ti + 2; var apar := 1;
             loop ak <= gd.endTokenId and apar > 0 {
                 akt := gm.tokens[ak].text;
-                if akt == "(" { apar += 1; } else if akt == ")" { apar -= 1; }
+                if akt == "(" {
+                    apar += 1;
+                } else if akt == ")" {
+                    apar -= 1;
+                }
                 ak += 1;
             }
             if ak <= gd.endTokenId {
@@ -387,15 +498,28 @@ canStackEraseSingleTp := fn(
             }
         }
         /* Reject un-erased generic calls mentioning `tp` other than known mem/container ops. */
-        if ti + 1 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and txt =!= "fn" and txt =!= "Type" and txt =!= "RawPtr" and txt =!= "ptrNull" and txt =!= "ptrCast" and txt =!= "ptrOffset" and txt =!= "ptrAdd" and txt =!= "ptrLoad" and txt =!= "ptrStore" and txt =!= "copyValue" and txt =!= "dropInPlace" and txt =!= "cast" and txt =!= "IntegerBits" and txt =!= "List" and txt =!= "Map" and txt =!= "Set" and txt =!= "SliceView" and txt =!= "SliceMut" and txt =!= "mapReleaseHeader" and txt =!= "mapRehashCompact" and txt =!= "mapDetachHeader" {
+        if ti + 1 <= gd.endTokenId and gm.tokens[ti + 1].text == "<" and txt =!= "fn" and txt =!= "Type" and
+            txt =!= "RawPtr" and txt =!= "ptrNull" and txt =!= "ptrCast" and txt =!= "ptrOffset" and
+            txt =!= "ptrAdd" and txt =!= "ptrLoad" and txt =!= "ptrStore" and txt =!= "copyValue" and
+            txt =!= "dropInPlace" and txt =!= "cast" and txt =!= "IntegerBits" and txt =!= "List" and txt =!= "Map" and
+            txt =!= "Set" and txt =!= "SliceView" and txt =!= "SliceMut" and txt =!= "mapReleaseHeader" and
+            txt =!= "mapRehashCompact" and txt =!= "mapDetachHeader" {
             var gk := ti + 2; var ga := 1; var sawTpInGen := false; var isGenArgs := true;
             loop gk <= gd.endTokenId and ga > 0 {
                 gkt := gm.tokens[gk].text;
-                if gkt == ";" or gkt == "{" or gkt == "}" or gkt == "and" or gkt == "or" or gkt == "==" or gkt == "=!=" or gkt == "<=" or gkt == ">=" or gkt == ":=" or gkt == "=" or gkt == "return" or gkt == "if" or gkt == "loop" {
+                if gkt == ";" or gkt == "{" or gkt == "}" or gkt == "and" or gkt == "or" or gkt == "==" or
+                    gkt == "=!=" or gkt == "<=" or gkt == ">=" or gkt == ":=" or gkt == "=" or gkt == "return" or
+                    gkt == "if" or gkt == "loop" {
                     isGenArgs = false;
                     break;
                 }
-                if gkt == "<" { ga += 1; } else if gkt == ">" { ga -= 1; } else if gkt == ">>" { ga -= 2; }
+                if gkt == "<" {
+                    ga += 1;
+                } else if gkt == ">" {
+                    ga -= 1;
+                } else if gkt == ">>" {
+                    ga -= 2;
+                }
                 else if gkt == tp { sawTpInGen = true; }
                 gk += 1;
             }
@@ -408,7 +532,8 @@ canStackEraseSingleTp := fn(
             if prevTok =!= "." and (isInfixOpToken(prevTok) or isInfixOpToken(nextTok)) { return false; }
             if prevTok =!= "." and nextTok == "." {
                 if ifaceName == "" { return false; }
-                if ti + 3 > gd.endTokenId or not allowedIfaceMethods.has(gm.tokens[ti + 2].text) or gm.tokens[ti + 3].text =!= "(" {
+                if ti + 3 > gd.endTokenId or not allowedIfaceMethods.has(gm.tokens[ti + 2].text) or
+                    gm.tokens[ti + 3].text =!= "(" {
                     return false;
                 }
             }
@@ -430,13 +555,19 @@ canStackEraseSingleTp := fn(
                     if gm.tokens[cIdx].text == ">" {
                         var ang := 1; cIdx -= 1;
                         loop cIdx >= bodyStartTok and ang > 0 {
-                            if gm.tokens[cIdx].text == ">" { ang += 1; } else if gm.tokens[cIdx].text == "<" { ang -= 1; }
+                            if gm.tokens[cIdx].text == ">" {
+                                ang += 1;
+                            } else if gm.tokens[cIdx].text == "<" {
+                                ang -= 1;
+                            }
                             cIdx -= 1;
                         }
                     }
                     if cIdx >= bodyStartTok {
                         calleeTxt := gm.tokens[cIdx].text;
-                        if calleeTxt =!= "copyValue" and calleeTxt =!= "ptrStore" and calleeTxt =!= "pushBack" and calleeTxt =!= "setAt" and calleeTxt =!= "set" and calleeTxt =!= "getOr" and calleeTxt =!= gd.name {
+                        if calleeTxt =!= "copyValue" and calleeTxt =!= "ptrStore" and calleeTxt =!= "pushBack" and
+                            calleeTxt =!= "setAt" and calleeTxt =!= "set" and calleeTxt =!= "getOr" and
+                            calleeTxt =!= gd.name {
                             return false;
                         }
                     }
@@ -496,7 +627,10 @@ ensureVtableThunkForImplFn := fn(
     valPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, concreteTy);
     mut pTys: List<Int> = [bytePtrTy];
     mut locs: List<lmir.LmirLocal> = [
-        lmir.LmirLocal { name = "$self_p", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+        lmir.LmirLocal {
+            name = "$self_p", typeId = bytePtrTy, isMut = false, hasInitGuard = false, needsZeroInit = false,
+            needsDrop = false, defInitProven = true
+        }
     ];
     mut callArgs: List<Int> = [];
     mut lgSelf := lmir.makeExpr(.LocalGet, bytePtrTy); lgSelf.strVal = "$self_p";
@@ -534,7 +668,14 @@ ensureVtableThunkForImplFn := fn(
     blkId := lmir.pushBlock(mut mod, stmts, -1);
     lSpan := lmir.pushLocals(mut mod, locs);
     pSpan := lmir.pushChildren(mut mod, pTys);
-    _f := lmir.pushFn(mut mod, lmir.LmirFn { name = thunkName, fnTypeId = 0, retTypeId = implF.retTypeId, paramStart = pSpan.start, paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = blkId, noPanic = implF.noPanic, noSuspend = true, inlinePolicy = .Never, effect = implF.effect });
+    _f := lmir.pushFn(
+        mut mod,
+        lmir.LmirFn {
+            name = thunkName, fnTypeId = 0, retTypeId = implF.retTypeId, paramStart = pSpan.start,
+            paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = blkId,
+            noPanic = implF.noPanic, noSuspend = true, inlinePolicy = .Never, effect = implF.effect
+        }
+    );
     mut ctx.fnRetTypes.set(thunkName, implF.retTypeId);
     thunkName
 };
@@ -558,7 +699,9 @@ pub ensureVtableForBound := fn(
     loop imInfo.methods as mn {
         cand1 := tName + "$" + ifaceName + "." + mn;
         cand2 := ctx.implMethodByTargetMethod.getOr(tName + "." + mn, "");
-        implFn := if mod.fnIdxByName.has(cand1) { cand1 } else if cand2 =!= "" and mod.fnIdxByName.has(cand2) { cand2 } else { "" };
+        implFn := if mod.fnIdxByName.has(cand1) {
+            cand1
+        } else if cand2 =!= "" and mod.fnIdxByName.has(cand2) { cand2 } else { "" };
         if implFn == "" { return -1; }
         th := ensureVtableThunkForImplFn(mut mod, mut ctx, concreteTy, ifaceName, mn, implFn);
         if th == "" { return -1; }
@@ -645,8 +788,11 @@ pub emitErasedWriteToOut := fn(
     tdId := lmir.pushExpr(mut mod, lgTd);
     mut lgOut := lmir.makeExpr(.LocalGet, bytePtrTy); lgOut.strVal = ctx.erasedOutParamName;
     outId := lmir.pushExpr(mut mod, lgOut);
-    srcPtr := if mod.exprs[valExprId].typeId == bytePtrTy { valExprId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [valExprId]) };
-    valIsBorrowedLocal := mod.exprs[valExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[valExprId].strVal);
+    srcPtr := if mod.exprs[valExprId].typeId == bytePtrTy {
+        valExprId
+    } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [valExprId]) };
+    valIsBorrowedLocal := mod.exprs[valExprId].kind == .LocalGet and
+        ctx.erasedLocalTpByName.has(mod.exprs[valExprId].strVal);
     if ctx.erasedCopyExprIds.has(valExprId) or valIsBorrowedLocal {
         mut ec := lmir.makeStmt(.ErasedCopy);
         ec.condId = tdId; ec.targetId = outId; ec.exprId = srcPtr;
@@ -673,7 +819,8 @@ pub emitErasedReturnBoxExpr := fn(
     mut lgTd := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd.strVal = tdParam;
     tdId := lmir.pushExpr(mut mod, lgTd);
     srcPay := erasedPayloadPtr(mut mod, ctx, valExprId);
-    valIsBorrowedLocal := mod.exprs[valExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[valExprId].strVal);
+    valIsBorrowedLocal := mod.exprs[valExprId].kind == .LocalGet and
+        ctx.erasedLocalTpByName.has(mod.exprs[valExprId].strVal);
     needCopy := ctx.erasedCopyExprIds.has(valExprId) or valIsBorrowedLocal;
     emitLtBoxNewCall(mut mod, mut ctx, tdId, srcPay, needCopy)
 };
@@ -724,7 +871,9 @@ pub cloneErasedBlockTailBeforeCleanup := fn(
     mut ctx.erasedPrologueAllocaTds.pushBack(tdParam);
     mut lgDst := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst.strVal = bfNm;
     dstId := lmir.pushExpr(mut mod, lgDst);
-    srcPtr := if mod.exprs[resId].typeId == bytePtrTy { resId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [resId]) };
+    srcPtr := if mod.exprs[resId].typeId == bytePtrTy {
+        resId
+    } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [resId]) };
     isBorrowedS := mod.exprs[resId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[resId].strVal);
     if ctx.erasedCopyExprIds.has(resId) or isBorrowedS {
         mut lgTdS := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdS.strVal = tdParam;
@@ -733,7 +882,12 @@ pub cloneErasedBlockTailBeforeCleanup := fn(
         mut blkStmts.pushBack(ecS);
     } else {
         szId := emitErasedByteSizeExpr(mut mod, ctx, tpName);
-        mut evMc := lmir.makeStmt(.ExprEval); evMc.exprId = lmir.makeIntrinsicCall(mut mod, .MemCopy, 0, [dstId, srcPtr, szId]);
+        mut evMc := lmir.makeStmt(.ExprEval); evMc.exprId = lmir.makeIntrinsicCall(
+            mut mod,
+            .MemCopy,
+            0,
+            [dstId, srcPtr, szId]
+        );
         mut blkStmts.pushBack(evMc);
     }
     mut lgOut := lmir.makeExpr(.LocalGet, bytePtrTy); lgOut.strVal = bfNm;
@@ -778,7 +932,8 @@ pub tryLowerErasedLocalDecl := fn(
             tdIdB := lmir.pushExpr(mut mod, lgTdB);
             if initExprId >= 0 {
                 srcPay := erasedPayloadPtr(mut mod, ctx, initExprId);
-                needCopyB := ctx.erasedCopyExprIds.has(initExprId) or (mod.exprs[initExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[initExprId].strVal));
+                needCopyB := ctx.erasedCopyExprIds.has(initExprId) or
+                    (mod.exprs[initExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[initExprId].strVal));
                 boxInitId = emitLtBoxNewCall(mut mod, mut ctx, tdIdB, srcPay, needCopyB);
             } else {
                 nullSrc := lmir.makeIntrinsicCall(mut mod, .PtrNull, bytePtrTy, []);
@@ -799,8 +954,11 @@ pub tryLowerErasedLocalDecl := fn(
     mut lgDst := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst.strVal = localName;
     dstId := lmir.pushExpr(mut mod, lgDst);
     if initExprId >= 0 {
-        srcPtr := if mod.exprs[initExprId].typeId == bytePtrTy { initExprId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [initExprId]) };
-        if ctx.erasedCopyExprIds.has(initExprId) or (mod.exprs[initExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[initExprId].strVal)) {
+        srcPtr := if mod.exprs[initExprId].typeId == bytePtrTy {
+            initExprId
+        } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [initExprId]) };
+        if ctx.erasedCopyExprIds.has(initExprId) or
+            (mod.exprs[initExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[initExprId].strVal)) {
             mut lgTd2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd2.strVal = tdParam;
             mut ec := lmir.makeStmt(.ErasedCopy);
             ec.condId = lmir.pushExpr(mut mod, lgTd2); ec.targetId = dstId; ec.exprId = srcPtr;
@@ -840,7 +998,8 @@ pub tryLowerErasedAssign := fn(
     tdParam := ctx.erasedTypeParamTdParam[tpName];
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
     /* Self-assignment `x = x` is a no-op */
-    if rhsExprId >= 0 and rhsExprId < mod.exprs.length and mod.exprs[rhsExprId].kind == .LocalGet and mod.exprs[rhsExprId].strVal == targetNm {
+    if rhsExprId >= 0 and rhsExprId < mod.exprs.length and mod.exprs[rhsExprId].kind == .LocalGet and
+        mod.exprs[rhsExprId].strVal == targetNm {
         return true;
     }
     if ctx.optConfig.generics == .BoxedErased {
@@ -851,7 +1010,8 @@ pub tryLowerErasedAssign := fn(
             mut lgTdB := lmir.makeExpr(.LocalGet, bytePtrTy); lgTdB.strVal = tdParam;
             tdIdB := lmir.pushExpr(mut mod, lgTdB);
             srcPay := erasedPayloadPtr(mut mod, ctx, rhsExprId);
-            needCopyB := ctx.erasedCopyExprIds.has(rhsExprId) or (rhsExprId >= 0 and rhsExprId < mod.exprs.length and mod.exprs[rhsExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[rhsExprId].strVal));
+            needCopyB := ctx.erasedCopyExprIds.has(rhsExprId) or
+                (rhsExprId >= 0 and rhsExprId < mod.exprs.length and mod.exprs[rhsExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[rhsExprId].strVal));
             newBoxId = emitLtBoxNewCall(mut mod, mut ctx, tdIdB, srcPay, needCopyB);
         }
         tmpNm := "$eab_" + ctx.tmpCounter.toText();
@@ -878,8 +1038,11 @@ pub tryLowerErasedAssign := fn(
     mut outStmts.pushBack(ed);
     mut lgDst2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgDst2.strVal = targetNm;
     dstId := lmir.pushExpr(mut mod, lgDst2);
-    srcPtr := if mod.exprs[rhsExprId].typeId == bytePtrTy { rhsExprId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [rhsExprId]) };
-    if ctx.erasedCopyExprIds.has(rhsExprId) or (mod.exprs[rhsExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[rhsExprId].strVal)) {
+    srcPtr := if mod.exprs[rhsExprId].typeId == bytePtrTy {
+        rhsExprId
+    } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [rhsExprId]) };
+    if ctx.erasedCopyExprIds.has(rhsExprId) or
+        (mod.exprs[rhsExprId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[rhsExprId].strVal)) {
         mut lgTd2 := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd2.strVal = tdParam;
         mut ec := lmir.makeStmt(.ErasedCopy);
         ec.condId = lmir.pushExpr(mut mod, lgTd2); ec.targetId = dstId; ec.exprId = srcPtr;
@@ -909,27 +1072,43 @@ pub tryLowerErasedMemOrIfaceCall := fn(
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
 
     /* Case 1: `mem.op<T>(args...)` where `T` is an active erased type parameter. */
-    if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 and calleeNode.lhsId >= 0 {
+    if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 and
+        calleeNode.lhsId >= 0 {
         targAst := m.childIds[calleeNode.childStart];
-        if targAst >= 0 and targAst < m.types.length and m.types[targAst].kind == .Name and ctx.erasedTypeParamTdParam.has(m.types[targAst].name) {
+        if targAst >= 0 and targAst < m.types.length and m.types[targAst].kind == .Name and
+            ctx.erasedTypeParamTdParam.has(m.types[targAst].name) {
             tpName := m.types[targAst].name;
             tdParam := ctx.erasedTypeParamTdParam[tpName];
             innerCallee := m.exprs[calleeNode.lhsId];
-            opNm := if innerCallee.kind == .Field { innerCallee.text } else if innerCallee.kind == .Name { innerCallee.text } else { "" };
+            opNm := if innerCallee.kind == .Field {
+                innerCallee.text
+            } else if innerCallee.kind == .Name { innerCallee.text } else { "" };
             if (opNm == "ptrOffset" or opNm == "ptrAdd") and e.childCount >= 2 {
-                pArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
-                iArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + 1], mut outStmts, depth);
+                pArg := lowerExpr.lowerExpr(
+                    mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
+                );
+                iArg := lowerExpr.lowerExpr(
+                    mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + 1], mut outStmts, depth
+                );
                 retPtrTy := mod.exprs[pArg].typeId;
-                pByte := if retPtrTy == bytePtrTy { pArg } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [pArg]) };
+                pByte := if retPtrTy == bytePtrTy {
+                    pArg
+                } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [pArg]) };
                 szId := emitErasedByteSizeExpr(mut mod, ctx, tpName);
                 offBytes := lmir.makeIntrinsicCall(mut mod, .IntMulWrap, 2, [iArg, szId]);
                 movedB := lmir.makeIntrinsicCall(mut mod, .PtrAdd, bytePtrTy, [pByte, offBytes]);
-                resPtr := if retPtrTy == bytePtrTy { movedB } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, retPtrTy, [movedB]) };
+                resPtr := if retPtrTy == bytePtrTy {
+                    movedB
+                } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, retPtrTy, [movedB]) };
                 return (handled = true, exprId = resPtr);
             }
             if opNm == "dropInPlace" and e.childCount >= 1 {
-                pArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
-                pByte := if mod.exprs[pArg].typeId == bytePtrTy { pArg } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [pArg]) };
+                pArg := lowerExpr.lowerExpr(
+                    mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
+                );
+                pByte := if mod.exprs[pArg].typeId == bytePtrTy {
+                    pArg
+                } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [pArg]) };
                 mut lgTd := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd.strVal = tdParam;
                 mut ed := lmir.makeStmt(.ErasedDrop);
                 ed.condId = lmir.pushExpr(mut mod, lgTd); ed.targetId = pByte;
@@ -937,22 +1116,34 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                 return (handled = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
             }
             if opNm == "ptrLoad" and e.childCount >= 1 {
-                pArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
-                pByte := if mod.exprs[pArg].typeId == bytePtrTy { pArg } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [pArg]) };
+                pArg := lowerExpr.lowerExpr(
+                    mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
+                );
+                pByte := if mod.exprs[pArg].typeId == bytePtrTy {
+                    pArg
+                } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [pArg]) };
                 mut ctx.erasedExprTpById.set(pByte, tpName);
                 mut ctx.erasedRawPtrExprIds.add(pByte);
                 return (handled = true, exprId = pByte);
             }
             if opNm == "copyValue" and e.childCount >= 1 {
-                vArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
+                vArg := lowerExpr.lowerExpr(
+                    mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
+                );
                 mut ctx.erasedExprTpById.set(vArg, tpName);
                 mut ctx.erasedCopyExprIds.add(vArg);
                 return (handled = true, exprId = vArg);
             }
             if opNm == "ptrStore" and e.childCount >= 2 {
-                dstArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth);
-                srcArg := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + 1], mut outStmts, depth);
-                dstB := if mod.exprs[dstArg].typeId == bytePtrTy { dstArg } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [dstArg]) };
+                dstArg := lowerExpr.lowerExpr(
+                    mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
+                );
+                srcArg := lowerExpr.lowerExpr(
+                    mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + 1], mut outStmts, depth
+                );
+                dstB := if mod.exprs[dstArg].typeId == bytePtrTy {
+                    dstArg
+                } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [dstArg]) };
                 srcB := erasedPayloadPtr(mut mod, ctx, srcArg);
                 if ctx.erasedCopyExprIds.has(srcArg) {
                     mut lgTd := lmir.makeExpr(.LocalGet, bytePtrTy); lgTd.strVal = tdParam;
@@ -1003,7 +1194,9 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                             if nonPropIdx == slotIdx and fld.typeId >= 0 and fld.typeId < im.types.length {
                                 ftn := im.types[fld.typeId];
                                 if ftn.kind == .Fn and ftn.targetId >= 0 {
-                                    retTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, im, imInfo.modPath, ftn.targetId);
+                                    retTy = lowerTypes.lowerTypeNode(
+                                        mut mod, mut ctx, sess, im, imInfo.modPath, ftn.targetId
+                                    );
                                 }
                             }
                             nonPropIdx += 1;
@@ -1016,7 +1209,11 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                     mut vcArgs: List<Int> = [recvPayId];
                     var ai := 0;
                     loop ai < e.childCount {
-                        mut vcArgs.pushBack(lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ai], mut outStmts, depth));
+                        mut vcArgs.pushBack(
+                            lowerExpr.lowerExpr(
+                                mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ai], mut outStmts, depth
+                            )
+                        );
                         ai += 1;
                     }
                     vtParam := ctx.erasedTypeParamVtParam[recvTp];
@@ -1080,22 +1277,32 @@ buildPendingErasedCall := fn(
             mut tdIdxs.pushBack(-1);
             mut tdFwds.pushBack(ctx.erasedTypeParamTdParam[callerTp]);
         } else {
-            if not tpToConcTy.has(tp) { return (ok = false, pec = lowerTypes.emptyPendingErasedCall(), calleeRetErasedTp = ""); }
+            if not tpToConcTy.has(tp) {
+                return (ok = false, pec = lowerTypes.emptyPendingErasedCall(), calleeRetErasedTp = "");
+            }
             cTy := tpToConcTy[tp];
-            if cTy < 0 or cTy >= mod.types.length { return (ok = false, pec = lowerTypes.emptyPendingErasedCall(), calleeRetErasedTp = ""); }
+            if cTy < 0 or cTy >= mod.types.length {
+                return (ok = false, pec = lowerTypes.emptyPendingErasedCall(), calleeRetErasedTp = "");
+            }
             /* For drop-only `.StackErased` calls on POD types (`dropFn == NULL`), share one canonical POD TypeDesc (`Int`) so ICF collapses all POD drop wrappers into 1. */
-            tdTy := if gd.name == "drop" and ctx.optConfig.generics == .StackErased and not erasedIfaceByTp.has(tp) and not lowerTypes.typeHasDrop(mod, ctx, cTy, 0) { 2 } else { cTy };
+            tdTy := if gd.name == "drop" and ctx.optConfig.generics == .StackErased and not erasedIfaceByTp.has(tp) and
+                not lowerTypes.typeHasDrop(mod, ctx, cTy, 0) {
+                2
+            } else { cTy };
             tdIdx := lowerTypes.ensureTypeDescForType(mut mod, mut ctx, tdTy);
             mut tdIdxs.pushBack(tdIdx);
             mut tdFwds.pushBack("");
         }
         if erasedIfaceByTp.has(tp) {
             ifNm := erasedIfaceByTp[tp];
-            if callerTp =!= "" and ctx.erasedTypeParamVtParam.has(callerTp) and ctx.erasedTypeParamIface.getOr(callerTp, "") == ifNm {
+            if callerTp =!= "" and ctx.erasedTypeParamVtParam.has(callerTp) and
+                ctx.erasedTypeParamIface.getOr(callerTp, "") == ifNm {
                 mut vtIdxs.pushBack(-1);
                 mut vtFwds.pushBack(ctx.erasedTypeParamVtParam[callerTp]);
             } else {
-                if not tpToConcTy.has(tp) { return (ok = false, pec = lowerTypes.emptyPendingErasedCall(), calleeRetErasedTp = ""); }
+                if not tpToConcTy.has(tp) {
+                    return (ok = false, pec = lowerTypes.emptyPendingErasedCall(), calleeRetErasedTp = "");
+                }
                 vtIdx := ensureVtableForBound(mut mod, mut ctx, sess, tpToConcTy[tp], ifNm);
                 if vtIdx < 0 { return (ok = false, pec = lowerTypes.emptyPendingErasedCall(), calleeRetErasedTp = ""); }
                 mut vtIdxs.pushBack(vtIdx);
@@ -1123,7 +1330,10 @@ buildPendingErasedCall := fn(
 
 /** Attempts to resolve or initiate a `.StackErased` instantiation for a generic top-level function. */
 /** Returns an inactive erased-call plan tuple. */
-pub noErasedPlan := fn(): (useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>, retErasedTp: String) {
+pub noErasedPlan := fn(): (
+    useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>,
+    retErasedTp: String
+) {
     emptyTps: List<String> = [];
     emptyIface: Map<String, String> = [];
     (useErased = false, hit = false, canonFn = "", erasedTps = emptyTps, erasedIfaceByTp = emptyIface, retErasedTp = "")
@@ -1147,7 +1357,10 @@ pub tryPrepareErasedFnCall := fn(
     prevTP: Map<String, Int>,
     prevCP: Map<String, Int>,
     prevMP: Map<String, String>,
-): (useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>, retErasedTp: String) {
+): (
+    useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>,
+    retErasedTp: String
+) {
     if tpNames.length == 0 { return noErasedPlan(); }
     mut ifaceByTp: Map<String, String> = [];
     mut constrainedBad: Set<String> = [];
@@ -1225,13 +1438,19 @@ pub tryPrepareErasedFnCall := fn(
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
     ctx.curModParamMap = nextMP;
-    concRetF := if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, rawGfMod, gd.typeId) } else { 0 };
+    concRetF := if gd.typeId >= 0 {
+        lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, rawGfMod, gd.typeId)
+    } else { 0 };
     mut concParamsF: List<Int> = [];
     var cpiF := 0;
     loop cpiF < gd.paramCount {
         cpF := gm.params[gd.paramStart + cpiF];
         if not cpF.isTypeParam {
-            mut concParamsF.pushBack(if cpF.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, rawGfMod, cpF.typeId) } else { 6 });
+            mut concParamsF.pushBack(
+                if cpF.typeId >= 0 {
+                    lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, gm, rawGfMod, cpF.typeId)
+                } else { 6 }
+            );
         }
         cpiF += 1;
     }
@@ -1239,15 +1458,24 @@ pub tryPrepareErasedFnCall := fn(
     ctx.curConstParamMap = prevCP;
     ctx.curModParamMap = prevMP;
 
-    built := buildPendingErasedCall(mut mod, mut ctx, sess, gm, rawGfMod, gd, sel.erasedTps, sel.erasedIfaceByTp, nextTP, callerMap, concRetF, concParamsF);
+    built := buildPendingErasedCall(
+        mut mod, mut ctx, sess, gm, rawGfMod, gd, sel.erasedTps, sel.erasedIfaceByTp, nextTP, callerMap, concRetF,
+        concParamsF
+    );
     if not built.ok { return noErasedPlan(); }
 
     ctx.pendingErasedCall = built.pec;
     if ctx.erasedCanonFnByKey.has(erKey) {
-        return (useErased = true, hit = true, canonFn = ctx.erasedCanonFnByKey[erKey], erasedTps = sel.erasedTps, erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp);
+        return (
+            useErased = true, hit = true, canonFn = ctx.erasedCanonFnByKey[erKey], erasedTps = sel.erasedTps,
+            erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp
+        );
     }
     mut ctx.erasedCanonFnByKey.set(erKey, canonFn);
-    (useErased = true, hit = false, canonFn = canonFn, erasedTps = sel.erasedTps, erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp)
+    (
+        useErased = true, hit = false, canonFn = canonFn, erasedTps = sel.erasedTps,
+        erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp
+    )
 };
 
 /** Attempts to resolve or initiate a `.StackErased` instantiation for a generic type member (e.g., `List<T>.*`, `Map<K, V>.*`). */
@@ -1266,7 +1494,10 @@ pub tryPrepareErasedMemberCall := fn(
     candTP: Map<String, Int>,
     candCP: Map<String, Int>,
     tpNames: List<String>,
-): (useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>, retErasedTp: String) {
+): (
+    useErased: Bool, hit: Bool, canonFn: String, erasedTps: List<String>, erasedIfaceByTp: Map<String, String>,
+    retErasedTp: String
+) {
     if tpNames.length == 0 { return noErasedPlan(); }
     mut ifaceByTp: Map<String, String> = [];
     mut constrainedBad: Set<String> = [];
@@ -1293,7 +1524,9 @@ pub tryPrepareErasedMemberCall := fn(
         }
         pi += 1;
     }
-    sel := selectErasableTypeParams(sess, ctx, curOm, gd, fnE, curOwnerModPath, gRecName, tpNames, ifaceByTp, constrainedBad);
+    sel := selectErasableTypeParams(
+        sess, ctx, curOm, gd, fnE, curOwnerModPath, gRecName, tpNames, ifaceByTp, constrainedBad
+    );
     if sel.erasedTps.length == 0 { return noErasedPlan(); }
 
     /* Under .StackErased, keep hot primitive scalar/String type-member instantiations on fast register-passed
@@ -1312,7 +1545,8 @@ pub tryPrepareErasedMemberCall := fn(
                 break;
             }
             tkP := mod.types[cTyP].kind;
-            if tkP =!= .SignedBits and tkP =!= .UnsignedBits and tkP =!= .FloatBits and tkP =!= .Bool and tkP =!= .String {
+            if tkP =!= .SignedBits and tkP =!= .UnsignedBits and tkP =!= .FloatBits and tkP =!= .Bool and
+                tkP =!= .String {
                 allHotPrim = false;
                 break;
             }
@@ -1342,7 +1576,12 @@ pub tryPrepareErasedMemberCall := fn(
         else { return noErasedPlan(); }
     }
     erKey := "ertm:" + curOwnerModPath + "#" + matchedDeclId.toText() + ":" + initSig + ":" + keyParts.join("_");
-    canonFn := lowerTypes.mangleSymbolForMod(ctx, curOwnerModPath, gRecName + "$er$" + keyParts.join("_") + "." + gd.name + initSig, false);
+    canonFn := lowerTypes.mangleSymbolForMod(
+        ctx,
+        curOwnerModPath,
+        gRecName + "$er$" + keyParts.join("_") + "." + gd.name + initSig,
+        false
+    );
 
     savedTPm := ctx.curTypeParamMap;
     savedCPm := ctx.curConstParamMap;
@@ -1352,13 +1591,17 @@ pub tryPrepareErasedMemberCall := fn(
     ctx.curConstParamMap = candCP;
     ctx.curSelfTypeName = mod.types[selfTyId].name;
     ctx.curSelfLmirTy = selfTyId;
-    concRetM := if gd.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd.typeId) } else { 0 };
+    concRetM := if gd.typeId >= 0 {
+        lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd.typeId)
+    } else { 0 };
     mut concParamsM: List<Int> = [];
     var cpiM := 0;
     loop cpiM < gd.paramCount {
         cpM := curOm.params[gd.paramStart + cpiM];
         if not cpM.isTypeParam {
-            rawCpTy := if cpM.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, cpM.typeId) } else if cpiM == 0 { selfTyId } else { 2 };
+            rawCpTy := if cpM.typeId >= 0 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, curOm, curOwnerModPath, cpM.typeId)
+            } else if cpiM == 0 { selfTyId } else { 2 };
             mut concParamsM.pushBack(if rawCpTy == 0 { 2 } else { rawCpTy });
         }
         cpiM += 1;
@@ -1368,28 +1611,44 @@ pub tryPrepareErasedMemberCall := fn(
     ctx.curSelfTypeName = savedSelfNm;
     ctx.curSelfLmirTy = savedSelfTy;
 
-    built := buildPendingErasedCall(mut mod, mut ctx, sess, curOm, curOwnerModPath, gd, sel.erasedTps, sel.erasedIfaceByTp, candTP, callerMapM, concRetM, concParamsM);
+    built := buildPendingErasedCall(
+        mut mod, mut ctx, sess, curOm, curOwnerModPath, gd, sel.erasedTps, sel.erasedIfaceByTp, candTP, callerMapM,
+        concRetM, concParamsM
+    );
     if not built.ok { return noErasedPlan(); }
 
     /* Under .StackErased, keep read-only POD-returning type-member getters (e.g. `at`/`uncheckedGet`) on
        `.AbiShare` so 1-line `IndexGet.get` wrappers inline cleanly and avoid shadow-stack `$es_*` spills at call sites. */
-    if ctx.optConfig.generics == .StackErased and ctx.erasedTypeParamTdParam.size == 0 and built.pec.retIsErased and concRetM > 0 {
+    if ctx.optConfig.generics == .StackErased and ctx.erasedTypeParamTdParam.size == 0 and built.pec.retIsErased and
+        concRetM > 0 {
         selfIsMut := gd.paramCount > 0 and curOm.params[gd.paramStart].isMut;
-        if not selfIsMut and not lowerTypes.typeHasCustomCopy(mod, ctx, concRetM, 0) and not lowerTypes.typeHasDrop(mod, ctx, concRetM, 0) {
+        if not selfIsMut and not lowerTypes.typeHasCustomCopy(mod, ctx, concRetM, 0) and
+            not lowerTypes.typeHasDrop(mod, ctx, concRetM, 0) {
             return noErasedPlan();
         }
     }
 
     ctx.pendingErasedCall = built.pec;
     if ctx.erasedCanonFnByKey.has(erKey) {
-        return (useErased = true, hit = true, canonFn = ctx.erasedCanonFnByKey[erKey], erasedTps = sel.erasedTps, erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp);
+        return (
+            useErased = true, hit = true, canonFn = ctx.erasedCanonFnByKey[erKey], erasedTps = sel.erasedTps,
+            erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp
+        );
     }
     mut ctx.erasedCanonFnByKey.set(erKey, canonFn);
-    (useErased = true, hit = false, canonFn = canonFn, erasedTps = sel.erasedTps, erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp)
+    (
+        useErased = true, hit = false, canonFn = canonFn, erasedTps = sel.erasedTps,
+        erasedIfaceByTp = sel.erasedIfaceByTp, retErasedTp = built.calleeRetErasedTp
+    )
 };
 
 /** Emits the `TypeDesc` pointer expression for erased type param `tp` from `pec`. */
-emitPecTdExprForTp := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, pec: lowerTypes.PendingErasedCall, tp: String): Int {
+emitPecTdExprForTp := fn(
+    mod: mut lmir.LmirModule,
+    ctx: lowerTypes.LowerCtx,
+    pec: lowerTypes.PendingErasedCall,
+    tp: String
+): Int {
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
     var idx := 0;
     var i := 0;
@@ -1411,7 +1670,12 @@ emitPecTdExprForTp := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, pec
 };
 
 /** Emits `__lt_box_free_only` statements for all temporary argument boxes created for a `.BoxedErased` call. */
-emitFreeTempArgBoxes := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, tempArgBoxes: List<String>, outStmts: mut List<lmir.LmirStmt>): Unit {
+emitFreeTempArgBoxes := fn(
+    mod: mut lmir.LmirModule,
+    ctx: lowerTypes.LowerCtx,
+    tempArgBoxes: List<String>,
+    outStmts: mut List<lmir.LmirStmt>
+): Unit {
     bytePtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
     loop tempArgBoxes as bxNm {
         mut lgB := lmir.makeExpr(.LocalGet, bytePtrTy); lgB.strVal = bxNm;
@@ -1443,19 +1707,26 @@ emitBoxedErasedDirectCall := fn(
         if isErP {
             tpNm := if ai < pec.paramErasedTps.length { pec.paramErasedTps[ai] } else { "" };
             var alreadyErPtr := ctx.erasedExprTpById.has(aId);
-            if not alreadyErPtr and aId >= 0 and aId < mod.exprs.length and mod.exprs[aId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[aId].strVal) {
+            if not alreadyErPtr and aId >= 0 and aId < mod.exprs.length and mod.exprs[aId].kind == .LocalGet and
+                ctx.erasedLocalTpByName.has(mod.exprs[aId].strVal) {
                 alreadyErPtr = true;
             }
             if alreadyErPtr and not ctx.erasedRawPtrExprIds.has(aId) {
-                pArg := if mod.exprs[aId].typeId == bytePtrTy { aId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [aId]) };
+                pArg := if mod.exprs[aId].typeId == bytePtrTy {
+                    aId
+                } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [aId]) };
                 mut finalArgs.pushBack(pArg);
             } else {
                 var payPtr := aId;
                 if not alreadyErPtr {
                     aPinned := lowerTypes.registerStmtTempDrop(mut mod, mut ctx, aId, mut outStmts, depth);
-                    slotTy := if ai < pec.concParamTys.length and pec.concParamTys[ai] >= 0 { pec.concParamTys[ai] } else { mod.exprs[aPinned].typeId };
+                    slotTy := if ai < pec.concParamTys.length and pec.concParamTys[ai] >= 0 {
+                        pec.concParamTys[ai]
+                    } else { mod.exprs[aPinned].typeId };
                     slotNm := "$es_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = slotNm, typeId = slotTy, scopeDepth = depth });
+                    mut ctx.curFnLocals.pushBack(
+                        lowerTypes.LowerLocal { name = slotNm, typeId = slotTy, scopeDepth = depth }
+                    );
                     mut ds := lmir.makeStmt(.LocalDecl); ds.strVal = slotNm; ds.exprId = aPinned;
                     mut outStmts.pushBack(ds);
                     mut lgS := lmir.makeExpr(.LocalGet, slotTy); lgS.strVal = slotNm;
@@ -1467,7 +1738,9 @@ emitBoxedErasedDirectCall := fn(
                 }
                 tdExpr := emitPecTdExprForTp(mut mod, ctx, pec, tpNm);
                 bxNm := "$eb_arg_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = bxNm, typeId = bytePtrTy, scopeDepth = depth });
+                mut ctx.curFnLocals.pushBack(
+                    lowerTypes.LowerLocal { name = bxNm, typeId = bytePtrTy, scopeDepth = depth }
+                );
                 mut dsBx := lmir.makeStmt(.LocalDecl); dsBx.strVal = bxNm;
                 dsBx.exprId = emitLtBoxNewCall(mut mod, mut ctx, tdExpr, payPtr, false);
                 mut outStmts.pushBack(dsBx);
@@ -1487,10 +1760,14 @@ emitBoxedErasedDirectCall := fn(
                             aeE := mod.exprs[neArg];
                             aTyE := aeE.typeId;
                             pTyE := pLocE.typeId;
-                            if aTyE >= 0 and pTyE >= 0 and aTyE =!= pTyE and aTyE < mod.types.length and pTyE < mod.types.length {
-                                aCompE := mod.types[aTyE].kind == .Record or mod.types[aTyE].kind == .Tuple or mod.types[aTyE].kind == .Array or mod.types[aTyE].kind == .Union;
-                                pCompE := mod.types[pTyE].kind == .Record or mod.types[pTyE].kind == .Tuple or mod.types[pTyE].kind == .Array or mod.types[pTyE].kind == .Union;
-                                isAddrCompE := aCompE and pCompE and (aeE.kind == .LocalGet or aeE.kind == .GlobalGet or aeE.kind == .FieldGet or aeE.kind == .PtrDerefMut);
+                            if aTyE >= 0 and pTyE >= 0 and aTyE =!= pTyE and aTyE < mod.types.length and
+                                pTyE < mod.types.length {
+                                aCompE := mod.types[aTyE].kind == .Record or mod.types[aTyE].kind == .Tuple or
+                                    mod.types[aTyE].kind == .Array or mod.types[aTyE].kind == .Union;
+                                pCompE := mod.types[pTyE].kind == .Record or mod.types[pTyE].kind == .Tuple or
+                                    mod.types[pTyE].kind == .Array or mod.types[pTyE].kind == .Union;
+                                isAddrCompE := aCompE and pCompE and
+                                    (aeE.kind == .LocalGet or aeE.kind == .GlobalGet or aeE.kind == .FieldGet or aeE.kind == .PtrDerefMut);
                                 if not isAddrCompE {
                                     mut bcE := lmir.makeExpr(.BitCast, pTyE); bcE.lhsId = neArg;
                                     neArg = lmir.pushExpr(mut mod, bcE);
@@ -1529,7 +1806,9 @@ emitBoxedErasedDirectCall := fn(
         vti += 1;
     }
 
-    calleeRetTy := if mod.fnIdxByName.has(calleeName) { mod.fns[mod.fnIdxByName[calleeName]].retTypeId } else { ctx.fnRetTypes.getOr(calleeName, 0) };
+    calleeRetTy := if mod.fnIdxByName.has(calleeName) {
+        mod.fns[mod.fnIdxByName[calleeName]].retTypeId
+    } else { ctx.fnRetTypes.getOr(calleeName, 0) };
     if mod.fnIdxByName.has(calleeName) and not mod.fns[mod.fnIdxByName[calleeName]].noPanic { ctx.fnMayPanic = true; }
     aSpan := lmir.pushChildren(mut mod, finalArgs);
     mut ce := lmir.makeExpr(.DirectCall, calleeRetTy);
@@ -1616,17 +1895,24 @@ pub emitErasedDirectCall := fn(
         isErP := ai < pec.paramIsErased.length and pec.paramIsErased[ai];
         if isErP {
             var alreadyErPtr := ctx.erasedExprTpById.has(aId);
-            if not alreadyErPtr and aId >= 0 and aId < mod.exprs.length and mod.exprs[aId].kind == .LocalGet and ctx.erasedLocalTpByName.has(mod.exprs[aId].strVal) {
+            if not alreadyErPtr and aId >= 0 and aId < mod.exprs.length and mod.exprs[aId].kind == .LocalGet and
+                ctx.erasedLocalTpByName.has(mod.exprs[aId].strVal) {
                 alreadyErPtr = true;
             }
             if alreadyErPtr {
-                pArg := if mod.exprs[aId].typeId == bytePtrTy { aId } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [aId]) };
+                pArg := if mod.exprs[aId].typeId == bytePtrTy {
+                    aId
+                } else { lmir.makeIntrinsicCall(mut mod, .PtrCast, bytePtrTy, [aId]) };
                 mut finalArgs.pushBack(pArg);
             } else {
                 aPinned := lowerTypes.registerStmtTempDrop(mut mod, mut ctx, aId, mut outStmts, depth);
-                slotTy := if ai < pec.concParamTys.length and pec.concParamTys[ai] >= 0 { pec.concParamTys[ai] } else { mod.exprs[aPinned].typeId };
+                slotTy := if ai < pec.concParamTys.length and pec.concParamTys[ai] >= 0 {
+                    pec.concParamTys[ai]
+                } else { mod.exprs[aPinned].typeId };
                 slotNm := "$es_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = slotNm, typeId = slotTy, scopeDepth = depth });
+                mut ctx.curFnLocals.pushBack(
+                    lowerTypes.LowerLocal { name = slotNm, typeId = slotTy, scopeDepth = depth }
+                );
                 mut ds := lmir.makeStmt(.LocalDecl); ds.strVal = slotNm; ds.exprId = aPinned;
                 mut outStmts.pushBack(ds);
                 mut lgS := lmir.makeExpr(.LocalGet, slotTy); lgS.strVal = slotNm;
@@ -1646,10 +1932,14 @@ pub emitErasedDirectCall := fn(
                             aeE := mod.exprs[neArg];
                             aTyE := aeE.typeId;
                             pTyE := pLocE.typeId;
-                            if aTyE >= 0 and pTyE >= 0 and aTyE =!= pTyE and aTyE < mod.types.length and pTyE < mod.types.length {
-                                aCompE := mod.types[aTyE].kind == .Record or mod.types[aTyE].kind == .Tuple or mod.types[aTyE].kind == .Array or mod.types[aTyE].kind == .Union;
-                                pCompE := mod.types[pTyE].kind == .Record or mod.types[pTyE].kind == .Tuple or mod.types[pTyE].kind == .Array or mod.types[pTyE].kind == .Union;
-                                isAddrCompE := aCompE and pCompE and (aeE.kind == .LocalGet or aeE.kind == .GlobalGet or aeE.kind == .FieldGet or aeE.kind == .PtrDerefMut);
+                            if aTyE >= 0 and pTyE >= 0 and aTyE =!= pTyE and aTyE < mod.types.length and
+                                pTyE < mod.types.length {
+                                aCompE := mod.types[aTyE].kind == .Record or mod.types[aTyE].kind == .Tuple or
+                                    mod.types[aTyE].kind == .Array or mod.types[aTyE].kind == .Union;
+                                pCompE := mod.types[pTyE].kind == .Record or mod.types[pTyE].kind == .Tuple or
+                                    mod.types[pTyE].kind == .Array or mod.types[pTyE].kind == .Union;
+                                isAddrCompE := aCompE and pCompE and
+                                    (aeE.kind == .LocalGet or aeE.kind == .GlobalGet or aeE.kind == .FieldGet or aeE.kind == .PtrDerefMut);
                                 if not isAddrCompE {
                                     mut bcE := lmir.makeExpr(.BitCast, pTyE); bcE.lhsId = neArg;
                                     neArg = lmir.pushExpr(mut mod, bcE);
@@ -1670,7 +1960,9 @@ pub emitErasedDirectCall := fn(
         if pec.retErasedTp =!= "" and ctx.erasedTypeParamTdParam.has(pec.retErasedTp) {
             tdP := ctx.erasedTypeParamTdParam[pec.retErasedTp];
             outLocalNm = "$ea_ret_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = outLocalNm, typeId = bytePtrTy, scopeDepth = depth });
+            mut ctx.curFnLocals.pushBack(
+                lowerTypes.LowerLocal { name = outLocalNm, typeId = bytePtrTy, scopeDepth = depth }
+            );
             mut ctx.erasedPrologueAllocaNames.pushBack(outLocalNm);
             mut ctx.erasedPrologueAllocaTds.pushBack(tdP);
             mut lgO := lmir.makeExpr(.LocalGet, bytePtrTy); lgO.strVal = outLocalNm;
@@ -1682,7 +1974,11 @@ pub emitErasedDirectCall := fn(
             });
         } else {
             outLocalNm = "$es_" + ctx.tmpCounter.toText(); ctx.tmpCounter += 1;
-            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = outLocalNm, typeId = pec.concRetTy, isMut = true, defInit = false, scopeDepth = depth });
+            mut ctx.curFnLocals.pushBack(
+                lowerTypes.LowerLocal {
+                    name = outLocalNm, typeId = pec.concRetTy, isMut = true, defInit = false, scopeDepth = depth
+                }
+            );
             mut lgO := lmir.makeExpr(.LocalGet, pec.concRetTy); lgO.strVal = outLocalNm;
             outPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pec.concRetTy);
             addrO := lmir.makeIntrinsicCall(mut mod, .AddrOf, outPtrTy, [lmir.pushExpr(mut mod, lgO)]);
@@ -1715,7 +2011,9 @@ pub emitErasedDirectCall := fn(
         vti += 1;
     }
 
-    calleeRetTy := if mod.fnIdxByName.has(calleeName) { mod.fns[mod.fnIdxByName[calleeName]].retTypeId } else { ctx.fnRetTypes.getOr(calleeName, 0) };
+    calleeRetTy := if mod.fnIdxByName.has(calleeName) {
+        mod.fns[mod.fnIdxByName[calleeName]].retTypeId
+    } else { ctx.fnRetTypes.getOr(calleeName, 0) };
     if mod.fnIdxByName.has(calleeName) and not mod.fns[mod.fnIdxByName[calleeName]].noPanic { ctx.fnMayPanic = true; }
     aSpan := lmir.pushChildren(mut mod, finalArgs);
     mut ce := lmir.makeExpr(.DirectCall, calleeRetTy);

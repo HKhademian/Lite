@@ -14,7 +14,11 @@ RawSetHeader := record {
     count: Int;
 };
 
-rawSetAllocArrays := fn(newBCap: Int, newICap: Int, itemBytes: Int): (buckets: RawPtr<Int>, items: RawPtr<Byte>, alive: RawPtr<Byte>) {
+rawSetAllocArrays := fn(newBCap: Int, newICap: Int, itemBytes: Int): (
+    buckets: RawPtr<Int>,
+    items: RawPtr<Byte>,
+    alive: RawPtr<Byte>
+) {
     bCnt := if newBCap > 0 { newBCap } else { 1 };
     iCnt := if newICap > 0 { newICap } else { 1 };
     ib := if itemBytes > 0 { itemBytes } else { 1 };

@@ -281,7 +281,9 @@ readManifestText := fn(vfs: Map<String, String>, fullPath: String): (ok: Bool, t
 };
 
 /** Statically loads a `PackageAccessPolicy` from `<rootDir>/lite.lt` without invoking LiteVM. */
-pub loadPolicyFromManifestDir := fn(rootDir: String, pkgName: String, isRootProject: Bool, isStdlib: Bool, vfs: Map<String, String>): PackageAccessPolicy {
+pub loadPolicyFromManifestDir := fn(
+    rootDir: String, pkgName: String, isRootProject: Bool, isStdlib: Bool, vfs: Map<String, String>
+): PackageAccessPolicy {
     var mut pol := emptyPackagePolicy(pkgName, rootDir, isRootProject, isStdlib);
     if rootDir == "" { return pol; }
     ltPath := path.join(rootDir, "lite.lt");
@@ -296,7 +298,11 @@ pub loadPolicyFromManifestDir := fn(rootDir: String, pkgName: String, isRootProj
 };
 
 /** Computes `modPath` relative to `rootDir`, returning `(matched = false, relPath = "")` if outside `rootDir`. */
-relPathUnderPolicyRoot := fn(modPath: String, rootDir: String, isRootProject: Bool, isStdlib: Bool): (matched: Bool, relPath: String, matchLen: Int) {
+relPathUnderPolicyRoot := fn(modPath: String, rootDir: String, isRootProject: Bool, isStdlib: Bool): (
+    matched: Bool,
+    relPath: String,
+    matchLen: Int
+) {
     cleanModRaw := stripInlineModSuffix(modPath).replace("\\", "/");
     isAbsMod := cleanModRaw.startsWith("/");
     collapsedMod := normalizeRelPath(cleanModRaw);
@@ -329,7 +335,11 @@ relPathUnderPolicyRoot := fn(modPath: String, rootDir: String, isRootProject: Bo
 };
 
 /** Finds the owning `PackageAccessPolicy` with the deepest matching root for `modPath`. */
-pub resolveOwnerPackage := fn(policies: List<PackageAccessPolicy>, modPath: String): (found: Bool, idx: Int, relPath: String) {
+pub resolveOwnerPackage := fn(policies: List<PackageAccessPolicy>, modPath: String): (
+    found: Bool,
+    idx: Int,
+    relPath: String
+) {
     var bestIdx := -1;
     var bestLen := -1;
     var bestRel := "";
@@ -379,18 +389,32 @@ pub rootAllowsDepCapability := fn(policies: List<PackageAccessPolicy>, depName: 
 };
 
 /** Validates whether `modPath` holds capability `capKey` under its owning package policy (plus root dep approval if third-party). */
-pub checkDeclCapability := fn(policies: List<PackageAccessPolicy>, modPath: String, capKey: String): (ok: Bool, error: String) {
+pub checkDeclCapability := fn(policies: List<PackageAccessPolicy>, modPath: String, capKey: String): (
+    ok: Bool,
+    error: String
+) {
     own := resolveOwnerPackage(policies, modPath);
     if not own.found {
-        return (ok = false, error = "capability '" + capKey + "' is not granted for " + modPath + " (default allowance is empty [])");
+        return (
+            ok = false,
+            error = "capability '" + capKey + "' is not granted for " + modPath + " (default allowance is empty [])"
+        );
     }
     pol := policies[own.idx];
     if not hasCapabilityGrant(pol, capKey, own.relPath) {
-        return (ok = false, error = "capability '" + capKey + "' is not granted for \"" + own.relPath + "\" in package \"" + pol.pkgName + "\"");
+        return (
+            ok = false,
+            error = "capability '" + capKey + "' is not granted for \"" + own.relPath + "\" in package \"" +
+                pol.pkgName + "\""
+        );
     }
     if not pol.isRootProject and not pol.isStdlib {
         if not rootAllowsDepCapability(policies, pol.pkgName, capKey) {
-            return (ok = false, error = "dependency \"" + pol.pkgName + "\" requires root allowDependencyCapabilities approval for '" + capKey + "'");
+            return (
+                ok = false,
+                error = "dependency \"" + pol.pkgName + "\" requires root allowDependencyCapabilities approval for '" +
+                    capKey + "'"
+            );
         }
     }
     (ok = true, error = "")
@@ -405,7 +429,12 @@ pub isExternFfiEnforcedFor := fn(policies: List<PackageAccessPolicy>, modPath: S
 };
 
 /** Validates whether `callerModPath` is permitted to import `targetModPath` under manifest `restrictPaths` and `IntrinsicImport` grants. */
-pub checkImportAccess := fn(policies: List<PackageAccessPolicy>, callerModPath: String, targetModPath: String, isIntrinsicTarget: Bool): (ok: Bool, error: String) {
+pub checkImportAccess := fn(
+    policies: List<PackageAccessPolicy>,
+    callerModPath: String,
+    targetModPath: String,
+    isIntrinsicTarget: Bool
+): (ok: Bool, error: String) {
     tOwn := resolveOwnerPackage(policies, targetModPath);
     cOwn := resolveOwnerPackage(policies, callerModPath);
 
@@ -414,10 +443,18 @@ pub checkImportAccess := fn(policies: List<PackageAccessPolicy>, callerModPath: 
         loop tPol.restrictPaths as rule {
             if matchAccessGlob(rule.path, tOwn.relPath) {
                 if not cOwn.found or cOwn.idx =!= tOwn.idx {
-                    return (ok = false, error = "module \"" + tOwn.relPath + "\" is restricted by package \"" + tPol.pkgName + "\" restrictPaths");
+                    return (
+                        ok = false,
+                        error = "module \"" + tOwn.relPath + "\" is restricted by package \"" + tPol.pkgName +
+                            "\" restrictPaths"
+                    );
                 }
                 if rule.allowedFrom.length == 0 {
-                    return (ok = false, error = "module \"" + tOwn.relPath + "\" is restricted with empty allowedFrom [] (zero allowance)");
+                    return (
+                        ok = false,
+                        error = "module \"" + tOwn.relPath +
+                            "\" is restricted with empty allowedFrom [] (zero allowance)"
+                    );
                 }
                 var allowed := false;
                 loop rule.allowedFrom as callerPat {
@@ -427,7 +464,11 @@ pub checkImportAccess := fn(policies: List<PackageAccessPolicy>, callerModPath: 
                     }
                 }
                 if not allowed {
-                    return (ok = false, error = "module \"" + tOwn.relPath + "\" is restricted by restrictPaths and may not be imported by \"" + cOwn.relPath + "\"");
+                    return (
+                        ok = false,
+                        error = "module \"" + tOwn.relPath +
+                            "\" is restricted by restrictPaths and may not be imported by \"" + cOwn.relPath + "\""
+                    );
                 }
             }
         }
@@ -436,14 +477,22 @@ pub checkImportAccess := fn(policies: List<PackageAccessPolicy>, callerModPath: 
     if isIntrinsicTarget {
         capRes := checkDeclCapability(policies, callerModPath, CAP_INTRINSIC_IMPORT);
         if not capRes.ok {
-            return (ok = false, error = "internal/intrinsic module \"" + targetModPath + "\" cannot be imported: " + capRes.error);
+            return (
+                ok = false,
+                error = "internal/intrinsic module \"" + targetModPath + "\" cannot be imported: " + capRes.error
+            );
         }
     }
     (ok = true, error = "")
 };
 
 /** True when `targetModPath` is denied to `callerModPath` (used by LSP completions). */
-pub isImportBlocked := fn(policies: List<PackageAccessPolicy>, callerModPath: String, targetModPath: String, isIntrinsicTarget: Bool): Bool {
+pub isImportBlocked := fn(
+    policies: List<PackageAccessPolicy>,
+    callerModPath: String,
+    targetModPath: String,
+    isIntrinsicTarget: Bool
+): Bool {
     not checkImportAccess(policies, callerModPath, targetModPath, isIntrinsicTarget).ok
 };
 

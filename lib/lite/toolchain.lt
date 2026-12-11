@@ -180,7 +180,8 @@ pub discoverFromEnv := fn(): ToolchainInfo {
         }
         homeDir := if envTcDir.found and envTcDir.value =!= "" {
             path.normalize(envTcDir.value)
-        } else if envHome.found and envHome.value =!= "" and isValidStdlibDir(path.join(path.normalize(envHome.value), "lib")) {
+        } else if envHome.found and envHome.value =!= "" and
+            isValidStdlibDir(path.join(path.normalize(envHome.value), "lib")) {
             path.normalize(envHome.value)
         } else {
             path.parentDir(stdDir)
@@ -266,7 +267,9 @@ pub discoverToolchain := fn(startDir: String, pinnedName: String): ToolchainInfo
 
     walkToolchainUp := fn(origin: String): ToolchainInfo {
         if origin == "" { return emptyToolchain(""); }
-        var d := if fs.kind(origin) == fs.FILE_KIND_DIR { path.normalize(origin) } else { path.parentDir(path.normalize(origin)) };
+        var d := if fs.kind(origin) == fs.FILE_KIND_DIR {
+            path.normalize(origin)
+        } else { path.parentDir(path.normalize(origin)) };
         var step := 0;
         loop step < 16 and d =!= "" {
             if isValidStdlibDir(path.join(d, "lib")) {

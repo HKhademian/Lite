@@ -12,7 +12,9 @@ pub SurfaceBackend := interface {
     pub strokeRect: fn(self: mut Self, area: Rect, lineWidth: Float, stroke: Color): Unit;
     pub fillCircle: fn(self: mut Self, cx: Float, cy: Float, radius: Float, fill: Color): Unit;
     pub strokeLine: fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color): Unit;
-    pub fillTriangle: fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color): Unit;
+    pub fillTriangle: fn(
+        self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color
+    ): Unit;
     pub drawText: fn(self: mut Self, content: String, x: Float, y: Float, size: Float, fill: Color): Unit;
     pub blitRgba: fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float): Unit;
     pub blitRgbaScaled: fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit;
@@ -139,7 +141,9 @@ pub SoftwareFramebuffer.clearClipRect := fn(fb: mut Self): Unit {
     fb.hasClip = false;
 };
 
-fillRectBytes := fn(fb: mut SoftwareFramebuffer, rx: Float, ry: Float, rw: Float, rh: Float, r: Int, g: Int, b: Int, a: Int): Unit {
+fillRectBytes := fn(
+    fb: mut SoftwareFramebuffer, rx: Float, ry: Float, rw: Float, rh: Float, r: Int, g: Int, b: Int, a: Int
+): Unit {
     if rw <= 0.0 or rh <= 0.0 or a <= 0 or fb.width <= 0 or fb.height <= 0 { return; }
     var x0 := clampInt(cast<Int>(math.floor(rx)), 0, fb.width);
     var y0 := clampInt(cast<Int>(math.floor(ry)), 0, fb.height);
@@ -186,7 +190,10 @@ fillRectBytes := fn(fb: mut SoftwareFramebuffer, rx: Float, ry: Float, rw: Float
 
 /** Fills `area` on `fb` with `fill`. */
 pub SoftwareFramebuffer.fillRect := fn(fb: mut Self, area: Rect, fill: Color): Unit {
-    fillRectBytes(mut fb, area.x, area.y, area.width, area.height, clampByteF(fill.r), clampByteF(fill.g), clampByteF(fill.b), clampByteF(fill.a));
+    fillRectBytes(
+        mut fb, area.x, area.y, area.width, area.height, clampByteF(fill.r), clampByteF(fill.g), clampByteF(fill.b),
+        clampByteF(fill.a)
+    );
 };
 
 /** Strokes the perimeter of `area` with thickness `lineWidth` and color `stroke`. */
@@ -232,7 +239,9 @@ pub SoftwareFramebuffer.fillCircle := fn(fb: mut Self, cx: Float, cy: Float, rad
 };
 
 /** Strokes a line segment from `(x0, y0)` to `(x1, y1)` with thickness `lineWidth` and color `stroke`. */
-pub SoftwareFramebuffer.strokeLine := fn(fb: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color): Unit {
+pub SoftwareFramebuffer.strokeLine := fn(
+    fb: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color
+): Unit {
     r := clampByteF(stroke.r);
     g := clampByteF(stroke.g);
     b := clampByteF(stroke.b);
@@ -268,7 +277,9 @@ pub SoftwareFramebuffer.strokeLine := fn(fb: mut Self, x0: Float, y0: Float, x1:
 };
 
 /** Fills a solid triangle `(x0, y0) - (x1, y1) - (x2, y2)` with color `fill`. */
-pub SoftwareFramebuffer.fillTriangle := fn(fb: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color): Unit {
+pub SoftwareFramebuffer.fillTriangle := fn(
+    fb: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color
+): Unit {
     r := clampByteF(fill.r);
     g := clampByteF(fill.g);
     b := clampByteF(fill.b);
@@ -379,7 +390,9 @@ pub SoftwareFramebuffer.drawText := fn(fb: mut Self, content: String, x: Float, 
 };
 
 /** Alpha-blends an RGBA8 source buffer `(srcW x srcH)` onto `fb` at top-left `(dx, dy)`. */
-pub SoftwareFramebuffer.blitRgba := fn(fb: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float): Unit {
+pub SoftwareFramebuffer.blitRgba := fn(
+    fb: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float
+): Unit {
     if srcW <= 0 or srcH <= 0 or srcPixels.length < srcW * srcH * 4 { return; }
     ox := cast<Int>(math.floor(dx));
     oy := cast<Int>(math.floor(dy));
@@ -389,7 +402,10 @@ pub SoftwareFramebuffer.blitRgba := fn(fb: mut Self, srcPixels: List<Byte>, srcW
         var sx := 0;
         loop sx < srcW {
             i := (rowOff + sx) * 4;
-            mut fb.blendPixel(ox + sx, oy + sy, cast<Int>(srcPixels[i]), cast<Int>(srcPixels[i + 1]), cast<Int>(srcPixels[i + 2]), cast<Int>(srcPixels[i + 3]));
+            mut fb.blendPixel(
+                ox + sx, oy + sy, cast<Int>(srcPixels[i]), cast<Int>(srcPixels[i + 1]), cast<Int>(srcPixels[i + 2]),
+                cast<Int>(srcPixels[i + 3])
+            );
             sx += 1;
         }
         sy += 1;
@@ -398,20 +414,33 @@ pub SoftwareFramebuffer.blitRgba := fn(fb: mut Self, srcPixels: List<Byte>, srcW
 
 /** Alpha-blends an RGBA8 source buffer `(srcW x srcH)` scaled onto `dest` on `fb`. */
 pub SoftwareFramebuffer.blitRgbaScaled := fn(fb: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit {
-    if srcW <= 0 or srcH <= 0 or dest.width <= 0.0 or dest.height <= 0.0 or srcPixels.length < srcW * srcH * 4 { return; }
+    if srcW <= 0 or srcH <= 0 or dest.width <= 0.0 or dest.height <= 0.0 or srcPixels.length < srcW * srcH * 4 {
+        return;
+    }
     x0 := clampInt(cast<Int>(math.floor(dest.x)), 0, fb.width);
     y0 := clampInt(cast<Int>(math.floor(dest.y)), 0, fb.height);
     x1 := clampInt(cast<Int>(math.ceil(dest.x + dest.width)), 0, fb.width);
     y1 := clampInt(cast<Int>(math.ceil(dest.y + dest.height)), 0, fb.height);
     var py := y0;
     loop py < y1 {
-        sy := clampInt(cast<Int>(math.floor(((cast<Float>(py) - dest.y) / dest.height) * cast<Float>(srcH))), 0, srcH - 1);
+        sy := clampInt(
+            cast<Int>(math.floor(((cast<Float>(py) - dest.y) / dest.height) * cast<Float>(srcH))),
+            0,
+            srcH - 1
+        );
         rowOff := sy * srcW;
         var px := x0;
         loop px < x1 {
-            sx := clampInt(cast<Int>(math.floor(((cast<Float>(px) - dest.x) / dest.width) * cast<Float>(srcW))), 0, srcW - 1);
+            sx := clampInt(
+                cast<Int>(math.floor(((cast<Float>(px) - dest.x) / dest.width) * cast<Float>(srcW))),
+                0,
+                srcW - 1
+            );
             i := (rowOff + sx) * 4;
-            mut fb.blendPixel(px, py, cast<Int>(srcPixels[i]), cast<Int>(srcPixels[i + 1]), cast<Int>(srcPixels[i + 2]), cast<Int>(srcPixels[i + 3]));
+            mut fb.blendPixel(
+                px, py, cast<Int>(srcPixels[i]), cast<Int>(srcPixels[i + 1]), cast<Int>(srcPixels[i + 2]),
+                cast<Int>(srcPixels[i + 3])
+            );
             px += 1;
         }
         py += 1;
@@ -427,13 +456,27 @@ pub impl SoftwareFramebuffer as SurfaceBackend {
     setClipRect := fn(self: mut Self, area: Rect): Unit { mut self.setClipRect(area); };
     clearClipRect := fn(self: mut Self): Unit { mut self.clearClipRect(); };
     fillRect := fn(self: mut Self, area: Rect, fill: Color): Unit { mut self.fillRect(area, fill); };
-    strokeRect := fn(self: mut Self, area: Rect, lineWidth: Float, stroke: Color): Unit { mut self.strokeRect(area, lineWidth, stroke); };
-    fillCircle := fn(self: mut Self, cx: Float, cy: Float, radius: Float, fill: Color): Unit { mut self.fillCircle(cx, cy, radius, fill); };
-    strokeLine := fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color): Unit { mut self.strokeLine(x0, y0, x1, y1, lineWidth, stroke); };
-    fillTriangle := fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color): Unit { mut self.fillTriangle(x0, y0, x1, y1, x2, y2, fill); };
-    drawText := fn(self: mut Self, content: String, x: Float, y: Float, size: Float, fill: Color): Unit { mut self.drawText(content, x, y, size, fill); };
-    blitRgba := fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float): Unit { mut self.blitRgba(srcPixels, srcW, srcH, dx, dy); };
-    blitRgbaScaled := fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit { mut self.blitRgbaScaled(srcPixels, srcW, srcH, dest); };
+    strokeRect := fn(self: mut Self, area: Rect, lineWidth: Float, stroke: Color): Unit {
+        mut self.strokeRect(area, lineWidth, stroke);
+    };
+    fillCircle := fn(self: mut Self, cx: Float, cy: Float, radius: Float, fill: Color): Unit {
+        mut self.fillCircle(cx, cy, radius, fill);
+    };
+    strokeLine := fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, lineWidth: Float, stroke: Color): Unit {
+        mut self.strokeLine(x0, y0, x1, y1, lineWidth, stroke);
+    };
+    fillTriangle := fn(self: mut Self, x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, fill: Color): Unit {
+        mut self.fillTriangle(x0, y0, x1, y1, x2, y2, fill);
+    };
+    drawText := fn(self: mut Self, content: String, x: Float, y: Float, size: Float, fill: Color): Unit {
+        mut self.drawText(content, x, y, size, fill);
+    };
+    blitRgba := fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dx: Float, dy: Float): Unit {
+        mut self.blitRgba(srcPixels, srcW, srcH, dx, dy);
+    };
+    blitRgbaScaled := fn(self: mut Self, srcPixels: List<Byte>, srcW: Int, srcH: Int, dest: Rect): Unit {
+        mut self.blitRgbaScaled(srcPixels, srcW, srcH, dest);
+    };
 };
 
 pushU32Be := fn(out: mut List<Byte>, v: UnsignedInt32): Unit {

@@ -23,7 +23,9 @@ pub dumpLvm := fn(prog: LvmProgram): String {
         mut b.append(pc.toText());
         mut b.append(": ");
         mut b.append(op.kind.name);
-        if op.intArg =!= 0 or op.kind == .PushInt or op.kind == .LoadLocal or op.kind == .StoreLocal or op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .JumpTable or op.kind == .Call or op.kind == .AllocRecord or op.kind == .GetField or op.kind == .SetField {
+        if op.intArg =!= 0 or op.kind == .PushInt or op.kind == .LoadLocal or op.kind == .StoreLocal or
+            op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .JumpTable or op.kind == .Call or
+            op.kind == .AllocRecord or op.kind == .GetField or op.kind == .SetField {
             mut b.append(" ");
             mut b.append(op.intArg.toText());
             if op.kind == .JumpTable {
@@ -352,7 +354,8 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         localCount := bin.readUvarint(mut r);
         flags := bin.readByte(mut r);
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
-        if paramCount < 0 or localCount < 0 or paramCount > maxLocals or localCount > maxLocals or paramCount > localCount {
+        if paramCount < 0 or localCount < 0 or paramCount > maxLocals or localCount > maxLocals or
+            paramCount > localCount {
             return emptyBadProgram("ltbc: invalid function slot count in " + fnName);
         }
         mut fnIdxByName.set(fnName, fni);
@@ -433,7 +436,9 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
             if bSz < 0 or bAln < 0 or cpI < -1 or cpI >= fnCount or drI < -1 or drI >= fnCount {
                 return emptyBadProgram("ltbc: invalid typeDesc entry at index " + tdi.toText());
             }
-            mut typeDescs.pushBack(LvmTypeDesc { byteSize = bSz, byteAlign = bAln, copyFnIdx = cpI, dropFnIdx = drI, typeName = tyNm });
+            mut typeDescs.pushBack(
+                LvmTypeDesc { byteSize = bSz, byteAlign = bAln, copyFnIdx = cpI, dropFnIdx = drI, typeName = tyNm }
+            );
             tdi += 1;
         }
         vtCnt := bin.readCheckedCount(mut r, "vtables count", bytes.length);
@@ -463,7 +468,8 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         var vci := 0;
         loop vci < vtables.length {
             vt := vtables[vci];
-            if vt.methodStart < 0 or vt.methodCount < 0 or vt.methodStart > vtableMethods.length or vt.methodCount > vtableMethods.length - vt.methodStart {
+            if vt.methodStart < 0 or vt.methodCount < 0 or vt.methodStart > vtableMethods.length or
+                vt.methodCount > vtableMethods.length - vt.methodStart {
                 return emptyBadProgram("ltbc: vtable method range out of bounds at " + vci.toText());
             }
             vci += 1;
@@ -488,7 +494,9 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         op := ops[pi];
         if op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .JumpIfPanic {
             if op.intArg < 0 or op.intArg > opCount {
-                return emptyBadProgram("ltbc: jump target out of range at pc " + pi.toText() + ": " + op.intArg.toText());
+                return emptyBadProgram(
+                    "ltbc: jump target out of range at pc " + pi.toText() + ": " + op.intArg.toText()
+                );
             }
         } else if op.kind == .JumpTable {
             if op.intArg2 < 0 or pi + 1 + op.intArg2 >= opCount {

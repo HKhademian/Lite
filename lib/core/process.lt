@@ -17,7 +17,10 @@ procRunExecFlat := fn(command: String, cwd: String, capture: Bool, stdinText: St
     "lite_host",
     "proc_run_exec_flat"
 );
-procRunBytesExecFlat := fn(command: String, cwd: String, timeoutMs: Int, stdinPtr: RawPtr<Byte>, stdinLen: Int, stdoutPath: String, stderrPath: String): Int #extern(
+procRunBytesExecFlat := fn(
+    command: String, cwd: String, timeoutMs: Int, stdinPtr: RawPtr<Byte>, stdinLen: Int, stdoutPath: String,
+    stderrPath: String
+): Int #extern(
     "lite_host",
     "proc_run_bytes_exec_flat"
 );

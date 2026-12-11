@@ -70,7 +70,10 @@ pub runTestFile := fn(ctx: project.ResolvedContext, testPath: String, useLvm: Bo
         testPath
     };
     if not ctx.ok {
-        return TestCaseResult { ok = false, path = absTest, stdout = "", stderr = "", error = ctx.error, durationMs = time.monotonicNs() / 1000000 - t0 };
+        return TestCaseResult {
+            ok = false, path = absTest, stdout = "", stderr = "", error = ctx.error,
+            durationMs = time.monotonicNs() / 1000000 - t0
+        };
     }
     if useLvm {
         ev := eval.evalFileInContext(ctx, absTest, 5000000);
@@ -116,7 +119,9 @@ pub runTestFile := fn(ctx: project.ResolvedContext, testPath: String, useLvm: Bo
     };
     ccBin := resolveCcBin();
     emptyEnv: List<String> = [];
-    ccRes := proc.run(ccBin, ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpDir, emptyEnv, true, "");
+    ccRes := proc.run(
+        ccBin, ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpDir, emptyEnv, true, ""
+    );
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove(tmpDir);
         errMsg := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr };
@@ -132,7 +137,9 @@ pub runTestFile := fn(ctx: project.ResolvedContext, testPath: String, useLvm: Bo
     errText := if runRes.error =!= "" {
         runRes.error
     } else if runRes.status =!= 0 {
-        if runRes.stderr =!= "" { runRes.stderr } else if runRes.stdout =!= "" { runRes.stdout } else { "test exited with status " + runRes.status.toText() }
+        if runRes.stderr =!= "" {
+            runRes.stderr
+        } else if runRes.stdout =!= "" { runRes.stdout } else { "test exited with status " + runRes.status.toText() }
     } else { "" };
     TestCaseResult {
         ok = ok,
@@ -155,7 +162,11 @@ pub runProjectTests := fn(ctx: project.ResolvedContext, extraPaths: List<String>
     var failed := 0;
     loop files as f {
         r := runTestFile(ctx, f, useLvm);
-        if r.ok { passed += 1; } else { failed += 1; }
+        if r.ok {
+            passed += 1;
+        } else {
+            failed += 1;
+        }
         mut results.pushBack(r);
     }
     TestSuiteResult {

@@ -99,7 +99,9 @@ pub compileStdinWithOpts := fn(
         if ea == "--preload" or ea.startsWith("--preload=") { hasPreloadArg = true; }
     }
     if rootTargetOverride =!= "" {
-        projDir := if fs.kind(rootTargetOverride) == fs.FILE_KIND_DIR { rootTargetOverride } else { path.parentDir(rootTargetOverride) };
+        projDir := if fs.kind(rootTargetOverride) == fs.FILE_KIND_DIR {
+            rootTargetOverride
+        } else { path.parentDir(rootTargetOverride) };
         mut args.pushBack("--project");
         mut args.pushBack(projDir);
     } else {
@@ -203,14 +205,19 @@ pub compileAndRunC := fn(cCode: String, cc: String, stdinText: String): RunOutpu
 };
 
 /** Compiles inline `source` with v2 `cCompilerPath`, builds with `-std=c11 -Wall -Wextra -Werror`, and runs with `stdinText` and `extraArgs`. */
-pub compileCheckRunCWithInput := fn(rootDir: String, cCompilerPath: String, cc: String, source: String, logicalName: String, stdinText: String, extraArgs: List<String>): RunOutput {
+pub compileCheckRunCWithInput := fn(
+    rootDir: String, cCompilerPath: String, cc: String, source: String, logicalName: String, stdinText: String,
+    extraArgs: List<String>
+): RunOutput {
     compiled := compileStdin(rootDir, cCompilerPath, source, logicalName);
     test.check("compileCheckRunC compile: " + compiled.stderr, compiled.status == 0 and compiled.stderr == "");
     compileAndRunCWithArgs(compiled.stdout, cc, stdinText, extraArgs)
 };
 
 /** Compiles inline `source` with v2 `cCompilerPath`, builds with `-std=c11 -Wall -Wextra -Werror`, and runs with `stdinText`. */
-pub compileCheckRunC := fn(rootDir: String, cCompilerPath: String, cc: String, source: String, logicalName: String, stdinText: String): RunOutput {
+pub compileCheckRunC := fn(
+    rootDir: String, cCompilerPath: String, cc: String, source: String, logicalName: String, stdinText: String
+): RunOutput {
     compileCheckRunCWithInput(rootDir, cCompilerPath, cc, source, logicalName, stdinText, emptyEnv())
 };
 
@@ -278,7 +285,10 @@ pub compileCheckRunWasm := fn(rootDir: String, source: String, logicalName: Stri
         ].join("\n"));
     outPath := path.join(workDir, "out");
     errPath := path.join(workDir, "err");
-    ran := proc.runBytes(nodeExecPath(), [runnerPath, rootDir, wasmPath, rtPath], workDir, emptyEnv(), 30000, "".bytes(), outPath, errPath);
+    ran := proc.runBytes(
+        nodeExecPath(), [runnerPath, rootDir, wasmPath, rtPath], workDir, emptyEnv(), 30000, "".bytes(), outPath,
+        errPath
+    );
     outText := readTextOrEmpty(outPath);
     errText := readTextOrEmpty(errPath);
     _rm := fs.remove(workDir);
@@ -286,7 +296,9 @@ pub compileCheckRunWasm := fn(rootDir: String, source: String, logicalName: Stri
 };
 
 /** Compiles, strict-checks, and executes `source` on C11 expecting exit 0 and `expectedOut`. */
-pub assertCompileRunCNamed := fn(rootDir: String, cComp: String, cc: String, label: String, source: String, logicalName: String, expectedOut: String): Unit {
+pub assertCompileRunCNamed := fn(
+    rootDir: String, cComp: String, cc: String, label: String, source: String, logicalName: String, expectedOut: String
+): Unit {
     res := compileCheckRunC(rootDir, cComp, cc, source, logicalName, "");
     test.checkInt(label + " status", 0, res.status);
     test.checkText(label + " stdout", expectedOut, res.stdout);
@@ -294,7 +306,9 @@ pub assertCompileRunCNamed := fn(rootDir: String, cComp: String, cc: String, lab
 };
 
 /** Compiles, strict-checks, and executes `source` on C11 expecting exit 0 and `expectedOut`. */
-pub assertCompileRunC := fn(rootDir: String, cComp: String, cc: String, label: String, source: String, expectedOut: String): Unit {
+pub assertCompileRunC := fn(
+    rootDir: String, cComp: String, cc: String, label: String, source: String, expectedOut: String
+): Unit {
     assertCompileRunCNamed(rootDir, cComp, cc, label, source, "", expectedOut);
 };
 
@@ -329,7 +343,10 @@ pub runPreparedBinWithBytes := fn(prep: PreparedBin, stdinBytes: List<Int>, extr
     runErr := path.join(prep.workDir, "run.stderr");
     mut raw: List<Byte> = List<Byte>.withCapacity(stdinBytes.length);
     loop stdinBytes as b { mut raw.pushBack(cast<Byte>(b)); }
-    ran := proc.runBytes(prep.exePath, extraArgs, prep.workDir, emptyEnv(), 10000, SliceView<Byte>.fromListRange(raw, 0, raw.length), runOut, runErr);
+    ran := proc.runBytes(
+        prep.exePath, extraArgs, prep.workDir, emptyEnv(), 10000, SliceView<Byte>.fromListRange(raw, 0, raw.length),
+        runOut, runErr
+    );
     test.check("runPreparedBin error: " + ran.error, ran.error == "");
     RunOutput { status = ran.status, stdout = readTextOrEmpty(runOut), stderr = readTextOrEmpty(runErr) }
 };
@@ -354,7 +371,10 @@ pub checkCCode := fn(_rootDir: String, cCode: String): (ok: Bool, error: String)
     };
     outP := path.join(workDir, "out");
     errP := path.join(workDir, "err");
-    res := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", cPath], workDir, emptyEnv(), 30000, "".bytes(), outP, errP);
+    res := proc.runBytes(
+        defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", cPath], workDir, emptyEnv(), 30000,
+        "".bytes(), outP, errP
+    );
     errText := readTextOrEmpty(errP);
     _rm := fs.remove(workDir);
     if res.error =!= "" { return (ok = false, error = res.error); }
@@ -372,7 +392,10 @@ pub checkAndRunC := fn(_rootDir: String, cCode: String): RunOutput {
 };
 
 /** Compiles inline `source` via v2 `cCompilerPath`, builds with C11, and runs with `stdinText` and `extraArgs`. */
-pub compileCheckRunWithInput := fn(rootDir: String, cCompilerPath: String, source: String, logicalName: String, stdinText: String, extraArgs: List<String>): RunOutput {
+pub compileCheckRunWithInput := fn(
+    rootDir: String, cCompilerPath: String, source: String, logicalName: String, stdinText: String,
+    extraArgs: List<String>
+): RunOutput {
     compileCheckRunCWithInput(rootDir, cCompilerPath, defaultCc(), source, logicalName, stdinText, extraArgs)
 };
 
@@ -382,7 +405,9 @@ pub compileCheckRun := fn(rootDir: String, cCompilerPath: String, source: String
 };
 
 /** Compiles, strict-checks, and executes `source` on C11 expecting exit 0 and `expectedOut`. */
-pub assertCompileRunNamed := fn(rootDir: String, cComp: String, label: String, source: String, logicalName: String, expectedOut: String): Unit {
+pub assertCompileRunNamed := fn(
+    rootDir: String, cComp: String, label: String, source: String, logicalName: String, expectedOut: String
+): Unit {
     assertCompileRunCNamed(rootDir, cComp, defaultCc(), label, source, logicalName, expectedOut);
 };
 
@@ -392,20 +417,29 @@ pub assertCompileRun := fn(rootDir: String, cComp: String, label: String, source
 };
 
 /** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and `expectedSub` inside stderr. */
-pub assertCompileErrorContainsNamed := fn(rootDir: String, compilerPath: String, label: String, source: String, logicalName: String, expectedSub: String): Unit {
+pub assertCompileErrorContainsNamed := fn(
+    rootDir: String, compilerPath: String, label: String, source: String, logicalName: String, expectedSub: String
+): Unit {
     res := compileStdin(rootDir, compilerPath, source, logicalName);
     test.checkInt(label + " status", 2, res.status);
     test.checkText(label + " stdout", "", res.stdout);
-    test.check(label + " stderr contains \"" + expectedSub + "\" (got: " + res.stderr + ")", res.stderr.contains(expectedSub));
+    test.check(
+        label + " stderr contains \"" + expectedSub + "\" (got: " + res.stderr + ")",
+        res.stderr.contains(expectedSub)
+    );
 };
 
 /** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and `expectedSub` inside stderr. */
-pub assertCompileErrorContains := fn(rootDir: String, compilerPath: String, label: String, source: String, expectedSub: String): Unit {
+pub assertCompileErrorContains := fn(
+    rootDir: String, compilerPath: String, label: String, source: String, expectedSub: String
+): Unit {
     assertCompileErrorContainsNamed(rootDir, compilerPath, label, source, "", expectedSub);
 };
 
 /** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and exact stderr. */
-pub assertCompileErrorNamed := fn(rootDir: String, compilerPath: String, label: String, source: String, logicalName: String, expectedErr: String): Unit {
+pub assertCompileErrorNamed := fn(
+    rootDir: String, compilerPath: String, label: String, source: String, logicalName: String, expectedErr: String
+): Unit {
     res := compileStdin(rootDir, compilerPath, source, logicalName);
     test.checkInt(label + " status", 2, res.status);
     test.checkText(label + " stdout", "", res.stdout);
@@ -413,7 +447,9 @@ pub assertCompileErrorNamed := fn(rootDir: String, compilerPath: String, label: 
 };
 
 /** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and exact stderr. */
-pub assertCompileError := fn(rootDir: String, compilerPath: String, label: String, source: String, expectedErr: String): Unit {
+pub assertCompileError := fn(
+    rootDir: String, compilerPath: String, label: String, source: String, expectedErr: String
+): Unit {
     assertCompileErrorNamed(rootDir, compilerPath, label, source, "", expectedErr);
 };
 
@@ -447,7 +483,10 @@ pub prepareDriver := fn(rootDir: String, compilerPath: String, relSourcePath: St
     exePath := path.join(workDir, "driver");
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
-    ccRes := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath], workDir, emptyEnv(), 30000, "".bytes(), ccOut, ccErr);
+    ccRes := proc.runBytes(
+        defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath], workDir, emptyEnv(), 30000,
+        "".bytes(), ccOut, ccErr
+    );
     test.check("prepareDriver cc error: " + ccRes.error, ccRes.error == "");
     test.checkInt("prepareDriver cc " + relSourcePath + ": " + readTextOrEmpty(ccErr), 0, ccRes.status);
 
@@ -463,7 +502,9 @@ pub disposeDriver := fn(driver: TestDriver): Unit {
 pub runDriver := fn(driver: TestDriver, stdinText: String): RunOutput {
     outPath := path.join(driver.workDir, "run.stdout");
     errPath := path.join(driver.workDir, "run.stderr");
-    ran := proc.runBytes(driver.exePath, emptyEnv(), driver.workDir, emptyEnv(), 30000, stdinText.bytes(), outPath, errPath);
+    ran := proc.runBytes(
+        driver.exePath, emptyEnv(), driver.workDir, emptyEnv(), 30000, stdinText.bytes(), outPath, errPath
+    );
     test.check("runDriver process error: " + ran.error, ran.error == "");
     outText := fs.readText(outPath) else(e) {
         test.check("runDriver stdout decode: " + e.format(), false);
@@ -477,7 +518,10 @@ pub runDriver := fn(driver: TestDriver, stdinText: String): RunOutput {
 };
 
 /** Runs `driver` on `stdinText` and asserts exact exit status, stdout, and stderr. */
-pub assertDriver := fn(driver: TestDriver, label: String, stdinText: String, expectedStatus: Int, expectedStdout: String, expectedStderr: String): Unit {
+pub assertDriver := fn(
+    driver: TestDriver, label: String, stdinText: String, expectedStatus: Int, expectedStdout: String,
+    expectedStderr: String
+): Unit {
     res := runDriver(driver, stdinText);
     test.checkInt(label + " status", expectedStatus, res.status);
     test.checkText(label + " stdout", expectedStdout, res.stdout);
@@ -493,7 +537,12 @@ pub readProcessContracts := fn(rootDir: String): String {
 };
 
 /** Looks up a recorded `(status, stdout, stderr)` case in `process.json`. */
-pub lookupProcessContract := fn(contractsJson: String, sourceText: String, logicalName: String, stdinText: String): (found: Bool, status: Int, stdout: String, stderr: String) {
+pub lookupProcessContract := fn(contractsJson: String, sourceText: String, logicalName: String, stdinText: String): (
+    found: Bool,
+    status: Int,
+    stdout: String,
+    stderr: String
+) {
     srcHash := crypto.sha256Text(sourceText);
     quotedHash := json.quoteString(srcHash);
     needleLen := quotedHash.length;
@@ -514,7 +563,8 @@ pub lookupProcessContract := fn(contractsJson: String, sourceText: String, logic
                     if sVal.ok and sVal.value == srcHash {
                         inVal := json.readFieldString(contractsJson, back, "stdin");
                         argsField := json.findField(contractsJson, back, "args");
-                        isEmptyArgs := argsField.found and json.arrayOffsets(contractsJson, argsField.valuePos).length == 0;
+                        isEmptyArgs := argsField.found and
+                            json.arrayOffsets(contractsJson, argsField.valuePos).length == 0;
                         var nameMatched := false;
                         if logicalName == "" {
                             nameField := json.findField(contractsJson, back, "name");
@@ -540,7 +590,12 @@ pub lookupProcessContract := fn(contractsJson: String, sourceText: String, logic
 };
 
 /** Looks up a recorded `(status, stdout, stderr)` case in `process.json` with empty logicalName. */
-pub findProcessContract := fn(contractsJson: String, sourceText: String, stdinText: String): (found: Bool, status: Int, stdout: String, stderr: String) {
+pub findProcessContract := fn(contractsJson: String, sourceText: String, stdinText: String): (
+    found: Bool,
+    status: Int,
+    stdout: String,
+    stderr: String
+) {
     lookupProcessContract(contractsJson, sourceText, "", stdinText)
 };
 
@@ -571,7 +626,10 @@ pub assertRecordedContract := fn(
 };
 
 /** Looks up the recorded contract in `process.json` asserting `expectedStatus`. */
-pub assertContractStatus := fn(contractsJson: String, label: String, sourceText: String, logicalName: String, stdinText: String, expectedStatus: Int): (status: Int, stdout: String, stderr: String) {
+pub assertContractStatus := fn(
+    contractsJson: String, label: String, sourceText: String, logicalName: String, stdinText: String,
+    expectedStatus: Int
+): (status: Int, stdout: String, stderr: String) {
     rec := lookupProcessContract(contractsJson, sourceText, logicalName, stdinText);
     test.check("recorded contract found for " + label, rec.found);
     test.checkInt(label + " contract status", expectedStatus, rec.status);
@@ -579,7 +637,10 @@ pub assertContractStatus := fn(contractsJson: String, label: String, sourceText:
 };
 
 /** Checks that `actual` matches the recorded contract in `process.json`. */
-pub assertRunMatchesNamedContract := fn(contractsJson: String, label: String, sourceText: String, logicalName: String, stdinText: String, expectedStatus: Int, actual: RunOutput): Unit {
+pub assertRunMatchesNamedContract := fn(
+    contractsJson: String, label: String, sourceText: String, logicalName: String, stdinText: String,
+    expectedStatus: Int, actual: RunOutput
+): Unit {
     rec := assertContractStatus(contractsJson, label, sourceText, logicalName, stdinText, expectedStatus);
     test.checkInt(label + " run status", rec.status, actual.status);
     test.checkText(label + " run stdout", rec.stdout, actual.stdout);
@@ -587,13 +648,20 @@ pub assertRunMatchesNamedContract := fn(contractsJson: String, label: String, so
 };
 
 /** Checks that `actual` matches the recorded contract in `process.json`. */
-pub assertRunMatchesContract := fn(contractsJson: String, label: String, sourceText: String, stdinText: String, expectedStatus: Int, actual: RunOutput): Unit {
+pub assertRunMatchesContract := fn(
+    contractsJson: String, label: String, sourceText: String, stdinText: String, expectedStatus: Int, actual: RunOutput
+): Unit {
     assertRunMatchesNamedContract(contractsJson, label, sourceText, "", stdinText, expectedStatus, actual);
 };
 
 /** Asserts `driver` matches the recorded contract in `process.json`. */
-pub assertDriverMatchesContract := fn(rootDir: String, contractsJson: String, driverRelPath: String, driver: TestDriver, label: String, stdinText: String, expectedStatus: Int): Unit {
-    rec := assertRecordedContract(rootDir, contractsJson, driverRelPath, label, stdinText, expectedStatus, "", "", false);
+pub assertDriverMatchesContract := fn(
+    rootDir: String, contractsJson: String, driverRelPath: String, driver: TestDriver, label: String, stdinText: String,
+    expectedStatus: Int
+): Unit {
+    rec := assertRecordedContract(
+        rootDir, contractsJson, driverRelPath, label, stdinText, expectedStatus, "", "", false
+    );
     assertDriver(driver, label, stdinText, rec.status, rec.stdout, rec.stderr);
 };
 

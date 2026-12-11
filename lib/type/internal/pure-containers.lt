@@ -462,7 +462,8 @@ pub PureIntMap<V>.rehash := fn(m: mut Self, newCap: Int): Unit {
                 k := mem.ptrLoad<Int>(mem.ptrAdd<Int>(oldKeys, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)));
                 v := mem.ptrLoad<V>(mem.ptrAdd<V>(oldVals, cast<IntegerBits<mem.TARGET_PTR_BITS>>(i)));
                 var idx := hashIntKey(k) % newCap;
-                loop cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(ns, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)))) == 1 {
+                loop cast<Int>(mem.ptrLoad<Byte>(mem.ptrAdd<Byte>(ns, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)))) ==
+                    1 {
                     idx = (idx + 1) % newCap;
                 }
                 mem.ptrStore<Int>(mem.ptrAdd<Int>(nk, cast<IntegerBits<mem.TARGET_PTR_BITS>>(idx)), k);

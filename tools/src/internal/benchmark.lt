@@ -758,7 +758,11 @@ pub runTextCacheCommand := fn(rootDir: String, args: List<String>): Int {
                 }
                 outB := streams.readIntBytes(wRes.outPath);
                 outSha := crypto.sha256Bytes(outB);
-                if ver == "before" { beforeOutSha = outSha; } else { afterOutSha = outSha; }
+                if ver == "before" {
+                    beforeOutSha = outSha;
+                } else {
+                    afterOutSha = outSha;
+                }
 
                 rowJson := "{"
                 + "\"version\":" + json.quoteString(ver) + ","

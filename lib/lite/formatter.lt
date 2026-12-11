@@ -136,7 +136,8 @@ pub formatProjectOpts := fn(
         return (ok = false, checked = 0, changed = 0, results = results, error = ctx.error);
     }
     rootDir := ctx.project.rootDir;
-    srcTarget := if ctx.project.srcDir =!= "" and fs.kind(path.resolve(rootDir, ctx.project.srcDir)) == fs.FILE_KIND_DIR {
+    srcTarget := if ctx.project.srcDir =!= "" and
+        fs.kind(path.resolve(rootDir, ctx.project.srcDir)) == fs.FILE_KIND_DIR {
         path.resolve(rootDir, ctx.project.srcDir)
     } else {
         rootDir
@@ -163,7 +164,9 @@ pub formatProjectOpts := fn(
 };
 
 /** Formats all `.lt` and `.lts` source files inside `ctx`'s project source tree using `ctx.project.format`. */
-pub formatProject := fn(ctx: project.ResolvedContext, write: Bool): (ok: Bool, checked: Int, changed: Int, results: List<FormatFileResult>, error: String) {
+pub formatProject := fn(ctx: project.ResolvedContext, write: Bool): (
+    ok: Bool, checked: Int, changed: Int, results: List<FormatFileResult>, error: String
+) {
     emptyExtra: List<String> = [];
     formatProjectOpts(ctx, formatOptionsFromConfig(ctx.project.format), emptyExtra, write)
 };

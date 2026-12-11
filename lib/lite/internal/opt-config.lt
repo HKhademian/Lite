@@ -251,7 +251,10 @@ pub resolveBuiltinOptPreset := fn(name: String): (found: Bool, config: OptConfig
 };
 
 /** Resolves a preset name checking project `optPresets`, then workspace `optPresets`, then built-in presets. */
-pub resolveOptPreset := fn(name: String, projPresets: Map<String, OptConfig>, wsPresets: Map<String, OptConfig>): (found: Bool, config: OptConfig) {
+pub resolveOptPreset := fn(name: String, projPresets: Map<String, OptConfig>, wsPresets: Map<String, OptConfig>): (
+    found: Bool,
+    config: OptConfig
+) {
     key := name.trim();
     if projPresets.has(key) { return (found = true, config = projPresets[key]); }
     if wsPresets.has(key) { return (found = true, config = wsPresets[key]); }
@@ -354,34 +357,67 @@ applyOptKnobValue := fn(
     if key == "--inline" {
         p := parseInlineLevel(val);
         if not p.ok {
-            return (matched = true, consumedNext = consumed, ok = false, error = "invalid --inline value \"" + val + "\" (expected required-only, always-only, small, or full)", presetName = "", isPreset = false, config = cur);
+            return (
+                matched = true, consumedNext = consumed, ok = false,
+                error = "invalid --inline value \"" + val + "\" (expected required-only, always-only, small, or full)",
+                presetName = "", isPreset = false, config = cur
+            );
         }
         next.inline = p.value;
-        return (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next);
+        return (
+            matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false,
+            config = next
+        );
     }
     if key == "--inline-fanout-cap" or key == "--inline-max-caller" {
         p := parseNonNegInt(val);
         if not p.ok {
-            return (matched = true, consumedNext = consumed, ok = false, error = "invalid " + key + " value \"" + val + "\" (expected non-negative integer)", presetName = "", isPreset = false, config = cur);
+            return (
+                matched = true, consumedNext = consumed, ok = false,
+                error = "invalid " + key + " value \"" + val + "\" (expected non-negative integer)", presetName = "",
+                isPreset = false, config = cur
+            );
         }
-        if key == "--inline-fanout-cap" { next.inlineFanoutCap = p.value; } else { next.inlineMaxCallerStmts = p.value; }
-        return (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next);
+        if key == "--inline-fanout-cap" {
+            next.inlineFanoutCap = p.value;
+        } else {
+            next.inlineMaxCallerStmts = p.value;
+        }
+        return (
+            matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false,
+            config = next
+        );
     }
     if key == "--generics" {
         p := parseGenericStrategy(val);
         if not p.ok {
-            return (matched = true, consumedNext = consumed, ok = false, error = "invalid --generics value \"" + val + "\" (expected mono, abi-share, stack-erased, or boxed-erased)", presetName = "", isPreset = false, config = cur);
+            return (
+                matched = true, consumedNext = consumed, ok = false,
+                error = "invalid --generics value \"" + val +
+                    "\" (expected mono, abi-share, stack-erased, or boxed-erased)",
+                presetName = "", isPreset = false, config = cur
+            );
         }
         next.generics = p.value;
-        return (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next);
+        return (
+            matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false,
+            config = next
+        );
     }
     if key == "--compact-c" {
         p := parseCFormatMode(val);
         if not p.ok {
-            return (matched = true, consumedNext = consumed, ok = false, error = "invalid --compact-c value \"" + val + "\" (expected readable, clean, or terse)", presetName = "", isPreset = false, config = cur);
+            return (
+                matched = true, consumedNext = consumed, ok = false,
+                error = "invalid --compact-c value \"" + val + "\" (expected readable, clean, or terse)",
+                presetName = "", isPreset = false, config = cur
+            );
         }
         next.compactC = p.value;
-        return (matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false, config = next);
+        return (
+            matched = true, consumedNext = consumed, ok = true, error = "", presetName = "", isPreset = false,
+            config = next
+        );
     }
     (matched = false, consumedNext = false, ok = true, error = "", presetName = "", isPreset = false, config = cur)
 };
@@ -397,21 +433,37 @@ pub applyOptCliFlag := fn(
 ): (matched: Bool, consumedNext: Bool, ok: Bool, error: String, presetName: String, isPreset: Bool, config: OptConfig) {
     if arg == "-O" or arg == "--opt" {
         if not hasNext or nextArg == "" or nextArg == "--" {
-            return (matched = true, consumedNext = false, ok = false, error = "missing preset name after " + arg, presetName = "", isPreset = true, config = cur);
+            return (
+                matched = true, consumedNext = false, ok = false, error = "missing preset name after " + arg,
+                presetName = "", isPreset = true, config = cur
+            );
         }
         res := resolveOptPreset(nextArg, projPresets, wsPresets);
         if not res.found {
-            return (matched = true, consumedNext = true, ok = false, error = "unknown optimization preset \"" + nextArg + "\"", presetName = nextArg, isPreset = true, config = cur);
+            return (
+                matched = true, consumedNext = true, ok = false,
+                error = "unknown optimization preset \"" + nextArg + "\"", presetName = nextArg, isPreset = true,
+                config = cur
+            );
         }
-        return (matched = true, consumedNext = true, ok = true, error = "", presetName = nextArg, isPreset = true, config = res.config);
+        return (
+            matched = true, consumedNext = true, ok = true, error = "", presetName = nextArg, isPreset = true,
+            config = res.config
+        );
     }
     if (arg.startsWith("-O") and arg.length > 2) or arg.startsWith("--opt=") {
         nm := if arg.startsWith("--opt=") { arg.slice(6, arg.length) } else { arg.slice(2, arg.length) };
         res := resolveOptPreset(nm, projPresets, wsPresets);
         if not res.found {
-            return (matched = true, consumedNext = false, ok = false, error = "unknown optimization preset \"" + nm + "\"", presetName = nm, isPreset = true, config = cur);
+            return (
+                matched = true, consumedNext = false, ok = false, error = "unknown optimization preset \"" + nm + "\"",
+                presetName = nm, isPreset = true, config = cur
+            );
         }
-        return (matched = true, consumedNext = false, ok = true, error = "", presetName = nm, isPreset = true, config = res.config);
+        return (
+            matched = true, consumedNext = false, ok = true, error = "", presetName = nm, isPreset = true,
+            config = res.config
+        );
     }
     var key := "";
     var val := "";
@@ -422,19 +474,27 @@ pub applyOptCliFlag := fn(
         val = arg.slice(eqIdx + 1, arg.length);
     } else if optCliFlagTakesValue(arg) {
         if not hasNext or nextArg == "--" {
-            return (matched = true, consumedNext = false, ok = false, error = "missing value after " + arg, presetName = "", isPreset = false, config = cur);
+            return (
+                matched = true, consumedNext = false, ok = false, error = "missing value after " + arg, presetName = "",
+                isPreset = false, config = cur
+            );
         }
         key = arg;
         val = nextArg;
         consumed = true;
     } else {
-        return (matched = false, consumedNext = false, ok = true, error = "", presetName = "", isPreset = false, config = cur);
+        return (
+            matched = false, consumedNext = false, ok = true, error = "", presetName = "", isPreset = false,
+            config = cur
+        );
     }
     applyOptKnobValue(key, val, consumed, cur)
 };
 
 /** Applies a legacy pass/compat flag (`-f*`, `-fno-*`, `--emit-format`, `--source-map`, `--sanitize`, `--builtin-mode`) onto `cur`. */
-pub applyLegacyCompatFlag := fn(arg: String, hasNext: Bool, nextArg: String, cur: OptConfig): (matched: Bool, consumedNext: Bool, ok: Bool, error: String, config: OptConfig) {
+pub applyLegacyCompatFlag := fn(arg: String, hasNext: Bool, nextArg: String, cur: OptConfig): (
+    matched: Bool, consumedNext: Bool, ok: Bool, error: String, config: OptConfig
+) {
     var mut next := cur;
     if arg == "--sanitize" {
         next.debugAssertions = true;
@@ -446,7 +506,10 @@ pub applyLegacyCompatFlag := fn(arg: String, hasNext: Bool, nextArg: String, cur
         if val == "pretty" { next.compactC = .Readable; }
         else if val == "compact" { next.compactC = .Terse; }
         else if val == "" or (val =!= "auto" and val =!= "clean") {
-            return (matched = true, consumedNext = consumed, ok = false, error = "invalid --emit-format value \"" + val + "\"", config = cur);
+            return (
+                matched = true, consumedNext = consumed, ok = false,
+                error = "invalid --emit-format value \"" + val + "\"", config = cur
+            );
         }
         return (matched = true, consumedNext = consumed, ok = true, error = "", config = next);
     }

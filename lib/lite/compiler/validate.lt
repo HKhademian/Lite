@@ -87,11 +87,18 @@ validateBlock := fn(
 
     blk := m.blocks[blkId];
     if not spanValid(blk.stmtStart, blk.stmtCount, m.stmts.length) {
-        addError(mut errors, ctxLabel + ": block " + blkId.toText() + " invalid stmt span [" + blk.stmtStart.toText() + ", +" + blk.stmtCount.toText() + ")");
+        addError(
+            mut errors,
+            ctxLabel + ": block " + blkId.toText() + " invalid stmt span [" + blk.stmtStart.toText() + ", +" +
+                blk.stmtCount.toText() + ")"
+        );
         return;
     }
     if not inOptRange(blk.resultExprId, m.exprs.length) {
-        addError(mut errors, ctxLabel + ": block " + blkId.toText() + " invalid resultExprId " + blk.resultExprId.toText());
+        addError(
+            mut errors,
+            ctxLabel + ": block " + blkId.toText() + " invalid resultExprId " + blk.resultExprId.toText()
+        );
     }
 
     var si := 0;
@@ -241,7 +248,9 @@ markLiveExpr := fn(m: lmir.LmirModule, exprId: Int, liveExprs: mut List<Bool>, d
     }
 };
 
-markLiveBlock := fn(m: lmir.LmirModule, blockId: Int, liveBlocks: mut List<Bool>, liveExprs: mut List<Bool>, depth: Int): Unit {
+markLiveBlock := fn(
+    m: lmir.LmirModule, blockId: Int, liveBlocks: mut List<Bool>, liveExprs: mut List<Bool>, depth: Int
+): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 64 { return; }
     if liveBlocks[blockId] { return; }
     mut liveBlocks.setAt(blockId, true);
@@ -309,7 +318,10 @@ validateExprInFn := fn(
     if exprId < 0 or exprId >= m.exprs.length or depth > 96 or errors.length >= MAX_VALIDATION_ERRORS { return; }
     e := m.exprs[exprId];
     if e.typeId >= 0 and e.typeId < m.types.length and m.types[e.typeId].kind == .Any {
-        addError(mut errors, fnLoc + " expr[" + exprId.toText() + "]: forbidden LmirTypeKind.Any (" + e.kind.name + ")");
+        addError(
+            mut errors,
+            fnLoc + " expr[" + exprId.toText() + "]: forbidden LmirTypeKind.Any (" + e.kind.name + ")"
+        );
     }
     if e.kind == .LocalGet and not fnLocals.has(e.strVal) {
         addError(mut errors, fnLoc + " expr[" + exprId.toText() + "]: undeclared LocalGet \"" + e.strVal + "\"");
@@ -317,7 +329,11 @@ validateExprInFn := fn(
     if e.kind == .DirectCall and e.strVal =!= "" and m.fnIdxByName.has(e.strVal) {
         cf := m.fns[m.fnIdxByName[e.strVal]];
         if not cf.isExtern and not cf.isIntrinsic and e.argCount =!= cf.paramCount {
-            addError(mut errors, fnLoc + " expr[" + exprId.toText() + "]: DirectCall \"" + e.strVal + "\" arity mismatch (got " + e.argCount.toText() + ", expected " + cf.paramCount.toText() + ")");
+            addError(
+                mut errors,
+                fnLoc + " expr[" + exprId.toText() + "]: DirectCall \"" + e.strVal + "\" arity mismatch (got " +
+                    e.argCount.toText() + ", expected " + cf.paramCount.toText() + ")"
+            );
         }
     }
     if e.lhsId >= 0 { validateExprInFn(m, fnLoc, fnLocals, e.lhsId, mut errors, depth + 1); }
@@ -353,7 +369,9 @@ validateBlockInFn := fn(
         s := m.stmts[blk.stmtStart + si];
         if s.exprId >= 0 { validateExprInFn(m, fnLoc, fnLocals, s.exprId, mut errors, 0); }
         if s.condId >= 0 { validateExprInFn(m, fnLoc, fnLocals, s.condId, mut errors, 0); }
-        if s.targetId >= 0 and s.kind =!= .UnwindCheck { validateExprInFn(m, fnLoc, fnLocals, s.targetId, mut errors, 0); }
+        if s.targetId >= 0 and s.kind =!= .UnwindCheck {
+            validateExprInFn(m, fnLoc, fnLocals, s.targetId, mut errors, 0);
+        }
         if s.kind == .LocalSet and s.strVal =!= "" and not fnLocals.has(s.strVal) and not globalNames.has(s.strVal) {
             addError(mut errors, fnLoc + ": LocalSet to undeclared \"" + s.strVal + "\"");
         }
@@ -363,15 +381,27 @@ validateBlockInFn := fn(
         if s.kind == .Return and f.retTypeId > 0 and s.exprId < 0 and s.label == "" {
             addError(mut errors, fnLoc + ": non-void function Return missing exprId");
         }
-        if s.thenBlockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.thenBlockId, mut visited, mut errors, depth + 1); }
-        if s.bodyBlockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.bodyBlockId, mut visited, mut errors, depth + 1); }
-        if s.elseBlockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.elseBlockId, mut visited, mut errors, depth + 1); }
-        if s.cleanupBlockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.cleanupBlockId, mut visited, mut errors, depth + 1); }
+        if s.thenBlockId >= 0 {
+            validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.thenBlockId, mut visited, mut errors, depth + 1);
+        }
+        if s.bodyBlockId >= 0 {
+            validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.bodyBlockId, mut visited, mut errors, depth + 1);
+        }
+        if s.elseBlockId >= 0 {
+            validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.elseBlockId, mut visited, mut errors, depth + 1);
+        }
+        if s.cleanupBlockId >= 0 {
+            validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, s.cleanupBlockId, mut visited, mut errors, depth + 1);
+        }
         if s.kind == .Switch and spanValid(s.caseStart, s.caseCount, m.switchCases.length) {
             var sci := 0;
             loop sci < s.caseCount {
                 sc := m.switchCases[s.caseStart + sci];
-                if sc.blockId >= 0 { validateBlockInFn(m, f, fnLoc, fnLocals, globalNames, sc.blockId, mut visited, mut errors, depth + 1); }
+                if sc.blockId >= 0 {
+                    validateBlockInFn(
+                        m, f, fnLoc, fnLocals, globalNames, sc.blockId, mut visited, mut errors, depth + 1
+                    );
+                }
                 sci += 1;
             }
         }
@@ -404,7 +434,10 @@ validateFnTypesAndLocals := fn(m: lmir.LmirModule, errors: mut List<String>): Un
                     loc := m.locals[f.localStart + li];
                     mut fnLocals.add(loc.name);
                     if loc.typeId >= 0 and loc.typeId < m.types.length and m.types[loc.typeId].kind == .Any {
-                        addError(mut errors, "fn " + f.name + " local \"" + loc.name + "\": forbidden LmirTypeKind.Any");
+                        addError(
+                            mut errors,
+                            "fn " + f.name + " local \"" + loc.name + "\": forbidden LmirTypeKind.Any"
+                        );
                     }
                     li += 1;
                 }
@@ -414,7 +447,9 @@ validateFnTypesAndLocals := fn(m: lmir.LmirModule, errors: mut List<String>): Un
                 validateBlockInFn(m, f, "fn " + f.name, fnLocals, globalNames, f.bodyBlockId, mut visFn, mut errors, 0);
             }
             if f.cleanupBlockId >= 0 {
-                validateBlockInFn(m, f, "fn " + f.name + ".cleanup", fnLocals, globalNames, f.cleanupBlockId, mut visFn, mut errors, 0);
+                validateBlockInFn(
+                    m, f, "fn " + f.name + ".cleanup", fnLocals, globalNames, f.cleanupBlockId, mut visFn, mut errors, 0
+                );
             }
         }
         fi += 1;
@@ -456,6 +491,33 @@ validateMetaTables := fn(m: lmir.LmirModule, errors: mut List<String>): Unit {
     }
 };
 
+validateCoroFrameTypes := fn(m: lmir.LmirModule, errors: mut List<String>): Unit {
+    var cti := 0;
+    loop cti < m.types.length and errors.length < MAX_VALIDATION_ERRORS {
+        td := m.types[cti];
+        if td.kind == .Record and (td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$")) {
+            if td.fieldCount < 1 or m.fields[td.fieldStart].name =!= "$state" {
+                addError(mut errors, "coro frame " + td.name + ": missing $state field at index 0");
+            }
+            if not td.hasDrop {
+                addError(mut errors, "coro frame " + td.name + ": missing hasDrop flag");
+            }
+            var hasCoroDrop := false;
+            loop m.fns as cf {
+                if cf.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP and cf.paramCount >= 1 and
+                    m.locals[cf.localStart].typeId == cti {
+                    hasCoroDrop = true;
+                    break;
+                }
+            }
+            if not hasCoroDrop {
+                addError(mut errors, "coro frame " + td.name + ": missing synthesized ImplCoroDrop function");
+            }
+        }
+        cti += 1;
+    }
+};
+
 /** Validates arena bounds, structured control flow nesting, non-cyclic blocks, and call/type references in `m`. */
 pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     mut errors: List<String> = [];
@@ -475,33 +537,57 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     loop ti < typeCount and errors.length < MAX_VALIDATION_ERRORS {
         td := m.types[ti];
         if not inOptRange(td.elemTypeId, typeCount) {
-            addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid elemTypeId " + td.elemTypeId.toText());
+            addError(
+                mut errors,
+                "type[" + ti.toText() + "] " + td.name + ": invalid elemTypeId " + td.elemTypeId.toText()
+            );
         }
-        if not inOptRange(td.keyTypeId, typeCount) and not (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL) {
-            addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid keyTypeId " + td.keyTypeId.toText());
+        if not inOptRange(td.keyTypeId, typeCount) and
+            not (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL) {
+            addError(
+                mut errors,
+                "type[" + ti.toText() + "] " + td.name + ": invalid keyTypeId " + td.keyTypeId.toText()
+            );
         }
         if not inOptRange(td.retTypeId, typeCount) {
-            addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid retTypeId " + td.retTypeId.toText());
+            addError(
+                mut errors,
+                "type[" + ti.toText() + "] " + td.name + ": invalid retTypeId " + td.retTypeId.toText()
+            );
         }
         if not spanValid(td.fieldStart, td.fieldCount, fieldCount) {
             addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid field span");
         } else if td.isOverlap {
             if td.kind =!= .Record {
-                addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": isOverlap requires LmirTypeKind.Record");
+                addError(
+                    mut errors,
+                    "type[" + ti.toText() + "] " + td.name + ": isOverlap requires LmirTypeKind.Record"
+                );
             }
             var ofi := 0;
             loop ofi < td.fieldCount {
                 ofld := m.fields[td.fieldStart + ofi];
                 if ofld.byteOffset =!= 0 or ofld.bitOffset =!= 0 {
-                    addError(mut errors, "type[" + ti.toText() + "] " + td.name + "." + ofld.name + ": #overlap field must have offset 0");
+                    addError(
+                        mut errors,
+                        "type[" + ti.toText() + "] " + td.name + "." + ofld.name + ": #overlap field must have offset 0"
+                    );
                 }
                 if ofld.typeId >= 0 and ofld.typeId < typeCount {
                     ofTd := m.types[ofld.typeId];
                     if td.byteSize < ofTd.byteSize {
-                        addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": byteSize " + td.byteSize.toText() + " < arm '" + ofld.name + "' byteSize " + ofTd.byteSize.toText());
+                        addError(
+                            mut errors,
+                            "type[" + ti.toText() + "] " + td.name + ": byteSize " + td.byteSize.toText() + " < arm '" +
+                                ofld.name + "' byteSize " + ofTd.byteSize.toText()
+                        );
                     }
                     if not td.isPacked and td.byteAlign < ofTd.byteAlign {
-                        addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": byteAlign " + td.byteAlign.toText() + " < arm '" + ofld.name + "' byteAlign " + ofTd.byteAlign.toText());
+                        addError(
+                            mut errors,
+                            "type[" + ti.toText() + "] " + td.name + ": byteAlign " + td.byteAlign.toText() +
+                                " < arm '" + ofld.name + "' byteAlign " + ofTd.byteAlign.toText()
+                        );
                     }
                 }
                 ofi += 1;
@@ -536,7 +622,10 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
             loop ai < e.argCount {
                 argExprId := m.childIds[e.argStart + ai];
                 if argExprId < 0 or argExprId >= exprCount {
-                    addError(mut errors, "expr[" + ei.toText() + "]: invalid arg[" + ai.toText() + "] exprId " + argExprId.toText());
+                    addError(
+                        mut errors,
+                        "expr[" + ei.toText() + "]: invalid arg[" + ai.toText() + "] exprId " + argExprId.toText()
+                    );
                 }
                 ai += 1;
             }
@@ -550,17 +639,33 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         }
         if e.kind == .IntrinsicCall {
             if e.intrinsicOp == lmir.LmirIntrinsicOp.None {
-                addError(mut errors, "expr[" + ei.toText() + "]: IntrinsicCall with LmirIntrinsicOp.None (\"" + e.strVal + "\")");
+                addError(
+                    mut errors,
+                    "expr[" + ei.toText() + "]: IntrinsicCall with LmirIntrinsicOp.None (\"" + e.strVal + "\")"
+                );
             } else {
                 minArgs := match e.intrinsicOp {
                     .Trap or .PtrNull { 0 }
-                    .IntBitNot or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .FloatNeg or .FloatConvert or .SignedIntToFloat or .UnsignedIntToFloat or .FloatToSignedInt or .FloatToUnsignedInt or .BitCast or .PtrCast or .AddrOf or .PtrLoad or .ArrayDataPtr or .ArrayDataPtrMut or .StrBytesPtr or .StrByteLen or .Float64ToText or .Float32ToText or .SyncParkWait or .SimdBitNot or .SimdLaneSqrt or .SimdSplat or .SimdSplatI32 or .SimdSplatF32 { 1 }
+                    .IntBitNot or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .FloatNeg or
+                        .FloatConvert or .SignedIntToFloat or .UnsignedIntToFloat or .FloatToSignedInt or
+                        .FloatToUnsignedInt or .BitCast or .PtrCast or .AddrOf or .PtrLoad or .ArrayDataPtr or
+                        .ArrayDataPtrMut or .StrBytesPtr or .StrByteLen or .Float64ToText or .Float32ToText or
+                        .SyncParkWait or .SimdBitNot or .SimdLaneSqrt or .SimdSplat or .SimdSplatI32 or .SimdSplatF32 {
+                        1
+                    }
                     .PtrStore or .MemZero or .StrFromBytes or .SimdExtractLane { 2 }
-                    .FloatFma or .MemCopy or .MemMove or .MemCmp or .StrSubView or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle { 3 }
+                    .FloatFma or .MemCopy or .MemMove or .MemCmp or .StrSubView or .SimdBitSelect or .SimdReplaceLane or
+                        .SimdShuffle {
+                        3
+                    }
                     _ { 2 }
                 };
                 if e.argCount < minArgs {
-                    addError(mut errors, "expr[" + ei.toText() + "]: IntrinsicCall " + e.intrinsicOp.name + " requires >= " + minArgs.toText() + " args, got " + e.argCount.toText());
+                    addError(
+                        mut errors,
+                        "expr[" + ei.toText() + "]: IntrinsicCall " + e.intrinsicOp.name + " requires >= " +
+                            minArgs.toText() + " args, got " + e.argCount.toText()
+                    );
                 }
             }
         }
@@ -586,7 +691,10 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
             addError(mut errors, "global[" + gi.toText() + "] " + g.name + ": invalid typeId " + g.typeId.toText());
         }
         if not inOptRange(g.initExprId, exprCount) {
-            addError(mut errors, "global[" + gi.toText() + "] " + g.name + ": invalid initExprId " + g.initExprId.toText());
+            addError(
+                mut errors,
+                "global[" + gi.toText() + "] " + g.name + ": invalid initExprId " + g.initExprId.toText()
+            );
         }
         gi += 1;
     }
@@ -634,30 +742,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
     }
 
     /* Step C3.5: Coroutine frame structural invariants (`$state` field 0 & registered `Drop` impl) */
-    var cti := 0;
-    loop cti < m.types.length and errors.length < MAX_VALIDATION_ERRORS {
-        td := m.types[cti];
-        if td.kind == .Record and (td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$")) {
-            if td.fieldCount < 1 or m.fields[td.fieldStart].name =!= "$state" {
-                addError(mut errors, "coro frame " + td.name + ": missing $state field at index 0");
-            }
-            if not td.hasDrop {
-                addError(mut errors, "coro frame " + td.name + ": missing hasDrop flag");
-            }
-            var hasCoroDrop := false;
-            loop m.fns as cf {
-                if cf.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP and cf.paramCount >= 1 and
-                    m.locals[cf.localStart].typeId == cti {
-                    hasCoroDrop = true;
-                    break;
-                }
-            }
-            if not hasCoroDrop {
-                addError(mut errors, "coro frame " + td.name + ": missing synthesized ImplCoroDrop function");
-            }
-        }
-        cti += 1;
-    }
+    validateCoroFrameTypes(m, mut errors);
 
     LmirValidationResult {
         ok = errors.length == 0,

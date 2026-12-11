@@ -34,7 +34,9 @@ pub WasmEmitOptions := alias wasmTypes.WasmEmitOptions;
 pub DEFAULT_WASM_STACK_SIZE := 1048576;
 pub defaultWasmEmitOptions := fn(): WasmEmitOptions { wasmTypes.defaultWasmEmitOptions() };
 pub parseWasmStackSize := fn(raw: String): (ok: Bool, bytes: Int, error: String) { wasmTypes.parseWasmStackSize(raw) };
-pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTypeRepr { wasmTypes.classifyLmirType(m, typeId) };
+pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTypeRepr {
+    wasmTypes.classifyLmirType(m, typeId)
+};
 pub isValueMemType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool { wasmTypes.isValueMemType(m, typeId) };
 pub isHeapEnvType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool { wasmTypes.isHeapEnvType(m, typeId) };
 pub isZeroSizedType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool { wasmTypes.isZeroSizedType(m, typeId) };
@@ -654,7 +656,9 @@ WasmEmitter.prepareStringsAndGlobals := fn(ctx: mut Self, m: lmir.LmirModule): U
     loop strUseCount as scEnt {
         uLen := scEnt.key.utf8Encode().length;
         isExtAscii := scEnt.key.length > 14 and uLen == scEnt.key.length;
-        minUses := if isExtAscii { 8 } else if uLen <= 1 { 8 } else if uLen <= 2 { 6 } else if uLen <= 3 { 5 } else if uLen <= 7 { 4 } else { 2 };
+        minUses := if isExtAscii {
+            8
+        } else if uLen <= 1 { 8 } else if uLen <= 2 { 6 } else if uLen <= 3 { 5 } else if uLen <= 7 { 4 } else { 2 };
         if scEnt.value >= minUses and not ctx.strConstGlobalByVal.has(scEnt.key) {
             mut strCands.pushBack(scEnt.key);
             mut strCandCnts.pushBack(scEnt.value);
@@ -688,7 +692,8 @@ WasmEmitter.prepareStringsAndGlobals := fn(ctx: mut Self, m: lmir.LmirModule): U
     loop gi < m.globals.length {
         g := m.globals[gi];
         reprG := wasmTypes.classifyLmirType(m, g.typeId);
-        inBss := (reprG.kind == .ValueMem or addrTakenGlbs.has(g.name)) and reprG.kind =!= .ZeroSized and reprG.byteSize > 0;
+        inBss := (reprG.kind == .ValueMem or addrTakenGlbs.has(g.name)) and reprG.kind =!= .ZeroSized and
+            reprG.byteSize > 0;
         vts := valTypesForLmirType(m, g.typeId);
         if not inBss and vts.length == 1 and not g.isIntrinsic {
             gIdx := ctx.globalTypes.length;
@@ -731,7 +736,10 @@ WasmEmitter.prepareStringsAndGlobals := fn(ctx: mut Self, m: lmir.LmirModule): U
 };
 
 /** Classifies extern functions into native in-WASM runtime defs, WASI shims, and real WASM imports. */
-WasmEmitter.registerWasmImports := fn(ctx: mut Self, m: lmir.LmirModule): (nextWasmId: WasmFnId, nativeHostLmirIds: List<Int>, nativeHostFldNames: List<String>, wasiHostLmirIds: List<Int>, wasiHostFldNames: List<String>, importThunkLmirIds: List<Int>, importThunkRawIds: List<Int>) {
+WasmEmitter.registerWasmImports := fn(ctx: mut Self, m: lmir.LmirModule): (
+    nextWasmId: WasmFnId, nativeHostLmirIds: List<Int>, nativeHostFldNames: List<String>, wasiHostLmirIds: List<Int>,
+    wasiHostFldNames: List<String>, importThunkLmirIds: List<Int>, importThunkRawIds: List<Int>
+) {
     mut nativeHostLmirIds: List<Int> = [];
     mut nativeHostFldNames: List<String> = [];
     mut wasiHostLmirIds: List<Int> = [];
@@ -759,7 +767,12 @@ WasmEmitter.registerWasmImports := fn(ctx: mut Self, m: lmir.LmirModule): (nextW
                 mut ctx.fnLmirIdByName.set(f.name, fi);
                 if (fldNm == "time_monotonic_ns" or fldNm == "time_epoch_ns") and ctx.wasiClockTimeGetFn < 0 {
                     cSig := mut ctx.internSig([.I32, .I64, .I32], [.I32]);
-                    mut ctx.imports.pushBack(WasmImportEntry { modName = "wasi_snapshot_preview1", fieldName = "clock_time_get", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cSig, wasmFnId = nextWasmId });
+                    mut ctx.imports.pushBack(
+                        WasmImportEntry {
+                            modName = "wasi_snapshot_preview1", fieldName = "clock_time_get",
+                            lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cSig, wasmFnId = nextWasmId
+                        }
+                    );
                     ctx.wasiClockTimeGetFn = nextWasmId; nextWasmId += 1;
                 }
             } else {
@@ -774,7 +787,11 @@ WasmEmitter.registerWasmImports := fn(ctx: mut Self, m: lmir.LmirModule): (nextW
                 if retIsVm { mut extPTys.pushBack(.I32); }
                 extRTys := if retIsVm { emptyExtR } else { extValTypesForLmirType(m, f.retTypeId) };
                 extTId := mut ctx.internSig(extPTys, extRTys);
-                mut ctx.imports.pushBack(WasmImportEntry { modName = modNm, fieldName = fldNm, lmirFnId = fi, typeId = extTId, wasmFnId = nextWasmId });
+                mut ctx.imports.pushBack(
+                    WasmImportEntry {
+                        modName = modNm, fieldName = fldNm, lmirFnId = fi, typeId = extTId, wasmFnId = nextWasmId
+                    }
+                );
                 mut ctx.fnLmirIdByName.set(f.name, fi);
                 if fnNeedsExtAbiThunk(m, f) {
                     mut importThunkLmirIds.pushBack(fi);
@@ -787,32 +804,46 @@ WasmEmitter.registerWasmImports := fn(ctx: mut Self, m: lmir.LmirModule): (nextW
         }
         fi += 1;
     }
-    (nextWasmId = nextWasmId, nativeHostLmirIds = nativeHostLmirIds, nativeHostFldNames = nativeHostFldNames, wasiHostLmirIds = wasiHostLmirIds, wasiHostFldNames = wasiHostFldNames, importThunkLmirIds = importThunkLmirIds, importThunkRawIds = importThunkRawIds)
+    (
+        nextWasmId = nextWasmId, nativeHostLmirIds = nativeHostLmirIds, nativeHostFldNames = nativeHostFldNames,
+        wasiHostLmirIds = wasiHostLmirIds, wasiHostFldNames = wasiHostFldNames, importThunkLmirIds = importThunkLmirIds,
+        importThunkRawIds = importThunkRawIds
+    )
 };
 
 /** Registers allocator, WASI adapters, SSO/UTF-8 helpers, and native `lite_host` WASM defs. */
-WasmEmitter.registerBuiltinRtDefs := fn(ctx: mut Self, m: lmir.LmirModule, startWasmId: WasmFnId, wasiHostLmirIds: List<Int>, wasiHostFldNames: List<String>, nativeHostLmirIds: List<Int>, nativeHostFldNames: List<String>): WasmFnId {
+WasmEmitter.pushRtDef := fn(
+    ctx: mut Self, kindTag: Int, name: String, typeId: WasmTypeId, wasmFnId: WasmFnId, isExport: Bool
+): WasmFnId {
+    mut ctx.defs.pushBack(
+        WasmDefFnEntry {
+            kindTag = kindTag, name = name, lmirFnId = lmir.NO_LMIR_FN_ID, typeId = typeId, wasmFnId = wasmFnId,
+            thunkTargetFnId = -1, isExport = isExport, exportName = if isExport { name } else { "" }
+        }
+    );
+    wasmFnId + 1
+};
+
+WasmEmitter.registerBuiltinRtDefs := fn(
+    ctx: mut Self, m: lmir.LmirModule, startWasmId: WasmFnId, wasiHostLmirIds: List<Int>,
+    wasiHostFldNames: List<String>, nativeHostLmirIds: List<Int>, nativeHostFldNames: List<String>
+): WasmFnId {
     var nextWasmId: WasmFnId = startWasmId;
     emptyVoidRes: List<WasmValType> = [];
     allocSig := mut ctx.internSig([.I32], [.I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 1, name = FN_ALLOC, lmirFnId = lmir.NO_LMIR_FN_ID, typeId = allocSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = FN_ALLOC });
-    mut ctx.fnWasmIdByName.set(FN_ALLOC, nextWasmId); ctx.rtIds.allocFn = nextWasmId; nextWasmId += 1;
+    mut ctx.fnWasmIdByName.set(FN_ALLOC, nextWasmId); ctx.rtIds.allocFn = nextWasmId;
+    nextWasmId = mut ctx.pushRtDef(1, FN_ALLOC, allocSig, nextWasmId, true);
 
     freeSig := mut ctx.internSig([.I32], emptyVoidRes);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 2, name = FN_FREE, lmirFnId = lmir.NO_LMIR_FN_ID, typeId = freeSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = FN_FREE });
-    mut ctx.fnWasmIdByName.set(FN_FREE, nextWasmId); ctx.rtIds.freeFn = nextWasmId; nextWasmId += 1;
+    mut ctx.fnWasmIdByName.set(FN_FREE, nextWasmId); ctx.rtIds.freeFn = nextWasmId;
+    nextWasmId = mut ctx.pushRtDef(2, FN_FREE, freeSig, nextWasmId, true);
 
     ltAllocSig := mut ctx.internSig([.I32, .I32], [.I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 30, name = "lt_wasm_alloc", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = ltAllocSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = "lt_wasm_alloc" });
-    nextWasmId += 1;
-
+    nextWasmId = mut ctx.pushRtDef(30, "lt_wasm_alloc", ltAllocSig, nextWasmId, true);
     ltFreeSig := mut ctx.internSig([.I32, .I32, .I32], emptyVoidRes);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 31, name = "lt_wasm_free", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = ltFreeSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = "lt_wasm_free" });
-    nextWasmId += 1;
-
+    nextWasmId = mut ctx.pushRtDef(31, "lt_wasm_free", ltFreeSig, nextWasmId, true);
     cabiReallocSig := mut ctx.internSig([.I32, .I32, .I32, .I32], [.I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 32, name = "cabi_realloc", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cabiReallocSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = "cabi_realloc" });
-    nextWasmId += 1;
+    nextWasmId = mut ctx.pushRtDef(32, "cabi_realloc", cabiReallocSig, nextWasmId, true);
 
     var wi := 0;
     loop wi < wasiHostLmirIds.length {
@@ -827,103 +858,79 @@ WasmEmitter.registerBuiltinRtDefs := fn(ctx: mut Self, m: lmir.LmirModule, start
         }
         wTId := mut ctx.internSig(wPTys, valTypesForLmirType(m, wf.retTypeId));
         wTag := if wFldNm == "time_monotonic_ns" { 38 } else { 39 };
-        mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = wTag, name = wFldNm, lmirFnId = wLmirId, typeId = wTId, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
+        mut ctx.defs.pushBack(
+            WasmDefFnEntry {
+                kindTag = wTag, name = wFldNm, lmirFnId = wLmirId, typeId = wTId, wasmFnId = nextWasmId,
+                thunkTargetFnId = -1, isExport = false, exportName = ""
+            }
+        );
         mut ctx.fnWasmIdByName.set(wf.name, nextWasmId); nextWasmId += 1;
         wi += 1;
     }
 
     toSliceSig := mut ctx.internSig([.I64, .I64], [.I32, .I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 3, name = "__rt_str_to_slice", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = toSliceSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.strToSliceFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.strToSliceFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        3, "__rt_str_to_slice", toSliceSig, nextWasmId, false
+    );
     toSlotSig := mut ctx.internSig([.I64, .I64, .I32], [.I32, .I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 4, name = "__rt_str_to_slot", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = toSlotSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.strToSlotFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.strToSlotFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        4, "__rt_str_to_slot", toSlotSig, nextWasmId, false
+    );
     fromSliceSig := mut ctx.internSig([.I32, .I32], [.I64, .I64]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 5, name = "__rt_str_from_slice", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = fromSliceSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.strFromSliceFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.strFromSliceFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        5, "__rt_str_from_slice", fromSliceSig, nextWasmId, false
+    );
     strBytesPtrSig := mut ctx.internSig([.I32], [.I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 44, name = "__rt_str_bytes_ptr", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = strBytesPtrSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.strBytesPtrFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.strBytesPtrFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        44, "__rt_str_bytes_ptr", strBytesPtrSig, nextWasmId, false
+    );
     strByteLenSig := mut ctx.internSig([.I64, .I64], [.I64]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 45, name = "__rt_str_byte_len", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = strByteLenSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.strByteLenFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.strByteLenFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        45, "__rt_str_byte_len", strByteLenSig, nextWasmId, false
+    );
     strFromBytesSig := mut ctx.internSig([.I32, .I64], [.I64, .I64]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 46, name = "__rt_str_from_bytes", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = strFromBytesSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.strFromBytesFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.strFromBytesFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        46, "__rt_str_from_bytes", strFromBytesSig, nextWasmId, false
+    );
     strSubViewSig := mut ctx.internSig([.I64, .I64, .I64, .I64], [.I64, .I64]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 47, name = "__rt_str_sub_view", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = strSubViewSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.strSubViewFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.strSubViewFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        47, "__rt_str_sub_view", strSubViewSig, nextWasmId, false
+    );
     memCmpSig := mut ctx.internSig([.I32, .I32, .I32], [.I64]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 29, name = "__rt_mem_cmp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = memCmpSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.memCmpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 48, name = "__rt_lit_str", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = fromSliceSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.litStrFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.memCmpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(29, "__rt_mem_cmp", memCmpSig, nextWasmId, false);
+    ctx.rtIds.litStrFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        48, "__rt_lit_str", fromSliceSig, nextWasmId, false
+    );
     st16Sig := mut ctx.internSig([.I64, .I64, .I32], emptyVoidRes);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 49, name = "__rt_st16", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = st16Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.st16Fn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.st16Fn = nextWasmId; nextWasmId = mut ctx.pushRtDef(49, "__rt_st16", st16Sig, nextWasmId, false);
     ld16Sig := mut ctx.internSig([.I32], [.I64, .I64]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 50, name = "__rt_ld16", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = ld16Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.ld16Fn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.ld16Fn = nextWasmId; nextWasmId = mut ctx.pushRtDef(50, "__rt_ld16", ld16Sig, nextWasmId, false);
     cp24Sig := mut ctx.internSig([.I32, .I32], emptyVoidRes);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 51, name = "__rt_cp24", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cp24Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cp24Fn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.cp24Fn = nextWasmId; nextWasmId = mut ctx.pushRtDef(51, "__rt_cp24", cp24Sig, nextWasmId, false);
     frameEnterSig := mut ctx.internSig([.I32, .I32], [.I32, .I32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 52, name = "__rt_frame_enter", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = frameEnterSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.frameEnterFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 53, name = "__rt_st16_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = st16Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.st16FpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 54, name = "__rt_ld16_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = ld16Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.ld16FpFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.frameEnterFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        52, "__rt_frame_enter", frameEnterSig, nextWasmId, false
+    );
+    ctx.rtIds.st16FpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(53, "__rt_st16_fp", st16Sig, nextWasmId, false);
+    ctx.rtIds.ld16FpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(54, "__rt_ld16_fp", ld16Sig, nextWasmId, false);
     cpSig := mut ctx.internSig([.I32, .I32, .I32], emptyVoidRes);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 55, name = "__rt_cp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cpSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 56, name = "__rt_zero", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cp24Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.zeroFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 57, name = "__rt_cp24_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cp24Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cp24FpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 58, name = "__rt_cp_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cpSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cpFpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 59, name = "__rt_cp24_src_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cp24Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cp24SrcFpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 60, name = "__rt_cp_src_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cpSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cpSrcFpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 61, name = "__rt_zero_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cp24Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.zeroFpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 62, name = "__rt_cp24_dst_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cp24Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cp24DstFpFn = nextWasmId; nextWasmId += 1;
-
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 63, name = "__rt_cp_dst_fp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cpSig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.cpDstFpFn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.cpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(55, "__rt_cp", cpSig, nextWasmId, false);
+    ctx.rtIds.zeroFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(56, "__rt_zero", cp24Sig, nextWasmId, false);
+    ctx.rtIds.cp24FpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(57, "__rt_cp24_fp", cp24Sig, nextWasmId, false);
+    ctx.rtIds.cpFpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(58, "__rt_cp_fp", cpSig, nextWasmId, false);
+    ctx.rtIds.cp24SrcFpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        59, "__rt_cp24_src_fp", cp24Sig, nextWasmId, false
+    );
+    ctx.rtIds.cpSrcFpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(60, "__rt_cp_src_fp", cpSig, nextWasmId, false);
+    ctx.rtIds.zeroFpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(61, "__rt_zero_fp", cp24Sig, nextWasmId, false);
+    ctx.rtIds.cp24DstFpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(
+        62, "__rt_cp24_dst_fp", cp24Sig, nextWasmId, false
+    );
+    ctx.rtIds.cpDstFpFn = nextWasmId; nextWasmId = mut ctx.pushRtDef(63, "__rt_cp_dst_fp", cpSig, nextWasmId, false);
     fma64Sig := mut ctx.internSig([WasmValType.F64, WasmValType.F64, WasmValType.F64], [WasmValType.F64]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 64, name = "__rt_fma_f64", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = fma64Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.fmaF64Fn = nextWasmId; nextWasmId += 1;
-
+    ctx.rtIds.fmaF64Fn = nextWasmId; nextWasmId = mut ctx.pushRtDef(64, "__rt_fma_f64", fma64Sig, nextWasmId, false);
     fma32Sig := mut ctx.internSig([WasmValType.F32, WasmValType.F32, WasmValType.F32], [WasmValType.F32]);
-    mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 65, name = "__rt_fma_f32", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = fma32Sig, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
-    ctx.rtIds.fmaF32Fn = nextWasmId; nextWasmId += 1;
+    ctx.rtIds.fmaF32Fn = nextWasmId; nextWasmId = mut ctx.pushRtDef(65, "__rt_fma_f32", fma32Sig, nextWasmId, false);
 
     var nhi := 0;
     loop nhi < nativeHostLmirIds.length {
@@ -937,7 +944,12 @@ WasmEmitter.registerBuiltinRtDefs := fn(ctx: mut Self, m: lmir.LmirModule, start
             pi += 1;
         }
         tId := mut ctx.internSig(pTys, valTypesForLmirType(m, nf.retTypeId));
-        mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 10, name = nhFld, lmirFnId = nhLmirId, typeId = tId, wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = "" });
+        mut ctx.defs.pushBack(
+            WasmDefFnEntry {
+                kindTag = 10, name = nhFld, lmirFnId = nhLmirId, typeId = tId, wasmFnId = nextWasmId,
+                thunkTargetFnId = -1, isExport = false, exportName = ""
+            }
+        );
         mut ctx.fnWasmIdByName.set(nf.name, nextWasmId);
         nextWasmId += 1;
         nhi += 1;
@@ -999,7 +1011,8 @@ WasmEmitter.finalizeLinearMemoryLayout := fn(ctx: mut Self, m: lmir.LmirModule):
         g := m.globals[gi];
         if not g.isIntrinsic {
             repr := wasmTypes.classifyLmirType(m, g.typeId);
-            needBss := (repr.kind == .ValueMem or addrTakenGlobals.has(g.name)) and repr.kind =!= .ZeroSized and repr.byteSize > 0;
+            needBss := (repr.kind == .ValueMem or addrTakenGlobals.has(g.name)) and repr.kind =!= .ZeroSized and
+                repr.byteSize > 0;
             if needBss {
                 aln := if repr.byteAlign > 0 { repr.byteAlign } else { 8 };
                 curGlb = wasmTypes.alignUp(curGlb, aln);
@@ -1031,7 +1044,9 @@ pub WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
     }
     mut ctx.prepareStringsAndGlobals(m);
     imp := mut ctx.registerWasmImports(m);
-    var nextWasmId: WasmFnId = mut ctx.registerBuiltinRtDefs(m, imp.nextWasmId, imp.wasiHostLmirIds, imp.wasiHostFldNames, imp.nativeHostLmirIds, imp.nativeHostFldNames);
+    var nextWasmId: WasmFnId = mut ctx.registerBuiltinRtDefs(
+        m, imp.nextWasmId, imp.wasiHostLmirIds, imp.wasiHostFldNames, imp.nativeHostLmirIds, imp.nativeHostFldNames
+    );
 
     /* External ABI import wrapper thunks (kindTag = 11: String + sret trailing outPtr) */
     var iti := 0;
@@ -1040,7 +1055,12 @@ pub WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
         tf := m.fns[itLmirId];
         tSig := fnInternalSigTypes(m, tf);
         tId := mut ctx.internSig(tSig.params, tSig.results);
-        mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 11, name = "$imp_thunk_" + tf.name, lmirFnId = itLmirId, typeId = tId, wasmFnId = nextWasmId, thunkTargetFnId = imp.importThunkRawIds[iti], isExport = false, exportName = "" });
+        mut ctx.defs.pushBack(
+            WasmDefFnEntry {
+                kindTag = 11, name = "$imp_thunk_" + tf.name, lmirFnId = itLmirId, typeId = tId, wasmFnId = nextWasmId,
+                thunkTargetFnId = imp.importThunkRawIds[iti], isExport = false, exportName = ""
+            }
+        );
         mut ctx.fnWasmIdByName.set(tf.name, nextWasmId);
         nextWasmId += 1;
         iti += 1;
@@ -1057,7 +1077,13 @@ pub WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
             expNm := if f.exportName =!= "" { f.exportName } else if f.name == "$main" { "_start" } else { f.name };
             needExpThunk := exp and fnNeedsExtAbiThunk(m, f);
             innerWasmId := nextWasmId;
-            mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 0, name = f.name, lmirFnId = fi, typeId = tId, wasmFnId = innerWasmId, thunkTargetFnId = -1, isExport = exp and not needExpThunk, exportName = if needExpThunk { "" } else { expNm } });
+            mut ctx.defs.pushBack(
+                WasmDefFnEntry {
+                    kindTag = 0, name = f.name, lmirFnId = fi, typeId = tId, wasmFnId = innerWasmId,
+                    thunkTargetFnId = -1, isExport = exp and not needExpThunk,
+                    exportName = if needExpThunk { "" } else { expNm }
+                }
+            );
             mut ctx.fnWasmIdByName.set(f.name, innerWasmId);
             mut ctx.fnLmirIdByName.set(f.name, fi);
             nextWasmId += 1;
@@ -1069,7 +1095,12 @@ pub WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                     epi += 1;
                 }
                 extTId := mut ctx.internSig(extPTys, extValTypesForLmirType(m, f.retTypeId));
-                mut ctx.defs.pushBack(WasmDefFnEntry { kindTag = 12, name = "$exp_thunk_" + expNm, lmirFnId = fi, typeId = extTId, wasmFnId = nextWasmId, thunkTargetFnId = innerWasmId, isExport = true, exportName = expNm });
+                mut ctx.defs.pushBack(
+                    WasmDefFnEntry {
+                        kindTag = 12, name = "$exp_thunk_" + expNm, lmirFnId = fi, typeId = extTId,
+                        wasmFnId = nextWasmId, thunkTargetFnId = innerWasmId, isExport = true, exportName = expNm
+                    }
+                );
                 nextWasmId += 1;
             }
         }
@@ -1087,7 +1118,9 @@ LivenessAcc := record {
     noPool: Map<String, Bool>;
 };
 
-touchLiveLocal := fn(acc: mut LivenessAcc, nm: String, isWrite: Bool, touched: mut List<String>, addedWr: mut List<String>): Unit {
+touchLiveLocal := fn(
+    acc: mut LivenessAcc, nm: String, isWrite: Bool, touched: mut List<String>, addedWr: mut List<String>
+): Unit {
     if nm == "" { return; }
     pos := acc.curPos;
     if not acc.firstPos.has(nm) {
@@ -1105,7 +1138,10 @@ touchLiveLocal := fn(acc: mut LivenessAcc, nm: String, isWrite: Bool, touched: m
     }
 };
 
-scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
+scanExprLive := fn(
+    m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touched: mut List<String>, addedWr: mut List<String>,
+    depth: Int
+): Unit {
     if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
     e := m.exprs[exprId];
     match e.kind {
@@ -1127,7 +1163,8 @@ scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touche
             scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1);
         }
         .IntrinsicCall {
-            isAo := e.intrinsicOp == .AddrOf or e.intrinsicOp == .ArrayDataPtr or e.intrinsicOp == .ArrayDataPtrMut or e.intrinsicOp == .StrBytesPtr;
+            isAo := e.intrinsicOp == .AddrOf or e.intrinsicOp == .ArrayDataPtr or e.intrinsicOp == .ArrayDataPtrMut or
+                e.intrinsicOp == .StrBytesPtr;
             if e.lhsId >= 0 {
                 if isAo and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .LocalGet {
                     mut acc.noPool.set(m.exprs[e.lhsId].strVal, true);
@@ -1144,7 +1181,8 @@ scanExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut LivenessAcc, touche
                 ai += 1;
             }
         }
-        .DirectCall or .IndirectCall or .DynCall or .VtableCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit or .TypeDescField or .ErasedAlloca {
+        .DirectCall or .IndirectCall or .DynCall or .VtableCall or .RecordInit or .TupleInit or .ArrayInit or
+            .EnumInit or .TypeDescField or .ErasedAlloca {
             if e.lhsId >= 0 { scanExprLive(m, e.lhsId, mut acc, mut touched, mut addedWr, depth + 1); }
             var ai := 0;
             loop ai < e.argCount {
@@ -1162,7 +1200,10 @@ undoWrittenKeys := fn(acc: mut LivenessAcc, keys: List<String>): Unit {
     }
 };
 
-scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
+scanBlockLive := fn(
+    m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touched: mut List<String>, addedWr: mut List<String>,
+    depth: Int
+): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -1214,7 +1255,9 @@ scanBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut LivenessAcc, touc
                 var sci := 0;
                 loop sci < s.caseCount {
                     mut brWr: List<String> = [];
-                    scanBlockLive(m, m.switchCases[s.caseStart + sci].blockId, mut acc, mut touched, mut brWr, depth + 1);
+                    scanBlockLive(
+                        m, m.switchCases[s.caseStart + sci].blockId, mut acc, mut touched, mut brWr, depth + 1
+                    );
                     undoWrittenKeys(mut acc, brWr);
                     sci += 1;
                 }
@@ -1427,7 +1470,8 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
         var sc := 0;
         var wt1 := WasmValType.I32;
         var wt2 := WasmValType.Void;
-        if plan.sroaOvfLocals.has(loc.name) and loc.typeId >= 0 and loc.typeId < m.types.length and m.types[loc.typeId].fieldCount >= 2 {
+        if plan.sroaOvfLocals.has(loc.name) and loc.typeId >= 0 and loc.typeId < m.types.length and
+            m.types[loc.typeId].fieldCount >= 2 {
             f0TyO := m.fields[m.types[loc.typeId].fieldStart].typeId;
             f0VtsO := valTypesForLmirType(m, f0TyO);
             sc = 2;
@@ -1439,7 +1483,8 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
             wt1 = if sc >= 1 { vts[0] } else { WasmValType.I32 };
             wt2 = if sc >= 2 { vts[1] } else { WasmValType.Void };
         }
-        canPool := doPool and (sc == 1 or sc == 2) and not loc.needsZeroInit and liveAcc.firstPos.has(loc.name) and not liveAcc.noPool.has(loc.name) and not loc.name.startsWith("$alive_");
+        canPool := doPool and (sc == 1 or sc == 2) and not loc.needsZeroInit and liveAcc.firstPos.has(loc.name) and
+            not liveAcc.noPool.has(loc.name) and not loc.name.startsWith("$alive_");
         var assignedId: WasmLocalId = -1;
         if canPool {
             fP := liveAcc.firstPos[loc.name];
@@ -1507,14 +1552,18 @@ emitCallReloc := fn(st: mut WasmEmitFnState, code: mut List<Int>, targetFnId: In
     emitOp(mut code, .Call);
     off := code.length;
     pushU32Leb(mut code, targetFnId);
-    mut st.relocs.pushBack(WasmFnReloc { byteOff = off, byteLen = code.length - off, targetFnId = targetFnId, isSigned = false });
+    mut st.relocs.pushBack(
+        WasmFnReloc { byteOff = off, byteLen = code.length - off, targetFnId = targetFnId, isSigned = false }
+    );
 };
 
 emitFnIdxConstReloc := fn(st: mut WasmEmitFnState, code: mut List<Int>, targetFnId: Int): Unit {
     emitOp(mut code, .I32Const);
     off := code.length;
     pushS32Leb(mut code, targetFnId + 1);
-    mut st.relocs.pushBack(WasmFnReloc { byteOff = off, byteLen = code.length - off, targetFnId = targetFnId, isSigned = true });
+    mut st.relocs.pushBack(
+        WasmFnReloc { byteOff = off, byteLen = code.length - off, targetFnId = targetFnId, isSigned = true }
+    );
 };
 
 emitI64Const := fn(code: mut List<Int>, v: Int): Unit {
@@ -1664,7 +1713,9 @@ emitLoadAtOffset := fn(code: mut List<Int>, wt: WasmValType, byteOffset: Int): U
     }
 };
 
-emitStoreAtOffsetSized := fn(m: lmir.LmirModule, code: mut List<Int>, wt: WasmValType, typeId: lmir.LmirTypeId, byteOffset: Int): Unit {
+emitStoreAtOffsetSized := fn(
+    m: lmir.LmirModule, code: mut List<Int>, wt: WasmValType, typeId: lmir.LmirTypeId, byteOffset: Int
+): Unit {
     if wt == .I32 and typeId >= 0 and typeId < m.types.length {
         td := m.types[typeId];
         if td.kind == .Bool or td.kind == .UnsignedBits or td.kind == .SignedBits or td.kind == .Enum {
@@ -1685,7 +1736,9 @@ emitStoreAtOffsetSized := fn(m: lmir.LmirModule, code: mut List<Int>, wt: WasmVa
     emitStoreAtOffset(mut code, wt, byteOffset);
 };
 
-emitLoadAtOffsetSized := fn(m: lmir.LmirModule, code: mut List<Int>, wt: WasmValType, typeId: lmir.LmirTypeId, byteOffset: Int): Unit {
+emitLoadAtOffsetSized := fn(
+    m: lmir.LmirModule, code: mut List<Int>, wt: WasmValType, typeId: lmir.LmirTypeId, byteOffset: Int
+): Unit {
     if wt == .I32 and typeId >= 0 and typeId < m.types.length {
         td := m.types[typeId];
         if td.kind == .Bool or td.kind == .UnsignedBits or td.kind == .SignedBits or td.kind == .Enum {
@@ -1852,7 +1905,9 @@ emitCopyBytes := fn(st: WasmEmitFnState, code: mut List<Int>, byteSize: Int): Un
 };
 
 /** Loads a non-`.ValueMem` value of `typeId` from `[basePtr]` on stack at `+byteOffset`. */
-emitMemLoadVal := fn(m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, typeId: lmir.LmirTypeId, byteOffset: Int): Unit {
+emitMemLoadVal := fn(
+    m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, typeId: lmir.LmirTypeId, byteOffset: Int
+): Unit {
     vts := valTypesForLmirType(m, typeId);
     if vts.length == 0 {
         emitOp(mut code, .Drop);
@@ -1910,7 +1965,10 @@ emitStorePairToDest := fn(st: mut WasmEmitFnState, code: mut List<Int>, d: WasmD
 };
 
 /** Consumes a non-`.ValueMem` value `[val...]` on stack and stores into `[basePtr]` (in `ptrLocal`) at `+byteOffset`. */
-emitStoreValAtPtrLocal := fn(m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, ptrLocal: Int, typeId: lmir.LmirTypeId, byteOffset: Int): Unit {
+emitStoreValAtPtrLocal := fn(
+    m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, ptrLocal: Int, typeId: lmir.LmirTypeId,
+    byteOffset: Int
+): Unit {
     d := destLocalPtr(ptrLocal, byteOffset);
     vts := valTypesForLmirType(m, typeId);
     if vts.length == 0 { return; }
@@ -1953,7 +2011,10 @@ emitStoreValAtPtrLocal := fn(m: lmir.LmirModule, st: mut WasmEmitFnState, code: 
 };
 
 /** Evaluates `exprId` (non-`.ValueMem`) and stores directly into `d + extraOff` (coercing to `dstTypeId`). */
-emitScalarOrPairIntoDest := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, dstTypeId: lmir.LmirTypeId, d: WasmDest, extraOff: Int): Unit {
+emitScalarOrPairIntoDest := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int,
+    dstTypeId: lmir.LmirTypeId, d: WasmDest, extraOff: Int
+): Unit {
     dstVts := valTypesForLmirType(m, dstTypeId);
     srcVts := valTypesForLmirType(m, m.exprs[exprId].typeId);
     if dstVts.length == 0 {
@@ -2066,7 +2127,9 @@ failWasmEmit := fn(st: mut WasmEmitFnState, code: mut List<Int>, msg: String): U
     emitOp(mut code, .Unreachable);
 };
 
-emitWasmUnaryExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
+emitWasmUnaryExpr := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Unit {
     match e.unaryOp {
         .Not {
             emitExpr(ctx, m, mut st, mut code, e.rhsId);
@@ -2079,7 +2142,9 @@ emitWasmUnaryExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFn
     };
 };
 
-emitWasmBinaryExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
+emitWasmBinaryExpr := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Unit {
     if e.binaryOp == .And {
         emitExpr(ctx, m, mut st, mut code, e.lhsId);
         if primaryValType(m, e.lhsId) == WasmValType.I64 {
@@ -2124,7 +2189,9 @@ emitWasmBinaryExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
 };
 
 /** Emits `IntrinsicCall(.AddrOf, argId)` returning an exact `i32` linear-memory address (0 heap alloc). */
-emitAddrOfIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Bool {
+emitAddrOfIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr
+): Bool {
     argId := if e.lhsId >= 0 { e.lhsId } else if e.argCount >= 1 { m.childIds[e.argStart] } else { -1 };
     if argId < 0 or argId >= m.exprs.length {
         failWasmEmit(mut st, mut code, "AddrOf missing operand");
@@ -2188,7 +2255,10 @@ emitAddrOfIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmit
     true
 };
 
-emitWasmPtrStorePair := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, dstPtrExprId: Int, valExprId: Int): Unit {
+emitWasmPtrStorePair := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, dstPtrExprId: Int,
+    valExprId: Int
+): Unit {
     valTy := m.exprs[valExprId].typeId;
     if wasmTypes.isZeroSizedType(m, valTy) {
         emitExpr(ctx, m, mut st, mut code, dstPtrExprId);
@@ -2240,7 +2310,9 @@ emitWasmPtrStorePair := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
     emitStoreAtOffsetSized(m, mut code, vts[0], valTy, 0);
 };
 
-emitWasmPtrLoadOrStore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Bool {
+emitWasmPtrLoadOrStore := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr
+): Bool {
     if e.intrinsicOp == .PtrLoad {
         if e.argCount < 1 { return false; }
         ptrArg := m.childIds[e.argStart];
@@ -2269,7 +2341,9 @@ emitWasmPtrLoadOrStore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmE
     false
 };
 
-emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Bool {
+emitWasmMemIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr
+): Bool {
     match e.intrinsicOp {
         .Trap or .None {
             if ctx.hasRecoverOrUnwind {
@@ -2358,7 +2432,9 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
             if e.argCount >= 2 {
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                if primaryValType(m, m.childIds[e.argStart + 1]) == WasmValType.I32 { emitOp(mut code, .I64ExtendI32S); }
+                if primaryValType(m, m.childIds[e.argStart + 1]) == WasmValType.I32 {
+                    emitOp(mut code, .I64ExtendI32S);
+                }
                 emitCallReloc(mut st, mut code, ctx.rtIds.strFromBytesFn);
                 return true;
             }
@@ -2367,9 +2443,13 @@ emitWasmMemIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
             if e.argCount >= 3 {
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                if primaryValType(m, m.childIds[e.argStart + 1]) == WasmValType.I32 { emitOp(mut code, .I64ExtendI32S); }
+                if primaryValType(m, m.childIds[e.argStart + 1]) == WasmValType.I32 {
+                    emitOp(mut code, .I64ExtendI32S);
+                }
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
-                if primaryValType(m, m.childIds[e.argStart + 2]) == WasmValType.I32 { emitOp(mut code, .I64ExtendI32S); }
+                if primaryValType(m, m.childIds[e.argStart + 2]) == WasmValType.I32 {
+                    emitOp(mut code, .I64ExtendI32S);
+                }
                 emitCallReloc(mut st, mut code, ctx.rtIds.strSubViewFn);
                 return true;
             }
@@ -2471,7 +2551,9 @@ emitWasmSimdMulI8x16 := fn(st: mut WasmEmitFnState, code: mut List<Int>): Unit {
     }
 };
 
-emitWasmSimdLaneArithIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Bool {
+emitWasmSimdLaneArithIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Bool {
     match e.intrinsicOp {
         .SimdSplatI32 or .SimdSplat {
             if e.argCount >= 1 {
@@ -2654,7 +2736,9 @@ emitWasmSimdLaneArithIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: m
     return false;
 };
 
-emitWasmSimdMinMaxCmpSqrtIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Bool {
+emitWasmSimdMinMaxCmpSqrtIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Bool {
     match e.intrinsicOp {
         .SimdLaneMin {
             if e.argCount >= 2 {
@@ -2688,10 +2772,22 @@ emitWasmSimdMinMaxCmpSqrtIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, s
                         emitWasmZeroVal(mut code, WasmValType.V128);
                         var uk := 0;
                         loop uk < 2 {
-                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
-                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
-                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
-                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(
+                                mut code,
+                                .I64x2ExtractLane
+                            ); mut code.pushBack(uk);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(
+                                mut code,
+                                .I64x2ExtractLane
+                            ); mut code.pushBack(uk);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(
+                                mut code,
+                                .I64x2ExtractLane
+                            ); mut code.pushBack(uk);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(
+                                mut code,
+                                .I64x2ExtractLane
+                            ); mut code.pushBack(uk);
                             emitOp(mut code, .I64LtU);
                             emitOp(mut code, .Select);
                             emitSimd(mut code, .I64x2ReplaceLane); mut code.pushBack(uk);
@@ -2736,10 +2832,22 @@ emitWasmSimdMinMaxCmpSqrtIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, s
                         emitWasmZeroVal(mut code, WasmValType.V128);
                         var uk := 0;
                         loop uk < 2 {
-                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
-                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
-                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
-                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(mut code, .I64x2ExtractLane); mut code.pushBack(uk);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(
+                                mut code,
+                                .I64x2ExtractLane
+                            ); mut code.pushBack(uk);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(
+                                mut code,
+                                .I64x2ExtractLane
+                            ); mut code.pushBack(uk);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA); emitSimd(
+                                mut code,
+                                .I64x2ExtractLane
+                            ); mut code.pushBack(uk);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB); emitSimd(
+                                mut code,
+                                .I64x2ExtractLane
+                            ); mut code.pushBack(uk);
                             emitOp(mut code, .I64GtU);
                             emitOp(mut code, .Select);
                             emitSimd(mut code, .I64x2ReplaceLane); mut code.pushBack(uk);
@@ -2781,7 +2889,9 @@ emitWasmSimdMinMaxCmpSqrtIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, s
     return false;
 };
 
-emitWasmSimdExtractReplaceIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Bool {
+emitWasmSimdExtractReplaceIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Bool {
     match e.intrinsicOp {
         .SimdExtractI32 or .SimdExtractLane {
             if e.argCount >= 2 {
@@ -3012,7 +3122,9 @@ emitWasmSimdFloatFma := fn(ctx: WasmEmitter, st: mut WasmEmitFnState, code: mut 
     }
 };
 
-emitWasmSimdF32AndBitIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Bool {
+emitWasmSimdF32AndBitIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Bool {
     match e.intrinsicOp {
         .SimdSplatF32 {
             if e.argCount >= 1 {
@@ -3215,7 +3327,9 @@ emitWasmSignExtendBits := fn(code: mut List<Int>, wt: WasmValType, bits: Int): U
     }
 };
 
-emitWasmOverflowCompute := fn(code: mut List<Int>, op: lmir.LmirIntrinsicOp, bits: Int, tA: Int, tB: Int, tR: Int, ovfS: Int): Unit {
+emitWasmOverflowCompute := fn(
+    code: mut List<Int>, op: lmir.LmirIntrinsicOp, bits: Int, tA: Int, tB: Int, tR: Int, ovfS: Int
+): Unit {
     isUnsigned := op == .UnsignedIntAddOverflow or op == .UnsignedIntSubOverflow or op == .UnsignedIntMulOverflow;
     isMul := op == .SignedIntMulOverflow or op == .UnsignedIntMulOverflow;
     if bits > 0 and bits < 64 and (not isMul or bits <= 32) {
@@ -3329,14 +3443,17 @@ emitWasmOverflowCompute := fn(code: mut List<Int>, op: lmir.LmirIntrinsicOp, bit
     }
 };
 
-emitWasmOverflowEvalToScratch := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): (ok: Bool, tR: Int, ovfS: Int, f0Ty: Int) {
+emitWasmOverflowEvalToScratch := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): (ok: Bool, tR: Int, ovfS: Int, f0Ty: Int) {
     if e.argCount < 2 {
         return (ok = false, tR = 0, ovfS = 0, f0Ty = 2);
     }
     tdT := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
     f0Ty := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].typeId } else { 2 };
     bits := wasmIntBitSize(m, f0Ty);
-    isUnsigned := e.intrinsicOp == .UnsignedIntAddOverflow or e.intrinsicOp == .UnsignedIntSubOverflow or e.intrinsicOp == .UnsignedIntMulOverflow;
+    isUnsigned := e.intrinsicOp == .UnsignedIntAddOverflow or e.intrinsicOp == .UnsignedIntSubOverflow or
+        e.intrinsicOp == .UnsignedIntMulOverflow;
     a0 := m.childIds[e.argStart];
     a1 := m.childIds[e.argStart + 1];
     wt0 := primaryValType(m, a0);
@@ -3365,7 +3482,10 @@ emitWasmOverflowEvalToScratch := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mu
     (ok = true, tR = tR, ovfS = ovfS, f0Ty = f0Ty)
 };
 
-emitWasmOverflowIntoLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, valLocalId: Int, ovfLocalId: Int, f0Wt: WasmValType): Bool {
+emitWasmOverflowIntoLocals := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr,
+    valLocalId: Int, ovfLocalId: Int, f0Wt: WasmValType
+): Bool {
     res := emitWasmOverflowEvalToScratch(ctx, m, mut st, mut code, e);
     if not res.ok { return false; }
     emitOp(mut code, .LocalGet); pushU32Leb(mut code, res.tR);
@@ -3376,7 +3496,9 @@ emitWasmOverflowIntoLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut W
     true
 };
 
-emitWasmOverflowInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest): Bool {
+emitWasmOverflowInto := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest
+): Bool {
     res := emitWasmOverflowEvalToScratch(ctx, m, mut st, mut code, e);
     if not res.ok { return false; }
     tdT := if e.typeId >= 0 and e.typeId < m.types.length { m.types[e.typeId] } else { m.types[0] };
@@ -3394,7 +3516,9 @@ emitWasmOverflowInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
     true
 };
 
-emitWasmOverflowIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Bool {
+emitWasmOverflowIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr
+): Bool {
     if not st.framePlan.exprTempOffset.has(exprId) { return false; }
     d := destFrame(st, st.framePlan.exprTempOffset[exprId]);
     if not emitWasmOverflowInto(ctx, m, mut st, mut code, e, d) { return false; }
@@ -3402,7 +3526,9 @@ emitWasmOverflowIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wa
     true
 };
 
-emitWasmScalarBinaryIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Bool {
+emitWasmScalarBinaryIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Bool {
     if e.argCount < 2 { return false; }
     a0 := m.childIds[e.argStart];
     a1 := m.childIds[e.argStart + 1];
@@ -3414,15 +3540,20 @@ emitWasmScalarBinaryIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mu
         else if wt0 == WasmValType.F32 or wt1 == WasmValType.F32 { opWt = WasmValType.F32; }
         else if wt0 == WasmValType.I64 or wt1 == WasmValType.I64 { opWt = WasmValType.I64; }
     }
-    isCmp := e.intrinsicOp == .IntEq or e.intrinsicOp == .SignedIntLt or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .FloatEq or e.intrinsicOp == .FloatLt or e.intrinsicOp == .FloatLe;
+    isCmp := e.intrinsicOp == .IntEq or e.intrinsicOp == .SignedIntLt or e.intrinsicOp == .UnsignedIntLt or
+        e.intrinsicOp == .FloatEq or e.intrinsicOp == .FloatLt or e.intrinsicOp == .FloatLe;
     b0 := wasmIntBitSize(m, m.exprs[a0].typeId);
     b1 := wasmIntBitSize(m, m.exprs[a1].typeId);
     opBits := if isCmp { if b0 > b1 { b0 } else { b1 } } else { wasmIntBitSize(m, e.typeId) };
-    needSignedLhs := e.intrinsicOp == .SignedIntDiv or e.intrinsicOp == .SignedIntRem or e.intrinsicOp == .SignedIntShiftRight or e.intrinsicOp == .SignedIntLt;
-    needUnsignedLhs := e.intrinsicOp == .UnsignedIntDiv or e.intrinsicOp == .UnsignedIntRem or e.intrinsicOp == .UnsignedIntShiftRight or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .IntEq;
+    needSignedLhs := e.intrinsicOp == .SignedIntDiv or e.intrinsicOp == .SignedIntRem or
+        e.intrinsicOp == .SignedIntShiftRight or e.intrinsicOp == .SignedIntLt;
+    needUnsignedLhs := e.intrinsicOp == .UnsignedIntDiv or e.intrinsicOp == .UnsignedIntRem or
+        e.intrinsicOp == .UnsignedIntShiftRight or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .IntEq;
     needSignedRhs := e.intrinsicOp == .SignedIntDiv or e.intrinsicOp == .SignedIntRem or e.intrinsicOp == .SignedIntLt;
-    needUnsignedRhs := e.intrinsicOp == .UnsignedIntDiv or e.intrinsicOp == .UnsignedIntRem or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .IntEq;
-    isShift := e.intrinsicOp == .IntShiftLeft or e.intrinsicOp == .SignedIntShiftRight or e.intrinsicOp == .UnsignedIntShiftRight;
+    needUnsignedRhs := e.intrinsicOp == .UnsignedIntDiv or e.intrinsicOp == .UnsignedIntRem or
+        e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .IntEq;
+    isShift := e.intrinsicOp == .IntShiftLeft or e.intrinsicOp == .SignedIntShiftRight or
+        e.intrinsicOp == .UnsignedIntShiftRight;
     a0Ty := m.exprs[a0].typeId;
     a1Ty := m.exprs[a1].typeId;
     a0Canon := a0Ty >= 0 and a0Ty < m.types.length and (m.types[a0Ty].kind == .Enum or m.types[a0Ty].kind == .Bool);
@@ -3452,7 +3583,11 @@ emitWasmScalarBinaryIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mu
             isPow2Sh := opBits == 1 or opBits == 2 or opBits == 4 or opBits == 8 or opBits == 16 or opBits == 32;
             if opBits <= 1 {
                 emitOp(mut code, .Drop);
-                if opWt == WasmValType.I64 { emitI64Const(mut code, 0); } else { emitI32Const(mut code, 0); }
+                if opWt == WasmValType.I64 {
+                    emitI64Const(mut code, 0);
+                } else {
+                    emitI32Const(mut code, 0);
+                }
             } else if isPow2Sh {
                 if opWt == WasmValType.I64 {
                     emitI64Const(mut code, opBits - 1);
@@ -3547,7 +3682,9 @@ emitWasmScalarBinaryIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mu
     true
 };
 
-emitWasmDivRemGuarded := fn(ctx: WasmEmitter, st: mut WasmEmitFnState, code: mut List<Int>, opWt: WasmValType, op: lmir.LmirIntrinsicOp): Unit {
+emitWasmDivRemGuarded := fn(
+    ctx: WasmEmitter, st: mut WasmEmitFnState, code: mut List<Int>, opWt: WasmValType, op: lmir.LmirIntrinsicOp
+): Unit {
     if not ctx.hasRecoverOrUnwind {
         if opWt == WasmValType.I64 {
             match op {
@@ -3632,7 +3769,9 @@ emitWasmDivRemGuarded := fn(ctx: WasmEmitter, st: mut WasmEmitFnState, code: mut
     }
 };
 
-emitWasmFloatToIntChecked := fn(st: mut WasmEmitFnState, code: mut List<Int>, fromWt: WasmValType, toWt: WasmValType, isUnsigned: Bool, dstBits: Int): Unit {
+emitWasmFloatToIntChecked := fn(
+    st: mut WasmEmitFnState, code: mut List<Int>, fromWt: WasmValType, toWt: WasmValType, isUnsigned: Bool, dstBits: Int
+): Unit {
     if isUnsigned {
         if fromWt == WasmValType.F32 and toWt == WasmValType.I32 { emitOp(mut code, .I32TruncF32U); }
         else if fromWt == WasmValType.F64 and toWt == WasmValType.I32 { emitOp(mut code, .I32TruncF64U); }
@@ -3693,7 +3832,9 @@ emitWasmFloatToIntChecked := fn(st: mut WasmEmitFnState, code: mut List<Int>, fr
     }
 };
 
-emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Bool {
+emitWasmScalarIntrinsic := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr
+): Bool {
     match e.intrinsicOp {
         .IntTruncate or .SignedIntExtend or .UnsignedIntExtend {
             if e.argCount >= 1 {
@@ -3753,7 +3894,9 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
                 dstBits := wasmIntBitSize(m, e.typeId);
                 toVts := valTypesForLmirType(m, e.typeId);
                 toWt := if toVts.length > 0 { toVts[0] } else { WasmValType.I64 };
-                emitWasmFloatToIntChecked(mut st, mut code, fromWt, toWt, e.intrinsicOp == .FloatToUnsignedInt, dstBits);
+                emitWasmFloatToIntChecked(
+                    mut st, mut code, fromWt, toWt, e.intrinsicOp == .FloatToUnsignedInt, dstBits
+                );
                 return true;
             }
         }
@@ -3836,10 +3979,14 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
                 return true;
             }
         }
-        .SignedIntAddOverflow or .UnsignedIntAddOverflow or .SignedIntSubOverflow or .UnsignedIntSubOverflow or .SignedIntMulOverflow or .UnsignedIntMulOverflow {
+        .SignedIntAddOverflow or .UnsignedIntAddOverflow or .SignedIntSubOverflow or .UnsignedIntSubOverflow or
+            .SignedIntMulOverflow or .UnsignedIntMulOverflow {
             return emitWasmOverflowIntrinsic(ctx, m, mut st, mut code, exprId, e);
         }
-        .IntAddWrap or .IntSubWrap or .IntMulWrap or .SignedIntDiv or .UnsignedIntDiv or .SignedIntRem or .UnsignedIntRem or .IntBitAnd or .IntBitOr or .IntBitXor or .IntShiftLeft or .SignedIntShiftRight or .UnsignedIntShiftRight or .IntEq or .SignedIntLt or .UnsignedIntLt or .FloatAdd or .FloatSub or .FloatMul or .FloatDiv or .FloatEq or .FloatLt or .FloatLe {
+        .IntAddWrap or .IntSubWrap or .IntMulWrap or .SignedIntDiv or .UnsignedIntDiv or .SignedIntRem or
+            .UnsignedIntRem or .IntBitAnd or .IntBitOr or .IntBitXor or .IntShiftLeft or .SignedIntShiftRight or
+            .UnsignedIntShiftRight or .IntEq or .SignedIntLt or .UnsignedIntLt or .FloatAdd or .FloatSub or .FloatMul or
+            .FloatDiv or .FloatEq or .FloatLt or .FloatLe {
             return emitWasmScalarBinaryIntrinsic(ctx, m, mut st, mut code, e);
         }
         _ { }
@@ -3847,7 +3994,10 @@ emitWasmScalarIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
     return false;
 };
 
-emitWasmDirectCallCore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, hasDest: Bool, dest: WasmDest): Unit {
+emitWasmDirectCallCore := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, hasDest: Bool,
+    dest: WasmDest
+): Unit {
     hasCallee := ctx.fnLmirIdByName.has(e.strVal);
     calleeIdx := if hasCallee { ctx.fnLmirIdByName[e.strVal] } else { -1 };
     calleeHasSret := calleeIdx >= 0 and calleeIdx < m.fns.length and wasmTypes.fnHasSret(m, m.fns[calleeIdx]);
@@ -3943,7 +4093,10 @@ emitWasmDirectCallCore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmE
     }
 };
 
-emitWasmIndirectCallCore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr, hasDest: Bool, dest: WasmDest): Unit {
+emitWasmIndirectCallCore := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr,
+    hasDest: Bool, dest: WasmDest
+): Unit {
     hasSret := wasmTypes.isValueMemType(m, e.typeId);
     useClsSlot := st.framePlan.indirectClsOffset.has(exprId);
     clsDest := if useClsSlot { destFrame(st, st.framePlan.indirectClsOffset[exprId]) } else { destStatic(0) };
@@ -4007,7 +4160,9 @@ emitWasmIndirectCallCore := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Was
 };
 
 /** Allocates a heap-resident closure/dyn `$Env_*` struct and copies captured `.ValueMem` fields inline. */
-emitHeapEnvInit := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
+emitHeapEnvInit := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Unit {
     td := m.types[e.typeId];
     var maxEnd := td.byteSize;
     var fei := 0;
@@ -4090,7 +4245,9 @@ isAllZeroWasmExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
 };
 
 /** Materializes a `.ValueMem` `RecordInit` directly into `dest` (`memory.fill` + skip zero fields when `>= 3` zero fields). */
-emitRecordInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest): Unit {
+emitRecordInitInto := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest
+): Unit {
     td := m.types[e.typeId];
     sz := wasmFrame.typeMemSizeAlign(m, e.typeId).size;
     if td.isOverlap {
@@ -4165,7 +4322,9 @@ emitRecordInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
 };
 
 /** Materializes a `.ValueMem` `ArrayInit` directly into `dest`. */
-emitArrayInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest): Unit {
+emitArrayInitInto := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr, dest: WasmDest
+): Unit {
     td := m.types[e.typeId];
     sz := wasmFrame.typeMemSizeAlign(m, e.typeId).size;
     if sz > 0 {
@@ -4190,7 +4349,9 @@ emitArrayInitInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFn
 };
 
 /** Destination-driven emitter: evaluates `.ValueMem` expression `exprId` directly into `dest` (0 heap alloc). */
-emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, dest: WasmDest): Unit {
+emitExprInto := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, dest: WasmDest
+): Unit {
     if exprId < 0 or exprId >= m.exprs.length { return; }
     e := m.exprs[exprId];
     if wasmTypes.isZeroSizedType(m, e.typeId) {
@@ -4221,7 +4382,9 @@ emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState
                 emitPushDestAddr(mut code, dest, 0);
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                 emitCopyBytes(st, mut code, sz);
-            } else if e.intrinsicOp == .SignedIntAddOverflow or e.intrinsicOp == .UnsignedIntAddOverflow or e.intrinsicOp == .SignedIntSubOverflow or e.intrinsicOp == .UnsignedIntSubOverflow or e.intrinsicOp == .SignedIntMulOverflow or e.intrinsicOp == .UnsignedIntMulOverflow {
+            } else if e.intrinsicOp == .SignedIntAddOverflow or e.intrinsicOp == .UnsignedIntAddOverflow or
+                e.intrinsicOp == .SignedIntSubOverflow or e.intrinsicOp == .UnsignedIntSubOverflow or
+                e.intrinsicOp == .SignedIntMulOverflow or e.intrinsicOp == .UnsignedIntMulOverflow {
                 _ok := emitWasmOverflowInto(ctx, m, mut st, mut code, e, dest);
             } else if e.intrinsicOp == .BitCast and e.argCount >= 1 {
                 a0 := m.childIds[e.argStart];
@@ -4259,11 +4422,14 @@ emitExprInto := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState
     };
 };
 
-emitWasmFieldGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
+emitWasmFieldGetExpr := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Unit {
     /* Topic 011 Stage 11B.1: 2-register WASM SROA for `OvfTuple` locals & direct `*Overflow(...).value/.overflow` (0 frame spill) */
     if e.lhsId >= 0 and e.lhsId < m.exprs.length and (e.strVal == "value" or e.strVal == "overflow") {
         leOvf := m.exprs[e.lhsId];
-        if leOvf.kind == .LocalGet and st.framePlan.sroaOvfLocals.has(leOvf.strVal) and st.slotIdxByName.has(leOvf.strVal) {
+        if leOvf.kind == .LocalGet and st.framePlan.sroaOvfLocals.has(leOvf.strVal) and
+            st.slotIdxByName.has(leOvf.strVal) {
             slot := st.slots[st.slotIdxByName[leOvf.strVal]];
             if e.strVal == "value" {
                 emitOp(mut code, .LocalGet); pushU32Leb(mut code, slot.baseLocalId);
@@ -4309,11 +4475,14 @@ emitWasmFieldGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
         }
     }
     /* Stage W6.3: Fold `FieldGet(PtrLoad(p), scalar/pair)` directly to a load at `p + offset` (0 stack copy) */
-    if not wasmTypes.isZeroSizedType(m, e.typeId) and not wasmTypes.isValueMemType(m, fldTyId) and not wasmTypes.isValueMemType(m, e.typeId) and e.lhsId >= 0 and e.lhsId < m.exprs.length {
+    if not wasmTypes.isZeroSizedType(m, e.typeId) and not wasmTypes.isValueMemType(m, fldTyId) and
+        not wasmTypes.isValueMemType(m, e.typeId) and e.lhsId >= 0 and e.lhsId < m.exprs.length {
         le := m.exprs[e.lhsId];
         var foldPtrId := -1;
         if (le.kind == .PtrLoad or le.kind == .PtrDerefMut) and le.lhsId >= 0 { foldPtrId = le.lhsId; }
-        else if le.kind == .IntrinsicCall and le.intrinsicOp == .PtrLoad and le.argCount >= 1 { foldPtrId = m.childIds[le.argStart]; }
+        else if le.kind == .IntrinsicCall and le.intrinsicOp == .PtrLoad and le.argCount >= 1 {
+            foldPtrId = m.childIds[le.argStart];
+        }
         if foldPtrId >= 0 {
             emitExpr(ctx, m, mut st, mut code, foldPtrId);
             emitMemLoadVal(m, mut st, mut code, fldTyId, offset);
@@ -4325,7 +4494,8 @@ emitWasmFieldGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
             return;
         }
         /* Fold `FieldGet(LocalGet/GlobalGet frame/bss composite)` directly into memarg offset (0 `i32.add`). */
-        if le.kind == .LocalGet and st.framePlan.localFrameOffset.has(le.strVal) and wasmTypes.isValueMemType(m, recvTy) {
+        if le.kind == .LocalGet and st.framePlan.localFrameOffset.has(le.strVal) and
+            wasmTypes.isValueMemType(m, recvTy) {
             locOff := st.framePlan.localFrameOffset[le.strVal];
             if locOff + offset >= 0 {
                 emitOp(mut code, .LocalGet); pushU32Leb(mut code, st.fpLocalId);
@@ -4373,7 +4543,9 @@ emitWasmFieldGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
     }
 };
 
-emitWasmVarGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
+emitWasmVarGetExpr := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Unit {
     if wasmTypes.isZeroSizedType(m, e.typeId) { return; }
     if e.kind == .LocalGet {
         if wasmTypes.isValueMemType(m, e.typeId) {
@@ -4425,7 +4597,8 @@ emitWasmVarGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
         if eVts.length >= 2 {
             emitOp(mut code, .GlobalGet);
             pushU32Leb(mut code, gIdx + 1);
-        } else if eVts.length == 1 and gIdx >= 0 and gIdx < ctx.globalTypes.length and ctx.globalTypes[gIdx] =!= eVts[0] {
+        } else if eVts.length == 1 and gIdx >= 0 and gIdx < ctx.globalTypes.length and
+            ctx.globalTypes[gIdx] =!= eVts[0] {
             emitWasmCoerceValType(mut code, ctx.globalTypes[gIdx], eVts[0]);
         } else if eVts.length == 0 {
             emitOp(mut code, .Drop);
@@ -4435,7 +4608,9 @@ emitWasmVarGetExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
     }
 };
 
-emitWasmErasedExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Unit {
+emitWasmErasedExpr := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr
+): Unit {
     if e.kind == .TypeDescField {
         emitExpr(ctx, m, mut st, mut code, e.lhsId);
         if e.intVal == 0 {
@@ -4505,7 +4680,9 @@ emitWasmStringConstExpr := fn(ctx: WasmEmitter, st: mut WasmEmitFnState, code: m
     }
 };
 
-emitWasmCastExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Unit {
+emitWasmCastExpr := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr
+): Unit {
     if wasmTypes.isValueMemType(m, e.typeId) and st.framePlan.exprTempOffset.has(exprId) {
         d := destFrame(st, st.framePlan.exprTempOffset[exprId]);
         emitExprInto(ctx, m, mut st, mut code, exprId, d);
@@ -4514,7 +4691,9 @@ emitWasmCastExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnS
     }
     toVts := valTypesForLmirType(m, e.typeId);
     emptyFromVts: List<WasmValType> = [];
-    fromVts := if e.lhsId >= 0 and e.lhsId < m.exprs.length { valTypesForLmirType(m, m.exprs[e.lhsId].typeId) } else { emptyFromVts };
+    fromVts := if e.lhsId >= 0 and e.lhsId < m.exprs.length {
+        valTypesForLmirType(m, m.exprs[e.lhsId].typeId)
+    } else { emptyFromVts };
     if toVts.length == 0 {
         emitExpr(ctx, m, mut st, mut code, e.lhsId);
         var diC := 0;
@@ -4534,12 +4713,14 @@ emitWasmCastExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnS
     lhsTyId := if e.lhsId >= 0 and e.lhsId < m.exprs.length { m.exprs[e.lhsId].typeId } else { -1 };
     hasLhsTd := lhsTyId >= 0 and lhsTyId < m.types.length;
     hasDstTd := e.typeId >= 0 and e.typeId < m.types.length;
-    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .FloatBits and (m.types[e.typeId].kind == .SignedBits or m.types[e.typeId].kind == .UnsignedBits) {
+    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .FloatBits and
+        (m.types[e.typeId].kind == .SignedBits or m.types[e.typeId].kind == .UnsignedBits) {
         dstBitsC := wasmIntBitSize(m, e.typeId);
         emitWasmFloatToIntChecked(mut st, mut code, fromWt, toWt, m.types[e.typeId].kind == .UnsignedBits, dstBitsC);
         return;
     }
-    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .UnsignedBits and m.types[e.typeId].kind == .FloatBits {
+    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .UnsignedBits and
+        m.types[e.typeId].kind == .FloatBits {
         srcBitsU := wasmIntBitSize(m, lhsTyId);
         emitWasmMaskBits(mut code, fromWt, srcBitsU);
         if fromWt == WasmValType.I32 and toWt == WasmValType.F32 { emitOp(mut code, .F32ConvertI32U); }
@@ -4549,13 +4730,15 @@ emitWasmCastExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnS
         else { emitWasmCoerceValType(mut code, fromWt, toWt); }
         return;
     }
-    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .SignedBits and m.types[e.typeId].kind == .FloatBits {
+    if e.kind == .Cast and hasLhsTd and hasDstTd and m.types[lhsTyId].kind == .SignedBits and
+        m.types[e.typeId].kind == .FloatBits {
         srcBitsS := wasmIntBitSize(m, lhsTyId);
         emitWasmSignExtendBits(mut code, fromWt, srcBitsS);
         emitWasmCoerceValType(mut code, fromWt, toWt);
         return;
     }
-    isUnsign32 := fromWt == WasmValType.I32 and toWt == WasmValType.I64 and hasLhsTd and m.types[lhsTyId].kind == .UnsignedBits;
+    isUnsign32 := fromWt == WasmValType.I32 and toWt == WasmValType.I64 and hasLhsTd and
+        m.types[lhsTyId].kind == .UnsignedBits;
     if isUnsign32 {
         emitOp(mut code, .I64ExtendI32U);
     } else {
@@ -4565,7 +4748,8 @@ emitWasmCastExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnS
         dstTdW := m.types[e.typeId];
         if dstTdW.kind == .SignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and toWt == WasmValType.I32 {
             emitWasmSignExtendBits(mut code, WasmValType.I32, dstTdW.bitSize);
-        } else if dstTdW.kind == .UnsignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and toWt == WasmValType.I32 {
+        } else if dstTdW.kind == .UnsignedBits and dstTdW.bitSize > 0 and dstTdW.bitSize < 32 and
+            toWt == WasmValType.I32 {
             emitWasmMaskBits(mut code, WasmValType.I32, dstTdW.bitSize);
         }
     }
@@ -4592,12 +4776,16 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             return;
         }
         .TypeDescRef {
-            addrTd := if e.intVal >= 0 and e.intVal < ctx.typeDescAddrByIdx.length { ctx.typeDescAddrByIdx[e.intVal] } else { 0 };
+            addrTd := if e.intVal >= 0 and e.intVal < ctx.typeDescAddrByIdx.length {
+                ctx.typeDescAddrByIdx[e.intVal]
+            } else { 0 };
             emitI32Const(mut code, addrTd);
             return;
         }
         .VtableRef {
-            addrVt := if e.intVal >= 0 and e.intVal < ctx.vtableAddrByIdx.length { ctx.vtableAddrByIdx[e.intVal] } else { 0 };
+            addrVt := if e.intVal >= 0 and e.intVal < ctx.vtableAddrByIdx.length {
+                ctx.vtableAddrByIdx[e.intVal]
+            } else { 0 };
             emitI32Const(mut code, addrVt);
             return;
         }
@@ -4773,7 +4961,9 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
     };
 };
 
-emitWasmLocalAssignStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt): Unit {
+emitWasmLocalAssignStmt := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt
+): Unit {
     if s.exprId < 0 { return; }
     srcTy := m.exprs[s.exprId].typeId;
     isLoc := st.localTypeByName.has(s.strVal);
@@ -4790,12 +4980,15 @@ emitWasmLocalAssignStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
     }
     if isLoc and st.framePlan.sroaOvfLocals.has(s.strVal) and st.slotIdxByName.has(s.strVal) {
         slot := st.slots[st.slotIdxByName[s.strVal]];
-        _okO := emitWasmOverflowIntoLocals(ctx, m, mut st, mut code, m.exprs[s.exprId], slot.baseLocalId, slot.baseLocalId + 1, slot.valType1);
+        _okO := emitWasmOverflowIntoLocals(
+            ctx, m, mut st, mut code, m.exprs[s.exprId], slot.baseLocalId, slot.baseLocalId + 1, slot.valType1
+        );
         return;
     }
     if wasmTypes.isValueMemType(m, dstTy) {
         sz := wasmFrame.typeMemSizeAlign(m, dstTy).size;
-        hasDst := st.framePlan.localFrameOffset.has(s.strVal) or st.slotIdxByName.has(s.strVal) or ctx.globalMemAddrByName.has(s.strVal);
+        hasDst := st.framePlan.localFrameOffset.has(s.strVal) or st.slotIdxByName.has(s.strVal) or
+            ctx.globalMemAddrByName.has(s.strVal);
         if not hasDst {
             emitExpr(ctx, m, mut st, mut code, s.exprId);
             emitOp(mut code, .Drop);
@@ -4825,11 +5018,15 @@ emitWasmLocalAssignStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
         return;
     }
     if st.framePlan.localFrameOffset.has(s.strVal) {
-        emitScalarOrPairIntoDest(ctx, m, mut st, mut code, s.exprId, dstTy, destFrame(st, st.framePlan.localFrameOffset[s.strVal]), 0);
+        emitScalarOrPairIntoDest(
+            ctx, m, mut st, mut code, s.exprId, dstTy, destFrame(st, st.framePlan.localFrameOffset[s.strVal]), 0
+        );
         return;
     }
     if not isLoc and ctx.globalMemAddrByName.has(s.strVal) {
-        emitScalarOrPairIntoDest(ctx, m, mut st, mut code, s.exprId, dstTy, destStatic(ctx.globalMemAddrByName[s.strVal]), 0);
+        emitScalarOrPairIntoDest(
+            ctx, m, mut st, mut code, s.exprId, dstTy, destStatic(ctx.globalMemAddrByName[s.strVal]), 0
+        );
         return;
     }
     emitExpr(ctx, m, mut st, mut code, s.exprId);
@@ -4863,7 +5060,8 @@ emitWasmLocalAssignStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
             emitOp(mut code, .GlobalSet); pushU32Leb(mut code, gIdx + 1);
             emitOp(mut code, .GlobalSet); pushU32Leb(mut code, gIdx);
         } else {
-            if srcVts.length == 1 and gIdx >= 0 and gIdx < ctx.globalTypes.length and srcVts[0] =!= ctx.globalTypes[gIdx] {
+            if srcVts.length == 1 and gIdx >= 0 and gIdx < ctx.globalTypes.length and
+                srcVts[0] =!= ctx.globalTypes[gIdx] {
                 emitWasmCoerceValType(mut code, srcVts[0], ctx.globalTypes[gIdx]);
             }
             emitOp(mut code, .GlobalSet); pushU32Leb(mut code, gIdx);
@@ -4877,7 +5075,9 @@ emitWasmLocalAssignStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut Wasm
     }
 };
 
-emitWasmFieldSetStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt): Unit {
+emitWasmFieldSetStmt := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt
+): Unit {
     if s.targetId < 0 or s.exprId < 0 { return; }
     recvTy := m.exprs[s.targetId].typeId;
     var offset := 0;
@@ -4995,8 +5195,14 @@ emitWasmUnwindJump := fn(m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut 
                 emitWasmZeroVal(mut code, rTys[0]);
             } else if rTys.length == 2 {
                 if rTys[0] == .I64 {
-                    emitI64Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, wasmScratchI64(mut st));
-                    emitI64Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, wasmScratchI64B(mut st));
+                    emitI64Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(
+                        mut code,
+                        wasmScratchI64(mut st)
+                    );
+                    emitI64Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(
+                        mut code,
+                        wasmScratchI64B(mut st)
+                    );
                 } else {
                     p2 := wasmScratchPtr2(mut st);
                     emitI32Const(mut code, 0); emitOp(mut code, .LocalSet); pushU32Leb(mut code, p2);
@@ -5056,7 +5262,8 @@ flattenSafeUwCleanupStmts := fn(m: lmir.LmirModule, blkId: Int, out: mut List<In
             si += 1;
             continue;
         }
-        if s.kind == .Break or s.kind == .Continue or s.kind == .Return or s.kind == .UnwindCheck or s.kind == .PanicTrap or s.kind == .RecoverBlock {
+        if s.kind == .Break or s.kind == .Continue or s.kind == .Return or s.kind == .UnwindCheck or
+            s.kind == .PanicTrap or s.kind == .RecoverBlock {
             return false;
         }
         if s.kind == .Block and s.label == "" {
@@ -5093,7 +5300,8 @@ uwBlockHasOnlySafeStmts := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool 
     var si := 0;
     loop si < blk.stmtCount {
         s := m.stmts[blk.stmtStart + si];
-        if s.kind == .Break or s.kind == .Continue or s.kind == .Return or s.kind == .UnwindCheck or s.kind == .PanicTrap or s.kind == .RecoverBlock {
+        if s.kind == .Break or s.kind == .Continue or s.kind == .Return or s.kind == .UnwindCheck or
+            s.kind == .PanicTrap or s.kind == .RecoverBlock {
             return false;
         }
         if not uwSubBlocksSafe(m, s, depth + 1) { return false; }
@@ -5294,7 +5502,9 @@ emitWasmUwDispatcher := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmi
     emitWasmUnwindJump(m, mut st, mut code);
 };
 
-emitWasmPanicOrRecoverStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt): Unit {
+emitWasmPanicOrRecoverStmt := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt
+): Unit {
     match s.kind {
         .UnwindCheck {
             if st.recoverDepth == 0 and st.uwExitCtrlDepth >= 0 and s.bodyBlockId >= 0 {
@@ -5432,13 +5642,17 @@ emitWasmSwitchSparseRec := fn(
     st.ctrlDepth += 1;
     emitWasmSwitchSparseRec(ctx, m, mut st, mut code, scrLocal, sortedVals, sortedBlks, lo, mid, exitDepth, defDepth);
     emitOp(mut code, .Else);
-    emitWasmSwitchSparseRec(ctx, m, mut st, mut code, scrLocal, sortedVals, sortedBlks, mid + 1, hi, exitDepth, defDepth);
+    emitWasmSwitchSparseRec(
+        ctx, m, mut st, mut code, scrLocal, sortedVals, sortedBlks, mid + 1, hi, exitDepth, defDepth
+    );
     st.ctrlDepth -= 1;
     emitOp(mut code, .End);
 };
 
 /** Emits WASM `.Switch` via dense `br_table` (`0x0E`) or sparse binary search, maintaining exact `st.ctrlDepth`. */
-emitWasmSwitchStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt): Unit {
+emitWasmSwitchStmt := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt
+): Unit {
     condTy := if s.condId >= 0 and s.condId < m.exprs.length { m.exprs[s.condId].typeId } else { 2 };
     condVts := valTypesForLmirType(m, condTy);
     if s.caseCount <= 0 {
@@ -5479,7 +5693,8 @@ emitWasmSwitchStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
         sci += 1;
     }
     k := armBlks.length;
-    isDense := minVal >= -1000000000 and maxVal <= 1000000000 and (maxVal - minVal) < 256 and (maxVal - minVal + 1) <= 4 * s.caseCount;
+    isDense := minVal >= -1000000000 and maxVal <= 1000000000 and (maxVal - minVal) < 256 and
+        (maxVal - minVal + 1) <= 4 * s.caseCount;
     if isDense {
         span := maxVal - minVal + 1;
         /* Open $exit, $def, then K arm blocks ($arm_{k-1} .. $arm_0) */
@@ -5571,7 +5786,10 @@ emitWasmSwitchStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitF
 };
 
 /** Emits `if (cond) { thenBlock }` with zero-overhead nested `if`s for short-circuit `and` chains (no `if (result i32) ... else 0 end`). */
-emitWasmIfThenChain := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, condId: Int, thenBlockId: Int, depth: Int): Unit {
+emitWasmIfThenChain := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, condId: Int, thenBlockId: Int,
+    depth: Int
+): Unit {
     if depth < 8 and condId >= 0 and condId < m.exprs.length {
         ce := m.exprs[condId];
         if ce.kind == .Binary and ce.binaryOp == .And and ce.lhsId >= 0 and ce.rhsId >= 0 {
@@ -5595,7 +5813,9 @@ emitWasmIfThenChain := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmit
 };
 
 /** Emits a single LMIR statement into WASM bytecode. */
-emitOneStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt): Unit {
+emitOneStmt := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt
+): Unit {
     match s.kind {
         .Nop { }
         .LocalDecl or .LocalSet {
@@ -5823,7 +6043,9 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
 };
 
 /** Encodes an import (`isExportThunk=false`) or export (`isExportThunk=true`) String + `sret` ABI thunk. */
-encodeStringAbiThunk := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn, targetFnId: WasmFnId, isExportThunk: Bool): List<Int> {
+encodeStringAbiThunk := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn, targetFnId: WasmFnId, isExportThunk: Bool
+): List<Int> {
     mut b: List<Int> = [];
     hasSret := wasmTypes.fnHasSret(m, f);
     var retPtrLoc := -1;
@@ -6015,7 +6237,9 @@ decodeWasmInsns := fn(code: List<Int>, relocs: List<WasmFnReloc>, outInsns: mut 
             rCur += 1;
             if rCur < relocs.length and relocs[rCur].byteOff < pos { return false; }
         }
-        mut outInsns.pushBack(WasmDecodedInsn { startOff = startOff, endOff = pos, op = op, arg1 = a1, arg2 = a2, relocIdx = rIdx });
+        mut outInsns.pushBack(
+            WasmDecodedInsn { startOff = startOff, endOff = pos, op = op, arg1 = a1, arg2 = a2, relocIdx = rIdx }
+        );
     }
     true
 };
@@ -6063,10 +6287,16 @@ invertWasmIntCmpOp := fn(op: Int): Int {
 };
 
 isFpOffInsnSeq := fn(insns: List<WasmDecodedInsn>, k: Int, fpLocalId: Int): Bool {
-    k + 2 < insns.length and insns[k].op == 32 and insns[k].arg1 == fpLocalId and insns[k + 1].op == 65 and insns[k + 1].relocIdx < 0 and insns[k + 2].op == 106
+    k + 2 < insns.length and insns[k].op == 32 and insns[k].arg1 == fpLocalId and insns[k + 1].op == 65 and
+        insns[k + 1].relocIdx < 0 and insns[k + 2].op == 106
 };
 
-emitFpCallRewrite := fn(out: mut List<Int>, relocs: mut List<WasmFnReloc>, callInsn: WasmDecodedInsn, newTargetFn: Int): Unit {
+emitFpCallRewrite := fn(
+    out: mut List<Int>,
+    relocs: mut List<WasmFnReloc>,
+    callInsn: WasmDecodedInsn,
+    newTargetFn: Int
+): Unit {
     callOpStart := out.length;
     mut out.pushBack(16);
     pushU32Leb(mut out, newTargetFn);
@@ -6130,7 +6360,8 @@ hoistInvariantPtrAdds := fn(
         i0 := insns[ci];
         i1 := insns[ci + 1];
         i2 := insns[ci + 2];
-        if i0.op == 32 and i1.op == 65 and i2.op == 106 and i1.arg1 > 0 and i0.relocIdx < 0 and i1.relocIdx < 0 and i2.relocIdx < 0 {
+        if i0.op == 32 and i1.op == 65 and i2.op == 106 and i1.arg1 > 0 and i0.relocIdx < 0 and i1.relocIdx < 0 and
+            i2.relocIdx < 0 {
             bLoc := i0.arg1;
             isInv := (bLoc == fpId) or (bLoc < paramWasmCount and not writtenLocs.has(bLoc));
             if isInv {
@@ -6184,7 +6415,9 @@ hoistInvariantPtrAdds := fn(
                 emitOp(mut out, .LocalSet); pushU32Leb(mut out, hoistedLocByKey[hk]);
             }
         }
-        if k >= insertIdx and k + 2 < n and insns[k].op == 32 and insns[k + 1].op == 65 and insns[k + 2].op == 106 and insns[k + 1].arg1 > 0 and insns[k].relocIdx < 0 and insns[k + 1].relocIdx < 0 and insns[k + 2].relocIdx < 0 {
+        if k >= insertIdx and k + 2 < n and insns[k].op == 32 and insns[k + 1].op == 65 and insns[k + 2].op == 106 and
+            insns[k + 1].arg1 > 0 and insns[k].relocIdx < 0 and insns[k + 1].relocIdx < 0 and
+            insns[k + 2].relocIdx < 0 {
             kStr2 := insns[k].arg1.toText() + ":" + insns[k + 1].arg1.toText();
             if hoistedLocByKey.has(kStr2) {
                 emitOp(mut out, .LocalGet);
@@ -6212,7 +6445,8 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
         /* 0a. Frame-pointer-relative helper fusions (saves 3–6 B/site with 0 extra calls) */
         if fpLocalId >= 0 and isFpOffInsnSeq(insns, k, fpLocalId) {
             /* (fp + dstOff); (fp + srcOff); call __rt_cp24 -> dstOff; srcOff; call __rt_cp24_fp (-6 B) */
-            if rt.cp24Fn >= 0 and rt.cp24FpFn >= 0 and k + 6 < n and isFpOffInsnSeq(insns, k + 3, fpLocalId) and insns[k + 6].op == 16 and insns[k + 6].arg1 == rt.cp24Fn {
+            if rt.cp24Fn >= 0 and rt.cp24FpFn >= 0 and k + 6 < n and isFpOffInsnSeq(insns, k + 3, fpLocalId) and
+                insns[k + 6].op == 16 and insns[k + 6].arg1 == rt.cp24Fn {
                 emitRawDecodedInsn(code, insns[k + 1], mut out, mut relocs);
                 emitRawDecodedInsn(code, insns[k + 4], mut out, mut relocs);
                 emitFpCallRewrite(mut out, mut relocs, insns[k + 6], rt.cp24FpFn);
@@ -6220,7 +6454,9 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
                 continue;
             }
             /* (fp + dstOff); (fp + srcOff); i32.const sz; call __rt_cp -> dstOff; srcOff; sz; call __rt_cp_fp (-6 B) */
-            if rt.cpFn >= 0 and rt.cpFpFn >= 0 and k + 7 < n and isFpOffInsnSeq(insns, k + 3, fpLocalId) and insns[k + 6].op == 65 and insns[k + 6].relocIdx < 0 and insns[k + 7].op == 16 and insns[k + 7].arg1 == rt.cpFn {
+            if rt.cpFn >= 0 and rt.cpFpFn >= 0 and k + 7 < n and isFpOffInsnSeq(insns, k + 3, fpLocalId) and
+                insns[k + 6].op == 65 and insns[k + 6].relocIdx < 0 and insns[k + 7].op == 16 and
+                insns[k + 7].arg1 == rt.cpFn {
                 emitRawDecodedInsn(code, insns[k + 1], mut out, mut relocs);
                 emitRawDecodedInsn(code, insns[k + 4], mut out, mut relocs);
                 emitRawDecodedInsn(code, insns[k + 6], mut out, mut relocs);
@@ -6229,7 +6465,8 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
                 continue;
             }
             /* (fp + dstOff); <1-push src>; call __rt_cp24 -> dstOff; <1-push src>; call __rt_cp24_dst_fp (-3 B) */
-            if rt.cp24Fn >= 0 and rt.cp24DstFpFn >= 0 and k + 4 < n and isPureSinglePushWasmOp(insns[k + 3].op) and insns[k + 4].op == 16 and insns[k + 4].arg1 == rt.cp24Fn {
+            if rt.cp24Fn >= 0 and rt.cp24DstFpFn >= 0 and k + 4 < n and isPureSinglePushWasmOp(insns[k + 3].op) and
+                insns[k + 4].op == 16 and insns[k + 4].arg1 == rt.cp24Fn {
                 emitRawDecodedInsn(code, insns[k + 1], mut out, mut relocs);
                 emitRawDecodedInsn(code, insns[k + 3], mut out, mut relocs);
                 emitFpCallRewrite(mut out, mut relocs, insns[k + 4], rt.cp24DstFpFn);
@@ -6237,7 +6474,9 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
                 continue;
             }
             /* (fp + dstOff); <1-push src>; i32.const sz; call __rt_cp -> dstOff; <1-push src>; sz; call __rt_cp_dst_fp (-3 B) */
-            if rt.cpFn >= 0 and rt.cpDstFpFn >= 0 and k + 5 < n and isPureSinglePushWasmOp(insns[k + 3].op) and insns[k + 4].op == 65 and insns[k + 4].relocIdx < 0 and insns[k + 5].op == 16 and insns[k + 5].arg1 == rt.cpFn {
+            if rt.cpFn >= 0 and rt.cpDstFpFn >= 0 and k + 5 < n and isPureSinglePushWasmOp(insns[k + 3].op) and
+                insns[k + 4].op == 65 and insns[k + 4].relocIdx < 0 and insns[k + 5].op == 16 and
+                insns[k + 5].arg1 == rt.cpFn {
                 emitRawDecodedInsn(code, insns[k + 1], mut out, mut relocs);
                 emitRawDecodedInsn(code, insns[k + 3], mut out, mut relocs);
                 emitRawDecodedInsn(code, insns[k + 4], mut out, mut relocs);
@@ -6284,7 +6523,8 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
             }
         }
         /* 0c. Redundant unsigned byte/halfword mask after load8_u/load16_u or constant i32.and */
-        if (cur.op == 45 or cur.op == 47) and k + 2 < n and insns[k + 1].op == 65 and insns[k + 1].relocIdx < 0 and insns[k + 2].op == 113 {
+        if (cur.op == 45 or cur.op == 47) and k + 2 < n and insns[k + 1].op == 65 and insns[k + 1].relocIdx < 0 and
+            insns[k + 2].op == 113 {
             wantMask := if cur.op == 45 { 255 } else { 65535 };
             if insns[k + 1].arg1 == wantMask {
                 emitRawDecodedInsn(code, cur, mut out, mut relocs);
@@ -6292,7 +6532,8 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
                 continue;
             }
         }
-        if cur.op == 65 and cur.relocIdx < 0 and k + 2 < n and insns[k + 1].op == 65 and insns[k + 1].relocIdx < 0 and insns[k + 2].op == 113 {
+        if cur.op == 65 and cur.relocIdx < 0 and k + 2 < n and insns[k + 1].op == 65 and insns[k + 1].relocIdx < 0 and
+            insns[k + 2].op == 113 {
             folded := cur.arg1.bitAnd(insns[k + 1].arg1);
             if folded == 0 and k + 3 < n and insns[k + 3].op == 70 {
                 mut out.pushBack(69); /* 0x45 i32.eqz */
@@ -6309,7 +6550,8 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
             k += 2;
             continue;
         }
-        if cur.op == 66 and cur.relocIdx < 0 and cur.endOff == cur.startOff + 2 and code[cur.startOff + 1] == 0 and k + 1 < n and insns[k + 1].op == 81 {
+        if cur.op == 66 and cur.relocIdx < 0 and cur.endOff == cur.startOff + 2 and code[cur.startOff + 1] == 0 and
+            k + 1 < n and insns[k + 1].op == 81 {
             mut out.pushBack(80); /* 0x50 i64.eqz */
             k += 2;
             continue;
@@ -6322,11 +6564,13 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
             continue;
         }
         /* 2. i32.const A; i32.add patterns (non-relocated, 0 <= A <= 65536) */
-        if cur.op == 65 and cur.relocIdx < 0 and cur.arg1 >= 0 and cur.arg1 <= 65536 and k + 1 < n and insns[k + 1].op == 106 {
+        if cur.op == 65 and cur.relocIdx < 0 and cur.arg1 >= 0 and cur.arg1 <= 65536 and k + 1 < n and
+            insns[k + 1].op == 106 {
             var accOff := cur.arg1;
             var nextK := k + 2;
             /* Fold chained (i32.const B; i32.add)* */
-            loop nextK + 1 < n and insns[nextK].op == 65 and insns[nextK].relocIdx < 0 and insns[nextK].arg1 >= 0 and insns[nextK].arg1 <= 65536 and insns[nextK + 1].op == 106 and accOff + insns[nextK].arg1 <= 65536 {
+            loop nextK + 1 < n and insns[nextK].op == 65 and insns[nextK].relocIdx < 0 and insns[nextK].arg1 >= 0 and
+                insns[nextK].arg1 <= 65536 and insns[nextK + 1].op == 106 and accOff + insns[nextK].arg1 <= 65536 {
                 accOff += insns[nextK].arg1;
                 nextK += 2;
             }
@@ -6336,20 +6580,24 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
                 continue;
             }
             /* 2b. Followed immediately by scalar load (0x28..0x35) or v128.load (0xFD 0x00) -> fold accOff into memarg.offset */
-            if nextK < n and insns[nextK].op >= 40 and insns[nextK].op <= 53 and insns[nextK].arg2 + accOff < 2147483647 {
+            if nextK < n and insns[nextK].op >= 40 and insns[nextK].op <= 53 and
+                insns[nextK].arg2 + accOff < 2147483647 {
                 ld := insns[nextK];
                 mut out.pushBack(ld.op);
                 pushU32Leb(mut out, ld.arg1);
                 pushU32Leb(mut out, ld.arg2 + accOff);
                 /* Also elide immediately following redundant mask (`i32.load8_u; i32.const 255; i32.and` / `load16_u; 65535; and`). */
-                if (ld.op == 45 or ld.op == 47) and nextK + 2 < n and insns[nextK + 1].op == 65 and insns[nextK + 1].relocIdx < 0 and insns[nextK + 2].op == 113 and insns[nextK + 1].arg1 == (if ld.op == 45 { 255 } else { 65535 }) {
+                if (ld.op == 45 or ld.op == 47) and nextK + 2 < n and insns[nextK + 1].op == 65 and
+                    insns[nextK + 1].relocIdx < 0 and insns[nextK + 2].op == 113 and
+                    insns[nextK + 1].arg1 == (if ld.op == 45 { 255 } else { 65535 }) {
                     k = nextK + 3;
                 } else {
                     k = nextK + 1;
                 }
                 continue;
             }
-            if nextK < n and insns[nextK].op == 253 and insns[nextK].arg1 == 0 and insns[nextK].arg2 + accOff < 2147483647 {
+            if nextK < n and insns[nextK].op == 253 and insns[nextK].arg1 == 0 and
+                insns[nextK].arg2 + accOff < 2147483647 {
                 ldV := insns[nextK];
                 mut out.pushBack(253);
                 mut out.pushBack(0);
@@ -6359,7 +6607,8 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
                 continue;
             }
             /* 2c. Followed by pure 1-value push + scalar store (0x36..0x3e) -> fold accOff into store memarg.offset */
-            if nextK + 1 < n and isPureSinglePushWasmOp(insns[nextK].op) and insns[nextK + 1].op >= 54 and insns[nextK + 1].op <= 62 and insns[nextK + 1].arg2 + accOff < 2147483647 {
+            if nextK + 1 < n and isPureSinglePushWasmOp(insns[nextK].op) and insns[nextK + 1].op >= 54 and
+                insns[nextK + 1].op <= 62 and insns[nextK + 1].arg2 + accOff < 2147483647 {
                 emitRawDecodedInsn(code, insns[nextK], mut out, mut relocs);
                 stIn := insns[nextK + 1];
                 mut out.pushBack(stIn.op);
@@ -6388,7 +6637,9 @@ peepholeWasmInsns := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalI
 };
 
 /** Encodes a single defined LMIR function body as a WASM Code section entry, capturing fn-id relocations for `kindTag == 0`. */
-WasmEmitter.encodeFnBodyWithRelocs := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>, outRelocs: mut List<WasmFnReloc>): List<Int> {
+WasmEmitter.encodeFnBodyWithRelocs := fn(
+    ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>, outRelocs: mut List<WasmFnReloc>
+): List<Int> {
     if def.kindTag == 1 { return wasmRt.encodeRtAlloc(); }
     if def.kindTag == 2 { return wasmRt.encodeRtFree(); }
     if def.kindTag == 3 { return wasmRt.encodeRtStrToSlice(); }
@@ -6448,7 +6699,9 @@ WasmEmitter.encodeFnBodyWithRelocs := fn(ctx: Self, m: lmir.LmirModule, def: Was
     mut insns: List<Int> = [];
     if st.framePlan.hasStackFrame {
         if ctx.wasmLocalCoalesce and ctx.rtIds.frameEnterFn >= 0 {
-            wasmFrame.emitFramePrologueOutlined(mut insns, st.framePlan, ctx.rtIds.frameEnterFn, st.savedSpLocalId, st.fpLocalId);
+            wasmFrame.emitFramePrologueOutlined(
+                mut insns, st.framePlan, ctx.rtIds.frameEnterFn, st.savedSpLocalId, st.fpLocalId
+            );
         } else {
             wasmFrame.emitFramePrologue(mut insns, st.framePlan, ctx.stackBottom, st.savedSpLocalId, st.fpLocalId);
         }
@@ -6635,7 +6888,9 @@ pub WasmEmitter.formatWat := fn(ctx: Self, m: lmir.LmirModule): String {
         mut b.append("\" \"");
         mut b.append(imp.fieldName);
         mut b.append("\" (func $");
-        impNm := if imp.lmirFnId >= 0 and imp.lmirFnId < m.fns.length { m.fns[imp.lmirFnId].name } else { imp.fieldName };
+        impNm := if imp.lmirFnId >= 0 and imp.lmirFnId < m.fns.length {
+            m.fns[imp.lmirFnId].name
+        } else { imp.fieldName };
         mut b.append(impNm);
         mut b.append(" (type $t");
         mut b.append(imp.typeId.toText());
@@ -6721,7 +6976,9 @@ pub WasmEmitter.formatWat := fn(ctx: Self, m: lmir.LmirModule): String {
    ========================================================================= */
 
 /** Emits a WASM `VtableCall` indirect dispatch through `.rodata` `LtVtable[slot]`. */
-emitWasmVtableCallExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr): Unit {
+emitWasmVtableCallExpr := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int, e: lmir.LmirExpr
+): Unit {
     hasSret := wasmTypes.isValueMemType(m, e.typeId);
     if hasSret {
         if st.framePlan.exprTempOffset.has(exprId) {
@@ -6751,7 +7008,9 @@ emitWasmVtableCallExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmE
 };
 
 /** Emits a WASM `ErasedCopy` statement (`td->copyFn ? call_indirect : memory.copy`). */
-emitWasmErasedCopyStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt): Unit {
+emitWasmErasedCopyStmt := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt
+): Unit {
     if s.condId < 0 or s.targetId < 0 or s.exprId < 0 { return; }
     tdLoc := wasmScratchLocal(mut st, "$__ec_td", .I32, .Void);
     dstLoc := wasmScratchLocal(mut st, "$__ec_dst", .I32, .Void);
@@ -6788,7 +7047,9 @@ emitWasmErasedCopyStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmE
 };
 
 /** Emits a WASM `ErasedDrop` statement (`if (td->dropFn) call_indirect(ptr, fnId)`). */
-emitWasmErasedDropStmt := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt): Unit {
+emitWasmErasedDropStmt := fn(
+    ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, s: lmir.LmirStmt
+): Unit {
     if s.condId < 0 or s.targetId < 0 { return; }
     tdLoc := wasmScratchLocal(mut st, "$__ed_td", .I32, .Void);
     ptrLoc := wasmScratchLocal(mut st, "$__ed_ptr", .I32, .Void);
@@ -6850,10 +7111,14 @@ bakeWasmRodataMetaTables := fn(ctx: mut WasmEmitter, m: lmir.LmirModule): Unit {
         mut ctx.typeDescAddrByIdx.pushBack(ctx.staticBase + tdOff);
         pushU64Le(mut ctx.dataBytes, td.byteSize);
         pushU64Le(mut ctx.dataBytes, td.byteAlign);
-        cpId := if td.copyFnName =!= "" and ctx.fnWasmIdByName.has(td.copyFnName) { ctx.fnWasmIdByName[td.copyFnName] } else { 0 };
+        cpId := if td.copyFnName =!= "" and ctx.fnWasmIdByName.has(td.copyFnName) {
+            ctx.fnWasmIdByName[td.copyFnName]
+        } else { 0 };
         if cpId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = tdOff + 16, origWasmFnId = cpId }); }
         pushU32Le(mut ctx.dataBytes, if cpId > 0 { cpId + 1 } else { 0 });
-        drId := if td.dropFnName =!= "" and ctx.fnWasmIdByName.has(td.dropFnName) { ctx.fnWasmIdByName[td.dropFnName] } else { 0 };
+        drId := if td.dropFnName =!= "" and ctx.fnWasmIdByName.has(td.dropFnName) {
+            ctx.fnWasmIdByName[td.dropFnName]
+        } else { 0 };
         if drId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = tdOff + 20, origWasmFnId = drId }); }
         pushU32Le(mut ctx.dataBytes, if drId > 0 { drId + 1 } else { 0 });
         pk := packWasmStringConst(ctx, td.typeName);
@@ -6874,7 +7139,9 @@ bakeWasmRodataMetaTables := fn(ctx: mut WasmEmitter, m: lmir.LmirModule): Unit {
             loop mi < vt.methodCount {
                 mn := m.vtableMethods[vt.methodStart + mi];
                 mId := if mn =!= "" and ctx.fnWasmIdByName.has(mn) { ctx.fnWasmIdByName[mn] } else { 0 };
-                if mId > 0 { mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = vtOff + mi * 4, origWasmFnId = mId }); }
+                if mId > 0 {
+                    mut ctx.dataFnIdRelocs.pushBack(WasmDataFnReloc { byteOff = vtOff + mi * 4, origWasmFnId = mId });
+                }
                 pushU32Le(mut ctx.dataBytes, if mId > 0 { mId + 1 } else { 0 });
                 mi += 1;
             }
@@ -7058,7 +7325,11 @@ wasmSpliceBodyRelocs := fn(body: List<Int>, relocs: List<WasmFnReloc>, oldToNew:
             k += 1;
         }
         newId := remapWasmId(oldToNew, r.targetFnId);
-        if r.isSigned { pushS32Leb(mut out, newId + 1); } else { pushU32Leb(mut out, newId); }
+        if r.isSigned {
+            pushS32Leb(mut out, newId + 1);
+        } else {
+            pushU32Leb(mut out, newId);
+        }
         pos = r.byteOff + r.byteLen;
         ri += 1;
     }
@@ -7165,7 +7436,8 @@ placeHotWasmDefsIntoLowSlots := fn(
         var bestCnt := 1;
         var siH := 0;
         loop siH < nDefs {
-            if canonDefIdx[siH] == siH and defs[siH].kindTag == 0 and not placedDef[siH] and callCntByDef[siH] > bestCnt {
+            if canonDefIdx[siH] == siH and defs[siH].kindTag == 0 and not placedDef[siH] and
+                callCntByDef[siH] > bestCnt {
                 bestCnt = callCntByDef[siH];
                 bestIdx = siH;
             }
@@ -7252,7 +7524,11 @@ WasmEmitter.runBodyIcf := fn(ctx: mut Self, m: lmir.LmirModule, fnErrors: mut Li
                     var ci := 0;
                     loop ci < cands.length {
                         candIdx := cands[ci];
-                        if ctx.defs[candIdx].typeId == d.typeId and wasmBodyTemplateEqual(di1, candIdx, rawBodies[di1], rawRelocs[di1], rawBodies[candIdx], rawRelocs[candIdx], canonDefIdx, wasmIdToDefIdx, ctx.defs) {
+                        if ctx.defs[candIdx].typeId == d.typeId and
+                            wasmBodyTemplateEqual(
+                            di1, candIdx, rawBodies[di1], rawRelocs[di1], rawBodies[candIdx], rawRelocs[candIdx],
+                            canonDefIdx, wasmIdToDefIdx, ctx.defs
+                        ) {
                             matchedIdx = candIdx;
                             break;
                         }

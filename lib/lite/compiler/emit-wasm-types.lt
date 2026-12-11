@@ -84,9 +84,23 @@ pub parseWasmStackSize := fn(raw: String): (ok: Bool, bytes: Int, error: String)
     loop i < numPart.length {
         ch := numPart.slice(i, i + 1);
         if ch < "0" or ch > "9" {
-            return (ok = false, bytes = 0, error = "invalid --wasm-stack-size \"" + raw + "\" (expected unsigned integer with optional K/M suffix)");
+            return (
+                ok = false,
+                bytes = 0,
+                error = "invalid --wasm-stack-size \"" + raw + "\" (expected unsigned integer with optional K/M suffix)"
+            );
         }
-        digit := if ch == "0" { 0 } else if ch == "1" { 1 } else if ch == "2" { 2 } else if ch == "3" { 3 } else if ch == "4" { 4 } else if ch == "5" { 5 } else if ch == "6" { 6 } else if ch == "7" { 7 } else if ch == "8" { 8 } else { 9 };
+        digit := if ch == "0" {
+            0
+        } else if ch == "1" {
+            1
+        } else if ch == "2" {
+            2
+        } else if ch == "3" {
+            3
+        } else if ch == "4" {
+            4
+        } else if ch == "5" { 5 } else if ch == "6" { 6 } else if ch == "7" { 7 } else if ch == "8" { 8 } else { 9 };
         if acc > (MAX_WASM_STACK_SIZE / mult) {
             return (ok = false, bytes = 0, error = "--wasm-stack-size \"" + raw + "\" exceeds maximum 256 MiB");
         }
@@ -98,7 +112,11 @@ pub parseWasmStackSize := fn(raw: String): (ok: Bool, bytes: Int, error: String)
     }
     total := acc * mult;
     if total < MIN_WASM_STACK_SIZE {
-        return (ok = false, bytes = 0, error = "--wasm-stack-size \"" + raw + "\" must be at least 64 KiB (65536 bytes)");
+        return (
+            ok = false,
+            bytes = 0,
+            error = "--wasm-stack-size \"" + raw + "\" must be at least 64 KiB (65536 bytes)"
+        );
     }
     if total > MAX_WASM_STACK_SIZE {
         return (ok = false, bytes = 0, error = "--wasm-stack-size \"" + raw + "\" exceeds maximum 256 MiB");
@@ -162,7 +180,9 @@ effectiveCompositeSize := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId, depth:
         elSz := if td.elemTypeId >= 0 and td.elemTypeId < m.types.length {
             eTd := m.types[td.elemTypeId];
             if eTd.kind == .Record or eTd.kind == .Tuple or eTd.kind == .Array or eTd.kind == .Union {
-                if eTd.kind == .Record and eTd.name.startsWith("$Env_") { 4 } else { effectiveCompositeSize(m, td.elemTypeId, depth + 1) }
+                if eTd.kind == .Record and eTd.name.startsWith("$Env_") {
+                    4
+                } else { effectiveCompositeSize(m, td.elemTypeId, depth + 1) }
             } else if eTd.byteSize > 0 { eTd.byteSize } else { 0 }
         } else { 0 };
         arrEnd := elSz * td.arrayLen;
@@ -206,15 +226,24 @@ pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTyp
             WasmTypeRepr { kind = .ZeroSized, valType1 = .Void, valType2 = .Void, byteSize = 0, byteAlign = 1 }
         }
         .Bool or .Enum or .RawPtr or .Any or .Fn {
-            WasmTypeRepr { kind = .Scalar, valType1 = .I32, valType2 = .Void, byteSize = if sz > 0 { sz } else { 4 }, byteAlign = aln }
+            WasmTypeRepr {
+                kind = .Scalar, valType1 = .I32, valType2 = .Void, byteSize = if sz > 0 { sz } else { 4 },
+                byteAlign = aln
+            }
         }
         .SignedBits or .UnsignedBits {
             vt := if td.bitSize > 32 { wasmRt.WasmValType.I64 } else { wasmRt.WasmValType.I32 };
-            WasmTypeRepr { kind = .Scalar, valType1 = vt, valType2 = .Void, byteSize = if sz > 0 { sz } else if td.bitSize > 32 { 8 } else { 4 }, byteAlign = aln }
+            WasmTypeRepr {
+                kind = .Scalar, valType1 = vt, valType2 = .Void,
+                byteSize = if sz > 0 { sz } else if td.bitSize > 32 { 8 } else { 4 }, byteAlign = aln
+            }
         }
         .FloatBits {
             vt := if td.bitSize <= 32 { wasmRt.WasmValType.F32 } else { wasmRt.WasmValType.F64 };
-            WasmTypeRepr { kind = .Scalar, valType1 = vt, valType2 = .Void, byteSize = if sz > 0 { sz } else if td.bitSize <= 32 { 4 } else { 8 }, byteAlign = aln }
+            WasmTypeRepr {
+                kind = .Scalar, valType1 = vt, valType2 = .Void,
+                byteSize = if sz > 0 { sz } else if td.bitSize <= 32 { 4 } else { 8 }, byteAlign = aln
+            }
         }
         .SimdBus or .Simd {
             WasmTypeRepr { kind = .Scalar, valType1 = .V128, valType2 = .Void, byteSize = 16, byteAlign = 16 }
@@ -233,7 +262,9 @@ pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTyp
                 if effSz == 0 {
                     WasmTypeRepr { kind = .ZeroSized, valType1 = .Void, valType2 = .Void, byteSize = 0, byteAlign = 1 }
                 } else {
-                    WasmTypeRepr { kind = .ValueMem, valType1 = .Void, valType2 = .Void, byteSize = effSz, byteAlign = aln }
+                    WasmTypeRepr {
+                        kind = .ValueMem, valType1 = .Void, valType2 = .Void, byteSize = effSz, byteAlign = aln
+                    }
                 }
             }
         }
@@ -259,7 +290,8 @@ pub isOvfTupleType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool {
     if f0.typeId < 0 or f0.typeId >= m.types.length or f1.typeId < 0 or f1.typeId >= m.types.length { return false; }
     k0 := m.types[f0.typeId].kind;
     k1 := m.types[f1.typeId].kind;
-    (k0 == .SignedBits or k0 == .UnsignedBits) and (k1 == .Bool or (k1 == .UnsignedBits and m.types[f1.typeId].bitSize == 1))
+    (k0 == .SignedBits or k0 == .UnsignedBits) and
+        (k1 == .Bool or (k1 == .UnsignedBits and m.types[f1.typeId].bitSize == 1))
 };
 
 /** True when `typeId` is a non-empty value-type composite stored in linear memory (Shadow Stack / `.bss` / inline fields). */

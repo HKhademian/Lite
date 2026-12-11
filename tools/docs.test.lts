@@ -340,7 +340,9 @@ loop mod6Offsets as mp {
                 }
             }
         }
-    } else if mid == "math/footer_doc_mod" { ftrDocSum = msum; }
+    } else if mid == "math/footer_doc_mod" {
+        ftrDocSum = msum;
+    }
     else if mid == "math/attached_only" { attSum = msum; }
 }
 test.checkText("header summary", "Demo module summary text.", hdrSum);

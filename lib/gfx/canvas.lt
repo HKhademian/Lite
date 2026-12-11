@@ -183,7 +183,10 @@ pub getRgbaBytes := fn(): List<Byte> {
 
 /** Host bridge: returns current canvas metadata for the browser Play stage and `./bin/lite play`. */
 pub litePlayCanvasSnapshot := fn(): Snapshot {
-    Snapshot { width = canvasWidth, height = canvasHeight, title = canvasTitle, playing = canvasPlaying, drawCount = canvasDrawCount }
+    Snapshot {
+        width = canvasWidth, height = canvasHeight, title = canvasTitle, playing = canvasPlaying,
+        drawCount = canvasDrawCount
+    }
 };
 
 /** Host bridge: presents the pure-Lite canvas `SoftwareFramebuffer` via `host_surf_present_rgba` when dirty. */

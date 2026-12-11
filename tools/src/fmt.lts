@@ -336,7 +336,11 @@ run := fn(rawArgs: List<String>): Unit {
         opts := applyOverrides(baseOpts, ov);
         output := formatter.formatLiteOpts(stdinText, opts);
         if checkOnly {
-            if stdinText == output { io.exit(0); } else { io.exit(1); }
+            if stdinText == output {
+                io.exit(0);
+            } else {
+                io.exit(1);
+            }
         }
         io.output(output);
         io.exit(0);

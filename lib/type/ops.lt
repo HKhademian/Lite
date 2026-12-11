@@ -159,31 +159,56 @@ pub impl Floating as RawComparable {
 
 pub impl Floating as Plus<Self, Self> {
     add := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatAdd<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
+        cast<Self>(
+            scalarOps.floatAdd<Type<Self>.bitSize>(
+                cast<prim.FloatBits<Type<Self>.bitSize>>(self),
+                cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)
+            )
+        )
     };
 };
 
 pub impl Floating as Minus<Self, Self> {
     sub := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatSub<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
+        cast<Self>(
+            scalarOps.floatSub<Type<Self>.bitSize>(
+                cast<prim.FloatBits<Type<Self>.bitSize>>(self),
+                cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)
+            )
+        )
     };
 };
 
 pub impl Floating as Mul<Self, Self> {
     mul := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatMul<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
+        cast<Self>(
+            scalarOps.floatMul<Type<Self>.bitSize>(
+                cast<prim.FloatBits<Type<Self>.bitSize>>(self),
+                cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)
+            )
+        )
     };
 };
 
 pub impl Floating as Div<Self, Self> {
     div := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatDiv<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
+        cast<Self>(
+            scalarOps.floatDiv<Type<Self>.bitSize>(
+                cast<prim.FloatBits<Type<Self>.bitSize>>(self),
+                cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)
+            )
+        )
     };
 };
 
 pub impl Floating as Pow<Self, Self> {
     pow := fn(self: Self, rhs: Self): Self #inline(.Hint) {
-        cast<Self>(scalarOps.floatPow<Type<Self>.bitSize>(cast<prim.FloatBits<Type<Self>.bitSize>>(self), cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)))
+        cast<Self>(
+            scalarOps.floatPow<Type<Self>.bitSize>(
+                cast<prim.FloatBits<Type<Self>.bitSize>>(self),
+                cast<prim.FloatBits<Type<Self>.bitSize>>(rhs)
+            )
+        )
     };
 };
 

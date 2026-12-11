@@ -64,8 +64,14 @@ preprocessYamlLines := fn(source: String): (ok: Bool, error: String, lines: List
             ch := raw.at(ind);
             if ch == " " { ind += 1; }
             else if ch == "\t" {
-                return (ok = false, error = "YAML line " + ln.toText() + ": tabs are not allowed for indentation", lines = out);
-            } else { break; }
+                return (
+                    ok = false,
+                    error = "YAML line " + ln.toText() + ": tabs are not allowed for indentation",
+                    lines = out
+                );
+            } else {
+                break;
+            }
         }
         rest := raw.slice(ind, raw.length);
         cleaned := stripYamlComment(rest);
@@ -126,7 +132,9 @@ parseYamlQuotedDouble := fn(raw: String): (ok: Bool, value: String, error: Strin
     loop i < n - 1 {
         ch := raw.at(i);
         if ch == "\\" {
-            if i + 1 >= n - 1 { return (ok = false, value = "", error = "unterminated escape in double-quoted string"); }
+            if i + 1 >= n - 1 {
+                return (ok = false, value = "", error = "unterminated escape in double-quoted string");
+            }
             esc := raw.at(i + 1);
             if esc == "\"" { mut out.append("\""); }
             else if esc == "\\" { mut out.append("\\"); }
@@ -358,7 +366,8 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
                 }
             } else {
                 col := findYamlColon(rest);
-                if col >= 0 and not rest.startsWith("{") and not rest.startsWith("[") and not rest.startsWith("\"") and not rest.startsWith("'") {
+                if col >= 0 and not rest.startsWith("{") and not rest.startsWith("[") and not rest.startsWith("\"") and
+                    not rest.startsWith("'") {
                     /* Inline-start block mapping inside sequence item: `- key: val` */
                     mut ks: List<String> = [];
                     mut vs: List<Int> = [];
@@ -448,7 +457,8 @@ parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
             vid = parseYamlScalarOrFlow(mut p, vRaw, cur.lineNum, depth + 1);
         } else if p.idx < p.lines.length and p.lines[p.idx].indent > baseIndent {
             vid = parseYamlBlock(mut p, p.lines[p.idx].indent, depth + 1);
-        } else if p.idx < p.lines.length and p.lines[p.idx].indent == baseIndent and (p.lines[p.idx].text == "-" or p.lines[p.idx].text.startsWith("- ")) {
+        } else if p.idx < p.lines.length and p.lines[p.idx].indent == baseIndent and
+            (p.lines[p.idx].text == "-" or p.lines[p.idx].text.startsWith("- ")) {
             /* YAML allows sequence items flush with parent mapping key */
             vid = parseYamlBlock(mut p, baseIndent, depth + 1);
         } else {
@@ -673,8 +683,12 @@ pub impl YamlDecoder as ser.Decoder {
     enterObjectField := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.enterObjectField(name) };
     leaveScope := fn(self: mut Self): Unit { mut self.inner.leaveScope(); };
     readFieldArrayLen := fn(self: Self, name: String): Int ! Error { self.inner.readFieldArrayLen(name) };
-    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error { mut self.inner.enterFieldArrayItem(name, index) };
-    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error { mut self.inner.readFieldStringList(name) };
+    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error {
+        mut self.inner.enterFieldArrayItem(name, index)
+    };
+    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error {
+        mut self.inner.readFieldStringList(name)
+    };
     readFieldKeys := fn(self: Self, name: String): List<String> ! Error { self.inner.readFieldKeys(name) };
 };
 

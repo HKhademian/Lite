@@ -73,7 +73,8 @@ witIdent := fn(raw: String): String {
 witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
     if typeId < 0 or typeId >= m.types.length { return "s64"; }
     td := m.types[typeId];
-    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$") or td.name.startsWith("SliceView<") or td.name.startsWith("SliceView$") or td.name.contains("$SliceView$") or td.name.startsWith("SliceMut<") or td.name.startsWith("SliceMut$") or td.name.contains("$SliceMut$")) and td.elemTypeId >= 0 {
+    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$") or td.name.startsWith("SliceView<") or td.name.startsWith("SliceView$") or td.name.contains("$SliceView$") or td.name.startsWith("SliceMut<") or td.name.startsWith("SliceMut$") or td.name.contains("$SliceMut$")) and
+        td.elemTypeId >= 0 {
         el := witTypeName(m, td.elemTypeId);
         return "list<" + (if el == "_" { "u8" } else { el }) + ">";
     }
@@ -131,14 +132,16 @@ witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
             res = "list<" + (if el == "_" { "s32" } else { el }) + ">";
         }
         .Record {
-            if td.fieldCount >= 2 and m.fields[td.fieldStart].name == "__tag" and td.elemTypeId >= 0 and td.keyTypeId >= 0 {
+            if td.fieldCount >= 2 and m.fields[td.fieldStart].name == "__tag" and td.elemTypeId >= 0 and
+                td.keyTypeId >= 0 {
                 okW := witTypeName(m, td.elemTypeId);
                 errW := witTypeName(m, td.keyTypeId);
                 if okW == "_" and errW == "_" { res = "result"; }
                 else if okW == "_" { res = "result<_, " + errW + ">"; }
                 else if errW == "_" { res = "result<" + okW + ">"; }
                 else { res = "result<" + okW + ", " + errW + ">"; }
-            } else if td.fieldCount == 2 and td.arrayLen == 2 and m.fields[td.fieldStart].name == "__tag" and m.fields[td.fieldStart + 1].name == "__pay" and td.elemTypeId >= 0 and td.keyTypeId < 0 {
+            } else if td.fieldCount == 2 and td.arrayLen == 2 and m.fields[td.fieldStart].name == "__tag" and
+                m.fields[td.fieldStart + 1].name == "__pay" and td.elemTypeId >= 0 and td.keyTypeId < 0 {
                 el := witTypeName(m, td.elemTypeId);
                 res = "option<" + (if el == "_" { "u8" } else { el }) + ">";
             } else {
@@ -153,7 +156,8 @@ witTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
 
 isValidLtiIdent := fn(raw: String): Bool {
     if raw == "" { return false; }
-    if raw.contains("$") or raw.contains("<") or raw.contains(">") or raw.contains("#") or raw.contains(".") or raw.contains(" ") {
+    if raw.contains("$") or raw.contains("<") or raw.contains(">") or raw.contains("#") or raw.contains(".") or
+        raw.contains(" ") {
         return false;
     }
     true
@@ -277,7 +281,9 @@ pub emitWitHeader := fn(m: lmir.LmirModule): String {
                 var pi := 0;
                 loop pi < fImp.paramCount {
                     if pi > 0 { mut b.append(", "); }
-                    pTyId := if fImp.paramStart + pi < m.childIds.length { m.childIds[fImp.paramStart + pi] } else { 2 };
+                    pTyId := if fImp.paramStart + pi < m.childIds.length {
+                        m.childIds[fImp.paramStart + pi]
+                    } else { 2 };
                     mut b.append("p" + pi.toText() + ": ");
                     mut b.append(witTypeName(m, pTyId));
                     pi += 1;
@@ -379,8 +385,16 @@ abiJsonScalarTag := fn(m: lmir.LmirModule, typeId: Int): String {
     match td.kind {
         .Bool { "bool" }
         .FloatBits { if td.bitSize <= 32 { "f32" } else { "f64" } }
-        .SignedBits { if td.bitSize <= 8 { "i8" } else if td.bitSize <= 16 { "i16" } else if td.bitSize <= 32 { "i32" } else { "i64" } }
-        .UnsignedBits { if td.bitSize <= 8 { "u8" } else if td.bitSize <= 16 { "u16" } else if td.bitSize <= 32 { "u32" } else { "u64" } }
+        .SignedBits {
+            if td.bitSize <= 8 {
+                "i8"
+            } else if td.bitSize <= 16 { "i16" } else if td.bitSize <= 32 { "i32" } else { "i64" }
+        }
+        .UnsignedBits {
+            if td.bitSize <= 8 {
+                "u8"
+            } else if td.bitSize <= 16 { "u16" } else if td.bitSize <= 32 { "u32" } else { "u64" }
+        }
         _ { "i64" }
     }
 };
@@ -388,38 +402,52 @@ abiJsonScalarTag := fn(m: lmir.LmirModule, typeId: Int): String {
 emitAbiJsonType := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
     if depth > 8 or typeId < 0 or typeId >= m.types.length { return "{\"k\":\"unit\"}"; }
     td := m.types[typeId];
-    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$")) and td.elemTypeId >= 0 {
+    if (td.name.startsWith("List<") or td.name.startsWith("List$") or td.name.contains("$List$")) and
+        td.elemTypeId >= 0 {
         return "{\"k\":\"list\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
-    if (td.name.startsWith("SliceView<") or td.name.startsWith("SliceView$") or td.name.contains("$SliceView$") or td.name.startsWith("SliceMut<") or td.name.startsWith("SliceMut$") or td.name.contains("$SliceMut$")) and td.elemTypeId >= 0 {
+    if (td.name.startsWith("SliceView<") or td.name.startsWith("SliceView$") or td.name.contains("$SliceView$") or td.name.startsWith("SliceMut<") or td.name.startsWith("SliceMut$") or td.name.contains("$SliceMut$")) and
+        td.elemTypeId >= 0 {
         return "{\"k\":\"slice\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
-    if td.kind == .Record and td.fieldCount >= 2 and m.fields[td.fieldStart].name == "__tag" and td.elemTypeId >= 0 and td.keyTypeId >= 0 {
+    if td.kind == .Record and td.fieldCount >= 2 and m.fields[td.fieldStart].name == "__tag" and td.elemTypeId >= 0 and
+        td.keyTypeId >= 0 {
         rSz := emitWasm.classifyLmirType(m, typeId).byteSize;
         return "{\"k\":\"result\",\"size\":" + rSz.toText() + ",\"ok\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1)
         + ",\"err\":" + emitAbiJsonType(m, td.keyTypeId, depth + 1) + "}";
     }
-    if td.kind == .Record and td.fieldCount == 2 and td.arrayLen == 2 and m.fields[td.fieldStart].name == "__tag" and m.fields[td.fieldStart + 1].name == "__pay" and td.elemTypeId >= 0 and td.keyTypeId < 0 {
+    if td.kind == .Record and td.fieldCount == 2 and td.arrayLen == 2 and m.fields[td.fieldStart].name == "__tag" and
+        m.fields[td.fieldStart + 1].name == "__pay" and td.elemTypeId >= 0 and td.keyTypeId < 0 {
         oSz := emitWasm.classifyLmirType(m, typeId).byteSize;
-        return "{\"k\":\"option\",\"size\":" + oSz.toText() + ",\"inner\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
+        return "{\"k\":\"option\",\"size\":" + oSz.toText() + ",\"inner\":" +
+            emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}";
     }
     match td.kind {
         .Unit or .Never { "{\"k\":\"unit\"}" }
-        .Bool or .SignedBits or .UnsignedBits or .FloatBits { "{\"k\":\"scalar\",\"t\":\"" + abiJsonScalarTag(m, typeId) + "\"}" }
+        .Bool or .SignedBits or .UnsignedBits or .FloatBits {
+            "{\"k\":\"scalar\",\"t\":\"" + abiJsonScalarTag(m, typeId) + "\"}"
+        }
         .String { "{\"k\":\"string\"}" }
         .Enum { "{\"k\":\"enum\",\"name\":\"" + td.name + "\",\"t\":\"i32\"}" }
         .Slice { "{\"k\":\"slice\",\"elem\":" + emitAbiJsonType(m, td.elemTypeId, depth + 1) + "}" }
-        .Simd { "{\"k\":\"simd\",\"elemT\":\"" + abiJsonScalarTag(m, td.elemTypeId) + "\",\"lanes\":" + (if td.arrayLen > 0 { td.arrayLen } else { 4 }).toText() + "}" }
+        .Simd {
+            "{\"k\":\"simd\",\"elemT\":\"" + abiJsonScalarTag(m, td.elemTypeId) + "\",\"lanes\":" +
+                (if td.arrayLen > 0 { td.arrayLen } else { 4 }).toText() + "}"
+        }
         .Record {
             recSz := emitWasm.classifyLmirType(m, typeId).byteSize;
             mut fParts: List<String> = [];
             var fi := 0;
             loop fi < td.fieldCount {
                 fld := m.fields[td.fieldStart + fi];
-                mut fParts.pushBack("{\"name\":\"" + fld.name + "\",\"off\":" + fld.byteOffset.toText() + ",\"type\":" + emitAbiJsonType(m, fld.typeId, depth + 1) + "}");
+                mut fParts.pushBack(
+                    "{\"name\":\"" + fld.name + "\",\"off\":" + fld.byteOffset.toText() + ",\"type\":" +
+                        emitAbiJsonType(m, fld.typeId, depth + 1) + "}"
+                );
                 fi += 1;
             }
-            "{\"k\":\"record\",\"name\":\"" + td.name + "\",\"size\":" + recSz.toText() + ",\"fields\":[" + fParts.join(",") + "]}"
+            "{\"k\":\"record\",\"name\":\"" + td.name + "\",\"size\":" + recSz.toText() + ",\"fields\":[" +
+                fParts.join(",") + "]}"
         }
         _ { "{\"k\":\"scalar\",\"t\":\"i64\"}" }
     }
@@ -441,7 +469,10 @@ pub emitWasmAbiJson := fn(m: lmir.LmirModule): String {
                 mut ps.pushBack("{\"name\":\"p" + pi.toText() + "\",\"type\":" + emitAbiJsonType(m, pTy, 0) + "}");
                 pi += 1;
             }
-            mut imps.pushBack("{\"module\":\"" + modNm + "\",\"name\":\"" + nm + "\",\"params\":[" + ps.join(",") + "],\"result\":" + emitAbiJsonType(m, f.retTypeId, 0) + "}");
+            mut imps.pushBack(
+                "{\"module\":\"" + modNm + "\",\"name\":\"" + nm + "\",\"params\":[" + ps.join(",") + "],\"result\":" +
+                    emitAbiJsonType(m, f.retTypeId, 0) + "}"
+            );
         } else if f.isExport {
             nm := if f.exportName =!= "" { f.exportName } else { f.name };
             mut ps: List<String> = [];
@@ -451,7 +482,10 @@ pub emitWasmAbiJson := fn(m: lmir.LmirModule): String {
                 mut ps.pushBack("{\"name\":\"" + loc.name + "\",\"type\":" + emitAbiJsonType(m, loc.typeId, 0) + "}");
                 pi += 1;
             }
-            mut exps.pushBack("{\"name\":\"" + nm + "\",\"wasmName\":\"" + nm + "\",\"params\":[" + ps.join(",") + "],\"result\":" + emitAbiJsonType(m, f.retTypeId, 0) + "}");
+            mut exps.pushBack(
+                "{\"name\":\"" + nm + "\",\"wasmName\":\"" + nm + "\",\"params\":[" + ps.join(",") + "],\"result\":" +
+                    emitAbiJsonType(m, f.retTypeId, 0) + "}"
+            );
         }
     }
     "{\"version\":1,\"imports\":[" + imps.join(",") + "],\"exports\":[" + exps.join(",") + "]}"
@@ -555,7 +589,9 @@ pub extractGenericTemplates := fn(filePath: String, sourceText: String): String 
 };
 
 /** Mode 1 distribution with generic template retention: writes `.lmir` + generic-enabled `.lti` + `.h` + `.wit` into `outDir`. */
-pub buildLmirPackageWithSource := fn(m: lmir.LmirModule, sourcePath: String, sourceText: String, outDir: String, pkgName: String): PkgBuildResult {
+pub buildLmirPackageWithSource := fn(
+    m: lmir.LmirModule, sourcePath: String, sourceText: String, outDir: String, pkgName: String
+): PkgBuildResult {
     base := buildLmirPackage(m, outDir, pkgName);
     if not base.ok { return base; }
     generics := extractGenericTemplates(sourcePath, sourceText);

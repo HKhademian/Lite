@@ -73,7 +73,9 @@ pub unwrapLvalueRoot := fn(m: lmir.LmirModule, exprId: Int): Int {
    Step W2.1 — addrTaken & paramIsWritten Pre-Passes
    ========================================================================= */
 
-markAddrOfArg := fn(m: lmir.LmirModule, argId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>): Unit {
+markAddrOfArg := fn(
+    m: lmir.LmirModule, argId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>
+): Unit {
     rootId := unwrapLvalueRoot(m, argId);
     if rootId < 0 or rootId >= m.exprs.length { return; }
     re := m.exprs[rootId];
@@ -88,7 +90,9 @@ isAddrTakingIntrinsicOp := fn(op: lmir.LmirIntrinsicOp): Bool {
     op == .AddrOf or op == .ArrayDataPtr or op == .ArrayDataPtrMut or op == .StrBytesPtr
 };
 
-scanExprAddrTaken := fn(m: lmir.LmirModule, exprId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int): Unit {
+scanExprAddrTaken := fn(
+    m: lmir.LmirModule, exprId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int
+): Unit {
     if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
     e := m.exprs[exprId];
     if e.kind == .IntrinsicCall and isAddrTakingIntrinsicOp(e.intrinsicOp) {
@@ -109,7 +113,9 @@ scanExprAddrTaken := fn(m: lmir.LmirModule, exprId: Int, localSet: mut Map<Strin
     }
 };
 
-scanBlockAddrTaken := fn(m: lmir.LmirModule, blockId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int): Unit {
+scanBlockAddrTaken := fn(
+    m: lmir.LmirModule, blockId: Int, localSet: mut Map<String, Bool>, globalSet: mut Map<String, Bool>, depth: Int
+): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -165,7 +171,9 @@ pub collectAddrTakenLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): Map<String
     localSet
 };
 
-scanBlockWrittenParams := fn(m: lmir.LmirModule, blockId: Int, nonMutParams: Map<String, Bool>, written: mut Map<String, Bool>, depth: Int): Unit {
+scanBlockWrittenParams := fn(
+    m: lmir.LmirModule, blockId: Int, nonMutParams: Map<String, Bool>, written: mut Map<String, Bool>, depth: Int
+): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -189,7 +197,9 @@ scanBlockWrittenParams := fn(m: lmir.LmirModule, blockId: Int, nonMutParams: Map
         if s.kind == .Switch {
             var sci := 0;
             loop sci < s.caseCount {
-                scanBlockWrittenParams(m, m.switchCases[s.caseStart + sci].blockId, nonMutParams, mut written, depth + 1);
+                scanBlockWrittenParams(
+                    m, m.switchCases[s.caseStart + sci].blockId, nonMutParams, mut written, depth + 1
+                );
                 sci += 1;
             }
         }
@@ -208,7 +218,9 @@ pub isOvfIntrinsicExpr := fn(m: lmir.LmirModule, exprId: Int): Bool {
         op == .SignedIntMulOverflow or op == .UnsignedIntMulOverflow
 };
 
-scanExprSroaOvf := fn(m: lmir.LmirModule, exprId: Int, cands: Map<String, Bool>, disq: mut Map<String, Bool>, depth: Int): Unit {
+scanExprSroaOvf := fn(
+    m: lmir.LmirModule, exprId: Int, cands: Map<String, Bool>, disq: mut Map<String, Bool>, depth: Int
+): Unit {
     if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
     e := m.exprs[exprId];
     if e.kind == .FieldGet and e.lhsId >= 0 and e.lhsId < m.exprs.length {
@@ -234,7 +246,9 @@ scanExprSroaOvf := fn(m: lmir.LmirModule, exprId: Int, cands: Map<String, Bool>,
     }
 };
 
-scanBlockSroaOvf := fn(m: lmir.LmirModule, blockId: Int, cands: Map<String, Bool>, disq: mut Map<String, Bool>, depth: Int): Unit {
+scanBlockSroaOvf := fn(
+    m: lmir.LmirModule, blockId: Int, cands: Map<String, Bool>, disq: mut Map<String, Bool>, depth: Int
+): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -251,7 +265,8 @@ scanBlockSroaOvf := fn(m: lmir.LmirModule, blockId: Int, cands: Map<String, Bool
             }
             if s.targetId >= 0 {
                 rId := unwrapLvalueRoot(m, s.targetId);
-                if rId >= 0 and rId < m.exprs.length and m.exprs[rId].kind == .LocalGet and cands.has(m.exprs[rId].strVal) {
+                if rId >= 0 and rId < m.exprs.length and m.exprs[rId].kind == .LocalGet and
+                    cands.has(m.exprs[rId].strVal) {
                     mut disq.set(m.exprs[rId].strVal, true);
                 }
                 scanExprSroaOvf(m, s.targetId, cands, mut disq, 0);
@@ -322,7 +337,9 @@ pub collectWrittenNonMutParams := fn(m: lmir.LmirModule, f: lmir.LmirFn): Map<St
    Step W2.2 — Liveness Interval Scan & Pooled Frame Slot Allocator
    ========================================================================= */
 
-touchFrameLive := fn(acc: mut FrameLiveAcc, nm: String, isWrite: Bool, touched: mut List<String>, addedWr: mut List<String>): Unit {
+touchFrameLive := fn(
+    acc: mut FrameLiveAcc, nm: String, isWrite: Bool, touched: mut List<String>, addedWr: mut List<String>
+): Unit {
     if nm == "" { return; }
     pos := acc.curPos;
     if not acc.firstPos.has(nm) { mut acc.firstPos.set(nm, pos); }
@@ -339,7 +356,10 @@ touchFrameLive := fn(acc: mut FrameLiveAcc, nm: String, isWrite: Bool, touched: 
     }
 };
 
-scanFrameExprLive := fn(m: lmir.LmirModule, exprId: Int, acc: mut FrameLiveAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
+scanFrameExprLive := fn(
+    m: lmir.LmirModule, exprId: Int, acc: mut FrameLiveAcc, touched: mut List<String>, addedWr: mut List<String>,
+    depth: Int
+): Unit {
     if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return; }
     e := m.exprs[exprId];
     if e.kind == .LocalGet {
@@ -376,7 +396,10 @@ undoFrameWritten := fn(acc: mut FrameLiveAcc, keys: List<String>): Unit {
     loop keys as k { _ := mut acc.written.remove(k); }
 };
 
-scanFrameBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc, touched: mut List<String>, addedWr: mut List<String>, depth: Int): Unit {
+scanFrameBlockLive := fn(
+    m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc, touched: mut List<String>, addedWr: mut List<String>,
+    depth: Int
+): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -428,7 +451,9 @@ scanFrameBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc
                 var sci := 0;
                 loop sci < s.caseCount {
                     mut brWr: List<String> = [];
-                    scanFrameBlockLive(m, m.switchCases[s.caseStart + sci].blockId, mut acc, mut touched, mut brWr, depth + 1);
+                    scanFrameBlockLive(
+                        m, m.switchCases[s.caseStart + sci].blockId, mut acc, mut touched, mut brWr, depth + 1
+                    );
                     undoFrameWritten(mut acc, brWr);
                     sci += 1;
                 }
@@ -460,7 +485,9 @@ scanFrameBlockLive := fn(m: lmir.LmirModule, blockId: Int, acc: mut FrameLiveAcc
             }
             .Block {
                 if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
-                if s.bodyBlockId >= 0 { scanFrameBlockLive(m, s.bodyBlockId, mut acc, mut touched, mut addedWr, depth + 1); }
+                if s.bodyBlockId >= 0 {
+                    scanFrameBlockLive(m, s.bodyBlockId, mut acc, mut touched, mut addedWr, depth + 1);
+                }
             }
             .RecoverBlock or .UnwindCheck or .PanicTrap or .DeferCleanup {
                 if s.condId >= 0 { scanFrameExprLive(m, s.condId, mut acc, mut touched, mut addedWr, 0); }
@@ -592,7 +619,9 @@ isFoldablePtrLoadFieldGet := fn(m: lmir.LmirModule, e: lmir.LmirExpr): Int {
     -1
 };
 
-planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDirectDest: Bool, acc: mut TempPlanAcc, depth: Int): Int {
+planExprTempWithDest := fn(
+    m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDirectDest: Bool, acc: mut TempPlanAcc, depth: Int
+): Int {
     if exprId < 0 or exprId >= m.exprs.length or depth > 1024 { return curTemp; }
     e := m.exprs[exprId];
     foldPtrId := isFoldablePtrLoadFieldGet(m, e);
@@ -600,7 +629,8 @@ planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDir
         _ := planExprTempWithDest(m, foldPtrId, curTemp, false, mut acc, depth + 1);
         return curTemp;
     }
-    if e.kind == .FieldGet and (e.strVal == "value" or e.strVal == "overflow") and e.lhsId >= 0 and isOvfIntrinsicExpr(m, e.lhsId) {
+    if e.kind == .FieldGet and (e.strVal == "value" or e.strVal == "overflow") and e.lhsId >= 0 and
+        isOvfIntrinsicExpr(m, e.lhsId) {
         ovfE := m.exprs[e.lhsId];
         var cOvf := curTemp;
         var oi := 0;
@@ -632,8 +662,10 @@ planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDir
     if e.lhsId >= 0 { childCur = planExprTempWithDest(m, e.lhsId, childCur, false, mut acc, depth + 1); }
     if e.rhsId >= 0 { childCur = planExprTempWithDest(m, e.rhsId, childCur, false, mut acc, depth + 1); }
     if e.extraId >= 0 { childCur = planExprTempWithDest(m, e.extraId, childCur, false, mut acc, depth + 1); }
-    isDirectRecInit := e.kind == .RecordInit and wasmTypes.isValueMemType(m, e.typeId) and e.typeId >= 0 and e.typeId < m.types.length;
-    isDirectArrInit := e.kind == .ArrayInit and wasmTypes.isValueMemType(m, e.typeId) and e.typeId >= 0 and e.typeId < m.types.length;
+    isDirectRecInit := e.kind == .RecordInit and wasmTypes.isValueMemType(m, e.typeId) and e.typeId >= 0 and
+        e.typeId < m.types.length;
+    isDirectArrInit := e.kind == .ArrayInit and wasmTypes.isValueMemType(m, e.typeId) and e.typeId >= 0 and
+        e.typeId < m.types.length;
     var ai := 0;
     loop ai < e.argCount {
         aId := m.childIds[e.argStart + ai];
@@ -662,7 +694,10 @@ planExprTempWithDest := fn(m: lmir.LmirModule, exprId: Int, curTemp: Int, hasDir
     afterSelf
 };
 
-planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff: Map<String, Int>, sroaOvf: Map<String, Bool>, acc: mut TempPlanAcc, depth: Int): Unit {
+planBlockTemps := fn(
+    m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff: Map<String, Int>, sroaOvf: Map<String, Bool>,
+    acc: mut TempPlanAcc, depth: Int
+): Unit {
     if blockId < 0 or blockId >= m.blocks.length or depth > 1024 { return; }
     blk := m.blocks[blockId];
     var si := 0;
@@ -677,7 +712,8 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
             }
             .LocalDecl {
                 if s.exprId >= 0 {
-                    directDst := sroaOvf.has(s.strVal) or (localOff.has(s.strVal) and wasmTypes.isValueMemType(m, m.exprs[s.exprId].typeId) and not frameExprMentionsLocal(m, s.exprId, s.strVal, 0));
+                    directDst := sroaOvf.has(s.strVal) or
+                        (localOff.has(s.strVal) and wasmTypes.isValueMemType(m, m.exprs[s.exprId].typeId) and not frameExprMentionsLocal(m, s.exprId, s.strVal, 0));
                     _ := planExprTempWithDest(m, s.exprId, base, directDst, mut acc, 0);
                 }
             }
@@ -702,11 +738,15 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
         if s.thenBlockId >= 0 { planBlockTemps(m, s.thenBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
         if s.elseBlockId >= 0 { planBlockTemps(m, s.elseBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
         if s.bodyBlockId >= 0 { planBlockTemps(m, s.bodyBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
-        if s.cleanupBlockId >= 0 { planBlockTemps(m, s.cleanupBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1); }
+        if s.cleanupBlockId >= 0 {
+            planBlockTemps(m, s.cleanupBlockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1);
+        }
         if s.kind == .Switch {
             var sci := 0;
             loop sci < s.caseCount {
-                planBlockTemps(m, m.switchCases[s.caseStart + sci].blockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1);
+                planBlockTemps(
+                    m, m.switchCases[s.caseStart + sci].blockId, fnHasSret, localOff, sroaOvf, mut acc, depth + 1
+                );
                 sci += 1;
             }
         }
@@ -718,7 +758,9 @@ planBlockTemps := fn(m: lmir.LmirModule, blockId: Int, fnHasSret: Bool, localOff
 };
 
 /** Reassigns non-zero-init frame slot offsets (`>= zeroInitBytes`) in descending access-frequency order so hottest locals occupy 1-byte LEB offsets `0..63`. */
-reorderFrameSlotsByFreq := fn(m: lmir.LmirModule, f: lmir.LmirFn, localOff: mut Map<String, Int>, useCount: Map<String, Int>, zeroInitBytes: Int): Int {
+reorderFrameSlotsByFreq := fn(
+    m: lmir.LmirModule, f: lmir.LmirFn, localOff: mut Map<String, Int>, useCount: Map<String, Int>, zeroInitBytes: Int
+): Int {
     mut slotOldOffs: List<Int> = [];
     mut slotSizeByOff: Map<Int, Int> = [];
     mut slotAlignByOff: Map<Int, Int> = [];
@@ -881,7 +923,8 @@ pub buildWasmFramePlanWithOpt := fn(m: lmir.LmirModule, f: lmir.LmirFn, enablePo
         if not needSlot { continue; }
         sa := typeMemSizeAlign(m, loc.typeId);
         if sa.size <= 0 { continue; }
-        canPool := enablePool and isVm and not addrTaken.has(loc.name) and not liveAcc.noPool.has(loc.name) and liveAcc.firstPos.has(loc.name);
+        canPool := enablePool and isVm and not addrTaken.has(loc.name) and not liveAcc.noPool.has(loc.name) and
+            liveAcc.firstPos.has(loc.name);
         if canPool {
             fP := liveAcc.firstPos[loc.name];
             lP := liveAcc.lastPos[loc.name];
@@ -901,7 +944,10 @@ pub buildWasmFramePlanWithOpt := fn(m: lmir.LmirModule, f: lmir.LmirFn, enablePo
             if bestIdx >= 0 {
                 bs := poolSlots[bestIdx];
                 mut localOff.set(loc.name, bs.offset);
-                mut poolSlots.setAt(bestIdx, FramePoolSlot { offset = bs.offset, size = bs.size, align = bs.align, endPos = lP });
+                mut poolSlots.setAt(
+                    bestIdx,
+                    FramePoolSlot { offset = bs.offset, size = bs.size, align = bs.align, endPos = lP }
+                );
                 reuseCount += 1;
                 continue;
             }
@@ -923,7 +969,12 @@ pub buildWasmFramePlanWithOpt := fn(m: lmir.LmirModule, f: lmir.LmirFn, enablePo
     /* Run planBlockTemps ONCE: fast linear placement at localsSize when not pooling; when pooling and small (<=64B), keep temps at 0 else shift by localsSize in O(N). */
     localsSize := if cursor > 0 { wasmTypes.alignUp(cursor, 8) } else { 0 };
     initTempBase := if enablePool and zeroInitBytes == 0 { 0 } else { localsSize };
-    mut tempAcc := TempPlanAcc { localsSize = initTempBase, maxFrameBytes = initTempBase, exprTempOffset = [], indirectClsOffset = [] };
+    mut tempAcc := TempPlanAcc {
+        localsSize = initTempBase,
+        maxFrameBytes = initTempBase,
+        exprTempOffset = [],
+        indirectClsOffset = []
+    };
     hasSret := wasmTypes.fnHasSret(m, f);
     if f.bodyBlockId >= 0 { planBlockTemps(m, f.bodyBlockId, hasSret, localOff, sroaOvf, mut tempAcc, 0); }
     if f.cleanupBlockId >= 0 { planBlockTemps(m, f.cleanupBlockId, hasSret, localOff, sroaOvf, mut tempAcc, 0); }
@@ -981,7 +1032,9 @@ pub buildWasmFramePlan := fn(m: lmir.LmirModule, f: lmir.LmirFn): WasmFramePlan 
 
 /** Emits shadow-stack prologue with unsigned overflow guard and optional `memory.fill`.
     Emits 0 instructions when `plan.hasStackFrame == false`. */
-pub emitFramePrologue := fn(code: mut List<Int>, plan: WasmFramePlan, stackBottom: Int, savedSpLocal: Int, fpLocal: Int): Unit {
+pub emitFramePrologue := fn(
+    code: mut List<Int>, plan: WasmFramePlan, stackBottom: Int, savedSpLocal: Int, fpLocal: Int
+): Unit {
     if not plan.hasStackFrame { return; }
     /* Overflow-proof unsigned guard: trap if (savedSp - stackBottom) <_u frameSize */
     wasmRt.wGGet(mut code, .StackPtr);
@@ -1011,7 +1064,9 @@ pub emitFramePrologue := fn(code: mut List<Int>, plan: WasmFramePlan, stackBotto
 };
 
 /** Outlined shadow-stack prologue calling `__rt_frame_enter(frameSize, zeroInitBytes) -> (savedSp, fp)` (8–10 B vs 28–40 B inline). */
-pub emitFramePrologueOutlined := fn(code: mut List<Int>, plan: WasmFramePlan, frameEnterFn: Int, savedSpLocal: Int, fpLocal: Int): Unit {
+pub emitFramePrologueOutlined := fn(
+    code: mut List<Int>, plan: WasmFramePlan, frameEnterFn: Int, savedSpLocal: Int, fpLocal: Int
+): Unit {
     if not plan.hasStackFrame { return; }
     wasmRt.wI32(mut code, plan.frameSize);
     wasmRt.wI32(mut code, plan.zeroInitBytes);

@@ -16,7 +16,11 @@ xpFail := fn(p: mut XmlParser, msg: String): Unit {
 xpSkipWs := fn(p: mut XmlParser): Unit {
     loop p.pos < p.src.length {
         ch := p.src.at(p.pos);
-        if ch == " " or ch == "\t" or ch == "\r" or ch == "\n" { p.pos += 1; } else { break; }
+        if ch == " " or ch == "\t" or ch == "\r" or ch == "\n" {
+            p.pos += 1;
+        } else {
+            break;
+        }
     }
 };
 
@@ -379,7 +383,10 @@ formatXmlNode := fn(doc: ser.DataDoc, nid: Int, rawKey: String, indent: Int, b: 
             mut b.append("<" + tag + keyAttr + " type=\"null\"/>\n");
         }
         .Bool {
-            mut b.append("<" + tag + keyAttr + " type=\"bool\">" + (if nd.boolVal { "true" } else { "false" }) + "</" + tag + ">\n");
+            mut b.append(
+                "<" + tag + keyAttr + " type=\"bool\">" + (if nd.boolVal { "true" } else { "false" }) + "</" + tag +
+                    ">\n"
+            );
         }
         .Int {
             mut b.append("<" + tag + keyAttr + " type=\"int\">" + nd.intVal.toText() + "</" + tag + ">\n");
@@ -479,8 +486,12 @@ pub impl XmlDecoder as ser.Decoder {
     enterObjectField := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.enterObjectField(name) };
     leaveScope := fn(self: mut Self): Unit { mut self.inner.leaveScope(); };
     readFieldArrayLen := fn(self: Self, name: String): Int ! Error { self.inner.readFieldArrayLen(name) };
-    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error { mut self.inner.enterFieldArrayItem(name, index) };
-    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error { mut self.inner.readFieldStringList(name) };
+    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error {
+        mut self.inner.enterFieldArrayItem(name, index)
+    };
+    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error {
+        mut self.inner.readFieldStringList(name)
+    };
     readFieldKeys := fn(self: Self, name: String): List<String> ! Error { self.inner.readFieldKeys(name) };
 };
 

@@ -226,7 +226,10 @@ pub Simd<Float32, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
 /** Hardware-vectorized lane-wise negation for `Simd<Float32, N>`. */
 pub Simd<Float32, N>.neg := fn(v: Self): Self #inline(.Always) {
     negOne: Float32 = -1.0;
-    cast<Self>(prim.simdLaneMul<Float32, N * 32>(cast<prim.SimdBus<N * 32>>(v), prim.simdSplat<Float32, N * 32>(negOne)))
+    cast<Self>(
+        prim.simdLaneMul<Float32,
+        N * 32>(cast<prim.SimdBus<N * 32>>(v), prim.simdSplat<Float32, N * 32>(negOne))
+    )
 };
 
 /** Hardware-vectorized lane-wise addition for `Simd<Float64, N>` (including `Simd<Float, N>`). */
@@ -252,7 +255,10 @@ pub Simd<Float64, N>.div := fn(a: Self, b: Self): Self #inline(.Always) {
 /** Hardware-vectorized lane-wise negation for `Simd<Float64, N>` (including `Simd<Float, N>`). */
 pub Simd<Float64, N>.neg := fn(v: Self): Self #inline(.Always) {
     negOne: Float64 = -1.0;
-    cast<Self>(prim.simdLaneMul<Float64, N * 64>(cast<prim.SimdBus<N * 64>>(v), prim.simdSplat<Float64, N * 64>(negOne)))
+    cast<Self>(
+        prim.simdLaneMul<Float64,
+        N * 64>(cast<prim.SimdBus<N * 64>>(v), prim.simdSplat<Float64, N * 64>(negOne))
+    )
 };
 
 /** Lane-wise checked absolute value (`|v[i]|`) for signed integer or float vectors. */
@@ -317,17 +323,32 @@ pub Simd<T, N>.wrappingMul := fn(a: Self, b: Self): Self #inline(.Always) {
 
 /** Lane-wise bitwise AND for integer vectors. */
 pub Simd<T, N>.bitAnd := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdBitAnd<N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(a), cast<prim.SimdBus<N * Type<T>.bitSize>>(b)))
+    cast<Self>(
+        prim.simdBitAnd<N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b)
+        )
+    )
 };
 
 /** Lane-wise bitwise OR for integer vectors. */
 pub Simd<T, N>.bitOr := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdBitOr<N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(a), cast<prim.SimdBus<N * Type<T>.bitSize>>(b)))
+    cast<Self>(
+        prim.simdBitOr<N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b)
+        )
+    )
 };
 
 /** Lane-wise bitwise XOR for integer vectors. */
 pub Simd<T, N>.bitXor := fn(a: Self, b: Self): Self #inline(.Always) {
-    cast<Self>(prim.simdBitXor<N * Type<T>.bitSize>(cast<prim.SimdBus<N * Type<T>.bitSize>>(a), cast<prim.SimdBus<N * Type<T>.bitSize>>(b)))
+    cast<Self>(
+        prim.simdBitXor<N * Type<T>.bitSize>(
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(a),
+            cast<prim.SimdBus<N * Type<T>.bitSize>>(b)
+        )
+    )
 };
 
 /** Lane-wise bitwise complement for integer vectors. */

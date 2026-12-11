@@ -119,7 +119,12 @@ pub UiState.mutedLabel := fn(ui: Self, s: surf.Surface, content: String, x: Floa
 pub UiState.badge := fn(ui: Self, s: surf.Surface, content: String, area: surf.Rect, fill: color.Color): Unit {
     s.fillRect(area, fill);
     s.strokeRect(area, 1.0, ui.theme.panelBorder);
-    s.drawText(content, surf.Point.of(area.x + 6.0, area.y + math.max(2.0, (area.height - 9.0) * 0.5)), 9.0, ui.theme.text);
+    s.drawText(
+        content,
+        surf.Point.of(area.x + 6.0, area.y + math.max(2.0, (area.height - 9.0) * 0.5)),
+        9.0,
+        ui.theme.text
+    );
 };
 
 /** Immediate-mode push button identified by unique `id`; returns `true` when clicked. */
@@ -202,10 +207,21 @@ pub UiState.slider := fn(
     s.fillRect(area, ui.theme.buttonBg);
     fillW := math.max(0.0, (area.width - 4.0) * frac);
     if fillW > 0.0 {
-        s.fillRect(surf.Rect.of(area.x + 2.0, area.y + 2.0, fillW, math.max(2.0, area.height - 4.0)), ui.theme.accent.withAlpha(0.75));
+        s.fillRect(
+            surf.Rect.of(area.x + 2.0, area.y + 2.0, fillW, math.max(2.0, area.height - 4.0)),
+            ui.theme.accent.withAlpha(0.75)
+        );
     }
     thumbX := area.x + 2.0 + fillW;
-    s.fillRect(surf.Rect.of(math.clamp(thumbX - 2.0, area.x + 1.0, area.x + area.width - 5.0), area.y + 1.0, 4.0, math.max(2.0, area.height - 2.0)), color.Color.WHITE);
+    s.fillRect(
+        surf.Rect.of(
+            math.clamp(thumbX - 2.0, area.x + 1.0, area.x + area.width - 5.0),
+            area.y + 1.0,
+            4.0,
+            math.max(2.0, area.height - 2.0)
+        ),
+        color.Color.WHITE
+    );
     s.strokeRect(area, 1.0, if hovered or ui.activeId == id { ui.theme.accent } else { ui.theme.panelBorder });
     if labelText =!= "" {
         textY := area.y + math.max(2.0, (area.height - 9.0) * 0.5);

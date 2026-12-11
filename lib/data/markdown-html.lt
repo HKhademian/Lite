@@ -261,7 +261,10 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
                         srcAttr := escapeHtml(dest.href);
                         dataAttr := if isExternalHref(dest.href) { "" } else { " data-md-src=\"" + srcAttr + "\"" };
                         titleAttr := if dest.title == "" { "" } else { " title=\"" + escapeHtml(dest.title) + "\"" };
-                        mut out.append("<img src=\"" + srcAttr + "\"" + dataAttr + " alt=\"" + escapeHtml(altText) + "\"" + titleAttr + " loading=\"lazy\">");
+                        mut out.append(
+                            "<img src=\"" + srcAttr + "\"" + dataAttr + " alt=\"" + escapeHtml(altText) + "\"" +
+                                titleAttr + " loading=\"lazy\">"
+                        );
                     } else {
                         mut out.append(renderInlineWithMode(altText, mode));
                     }
@@ -285,7 +288,8 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
                         isLite := isLiteUri(dest.href);
                         isExt := isExternalHref(dest.href);
                         isHashOnly := dest.href.startsWith("#");
-                        relAttr := if not isLite and isExt and (dest.href.startsWith("http://") or dest.href.startsWith("https://")) {
+                        relAttr := if not isLite and isExt and
+                            (dest.href.startsWith("http://") or dest.href.startsWith("https://")) {
                             " target=\"_blank\" rel=\"noopener\""
                         } else {
                             ""
@@ -298,7 +302,10 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
                             ""
                         };
                         titleAttr := if dest.title == "" { "" } else { " title=\"" + escapeHtml(dest.title) + "\"" };
-                        mut out.append("<a href=\"" + hrefAttr + "\"" + dataAttr + relAttr + titleAttr + ">" + renderInlineWithMode(labelRaw, 0) + "</a>");
+                        mut out.append(
+                            "<a href=\"" + hrefAttr + "\"" + dataAttr + relAttr + titleAttr + ">" +
+                                renderInlineWithMode(labelRaw, 0) + "</a>"
+                        );
                     } else {
                         mut out.append(renderInlineWithMode(labelRaw, mode));
                     }
@@ -394,7 +401,8 @@ pub detectDocStatus := fn(docText: String): String {
     if headerBlock.contains("historical") or headerBlock.contains("superseded") or headerBlock.contains("retired") {
         return "historical";
     }
-    if headerBlock.contains("working proposal") or headerBlock.contains("status: proposal") or headerBlock.contains("status: **proposal") or headerBlock.contains("draft") {
+    if headerBlock.contains("working proposal") or headerBlock.contains("status: proposal") or
+        headerBlock.contains("status: **proposal") or headerBlock.contains("draft") {
         return "proposal";
     }
     if headerBlock.contains("selected") or headerBlock.contains("established") {
@@ -651,7 +659,10 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                 }
                 bodyRaw := if bodyLines.length == 0 { "" } else { bodyLines.join("\n") + "\n" };
                 langAttr := escapeHtml(fence.lang);
-                mut blocks.pushBack("<pre class=\"md-code\" data-lang=\"" + langAttr + "\" data-fence=\"" + fenceIndex.toText() + "\"><code>" + escapeHtml(bodyRaw) + "</code></pre>");
+                mut blocks.pushBack(
+                    "<pre class=\"md-code\" data-lang=\"" + langAttr + "\" data-fence=\"" + fenceIndex.toText() +
+                        "\"><code>" + escapeHtml(bodyRaw) + "</code></pre>"
+                );
                 fenceIndex += 1;
             } else {
                 heading := parseHeadingLine(line);
@@ -669,13 +680,19 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                     slug := if dupCount == 0 { baseSlug } else { baseSlug + "-" + dupCount.toText() };
                     lvlStr := heading.level.toText();
                     anchorLink := if heading.level == 2 or heading.level == 3 {
-                        "<a class=\"md-heading-anchor\" href=\"#" + escapeHtml(slug) + "\" aria-label=\"Link to " + escapeHtml(plainHeading) + "\">#</a>"
+                        "<a class=\"md-heading-anchor\" href=\"#" + escapeHtml(slug) + "\" aria-label=\"Link to " +
+                            escapeHtml(plainHeading) + "\">#</a>"
                     } else {
                         ""
                     };
-                    mut blocks.pushBack("<h" + lvlStr + " id=\"" + escapeHtml(slug) + "\">" + anchorLink + renderInline(heading.headingText) + "</h" + lvlStr + ">");
+                    mut blocks.pushBack(
+                        "<h" + lvlStr + " id=\"" + escapeHtml(slug) + "\">" + anchorLink +
+                            renderInline(heading.headingText) + "</h" + lvlStr + ">"
+                    );
                     if collectToc and (heading.level == 2 or heading.level == 3) {
-                        tocEntry := "{\"level\":" + lvlStr + ",\"id\":" + json.quoteString(slug) + ",\"text\":" + json.quoteString(plainHeading) + ",\"labelHtml\":" + json.quoteString(renderTocInline(heading.headingText)) + "}";
+                        tocEntry := "{\"level\":" + lvlStr + ",\"id\":" + json.quoteString(slug) + ",\"text\":" +
+                            json.quoteString(plainHeading) + ",\"labelHtml\":" +
+                            json.quoteString(renderTocInline(heading.headingText)) + "}";
                         mut tocEntries.pushBack(tocEntry);
                     }
                     i += 1;
@@ -724,7 +741,10 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                             mut innerAlertLines.pushBack(quoteLines[qi]);
                         }
                         innerAlert := renderBodyLines(innerAlertLines, false);
-                        mut blocks.pushBack("<div class=\"md-alert md-alert-" + alertKind + "\"><div class=\"md-alert-title\">" + alertLabel + "</div>" + innerAlert.html + "</div>");
+                        mut blocks.pushBack(
+                            "<div class=\"md-alert md-alert-" + alertKind + "\"><div class=\"md-alert-title\">" +
+                                alertLabel + "</div>" + innerAlert.html + "</div>"
+                        );
                     } else {
                         innerQuote := renderBodyLines(quoteLines, false);
                         mut blocks.pushBack("<blockquote>" + innerQuote.html + "</blockquote>");
@@ -760,8 +780,13 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                 (mut rowParts).pushBack("<tr>" + tdParts.join("") + "</tr>");
                                 i += 1;
                             }
-                            tbodyHtml := if rowParts.length == 0 { "" } else { "<tbody>" + rowParts.join("") + "</tbody>" };
-                            mut blocks.pushBack("<div class=\"md-table-wrap\"><table><thead><tr>" + thParts.join("") + "</tr></thead>" + tbodyHtml + "</table></div>");
+                            tbodyHtml := if rowParts.length == 0 {
+                                ""
+                            } else { "<tbody>" + rowParts.join("") + "</tbody>" };
+                            mut blocks.pushBack(
+                                "<div class=\"md-table-wrap\"><table><thead><tr>" + thParts.join("") + "</tr></thead>" +
+                                    tbodyHtml + "</table></div>"
+                            );
                         }
                     }
                     if not renderedTable {
@@ -777,14 +802,17 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                     nextLine := lines[i];
                                     nextTrim := nextLine.trim();
                                     if nextTrim == "" { break; }
-                                    if parseBulletItem(nextLine).ok or parseOrderedItem(nextLine).ok or parseHeadingLine(nextLine).ok or parseFenceOpen(nextLine).ok or isHorizontalRule(nextLine) or nextLine.trimStart().startsWith(">") {
+                                    if parseBulletItem(nextLine).ok or parseOrderedItem(nextLine).ok or
+                                        parseHeadingLine(nextLine).ok or parseFenceOpen(nextLine).ok or
+                                        isHorizontalRule(nextLine) or nextLine.trimStart().startsWith(">") {
                                         break;
                                     }
                                     (mut itemLines).pushBack(nextLine.trim());
                                     i += 1;
                                 }
                                 (mut itemsHtml).pushBack("<li>" + renderInline(itemLines.join(" ")) + "</li>");
-                                if i < total and lines[i].trim() == "" and i + 1 < total and parseBulletItem(lines[i + 1]).ok {
+                                if i < total and lines[i].trim() == "" and i + 1 < total and
+                                    parseBulletItem(lines[i + 1]).ok {
                                     i += 1;
                                 }
                             }
@@ -802,14 +830,17 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                         nextLine := lines[i];
                                         nextTrim := nextLine.trim();
                                         if nextTrim == "" { break; }
-                                        if parseBulletItem(nextLine).ok or parseOrderedItem(nextLine).ok or parseHeadingLine(nextLine).ok or parseFenceOpen(nextLine).ok or isHorizontalRule(nextLine) or nextLine.trimStart().startsWith(">") {
+                                        if parseBulletItem(nextLine).ok or parseOrderedItem(nextLine).ok or
+                                            parseHeadingLine(nextLine).ok or parseFenceOpen(nextLine).ok or
+                                            isHorizontalRule(nextLine) or nextLine.trimStart().startsWith(">") {
                                             break;
                                         }
                                         (mut olItemLines).pushBack(nextLine.trim());
                                         i += 1;
                                     }
                                     (mut olItemsHtml).pushBack("<li>" + renderInline(olItemLines.join(" ")) + "</li>");
-                                    if i < total and lines[i].trim() == "" and i + 1 < total and parseOrderedItem(lines[i + 1]).ok {
+                                    if i < total and lines[i].trim() == "" and i + 1 < total and
+                                        parseOrderedItem(lines[i + 1]).ok {
                                         i += 1;
                                     }
                                 }
@@ -821,7 +852,9 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                     pTrim := pLine.trim();
                                     if pTrim == "" { break; }
                                     if paraLines.length > 0 {
-                                        if parseFenceOpen(pLine).ok or parseHeadingLine(pLine).ok or isHorizontalRule(pLine) or pLine.trimStart().startsWith(">") or parseBulletItem(pLine).ok or parseOrderedItem(pLine).ok {
+                                        if parseFenceOpen(pLine).ok or parseHeadingLine(pLine).ok or
+                                            isHorizontalRule(pLine) or pLine.trimStart().startsWith(">") or
+                                            parseBulletItem(pLine).ok or parseOrderedItem(pLine).ok {
                                             break;
                                         }
                                         if i + 1 < total and pLine.contains("|") {

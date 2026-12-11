@@ -69,7 +69,12 @@ pub lintLimitsFromConfig := fn(cfg: project.LintConfig): lintCore.LintLimits {
 
 /** Creates a multi-root `CheckSession` pre-wired to a resolved `project.ResolvedContext` (including `LintConfig`). */
 pub newSessionForContext := fn(ctx: project.ResolvedContext): CheckSession {
-    var mut sess := impl.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    var mut sess := impl.newMultiRootCheckSession(
+        ctx.project.rootDir,
+        ctx.resolvedStdlibDir,
+        ctx.packageRoots,
+        ctx.resolvedPreloadPath
+    );
     sess.lintLimits = lintLimitsFromConfig(ctx.project.lint);
     project.applyContextAccessPolicies(mut sess, ctx);
     sess
@@ -89,14 +94,18 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
 pub checkContext := fn(ctx: project.ResolvedContext, entryPath: String, mode: CheckMode): CheckResult {
     var mut sess := newSessionForContext(ctx);
     rawEntry := if entryPath =!= "" { entryPath } else { ctx.project.entry };
-    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    absEntry := if path.isAbsolute(rawEntry) {
+        path.normalize(rawEntry)
+    } else { path.resolve(ctx.project.rootDir, rawEntry) };
     impl.checkProject(mut sess, absEntry, mode)
 };
 
 /** Checks an in-memory `source` module inside a resolved `project.ResolvedContext`. */
 pub checkSourceInContext := fn(ctx: project.ResolvedContext, filePath: String, source: String): CheckResult {
     var mut sess := newSessionForContext(ctx);
-    absPath := if path.isAbsolute(filePath) { path.normalize(filePath) } else { path.resolve(ctx.project.rootDir, filePath) };
+    absPath := if path.isAbsolute(filePath) {
+        path.normalize(filePath)
+    } else { path.resolve(ctx.project.rootDir, filePath) };
     impl.setVirtualFile(mut sess, absPath, source);
     impl.checkProject(mut sess, absPath, .ActiveAll)
 };

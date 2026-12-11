@@ -21,7 +21,9 @@ pub fail := fn(prefix: String, message: String): Unit {
 
 /** Reports `message` through `fail` unless `condition` is true. */
 pub expect := fn(prefix: String, condition: Bool, message: String): Unit {
-    if not condition { fail(prefix, message); } else { }
+    if not condition {
+        fail(prefix, message);
+    } else { }
 }
 
 io := import "core/io";

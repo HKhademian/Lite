@@ -20,7 +20,11 @@ pub resolveToolchainHome := fn(): String {
 /** Resolves the selected v2 compiler artifact (`c` or `wasm`) for `root`. */
 pub selectCompilerPath := fn(root: String, target: String): (ok: Bool, path: String, error: String) {
     if target == "ts" {
-        return (ok = false, path = "", error = "compiler target \"ts\" has been retired in Lite v2; use \"c\" or \"wasm\"");
+        return (
+            ok = false,
+            path = "",
+            error = "compiler target \"ts\" has been retired in Lite v2; use \"c\" or \"wasm\""
+        );
     }
     if root == "" {
         if target == "wasm" {

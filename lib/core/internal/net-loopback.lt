@@ -198,7 +198,11 @@ pub closeConn := fn(netId: Int, connId: Int, side: Int): Unit {
     var mut st := netStates[netId];
     if connId < 0 or connId >= st.conns.length { return; }
     var c := st.conns[connId];
-    if side == 0 { c.clientClosed = true; } else { c.serverClosed = true; }
+    if side == 0 {
+        c.clientClosed = true;
+    } else {
+        c.serverClosed = true;
+    }
     mut st.conns.setAt(connId, c);
     mut netStates.setAt(netId, st);
 };

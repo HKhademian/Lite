@@ -35,7 +35,12 @@ pub impl Tuple as Syncable<MapFields<Self, AwaitOutput>> {
             loop FieldOf<Self> as f {
                 if fieldGet<MapFields<MapFields<Self, AwaitOutput>, Option>, f>(optResults).isNone() {
                     var mut fr := fieldGet<MapFields<Self, AwaitCarrier>, f>(frames);
-                    fieldSet<MapFields<Self, AwaitCarrier>, f>(mut frames, zeroInit<FieldType<MapFields<Self, AwaitCarrier>, f>>());
+                    fieldSet<MapFields<Self, AwaitCarrier>, f>(
+                        mut frames,
+                        zeroInit<FieldType<MapFields<Self,
+                        AwaitCarrier>,
+                        f>>()
+                    );
                     { isDone, yielded, done } := mut fr.resume(0);
                     fieldSet<MapFields<Self, AwaitCarrier>, f>(mut frames, fr);
                     if isDone {
@@ -77,7 +82,11 @@ pub impl<T: Type, N: Int> [Task<T>; N] as Syncable<[T; N]> {
         var mut tasks := self;
         var mut optResults: [Option<T>; N] := zeroInit<[Option<T>; N]>();
         do {
-            optBase := c.arrayDataPtrMut<Option<T>, N>(mut mem.distinctUnwrapMut<[Option<T>; N], c.RawArray<Option<T>, N>>(mut optResults));
+            optBase := c.arrayDataPtrMut<Option<T>, N>(
+                mut mem.distinctUnwrapMut<[Option<T>; N],
+                c.RawArray<Option<T>,
+                N>>(mut optResults)
+            );
             var initI := 0;
             loop initI < N {
                 mem.ptrStore<Option<T>>(mem.ptrOffset<Option<T>>(optBase, initI), Option<T>.None);
@@ -88,7 +97,11 @@ pub impl<T: Type, N: Int> [Task<T>; N] as Syncable<[T; N]> {
         loop remaining > 0 {
             var anyReady := false;
             do {
-                optBase := c.arrayDataPtrMut<Option<T>, N>(mut mem.distinctUnwrapMut<[Option<T>; N], c.RawArray<Option<T>, N>>(mut optResults));
+                optBase := c.arrayDataPtrMut<Option<T>, N>(
+                    mut mem.distinctUnwrapMut<[Option<T>; N],
+                    c.RawArray<Option<T>,
+                    N>>(mut optResults)
+                );
                 var i := 0;
                 loop i < N {
                     optPtr := mem.ptrOffset<Option<T>>(optBase, i);
@@ -111,7 +124,11 @@ pub impl<T: Type, N: Int> [Task<T>; N] as Syncable<[T; N]> {
         }
         var mut results: [T; N] := zeroInit<[T; N]>();
         do {
-            optBase := c.arrayDataPtrMut<Option<T>, N>(mut mem.distinctUnwrapMut<[Option<T>; N], c.RawArray<Option<T>, N>>(mut optResults));
+            optBase := c.arrayDataPtrMut<Option<T>, N>(
+                mut mem.distinctUnwrapMut<[Option<T>; N],
+                c.RawArray<Option<T>,
+                N>>(mut optResults)
+            );
             outBase := c.arrayDataPtrMut<T, N>(mut mem.distinctUnwrapMut<[T; N], c.RawArray<T, N>>(mut results));
             var j := 0;
             loop j < N {

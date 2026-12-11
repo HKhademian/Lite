@@ -223,7 +223,10 @@ pub VmArena.create := fn(capacityBytes: Int): Self {
         emptyData: List<Byte> = [];
         return VmArena { data = emptyData, used = 0, cap = 0, peak = 0, resets = 0, gen = 1, dirtyEnd = 0 };
     }
-    VmArena { data = List<Byte>.zeroed(capacityBytes), used = 0, cap = capacityBytes, peak = 0, resets = 0, gen = 1, dirtyEnd = 0 }
+    VmArena {
+        data = List<Byte>.zeroed(capacityBytes), used = 0, cap = capacityBytes, peak = 0, resets = 0, gen = 1,
+        dirtyEnd = 0
+    }
 };
 
 /** True when `a` holds an active backing allocation. */

@@ -20,7 +20,12 @@ RawMapHeader := record {
     count: Int;
 };
 
-rawMapAllocArrays := fn(newBCap: Int, newICap: Int, keyBytes: Int, valBytes: Int): (buckets: RawPtr<Int>, keys: RawPtr<Byte>, vals: RawPtr<Byte>, alive: RawPtr<Byte>) {
+rawMapAllocArrays := fn(newBCap: Int, newICap: Int, keyBytes: Int, valBytes: Int): (
+    buckets: RawPtr<Int>,
+    keys: RawPtr<Byte>,
+    vals: RawPtr<Byte>,
+    alive: RawPtr<Byte>
+) {
     bCnt := if newBCap > 0 { newBCap } else { 1 };
     iCnt := if newICap > 0 { newICap } else { 1 };
     kb := if keyBytes > 0 { keyBytes } else { 1 };
@@ -247,7 +252,10 @@ mapDetachHeader := fn<K: Type, V: Type>(oldHdr: RawPtr<RawMapHeader>): RawPtr<Ra
             kVal := mem.ptrLoad<K>(mem.ptrOffset<K>(oldKeys, i));
             hv := kVal.hash64();
             mem.ptrStore<K>(mem.ptrOffset<K>(newKeys, nLen), mem.copyValue<K>(kVal));
-            mem.ptrStore<V>(mem.ptrOffset<V>(newVals, nLen), mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(oldVals, i))));
+            mem.ptrStore<V>(
+                mem.ptrOffset<V>(newVals, nLen),
+                mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(oldVals, i)))
+            );
             mem.ptrStore<Byte>(mem.ptrOffset<Byte>(nh.alive, nLen), 1);
             rawMapInsertBucket(nh.buckets, mask, hv, nLen.wrappingAdd(1));
             nLen = nLen.wrappingAdd(1);
@@ -433,7 +441,10 @@ pub Map<K, V>.get := fn(entries: Self, key: K): (found: Bool, value: V) {
     idx := mapFindSlot<K>(entries.hdr, key);
     if idx >= 0 {
         h := mem.ptrLoad<RawMapHeader>(entries.hdr);
-        return (found = true, value = mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(mem.ptrCast<Byte, V>(h.vals), idx))));
+        return (
+            found = true,
+            value = mem.copyValue<V>(mem.ptrLoad<V>(mem.ptrOffset<V>(mem.ptrCast<Byte, V>(h.vals), idx)))
+        );
     }
     var z: V;
     (found = false, value = z)
@@ -580,7 +591,8 @@ pub Map<K: Type<Formattable>, V: Type<Formattable>>.formatMap := fn(entries: Sel
         loop i < h.iLen {
             if mem.ptrLoad<Byte>(mem.ptrOffset<Byte>(h.alive, i)) =!= 0 {
                 if not first { out = out + ", "; }
-                out = out + mem.ptrLoad<K>(mem.ptrOffset<K>(keysP, i)).toText() + ": " + mem.ptrLoad<V>(mem.ptrOffset<V>(valsP, i)).toText();
+                out = out + mem.ptrLoad<K>(mem.ptrOffset<K>(keysP, i)).toText() + ": " +
+                    mem.ptrLoad<V>(mem.ptrOffset<V>(valsP, i)).toText();
                 first = false;
             }
             i += 1;

@@ -184,7 +184,11 @@ splitSegments := fn(normalized: String): List<String> {
     size := normalized.length;
     var start := 0;
     if isWin32() and size >= 2 and normalized.at(0).isAsciiLetter() and normalized.at(1) == ":" {
-        if size >= 3 and isSep(normalized.at(2)) { start = 3; } else { start = 2; }
+        if size >= 3 and isSep(normalized.at(2)) {
+            start = 3;
+        } else {
+            start = 2;
+        }
     } else if size > 0 and isSep(normalized.at(0)) {
         start = 1;
     }
@@ -248,7 +252,9 @@ pub defaultIgnoredDirs := fn(): List<String> {
 }
 
 /** Walks `targets` in sorted depth-first order, skipping ignored/dot directories and keeping files ending in `extension` (or all files when `extension == ""`). */
-pub collectFiles := fn(baseDir: String, targets: List<String>, extension: String, ignoredNames: List<String>, skipDotEntries: Bool): List<String> {
+pub collectFiles := fn(
+    baseDir: String, targets: List<String>, extension: String, ignoredNames: List<String>, skipDotEntries: Bool
+): List<String> {
     mut files: List<String> = [];
     mut stack: List<String> = [];
     var stackCount := 0;

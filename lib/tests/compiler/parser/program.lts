@@ -9,9 +9,17 @@ sumTo := fn(n: Int): Int {
 }
 
 choose := fn(flag: Bool): Int {
-    if flag { return 1; } else { return 0; }
+    if flag {
+        return 1;
+    } else {
+        return 0;
+    }
 }
 
 main := fn(): Unit {
-    if sumTo(3) >= 6 { outputLine("ok"); } else { reportError("bad"); }
+    if sumTo(3) >= 6 {
+        outputLine("ok");
+    } else {
+        reportError("bad");
+    }
 }

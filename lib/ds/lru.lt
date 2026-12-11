@@ -46,8 +46,16 @@ lruUnlink := fn<K: Type<Equatable, Hashable>, V: Type>(c: mut Lru<K, V>, idx: In
     n := c.next[idx];
     mut pr: List<Int> = c.prev;
     mut nx: List<Int> = c.next;
-    if p >= 0 { mut nx.setAt(p, n); } else { c.head = n; }
-    if n >= 0 { mut pr.setAt(n, p); } else { c.tail = p; }
+    if p >= 0 {
+        mut nx.setAt(p, n);
+    } else {
+        c.head = n;
+    }
+    if n >= 0 {
+        mut pr.setAt(n, p);
+    } else {
+        c.tail = p;
+    }
     mut pr.setAt(idx, -1);
     mut nx.setAt(idx, -1);
     c.prev = pr;
@@ -60,7 +68,11 @@ lruPushFront := fn<K: Type<Equatable, Hashable>, V: Type>(c: mut Lru<K, V>, idx:
     mut nx: List<Int> = c.next;
     mut pr.setAt(idx, -1);
     mut nx.setAt(idx, oldHead);
-    if oldHead >= 0 { mut pr.setAt(oldHead, idx); } else { c.tail = idx; }
+    if oldHead >= 0 {
+        mut pr.setAt(oldHead, idx);
+    } else {
+        c.tail = idx;
+    }
     c.prev = pr;
     c.next = nx;
     c.head = idx;
@@ -175,7 +187,9 @@ pub Lru<K, V>.remove := fn(c: mut Self, key: K): Bool {
 
 /** Evicts and returns the least-recently-used entry, or `evicted = false` when empty. */
 pub Lru<K, V>.evictOldest := fn(c: mut Self): LruEviction<K, V> {
-    if c.tail < 0 { return LruEviction<K, V> { evicted = false, key = meta.zeroInit<K>(), value = meta.zeroInit<V>() }; }
+    if c.tail < 0 {
+        return LruEviction<K, V> { evicted = false, key = meta.zeroInit<K>(), value = meta.zeroInit<V>() };
+    }
     victim := c.tail;
     ev := LruEviction<K, V> { evicted = true, key = c.keys[victim], value = c.vals[victim] };
     mut mp: Map<K, Int> = c.index;

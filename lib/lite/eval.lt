@@ -72,7 +72,12 @@ pub evalSourceInContext := fn(ctx: project.ResolvedContext, source: String, gasL
             stdout = "", stepsExecuted = 0, outOfGas = false, hitBreakpoint = false, pausedPc = -1
         };
     }
-    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    var mut sess := check.newMultiRootCheckSession(
+        ctx.project.rootDir,
+        ctx.resolvedStdlibDir,
+        ctx.packageRoots,
+        ctx.resolvedPreloadPath
+    );
     project.applyContextAccessPolicies(mut sess, ctx);
     virt := if ctx.project.rootDir == "" { "eval.lts" } else { path.join(ctx.project.rootDir, "$eval.lts") };
     check.setVirtualFile(mut sess, virt, source);
@@ -94,14 +99,21 @@ pub evalFileInContext := fn(ctx: project.ResolvedContext, filePath: String, gasL
             stdout = "", stepsExecuted = 0, outOfGas = false, hitBreakpoint = false, pausedPc = -1
         };
     }
-    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    absEntry := if path.isAbsolute(rawEntry) {
+        path.normalize(rawEntry)
+    } else { path.resolve(ctx.project.rootDir, rawEntry) };
     if fs.kind(absEntry) =!= fs.FILE_KIND_FILE {
         return LvmRunResult {
             ok = false, error = "cannot read " + absEntry, value = impl.valUnit(),
             stdout = "", stepsExecuted = 0, outOfGas = false, hitBreakpoint = false, pausedPc = -1
         };
     }
-    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    var mut sess := check.newMultiRootCheckSession(
+        ctx.project.rootDir,
+        ctx.resolvedStdlibDir,
+        ctx.packageRoots,
+        ctx.resolvedPreloadPath
+    );
     project.applyContextAccessPolicies(mut sess, ctx);
     evalWithSession(mut sess, absEntry, gasLimit)
 };
@@ -146,11 +158,15 @@ pub evalWithLimits := fn(source: String, gas: Int, memMaxBytes: Int, rootDir: St
 
     lm := lower.lowerProject(mut sess, virtPath, lower.native64Profile(), true);
     if not lm.ok {
-        return EvalResult { ok = false, valueText = "", stdout = "", error = lm.error, stepsExecuted = 0, outOfGas = false };
+        return EvalResult {
+            ok = false, valueText = "", stdout = "", error = lm.error, stepsExecuted = 0, outOfGas = false
+        };
     }
     prog := impl.compileLmirToLvm(lm);
     if not prog.ok {
-        return EvalResult { ok = false, valueText = "", stdout = "", error = prog.error, stepsExecuted = 0, outOfGas = false };
+        return EvalResult {
+            ok = false, valueText = "", stdout = "", error = prog.error, stepsExecuted = 0, outOfGas = false
+        };
     }
     var entryFn := lmir.ENTRY_MAIN;
     if not prog.fnIdxByName.has(entryFn) and prog.fnIdxByName.has("main") {

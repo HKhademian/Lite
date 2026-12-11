@@ -388,7 +388,9 @@ shadeFace := fn(s: Scene, matDef: Material, worldPos: FVec3, normal: FVec3, camP
     viewDir := camPos.sub(worldPos).normalize();
     halfVec := toLight.add(viewDir).normalize();
     specAngle := math.max(0.0, normal.dot(halfVec));
-    specTerm := if nDotL > 0.0 and matDef.specular > 0.0 { matDef.specular * powSpec(specAngle, matDef.shininess) } else { 0.0 };
+    specTerm := if nDotL > 0.0 and matDef.specular > 0.0 {
+        matDef.specular * powSpec(specAngle, matDef.shininess)
+    } else { 0.0 };
 
     baseR := matDef.baseColor.r;
     baseG := matDef.baseColor.g;
@@ -406,7 +408,12 @@ shadeFace := fn(s: Scene, matDef: Material, worldPos: FVec3, normal: FVec3, camP
     g := (baseG * (ambG + (diffScale * lightG))) + (specScale * lightG);
     b := (baseB * (ambB + (diffScale * lightB))) + (specScale * lightB);
 
-    shaded := Color.fromRgba(math.clamp(r, 0.0, 1.0), math.clamp(g, 0.0, 1.0), math.clamp(b, 0.0, 1.0), matDef.baseColor.a);
+    shaded := Color.fromRgba(
+        math.clamp(r, 0.0, 1.0),
+        math.clamp(g, 0.0, 1.0),
+        math.clamp(b, 0.0, 1.0),
+        matDef.baseColor.a
+    );
     if s.fogEnd > s.fogStart {
         dist := camPos.sub(worldPos).length;
         fogFactor := math.clamp((dist - s.fogStart) / (s.fogEnd - s.fogStart), 0.0, 1.0);

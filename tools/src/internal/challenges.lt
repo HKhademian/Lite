@@ -874,7 +874,11 @@ pub csvEscapeField := fn(val: String): String {
     var i := 0;
     loop i < valLen {
         ch := val.at(i);
-        if ch == "\"" { mut parts.pushBack("\"\""); } else { mut parts.pushBack(ch); }
+        if ch == "\"" {
+            mut parts.pushBack("\"\"");
+        } else {
+            mut parts.pushBack(ch);
+        }
         i = i + 1;
     }
     (mut parts).pushBack("\"");
@@ -1277,7 +1281,11 @@ pub findSortedEntity := fn(keys: List<String>, target: String): Int {
         mid := lo + (hi - lo) / 2;
         cmp := keys[mid].compare(target);
         if cmp == 0 { return mid; }
-        if cmp < 0 { lo = mid + 1; } else { hi = mid - 1; }
+        if cmp < 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
     }
     -1
 };
@@ -2572,7 +2580,11 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
             hE := if i == 0 { rawHasExpl[i] } else { false };
             exV := if i == 0 { rawExpls[i] } else { "" };
             obj := buildCaseJsonObject(cName, cKind, rawInputs[i], rawOutputs[i], hE, exV);
-            if i == 0 { mut pubJsons.pushBack(obj); } else { mut hidJsons.pushBack(obj); }
+            if i == 0 {
+                mut pubJsons.pushBack(obj);
+            } else {
+                mut hidJsons.pushBack(obj);
+            }
             i = i + 1;
         }
 

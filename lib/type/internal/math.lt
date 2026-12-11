@@ -103,7 +103,8 @@ frexp64 := fn(x: F64): (m: F64, exp: U64) {
 };
 
 ldexp64 := fn(xIn: F64, nIn: U64): F64 {
-    if cast<Bool>(prim.floatEq<64>(xIn, f64Zero())) or not isFinite64(xIn) or cast<Bool>(prim.intEq<64>(nIn, u64Zero())) {
+    if cast<Bool>(prim.floatEq<64>(xIn, f64Zero())) or not isFinite64(xIn) or
+        cast<Bool>(prim.intEq<64>(nIn, u64Zero())) {
         return xIn;
     }
     var x := xIn;
@@ -220,7 +221,10 @@ pub floatPow64 := fn(x: F64, y: F64): F64 {
         m = prim.floatMul<64>(m, f64Two());
         k = prim.intSubWrap<64>(k, u64One());
     }
-    u := ddDiv(Dd { hi = prim.floatSub<64>(m, f64One()), lo = f64Zero() }, Dd { hi = prim.floatAdd<64>(m, f64One()), lo = f64Zero() });
+    u := ddDiv(
+        Dd { hi = prim.floatSub<64>(m, f64One()), lo = f64Zero() },
+        Dd { hi = prim.floatAdd<64>(m, f64One()), lo = f64Zero() }
+    );
     u2 := ddMul(u, u);
     var pwr := u;
     var sum := u;

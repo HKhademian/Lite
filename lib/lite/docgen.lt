@@ -133,7 +133,8 @@ firstParamIsSelf := fn(m: ast.ModuleAst, d: ast.DeclNode, tokens: List<lexer.Tok
             if not p0.isTypeParam and p0.typeId >= 0 and p0.typeId < m.types.length {
                 pt := m.types[p0.typeId];
                 if pt.kind == ast.TypeKind.SelfType { return true; }
-                if pt.kind == ast.TypeKind.Mut and pt.targetId >= 0 and pt.targetId < m.types.length and m.types[pt.targetId].kind == ast.TypeKind.SelfType {
+                if pt.kind == ast.TypeKind.Mut and pt.targetId >= 0 and pt.targetId < m.types.length and
+                    m.types[pt.targetId].kind == ast.TypeKind.SelfType {
                     return true;
                 }
             }
@@ -192,14 +193,18 @@ originKindLabel := fn(k: DeclOriginKind): String {
 };
 
 /** Recursively extracts `pub` symbol records from `declIds`, descending into inline/parameterized `module` blocks. */
-extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int>, namePrefix: String, summaryIdx: Int, namesOut: mut List<String>, jsonsOut: mut List<String>): Unit {
+extractDeclListFromAst := fn(
+    source: String, m: ast.ModuleAst, declIds: List<Int>, namePrefix: String, summaryIdx: Int,
+    namesOut: mut List<String>, jsonsOut: mut List<String>
+): Unit {
     tokens := m.tokens;
     tCount := tokens.length;
     loop declIds as dId {
         d := m.decls[dId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.DestructureImport or
-            d.kind == ast.DeclKind.Destructure or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or d.kind == ast.DeclKind.TopStmt or
+            d.kind == ast.DeclKind.Destructure or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or
+            d.kind == ast.DeclKind.TopStmt or
             d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;
         }
@@ -216,7 +221,8 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         } else if d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct {
             if d.typeId >= 0 and d.typeId < m.types.length {
                 tNodeDoc := m.types[d.typeId];
-                baseDocNm := if tNodeDoc.kind == .Generic and tNodeDoc.targetId >= 0 and tNodeDoc.targetId < m.types.length {
+                baseDocNm := if tNodeDoc.kind == .Generic and tNodeDoc.targetId >= 0 and
+                    tNodeDoc.targetId < m.types.length {
                     m.types[tNodeDoc.targetId].name
                 } else {
                     tNodeDoc.name
@@ -268,7 +274,9 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         }
 
         headStartOff := tokens[d.tokenId].offset;
-        rhsStartOff := if colonEqTok >= 0 and colonEqTok + 1 < tCount { tokens[colonEqTok + 1].offset } else { headStartOff };
+        rhsStartOff := if colonEqTok >= 0 and colonEqTok + 1 < tCount {
+            tokens[colonEqTok + 1].offset
+        } else { headStartOff };
         stopOff := if sigStopTok >= 0 {
             tokens[sigStopTok].offset
         } else {
@@ -311,7 +319,9 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         if d.kind == ast.DeclKind.Property and d.fieldCount > 0 {
             pfD := m.fields[d.fieldStart];
             if inlinePol == "" { inlinePol = "hint"; }
-            propAccessors = if pfD.hasGet and pfD.hasSet { "get; set" } else if pfD.hasGet { "get" } else if pfD.hasSet { "set" } else { "" };
+            propAccessors = if pfD.hasGet and pfD.hasSet {
+                "get; set"
+            } else if pfD.hasGet { "get" } else if pfD.hasSet { "set" } else { "" };
         }
         originKind: DeclOriginKind = if hasIntr {
             if hasSealed { DeclOriginKind.IntrinsicProtected } else { DeclOriginKind.Intrinsic }
@@ -344,7 +354,8 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
                 }
                 rfi += 1;
             }
-            recFieldsJson = ",\"publicFields\":[" + pubFieldJsons.join(",") + "],\"hasPrivateFields\":" + (if hasPrivField { "true" } else { "false" });
+            recFieldsJson = ",\"publicFields\":[" + pubFieldJsons.join(",") + "],\"hasPrivateFields\":" +
+                (if hasPrivField { "true" } else { "false" });
         }
 
         symJson := "{\"kind\":" + json.quoteString(kind) +
@@ -376,7 +387,12 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
 };
 
 /** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries using `v2/parser`, returning the module summary (header or footer). */
-extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
+extractModuleSymbolsFromAst := fn(
+    source: String,
+    m: ast.ModuleAst,
+    namesOut: mut List<String>,
+    jsonsOut: mut List<String>
+): String {
     summaryIdx := fmtCore.findModuleSummaryCommentIdx(m.tokens, m.comments);
     moduleSummary := if summaryIdx >= 0 and summaryIdx < m.comments.length {
         cleanDocComment(m.comments[summaryIdx].text)
@@ -391,7 +407,9 @@ extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mu
 /** Collects relative (`./...`, `../...`) and package-rooted `lite/intrinsic/...` public re-export edges from `m.imports`. */
 collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
     loop m.imports as imp {
-        if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../") or imp.specifier.startsWith("lite/intrinsic/")) { continue; }
+        if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../") or imp.specifier.startsWith("lite/intrinsic/")) {
+            continue;
+        }
         if imp.declId < 0 or imp.declId >= m.decls.length { continue; }
         d := m.decls[imp.declId];
         if not d.isPub { continue; }
@@ -404,7 +422,8 @@ collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, 
                 var ni := 0;
                 loop ni < d.destrCount {
                     ent := m.destrEntries[d.destrStart + ni];
-                    if (ent.kind == .Bind or ent.kind == .Rename or ent.kind == .Nested) and ent.fieldName =!= "" and ent.localName =!= "_" {
+                    if (ent.kind == .Bind or ent.kind == .Rename or ent.kind == .Nested) and ent.fieldName =!= "" and
+                        ent.localName =!= "_" {
                         mut origNames.pushBack(ent.fieldName);
                     }
                     ni += 1;
@@ -430,7 +449,9 @@ reexportMatchesSymbol := fn(origCsv: String, symName: String): Bool {
 };
 
 /** Formats one module documentation JSON object from summary and serialized symbol entries. */
-formatModuleDocJson := fn(namespace: String, name: String, fileRel: String, moduleSummary: String, symbolsJson: List<String>): String {
+formatModuleDocJson := fn(
+    namespace: String, name: String, fileRel: String, moduleSummary: String, symbolsJson: List<String>
+): String {
     modId := namespace + "/" + name;
     env := classifyEnvironment(namespace, name);
     "{\"id\":" + json.quoteString(modId) +
@@ -452,7 +473,12 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
 };
 
 /** Recursively collects exported symbols and returns the module summary for `modFile`, expanding relative `pub import` and `pub { ... } := import` edges without cycles. */
-collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
+collectModuleExportedSymbols := fn(
+    modFile: String,
+    ancestors: Set<String>,
+    namesOut: mut List<String>,
+    jsonsOut: mut List<String>
+): String {
     if ancestors.has(modFile) { return ""; }
     srcText := fs.readText(modFile) else { return ""; };
 
@@ -543,7 +569,12 @@ pub extractAllModulesJson := fn(rootDir: String): String {
 };
 
 /** Extracts module API documentation JSON across all `.lt` modules inside a `project.ResolvedContext`. */
-pub extractProjectModulesJson := fn(ctx: project.ResolvedContext): (ok: Bool, jsonText: String, moduleCount: Int, error: String) {
+pub extractProjectModulesJson := fn(ctx: project.ResolvedContext): (
+    ok: Bool,
+    jsonText: String,
+    moduleCount: Int,
+    error: String
+) {
     if not ctx.ok {
         return (ok = false, jsonText = "[]", moduleCount = 0, error = ctx.error);
     }

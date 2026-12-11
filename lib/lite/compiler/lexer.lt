@@ -158,7 +158,9 @@ Lexer.advanceLineSpan := fn(lx: mut Self, startOff: ByteOffset, endOff: ByteOffs
     }
 };
 
-Lexer.emitComment := fn(lx: mut Self, kind: CommentKind, text: String, startOff: ByteOffset, endOff: ByteOffset, startLn: Int, startCol: Int): Unit {
+Lexer.emitComment := fn(
+    lx: mut Self, kind: CommentKind, text: String, startOff: ByteOffset, endOff: ByteOffset, startLn: Int, startCol: Int
+): Unit {
     cIdx := lx.comments.length;
     if lx.pendingCommentCount == 0 { lx.pendingFirstComment = cIdx; }
     lx.pendingCommentCount = lx.pendingCommentCount + 1;
@@ -173,7 +175,10 @@ Lexer.emitComment := fn(lx: mut Self, kind: CommentKind, text: String, startOff:
     });
 };
 
-Lexer.emitToken := fn(lx: mut Self, kind: TokenKind, text: String, rawText: String, startOff: ByteOffset, endOff: ByteOffset, startLn: Int, startCol: Int, matchTokenId: TokenId): TokenId {
+Lexer.emitToken := fn(
+    lx: mut Self, kind: TokenKind, text: String, rawText: String, startOff: ByteOffset, endOff: ByteOffset,
+    startLn: Int, startCol: Int, matchTokenId: TokenId
+): TokenId {
     id: TokenId = lx.tokens.length;
     mut lx.tokens.pushBack(Token {
         kind = kind,
@@ -193,7 +198,9 @@ Lexer.emitToken := fn(lx: mut Self, kind: TokenKind, text: String, rawText: Stri
 };
 
 Lexer.fail := fn(lx: Self, msg: String, off: ByteOffset, ln: Int, col: Int): LexResult {
-    LexResult { ok = false, error = msg, errorPos = makeSourcePos(off, ln, col), tokens = lx.tokens, comments = lx.comments }
+    LexResult {
+        ok = false, error = msg, errorPos = makeSourcePos(off, ln, col), tokens = lx.tokens, comments = lx.comments
+    }
 };
 
 /** Complete single-pass tokenization result. */
@@ -356,7 +363,9 @@ skipBlockCommentBody := fn(source: String, pos: Int): (ok: Bool, isRaw: Bool, en
     (ok = true, isRaw = false, endPos = cursor, errorMsg = "")
 };
 
-scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, text: String, endPos: Int, errMsg: String, errOff: Int, errLn: Int, errCol: Int) {
+scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (
+    ok: Bool, text: String, endPos: Int, errMsg: String, errOff: Int, errLn: Int, errCol: Int
+) {
     size := source.length;
     var cursor := pos + 1;
     var curLn := ln;
@@ -364,7 +373,10 @@ scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, t
     mut out: tb.TextBuilder;
     loop true {
         if cursor >= size {
-            return (ok = false, text = "", endPos = pos, errMsg = "unterminated string literal", errOff = pos, errLn = ln, errCol = col);
+            return (
+                ok = false, text = "", endPos = pos, errMsg = "unterminated string literal", errOff = pos, errLn = ln,
+                errCol = col
+            );
         }
         ch := source.at(cursor);
         if ch == "\"" {
@@ -377,7 +389,10 @@ scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, t
             cursor = cursor + 1;
             curCol = curCol + 1;
             if cursor >= size {
-                return (ok = false, text = "", endPos = escOff, errMsg = "unterminated string escape", errOff = escOff, errLn = escLn, errCol = escCol);
+                return (
+                    ok = false, text = "", endPos = escOff, errMsg = "unterminated string escape", errOff = escOff,
+                    errLn = escLn, errCol = escCol
+                );
             }
             esc := source.at(cursor);
             if esc == "n" {
@@ -406,20 +421,30 @@ scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, t
                 cursor = cursor + 1;
                 curCol = curCol + 1;
             } else if esc == "x" {
-                if cursor + 2 >= size or not isHexDigit(source.at(cursor + 1)) or not isHexDigit(source.at(cursor + 2)) {
-                    return (ok = false, text = "", endPos = escOff, errMsg = "invalid hex escape \\x", errOff = escOff, errLn = escLn, errCol = escCol);
+                if cursor + 2 >= size or not isHexDigit(source.at(cursor + 1)) or
+                    not isHexDigit(source.at(cursor + 2)) {
+                    return (
+                        ok = false, text = "", endPos = escOff, errMsg = "invalid hex escape \\x", errOff = escOff,
+                        errLn = escLn, errCol = escCol
+                    );
                 }
                 cp := hexVal(source.at(cursor + 1)) * 16 + hexVal(source.at(cursor + 2));
                 cpRes := String.fromCodePoint(cp);
                 if not cpRes.ok {
-                    return (ok = false, text = "", endPos = escOff, errMsg = "invalid unicode code point in \\x escape", errOff = escOff, errLn = escLn, errCol = escCol);
+                    return (
+                        ok = false, text = "", endPos = escOff, errMsg = "invalid unicode code point in \\x escape",
+                        errOff = escOff, errLn = escLn, errCol = escCol
+                    );
                 }
                 mut out.append(cpRes.text);
                 cursor = cursor + 3;
                 curCol = curCol + 3;
             } else if esc == "u" {
                 if cursor + 1 >= size or source.at(cursor + 1) =!= "{" {
-                    return (ok = false, text = "", endPos = escOff, errMsg = "expected '{' after \\u", errOff = escOff, errLn = escLn, errCol = escCol);
+                    return (
+                        ok = false, text = "", endPos = escOff, errMsg = "expected '{' after \\u", errOff = escOff,
+                        errLn = escLn, errCol = escCol
+                    );
                 }
                 var uCur := cursor + 2;
                 var code := 0;
@@ -430,18 +455,27 @@ scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, t
                     uCur = uCur + 1;
                 }
                 if digits == 0 or uCur >= size or source.at(uCur) =!= "}" {
-                    return (ok = false, text = "", endPos = escOff, errMsg = "invalid unicode escape \\u{...}", errOff = escOff, errLn = escLn, errCol = escCol);
+                    return (
+                        ok = false, text = "", endPos = escOff, errMsg = "invalid unicode escape \\u{...}",
+                        errOff = escOff, errLn = escLn, errCol = escCol
+                    );
                 }
                 cpRes := String.fromCodePoint(code);
                 if not cpRes.ok {
-                    return (ok = false, text = "", endPos = escOff, errMsg = "invalid unicode code point in \\u{...}", errOff = escOff, errLn = escLn, errCol = escCol);
+                    return (
+                        ok = false, text = "", endPos = escOff, errMsg = "invalid unicode code point in \\u{...}",
+                        errOff = escOff, errLn = escLn, errCol = escCol
+                    );
                 }
                 mut out.append(cpRes.text);
                 step := (uCur + 1) - (cursor - 1);
                 cursor = uCur + 1;
                 curCol = escCol + step;
             } else {
-                return (ok = false, text = "", endPos = escOff, errMsg = "unsupported string escape \\" + esc, errOff = escOff, errLn = escLn, errCol = escCol);
+                return (
+                    ok = false, text = "", endPos = escOff, errMsg = "unsupported string escape \\" + esc,
+                    errOff = escOff, errLn = escLn, errCol = escCol
+                );
             }
         } else {
             mut out.append(ch);
@@ -454,7 +488,10 @@ scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, t
             cursor = cursor + 1;
         }
     }
-    (ok = false, text = "", endPos = pos, errMsg = "unterminated string literal", errOff = pos, errLn = ln, errCol = col)
+    (
+        ok = false, text = "", endPos = pos, errMsg = "unterminated string literal", errOff = pos, errLn = ln,
+        errCol = col
+    )
 };
 
 stripUnderscores := fn(raw: String): String {
@@ -512,7 +549,8 @@ pub Lexer.tokenize := fn(lx: mut Self): LexResult {
             endPos := bRes.endPos;
             cKind: CommentKind = if bRes.isRaw {
                 CommentKind.Raw
-            } else if endPos - startPos >= 5 and lx.source.startsWithAt(startPos, "/**") and not lx.source.startsWithAt(startPos, "/**/") {
+            } else if endPos - startPos >= 5 and lx.source.startsWithAt(startPos, "/**") and
+                not lx.source.startsWithAt(startPos, "/**/") {
                 CommentKind.Doc
             } else {
                 CommentKind.Block
@@ -531,7 +569,9 @@ pub Lexer.tokenize := fn(lx: mut Self): LexResult {
             }
             endPos := sRes.endPos;
             rawTxt := lx.source.slice(startPos, endPos);
-            _tid := mut lx.emitToken(TokenKind.String, sRes.text, rawTxt, startPos, endPos, startLine, startCol, NO_TOKEN_ID);
+            _tid := mut lx.emitToken(
+                TokenKind.String, sRes.text, rawTxt, startPos, endPos, startLine, startCol, NO_TOKEN_ID
+            );
             mut lx.advanceLineSpan(startPos, endPos);
             lx.pos = endPos;
         } else if ch.isDigit() {
@@ -542,7 +582,8 @@ pub Lexer.tokenize := fn(lx: mut Self): LexResult {
             var cursor := lx.pos;
             var isFloat := false;
 
-            if ch == "0" and cursor + 1 < lx.size and (lx.source.at(cursor + 1) == "x" or lx.source.at(cursor + 1) == "X") {
+            if ch == "0" and cursor + 1 < lx.size and
+                (lx.source.at(cursor + 1) == "x" or lx.source.at(cursor + 1) == "X") {
                 cursor = cursor + 2;
                 var digits := 0;
                 loop cursor < lx.size and (isHexDigit(lx.source.at(cursor)) or lx.source.at(cursor) == "_") {
@@ -552,7 +593,8 @@ pub Lexer.tokenize := fn(lx: mut Self): LexResult {
                 if digits == 0 {
                     return lx.fail("expected hexadecimal digits after 0x", startPos, startLine, startCol);
                 }
-            } else if ch == "0" and cursor + 1 < lx.size and (lx.source.at(cursor + 1) == "b" or lx.source.at(cursor + 1) == "B") {
+            } else if ch == "0" and cursor + 1 < lx.size and
+                (lx.source.at(cursor + 1) == "b" or lx.source.at(cursor + 1) == "B") {
                 cursor = cursor + 2;
                 var digits := 0;
                 loop cursor < lx.size and (isBinDigit(lx.source.at(cursor)) or lx.source.at(cursor) == "_") {
@@ -562,7 +604,8 @@ pub Lexer.tokenize := fn(lx: mut Self): LexResult {
                 if digits == 0 {
                     return lx.fail("expected binary digits after 0b", startPos, startLine, startCol);
                 }
-            } else if ch == "0" and cursor + 1 < lx.size and (lx.source.at(cursor + 1) == "o" or lx.source.at(cursor + 1) == "O") {
+            } else if ch == "0" and cursor + 1 < lx.size and
+                (lx.source.at(cursor + 1) == "o" or lx.source.at(cursor + 1) == "O") {
                 cursor = cursor + 2;
                 var digits := 0;
                 loop cursor < lx.size and (isOctDigit(lx.source.at(cursor)) or lx.source.at(cursor) == "_") {

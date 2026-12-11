@@ -7,7 +7,10 @@
 
 rtAllocBytes := fn(byteCount: Int): RawPtr<Byte> #extern("lite_host", "rt_alloc_bytes");
 rtCallocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #extern("lite_host", "rt_calloc_bytes");
-rtReallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #extern("lite_host", "rt_realloc_bytes");
+rtReallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #extern(
+    "lite_host",
+    "rt_realloc_bytes"
+);
 rtFreeBytes := fn(ptr: RawPtr<Byte>): Unit #extern("lite_host", "rt_free_bytes");
 rtArenaReset := fn(): Unit #extern("lite_host", "rt_arena_reset");
 rtArenaUsedBytes := fn(): Int #extern("lite_host", "rt_arena_used_bytes");

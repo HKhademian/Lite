@@ -225,7 +225,8 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         mut b.append("|CT=");
         appendCanonicalType(mut b, m, d.contractTypeId);
     }
-    if (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct or (d.kind == ast.DeclKind.Destructure and d.isAliasDestr) or d.kind == ast.DeclKind.Import) and d.initExprId >= 0 and d.initExprId < m.exprs.length {
+    if (d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Distinct or (d.kind == ast.DeclKind.Destructure and d.isAliasDestr) or d.kind == ast.DeclKind.Import) and
+        d.initExprId >= 0 and d.initExprId < m.exprs.length {
         ce := m.exprs[d.initExprId];
         mut b.append("|CE=");
         appendCanonicalExprTokens(mut b, m, ce.tokenId, ce.endTokenId);
@@ -277,7 +278,8 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
     /* For non-callable untyped `pub val := expr`, include initializer expression if it is not a callable/property body. */
     if d.kind == ast.DeclKind.Value and d.typeId < 0 and d.initExprId >= 0 and d.initExprId < m.exprs.length {
         initE := m.exprs[d.initExprId];
-        if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda and initE.kind =!= ast.ExprKind.PropertyExpr {
+        if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda and
+            initE.kind =!= ast.ExprKind.PropertyExpr {
             mut b.append("|V=");
             appendCanonicalExprTokens(mut b, m, initE.tokenId, initE.endTokenId);
         }
@@ -354,7 +356,11 @@ pub computeInterfaceHash := fn(m: ast.ModuleAst): String {
 };
 
 /** Layer 1: Looks up `sourceHash` in `astIdByHash`, parsing only on cache miss. */
-pub parseCached := fn(session: mut CacheSession, filePath: ModulePath, source: String): (ast: ast.ModuleAst, ifaceHash: ContentHash, hit: Bool) {
+pub parseCached := fn(session: mut CacheSession, filePath: ModulePath, source: String): (
+    ast: ast.ModuleAst,
+    ifaceHash: ContentHash,
+    hit: Bool
+) {
     srcHash: ContentHash = crypto.sha256Text(source);
     if session.astIdByHash.has(srcHash) {
         session.astHits += 1;
@@ -404,7 +410,10 @@ pub storeCheckedEntry := fn(session: mut CacheSession, entry: CachedCheckEntry):
 };
 
 /** Returns true when cached check entry matches `sourceHash` and every dependency interface hash cleanly. */
-pub canReuseCheckedModule := fn(session: CacheSession, modulePath: ModulePath, sourceHash: ContentHash, currentDepHashes: Map<ModulePath, ContentHash>): Bool {
+pub canReuseCheckedModule := fn(
+    session: CacheSession, modulePath: ModulePath, sourceHash: ContentHash, currentDepHashes: Map<ModulePath,
+    ContentHash>
+): Bool {
     if not session.checkedIdByPath.has(modulePath) { return false; }
     entry := session.checkedList[session.checkedIdByPath[modulePath]];
     if entry.sourceHash =!= sourceHash { return false; }
@@ -461,7 +470,11 @@ pub saveCacheToDisk := fn(session: CacheSession, cacheDir: String): (ok: Bool, e
 };
 
 /** Layer 3 disk persistence: loads `.lite-cache/index.json` into `session` for cross-invocation early-cutoff reuse. */
-pub loadCacheFromDisk := fn(session: mut CacheSession, cacheDir: String): (ok: Bool, loadedEntries: Int, error: String) {
+pub loadCacheFromDisk := fn(session: mut CacheSession, cacheDir: String): (
+    ok: Bool,
+    loadedEntries: Int,
+    error: String
+) {
     idxPath := path.join(cacheDir, "index.json");
     if fs.kind(idxPath) =!= fs.FILE_KIND_FILE {
         return (ok = true, loadedEntries = 0, error = "");
@@ -524,13 +537,19 @@ pub loadCacheFromDisk := fn(session: mut CacheSession, cacheDir: String): (ok: B
 };
 
 /** Layer 3 per-module artifact blob write (`.lmir` / `.wasm` / `.o`) keyed by `artifactKey`. */
-pub saveArtifactBytes := fn(cacheDir: String, artifactKey: ContentHash, ext: String, bytes: List<Int>): (ok: Bool, outPath: String, error: String) {
+pub saveArtifactBytes := fn(cacheDir: String, artifactKey: ContentHash, ext: String, bytes: List<Int>): (
+    ok: Bool,
+    outPath: String,
+    error: String
+) {
     artDir := path.join(cacheDir, "artifacts");
     fs.makeDir(artDir) else(e) { return (ok = false, outPath = "", error = e.format()); };
     p := path.join(artDir, artifactKey + "." + ext);
     mut raw: List<Byte> = List<Byte>.withCapacity(bytes.length);
     loop bytes as b { mut raw.pushBack(cast<Byte>(b)); }
-    fs.writeBytes(p, SliceView<Byte>.fromListRange(raw, 0, raw.length)) else(e) { return (ok = false, outPath = "", error = e.format()); };
+    fs.writeBytes(p, SliceView<Byte>.fromListRange(raw, 0, raw.length)) else(e) {
+        return (ok = false, outPath = "", error = e.format());
+    };
     (ok = true, outPath = p, error = "")
 };
 

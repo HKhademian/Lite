@@ -52,7 +52,8 @@ sanitizeIdent := fn(name: String): String {
     var i := 0;
     loop i < name.length {
         ch := name.slice(i, i + 1);
-        isOk := (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch == "_") or (i > 0 and ch >= "0" and ch <= "9");
+        isOk := (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch == "_") or
+            (i > 0 and ch >= "0" and ch <= "9");
         mut b.append(if isOk { ch } else { "_" });
         i = i + 1;
     }
@@ -452,7 +453,10 @@ pub generateJsGlue := fn(abiJson: String, wasmFileName: String): String {
     mut b.appendLine("  return await resp.arrayBuffer();");
     mut b.appendLine("}");
     mut b.appendLine("");
-    mut b.appendLine("export async function instantiate(source = new URL(" + json.quoteString("./" + wasmFileName) + ", import.meta.url), imports = {}) {");
+    mut b.appendLine(
+        "export async function instantiate(source = new URL(" + json.quoteString("./" + wasmFileName) +
+            ", import.meta.url), imports = {}) {"
+    );
     mut b.appendLine("  let instMem = null;");
     mut b.appendLine("  let instAlloc = null;");
     mut b.appendLine("  let instFree = null;");

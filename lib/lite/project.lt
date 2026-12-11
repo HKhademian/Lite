@@ -38,27 +38,52 @@ pub defaultOptConfig := fn(): OptConfig { manifestMod.defaultOptConfig() };
 pub inlineLevelToKey := fn(v: InlineLevel): String { manifestMod.inlineLevelToKey(v) };
 pub parseInlineLevel := fn(raw: String): (ok: Bool, value: InlineLevel) { manifestMod.parseInlineLevel(raw) };
 pub genericStrategyToKey := fn(v: GenericStrategy): String { manifestMod.genericStrategyToKey(v) };
-pub parseGenericStrategy := fn(raw: String): (ok: Bool, value: GenericStrategy) { manifestMod.parseGenericStrategy(raw) };
+pub parseGenericStrategy := fn(raw: String): (ok: Bool, value: GenericStrategy) {
+    manifestMod.parseGenericStrategy(raw)
+};
 pub cFormatModeToKey := fn(v: CFormatMode): String { manifestMod.cFormatModeToKey(v) };
 pub parseCFormatMode := fn(raw: String): (ok: Bool, value: CFormatMode) { manifestMod.parseCFormatMode(raw) };
-pub resolveBuiltinOptPreset := fn(name: String): (found: Bool, config: OptConfig) { manifestMod.resolveBuiltinOptPreset(name) };
-pub resolveOptPreset := fn(name: String, projPresets: Map<String, OptConfig>, wsPresets: Map<String, OptConfig>): (found: Bool, config: OptConfig) { manifestMod.resolveOptPreset(name, projPresets, wsPresets) };
+pub resolveBuiltinOptPreset := fn(name: String): (found: Bool, config: OptConfig) {
+    manifestMod.resolveBuiltinOptPreset(name)
+};
+pub resolveOptPreset := fn(name: String, projPresets: Map<String, OptConfig>, wsPresets: Map<String, OptConfig>): (
+    found: Bool,
+    config: OptConfig
+) {
+    manifestMod.resolveOptPreset(name, projPresets, wsPresets)
+};
 pub defaultTestConfig := fn(): TestConfig { manifestMod.defaultTestConfig() };
 pub defaultFormatConfig := fn(): FormatConfig { manifestMod.defaultFormatConfig() };
 pub defaultLintConfig := fn(): LintConfig { manifestMod.defaultLintConfig() };
-pub taskCommand := fn(name: String, command: String, description: String): TaskConfig { manifestMod.taskCommand(name, command, description) };
-pub taskEntry := fn(name: String, entry: String, description: String): TaskConfig { manifestMod.taskEntry(name, entry, description) };
+pub taskCommand := fn(name: String, command: String, description: String): TaskConfig {
+    manifestMod.taskCommand(name, command, description)
+};
+pub taskEntry := fn(name: String, entry: String, description: String): TaskConfig {
+    manifestMod.taskEntry(name, entry, description)
+};
 pub capabilityToKey := fn(cap: Capability): String { manifestMod.capabilityToKey(cap) };
 pub parseCapabilityKey := fn(raw: String): Capability { manifestMod.parseCapabilityKey(raw) };
-pub restrictPath := fn(targetPath: String, allowedFrom: List<String>): PathRestriction { manifestMod.restrictPath(targetPath, allowedFrom) };
+pub restrictPath := fn(targetPath: String, allowedFrom: List<String>): PathRestriction {
+    manifestMod.restrictPath(targetPath, allowedFrom)
+};
 pub grant := fn(cap: Capability, allowedPaths: List<String>): CapabilityGrant { manifestMod.grant(cap, allowedPaths) };
-pub allowDepCapabilities := fn(dependency: String, capabilities: List<Capability>): DependencyCapabilityAllow { manifestMod.allowDepCapabilities(dependency, capabilities) };
+pub allowDepCapabilities := fn(dependency: String, capabilities: List<Capability>): DependencyCapabilityAllow {
+    manifestMod.allowDepCapabilities(dependency, capabilities)
+};
 pub defaultProjectConfig := fn(): ProjectConfig { manifestMod.defaultProjectConfig() };
-pub defineProject := fn(name: String, version: String, kind: ProjectKind, entry: String): ProjectConfig { manifestMod.defineProject(name, version, kind, entry) };
+pub defineProject := fn(name: String, version: String, kind: ProjectKind, entry: String): ProjectConfig {
+    manifestMod.defineProject(name, version, kind, entry)
+};
 pub defaultWorkspaceConfig := fn(): WorkspaceConfig { manifestMod.defaultWorkspaceConfig() };
-pub defineWorkspace := fn(name: String, members: List<String>): WorkspaceConfig { manifestMod.defineWorkspace(name, members) };
-pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int { manifestMod.encodeProjectToDoc(mut doc, cfg) };
-pub encodeWorkspaceToDoc := fn(doc: mut ser.DataDoc, cfg: WorkspaceConfig): Int { manifestMod.encodeWorkspaceToDoc(mut doc, cfg) };
+pub defineWorkspace := fn(name: String, members: List<String>): WorkspaceConfig {
+    manifestMod.defineWorkspace(name, members)
+};
+pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
+    manifestMod.encodeProjectToDoc(mut doc, cfg)
+};
+pub encodeWorkspaceToDoc := fn(doc: mut ser.DataDoc, cfg: WorkspaceConfig): Int {
+    manifestMod.encodeWorkspaceToDoc(mut doc, cfg)
+};
 pub encodeProjectJson := fn(cfg: ProjectConfig): String { manifestMod.encodeProjectJson(cfg) };
 pub encodeWorkspaceJson := fn(cfg: WorkspaceConfig): String { manifestMod.encodeWorkspaceJson(cfg) };
 
@@ -214,22 +239,48 @@ inheritLintConfig := fn(wsLint: LintConfig, projLint: LintConfig): LintConfig {
     def := defaultLintConfig();
     var mut out := projLint;
     if out.enabled == def.enabled and wsLint.enabled =!= def.enabled { out.enabled = wsLint.enabled; }
-    if out.denyWarnings == def.denyWarnings and wsLint.denyWarnings =!= def.denyWarnings { out.denyWarnings = wsLint.denyWarnings; }
-    if out.warnUndocumented == def.warnUndocumented and wsLint.warnUndocumented =!= def.warnUndocumented { out.warnUndocumented = wsLint.warnUndocumented; }
-    if out.warnAllModules == def.warnAllModules and wsLint.warnAllModules =!= def.warnAllModules { out.warnAllModules = wsLint.warnAllModules; }
-    if out.sortedImports == def.sortedImports and wsLint.sortedImports =!= def.sortedImports { out.sortedImports = wsLint.sortedImports; }
-    if out.noSpreadImport == def.noSpreadImport and wsLint.noSpreadImport =!= def.noSpreadImport { out.noSpreadImport = wsLint.noSpreadImport; }
-    if out.moduleHeader == def.moduleHeader and wsLint.moduleHeader =!= def.moduleHeader { out.moduleHeader = wsLint.moduleHeader; }
+    if out.denyWarnings == def.denyWarnings and wsLint.denyWarnings =!= def.denyWarnings {
+        out.denyWarnings = wsLint.denyWarnings;
+    }
+    if out.warnUndocumented == def.warnUndocumented and wsLint.warnUndocumented =!= def.warnUndocumented {
+        out.warnUndocumented = wsLint.warnUndocumented;
+    }
+    if out.warnAllModules == def.warnAllModules and wsLint.warnAllModules =!= def.warnAllModules {
+        out.warnAllModules = wsLint.warnAllModules;
+    }
+    if out.sortedImports == def.sortedImports and wsLint.sortedImports =!= def.sortedImports {
+        out.sortedImports = wsLint.sortedImports;
+    }
+    if out.noSpreadImport == def.noSpreadImport and wsLint.noSpreadImport =!= def.noSpreadImport {
+        out.noSpreadImport = wsLint.noSpreadImport;
+    }
+    if out.moduleHeader == def.moduleHeader and wsLint.moduleHeader =!= def.moduleHeader {
+        out.moduleHeader = wsLint.moduleHeader;
+    }
     if out.attributes == def.attributes and wsLint.attributes =!= def.attributes { out.attributes = wsLint.attributes; }
     if out.maxFnLines == def.maxFnLines and wsLint.maxFnLines =!= def.maxFnLines { out.maxFnLines = wsLint.maxFnLines; }
-    if out.maxFnSymbols == def.maxFnSymbols and wsLint.maxFnSymbols =!= def.maxFnSymbols { out.maxFnSymbols = wsLint.maxFnSymbols; }
+    if out.maxFnSymbols == def.maxFnSymbols and wsLint.maxFnSymbols =!= def.maxFnSymbols {
+        out.maxFnSymbols = wsLint.maxFnSymbols;
+    }
     if out.maxFnDepth == def.maxFnDepth and wsLint.maxFnDepth =!= def.maxFnDepth { out.maxFnDepth = wsLint.maxFnDepth; }
-    if out.maxFnComplexity == def.maxFnComplexity and wsLint.maxFnComplexity =!= def.maxFnComplexity { out.maxFnComplexity = wsLint.maxFnComplexity; }
-    if out.maxFnParams == def.maxFnParams and wsLint.maxFnParams =!= def.maxFnParams { out.maxFnParams = wsLint.maxFnParams; }
-    if out.maxLineChars == def.maxLineChars and wsLint.maxLineChars =!= def.maxLineChars { out.maxLineChars = wsLint.maxLineChars; }
-    if out.maxLineSymbols == def.maxLineSymbols and wsLint.maxLineSymbols =!= def.maxLineSymbols { out.maxLineSymbols = wsLint.maxLineSymbols; }
-    if out.maxFileLines == def.maxFileLines and wsLint.maxFileLines =!= def.maxFileLines { out.maxFileLines = wsLint.maxFileLines; }
-    if out.maxFileDecls == def.maxFileDecls and wsLint.maxFileDecls =!= def.maxFileDecls { out.maxFileDecls = wsLint.maxFileDecls; }
+    if out.maxFnComplexity == def.maxFnComplexity and wsLint.maxFnComplexity =!= def.maxFnComplexity {
+        out.maxFnComplexity = wsLint.maxFnComplexity;
+    }
+    if out.maxFnParams == def.maxFnParams and wsLint.maxFnParams =!= def.maxFnParams {
+        out.maxFnParams = wsLint.maxFnParams;
+    }
+    if out.maxLineChars == def.maxLineChars and wsLint.maxLineChars =!= def.maxLineChars {
+        out.maxLineChars = wsLint.maxLineChars;
+    }
+    if out.maxLineSymbols == def.maxLineSymbols and wsLint.maxLineSymbols =!= def.maxLineSymbols {
+        out.maxLineSymbols = wsLint.maxLineSymbols;
+    }
+    if out.maxFileLines == def.maxFileLines and wsLint.maxFileLines =!= def.maxFileLines {
+        out.maxFileLines = wsLint.maxFileLines;
+    }
+    if out.maxFileDecls == def.maxFileDecls and wsLint.maxFileDecls =!= def.maxFileDecls {
+        out.maxFileDecls = wsLint.maxFileDecls;
+    }
     if wsLint.rules.size > 0 or projLint.rules.size > 0 {
         mut mergedRules: Map<String, LintLevel> = [];
         loop wsLint.rules.keys() as rk { mut mergedRules.set(rk, wsLint.rules[rk]); }
@@ -379,7 +430,9 @@ decodeDepCapAllowsFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String)
 
 decodeOptConfigFromDoc := fn(doc: ser.DataDoc, objId: Int): OptConfig {
     extRaw := ser.docFieldStringOr(doc, objId, "extends", "");
-    baseRes := if extRaw =!= "" { resolveBuiltinOptPreset(extRaw) } else { (found = true, config = defaultOptConfig()) };
+    baseRes := if extRaw =!= "" {
+        resolveBuiltinOptPreset(extRaw)
+    } else { (found = true, config = defaultOptConfig()) };
     var mut o := baseRes.config;
     inlRaw := ser.docFieldStringOr(doc, objId, "inline", "");
     if inlRaw =!= "" {
@@ -498,7 +551,9 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
                 cid := doc.childIds[dNd.childStart + di];
                 if cid >= 0 and cid < doc.nodes.length {
                     if doc.nodes[cid].kind == .String {
-                        mut cfg.dependencies.pushBack(DependencySpec { name = dk, path = doc.nodes[cid].strVal, version = "" });
+                        mut cfg.dependencies.pushBack(
+                            DependencySpec { name = dk, path = doc.nodes[cid].strVal, version = "" }
+                        );
                     } else if doc.nodes[cid].kind == .Object {
                         mut cfg.dependencies.pushBack(DependencySpec {
                             name = dk,
@@ -552,7 +607,8 @@ pub decodeManifestFromDoc := fn(doc: ser.DataDoc, rootDir: String, manifestPath:
     var mut proj := defaultProjectConfig();
     if not doc.ok or doc.rootId < 0 or doc.rootId >= doc.nodes.length or doc.nodes[doc.rootId].kind =!= .Object {
         return ManifestLoadResult {
-            ok = false, error = manifestPath + ": manifest root must be an object (" + doc.error + ")", manifestPath = manifestPath,
+            ok = false, error = manifestPath + ": manifest root must be an object (" + doc.error +
+                ")", manifestPath = manifestPath,
             hasWorkspace = false, workspace = ws, hasProject = false, project = proj
         };
     }
@@ -646,7 +702,8 @@ pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, man
     hasProjSym := mAst.pubIndex.has("project");
     if not hasWsSym and not hasProjSym {
         return ManifestLoadResult {
-            ok = false, error = manifestPath + ": lite.lt must export `pub project` and/or `pub workspace`", manifestPath = manifestPath,
+            ok = false, error = manifestPath +
+                ": lite.lt must export `pub project` and/or `pub workspace`", manifestPath = manifestPath,
             hasWorkspace = false, workspace = defaultWorkspaceConfig(),
             hasProject = false, project = defaultProjectConfig()
         };
@@ -666,14 +723,16 @@ pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, man
         "$__lm_io.output(\"{\");\n";
     if hasWsSym {
         wsExpr := if wsIsFn { "workspace()" } else { "workspace" };
-        body = body + "$__lm_io.output(\"\\\"workspace\\\":\");\n$__lm_io.output($__lm_proj.encodeWorkspaceJson(" + wsExpr + "));\n";
+        body = body + "$__lm_io.output(\"\\\"workspace\\\":\");\n$__lm_io.output($__lm_proj.encodeWorkspaceJson(" +
+            wsExpr + "));\n";
     }
     if hasWsSym and hasProjSym {
         body = body + "$__lm_io.output(\",\");\n";
     }
     if hasProjSym {
         projExpr := if projIsFn { "project()" } else { "project" };
-        body = body + "$__lm_io.output(\"\\\"project\\\":\");\n$__lm_io.output($__lm_proj.encodeProjectJson(" + projExpr + "));\n";
+        body = body + "$__lm_io.output(\"\\\"project\\\":\");\n$__lm_io.output($__lm_proj.encodeProjectJson(" +
+            projExpr + "));\n";
     }
     body = body + "$__lm_io.output(\"}\");\n";
 
@@ -700,7 +759,11 @@ pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, man
     }
     vmRes := litevm.runLvm(prog, "$main", [], MANIFEST_EVAL_GAS, []);
     if not vmRes.ok {
-        vmErr := if vmRes.error =!= "" { vmRes.error } else if vmRes.outOfGas { "out of gas (limit " + MANIFEST_EVAL_GAS.toText() + " steps)" } else { "halted abnormally" };
+        vmErr := if vmRes.error =!= "" {
+            vmRes.error
+        } else if vmRes.outOfGas {
+            "out of gas (limit " + MANIFEST_EVAL_GAS.toText() + " steps)"
+        } else { "halted abnormally" };
         return ManifestLoadResult {
             ok = false, error = manifestPath + ": manifest evaluation failed: " + vmErr, manifestPath = manifestPath,
             hasWorkspace = false, workspace = defaultWorkspaceConfig(),
@@ -724,7 +787,12 @@ pub findManifestInDir := fn(dir: String): (ok: Bool, found: Bool, manifestPath: 
         return (ok = true, found = false, manifestPath = "", error = "");
     }
     if hits.length > 1 {
-        return (ok = false, found = true, manifestPath = "", error = "conflicting manifests in " + dir + ": " + hits.join(", "));
+        return (
+            ok = false,
+            found = true,
+            manifestPath = "",
+            error = "conflicting manifests in " + dir + ": " + hits.join(", ")
+        );
     }
     (ok = true, found = true, manifestPath = hits[0], error = "")
 };
@@ -795,7 +863,10 @@ resolveStdlibDirFor := fn(tc: toolchain.ToolchainInfo, hasWs: Bool, ws: Workspac
     tc.stdlibDir
 };
 
-resolvePreloadPathFor := fn(tc: toolchain.ToolchainInfo, hasWs: Bool, ws: WorkspaceConfig, proj: ProjectConfig, resolvedStdlib: String, isEph: Bool): String {
+resolvePreloadPathFor := fn(
+    tc: toolchain.ToolchainInfo, hasWs: Bool, ws: WorkspaceConfig, proj: ProjectConfig, resolvedStdlib: String,
+    isEph: Bool
+): String {
     if proj.preload.mode == .None { return ""; }
     if proj.preload.mode == .Path and proj.preload.path =!= "" {
         return path.resolve(proj.rootDir, proj.preload.path);
@@ -940,20 +1011,27 @@ pub policyFromProjectConfig := fn(
     loop proj.allowDependencyCapabilities as a {
         mut cs: List<String> = [];
         loop a.capabilities as c { mut cs.pushBack(capabilityToKey(c)); }
-        mut pol.allowDepCapabilities.pushBack(access.DepCapabilityAllowRule { dependency = a.dependency, capabilities = cs });
+        mut pol.allowDepCapabilities.pushBack(
+            access.DepCapabilityAllowRule { dependency = a.dependency, capabilities = cs }
+        );
     }
     loop extraDepAllows as a {
         mut cs: List<String> = [];
         loop a.capabilities as c { mut cs.pushBack(capabilityToKey(c)); }
-        mut pol.allowDepCapabilities.pushBack(access.DepCapabilityAllowRule { dependency = a.dependency, capabilities = cs });
+        mut pol.allowDepCapabilities.pushBack(
+            access.DepCapabilityAllowRule { dependency = a.dependency, capabilities = cs }
+        );
     }
     pol
 };
 
 /** Builds the primary `PackageAccessPolicy` for `ctx.project` (merging workspace `allowDependencyCapabilities`). */
 pub policyFromContext := fn(ctx: ResolvedContext): access.PackageAccessPolicy {
-    extraAllows: List<DependencyCapabilityAllow> = if ctx.hasWorkspace { ctx.workspace.allowDependencyCapabilities } else { [] };
-    isStd := ctx.resolvedStdlibDir =!= "" and access.normalizeRootDir(ctx.project.rootDir) == access.normalizeRootDir(ctx.resolvedStdlibDir);
+    extraAllows: List<DependencyCapabilityAllow> = if ctx.hasWorkspace {
+        ctx.workspace.allowDependencyCapabilities
+    } else { [] };
+    isStd := ctx.resolvedStdlibDir =!= "" and
+        access.normalizeRootDir(ctx.project.rootDir) == access.normalizeRootDir(ctx.resolvedStdlibDir);
     policyFromProjectConfig(ctx.project, true, isStd, extraAllows)
 };
 
@@ -966,7 +1044,10 @@ pub applyContextAccessPolicies := fn(sess: mut check.CheckSession, ctx: Resolved
         if stdM.ok and stdM.found {
             stdLoaded := loadManifestFile(ctx.toolchain, stdM.manifestPath);
             if stdLoaded.ok and stdLoaded.hasProject {
-                check.setPackageAccessPolicy(mut sess, policyFromProjectConfig(stdLoaded.project, false, true, emptyAllows));
+                check.setPackageAccessPolicy(
+                    mut sess,
+                    policyFromProjectConfig(stdLoaded.project, false, true, emptyAllows)
+                );
             }
         }
     }
@@ -1102,9 +1183,15 @@ appendTasksLt := fn(b: mut TextBuilder, targetVar: String, tasks: List<TaskConfi
         t := tasks[i];
         comma := if i + 1 < tasks.length { "," } else { "" };
         if t.entry =!= "" {
-            mut b.append("        m.taskEntry(" + json.quoteString(t.name) + ", " + json.quoteString(t.entry) + ", " + json.quoteString(t.description) + ")" + comma + "\n");
+            mut b.append(
+                "        m.taskEntry(" + json.quoteString(t.name) + ", " + json.quoteString(t.entry) + ", " +
+                    json.quoteString(t.description) + ")" + comma + "\n"
+            );
         } else {
-            mut b.append("        m.taskCommand(" + json.quoteString(t.name) + ", " + json.quoteString(t.command) + ", " + json.quoteString(t.description) + ")" + comma + "\n");
+            mut b.append(
+                "        m.taskCommand(" + json.quoteString(t.name) + ", " + json.quoteString(t.command) + ", " +
+                    json.quoteString(t.description) + ")" + comma + "\n"
+            );
         }
         i += 1;
     }
@@ -1126,14 +1213,20 @@ formatStringListLt := fn(xs: List<String>): String {
     "[" + out.join(", ") + "]"
 };
 
-appendAccessRulesLt := fn(b: mut TextBuilder, targetVar: String, restricts: List<PathRestriction>, grants: List<CapabilityGrant>, depAllows: List<DependencyCapabilityAllow>): Unit {
+appendAccessRulesLt := fn(
+    b: mut TextBuilder, targetVar: String, restricts: List<PathRestriction>, grants: List<CapabilityGrant>,
+    depAllows: List<DependencyCapabilityAllow>
+): Unit {
     if restricts.length > 0 {
         mut b.append("    " + targetVar + "_restricts: List<m.PathRestriction> = [\n");
         var i := 0;
         loop i < restricts.length {
             r := restricts[i];
             comma := if i + 1 < restricts.length { "," } else { "" };
-            mut b.append("        m.restrictPath(" + json.quoteString(r.path) + ", " + formatStringListLt(r.allowedFrom) + ")" + comma + "\n");
+            mut b.append(
+                "        m.restrictPath(" + json.quoteString(r.path) + ", " + formatStringListLt(r.allowedFrom) + ")" +
+                    comma + "\n"
+            );
             i += 1;
         }
         mut b.append("    ];\n    " + targetVar + ".restrictPaths = " + targetVar + "_restricts;\n");
@@ -1144,7 +1237,10 @@ appendAccessRulesLt := fn(b: mut TextBuilder, targetVar: String, restricts: List
         loop i < grants.length {
             g := grants[i];
             comma := if i + 1 < grants.length { "," } else { "" };
-            mut b.append("        m.grant(" + formatCapabilityLt(g.capability) + ", " + formatStringListLt(g.allowedPaths) + ")" + comma + "\n");
+            mut b.append(
+                "        m.grant(" + formatCapabilityLt(g.capability) + ", " + formatStringListLt(g.allowedPaths) +
+                    ")" + comma + "\n"
+            );
             i += 1;
         }
         mut b.append("    ];\n    " + targetVar + ".grants = " + targetVar + "_grants;\n");
@@ -1157,7 +1253,10 @@ appendAccessRulesLt := fn(b: mut TextBuilder, targetVar: String, restricts: List
             comma := if i + 1 < depAllows.length { "," } else { "" };
             mut cLits: List<String> = [];
             loop a.capabilities as c { mut cLits.pushBack(formatCapabilityLt(c)); }
-            mut b.append("        m.allowDepCapabilities(" + json.quoteString(a.dependency) + ", [" + cLits.join(", ") + "])" + comma + "\n");
+            mut b.append(
+                "        m.allowDepCapabilities(" + json.quoteString(a.dependency) + ", [" + cLits.join(", ") + "])" +
+                    comma + "\n"
+            );
             i += 1;
         }
         mut b.append("    ];\n    " + targetVar + ".allowDependencyCapabilities = " + targetVar + "_depCaps;\n");
@@ -1172,11 +1271,15 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         mut memLits: List<String> = [];
         loop ws.members as mem { mut memLits.pushBack(json.quoteString(mem)); }
         mut b.append("buildWorkspace := fn(): m.WorkspaceConfig {\n");
-        mut b.append("    var mut ws := m.defineWorkspace(" + json.quoteString(ws.name) + ", [" + memLits.join(", ") + "]);\n");
+        mut b.append(
+            "    var mut ws := m.defineWorkspace(" + json.quoteString(ws.name) + ", [" + memLits.join(", ") + "]);\n"
+        );
         if ws.toolchain =!= "" { mut b.append("    ws.toolchain = " + json.quoteString(ws.toolchain) + ";\n"); }
         if ws.preload.mode =!= .Default { mut b.append("    ws.preload = " + formatPreloadLt(ws.preload) + ";\n"); }
         if ws.stdlib.mode =!= .Default { mut b.append("    ws.stdlib = " + formatStdlibLt(ws.stdlib) + ";\n"); }
-        if not isDefaultFormatConfig(ws.format) { mut b.append("    ws.format = " + formatFormatLt(ws.format) + ";\n"); }
+        if not isDefaultFormatConfig(ws.format) {
+            mut b.append("    ws.format = " + formatFormatLt(ws.format) + ";\n");
+        }
         if not isDefaultLintConfig(ws.lint) { mut b.append("    ws.lint = " + formatLintLt(ws.lint) + ";\n"); }
         appendTasksLt(mut b, "ws", ws.tasks);
         emptyR: List<PathRestriction> = [];
@@ -1188,14 +1291,30 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
     if hasProj {
         kindExpr := if proj.kind == .Library { ".Library" } else if proj.kind == .Tool { ".Tool" } else { ".App" };
         mut b.append("buildProject := fn(): m.ProjectConfig {\n");
-        mut b.append("    var mut cfg := m.defineProject(" + json.quoteString(proj.name) + ", " + json.quoteString(proj.version) + ", " + kindExpr + ", " + json.quoteString(proj.entry) + ");\n");
-        if proj.srcDir =!= "" and proj.srcDir =!= "src" { mut b.append("    cfg.srcDir = " + json.quoteString(proj.srcDir) + ";\n"); }
+        mut b.append(
+            "    var mut cfg := m.defineProject(" + json.quoteString(proj.name) + ", " +
+                json.quoteString(proj.version) + ", " + kindExpr + ", " + json.quoteString(proj.entry) + ");\n"
+        );
+        if proj.srcDir =!= "" and proj.srcDir =!= "src" {
+            mut b.append("    cfg.srcDir = " + json.quoteString(proj.srcDir) + ";\n");
+        }
         if proj.toolchain =!= "" { mut b.append("    cfg.toolchain = " + json.quoteString(proj.toolchain) + ";\n"); }
-        if proj.preload.mode =!= .Default { mut b.append("    cfg.preload = " + formatPreloadLt(proj.preload) + ";\n"); }
+        if proj.preload.mode =!= .Default {
+            mut b.append("    cfg.preload = " + formatPreloadLt(proj.preload) + ";\n");
+        }
         if proj.stdlib.mode =!= .Default { mut b.append("    cfg.stdlib = " + formatStdlibLt(proj.stdlib) + ";\n"); }
-        wasmStackPart := if proj.target.wasmStackSize > 0 { ", wasmStackSize = " + proj.target.wasmStackSize.toText() } else { "" };
-        mut b.append("    cfg.target = m.TargetConfig { platform = " + json.quoteString(proj.target.platform) + ", optLevel = " + json.quoteString(proj.target.optLevel) + ", outDir = " + json.quoteString(proj.target.outDir) + wasmStackPart + " };\n");
-        mut b.append("    cfg.test = m.TestConfig { dir = " + json.quoteString(proj.test.dir) + ", pattern = " + json.quoteString(proj.test.pattern) + ", timeoutMs = " + proj.test.timeoutMs.toText() + " };\n");
+        wasmStackPart := if proj.target.wasmStackSize > 0 {
+            ", wasmStackSize = " + proj.target.wasmStackSize.toText()
+        } else { "" };
+        mut b.append(
+            "    cfg.target = m.TargetConfig { platform = " + json.quoteString(proj.target.platform) + ", optLevel = " +
+                json.quoteString(proj.target.optLevel) + ", outDir = " + json.quoteString(proj.target.outDir) +
+                wasmStackPart + " };\n"
+        );
+        mut b.append(
+            "    cfg.test = m.TestConfig { dir = " + json.quoteString(proj.test.dir) + ", pattern = " +
+                json.quoteString(proj.test.pattern) + ", timeoutMs = " + proj.test.timeoutMs.toText() + " };\n"
+        );
         mut b.append("    cfg.format = " + formatFormatLt(proj.format) + ";\n");
         if not isDefaultLintConfig(proj.lint) { mut b.append("    cfg.lint = " + formatLintLt(proj.lint) + ";\n"); }
         if proj.profiles.length > 0 {
@@ -1204,7 +1323,11 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
             loop pi < proj.profiles.length {
                 pr := proj.profiles[pi];
                 comma := if pi + 1 < proj.profiles.length { "," } else { "" };
-                mut b.append("        m.BuildProfile { name = " + json.quoteString(pr.name) + ", optLevel = " + json.quoteString(pr.optLevel) + ", sanitize = " + (if pr.sanitize { "true" } else { "false" }) + ", emitFormat = " + json.quoteString(pr.emitFormat) + " }" + comma + "\n");
+                mut b.append(
+                    "        m.BuildProfile { name = " + json.quoteString(pr.name) + ", optLevel = " +
+                        json.quoteString(pr.optLevel) + ", sanitize = " + (if pr.sanitize { "true" } else { "false" }) +
+                        ", emitFormat = " + json.quoteString(pr.emitFormat) + " }" + comma + "\n"
+                );
                 pi += 1;
             }
             mut b.append("    ];\n    cfg.profiles = cfg_profiles;\n");
@@ -1215,7 +1338,11 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
             loop di < proj.dependencies.length {
                 dep := proj.dependencies[di];
                 comma := if di + 1 < proj.dependencies.length { "," } else { "" };
-                mut b.append("        m.DependencySpec { name = " + json.quoteString(dep.name) + ", path = " + json.quoteString(dep.path) + ", version = " + json.quoteString(dep.version) + " }" + comma + "\n");
+                mut b.append(
+                    "        m.DependencySpec { name = " + json.quoteString(dep.name) + ", path = " +
+                        json.quoteString(dep.path) + ", version = " + json.quoteString(dep.version) + " }" + comma +
+                        "\n"
+                );
                 di += 1;
             }
             mut b.append("    ];\n    cfg.dependencies = cfg_deps;\n");
@@ -1228,7 +1355,11 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
 };
 
 /** Exports workspace and/or project configuration in `format` (`lt`, `json`, `toml`, `yaml`, `xml`). */
-pub exportManifest := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj: ProjectConfig, format: String): (ok: Bool, text: String, error: String) {
+pub exportManifest := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj: ProjectConfig, format: String): (
+    ok: Bool,
+    text: String,
+    error: String
+) {
     fmt := format.trim().toLowerAscii();
     if fmt == "lt" or fmt == "lite" {
         return (ok = true, text = formatManifestLt(hasWs, ws, hasProj, proj), error = "");
@@ -1257,7 +1388,11 @@ pub exportManifest := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj: 
     if fmt == "xml" {
         return (ok = true, text = xml.formatXmlDoc(doc), error = "");
     }
-    (ok = false, text = "", error = "unsupported export format '" + format + "' (expected lt, json, toml, yaml, or xml)")
+    (
+        ok = false,
+        text = "",
+        error = "unsupported export format '" + format + "' (expected lt, json, toml, yaml, or xml)"
+    )
 };
 
 fs := import "core/file";

@@ -4,21 +4,27 @@
 /* --- Signed integer checked & pure-Lite operations --- */
 
 /** Checked signed addition (`a + b`), trapping on `BITS`-bit overflow. */
-pub signedAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(.Hint) {
+pub signedAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
     r := prim.signedIntAddOverflow<BITS>(a, b);
     if cast<Bool>(r.overflow) { prim.trap(); }
     r.value
 };
 
 /** Checked signed subtraction (`a - b`), trapping on `BITS`-bit overflow. */
-pub signedSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(.Hint) {
+pub signedSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
     r := prim.signedIntSubOverflow<BITS>(a, b);
     if cast<Bool>(r.overflow) { prim.trap(); }
     r.value
 };
 
 /** Checked signed multiplication (`a * b`), trapping on `BITS`-bit overflow. */
-pub signedMul := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(.Hint) {
+pub signedMul := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
     r := prim.signedIntMulOverflow<BITS>(a, b);
     if cast<Bool>(r.overflow) { prim.trap(); }
     r.value
@@ -49,7 +55,9 @@ pub signedRem := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BI
     neg1 := prim.intBitNot<BITS>(z);
     topSh := prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), cast<prim.IntegerBits<64>>(1));
     minV := prim.intShiftLeft<BITS>(cast<prim.IntegerBits<BITS>>(1), cast<prim.IntegerBits<BITS>>(topSh));
-    if cast<Bool>(prim.intEq<BITS>(a, minV)) and cast<Bool>(prim.intEq<BITS>(b, neg1)) { z } else { prim.signedIntRem<BITS>(a, b) }
+    if cast<Bool>(prim.intEq<BITS>(a, minV)) and cast<Bool>(prim.intEq<BITS>(b, neg1)) {
+        z
+    } else { prim.signedIntRem<BITS>(a, b) }
 };
 
 /** Checked signed floor division (`a :/ b`), trapping on `b == 0` or `MIN :/ -1`. */
@@ -141,34 +149,44 @@ pub signedCmp := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BI
 /* --- Unsigned integer checked & pure-Lite operations --- */
 
 /** Checked unsigned addition (`a + b`), trapping on `BITS`-bit overflow. */
-pub unsignedAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(.Hint) {
+pub unsignedAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
     r := prim.unsignedIntAddOverflow<BITS>(a, b);
     if cast<Bool>(r.overflow) { prim.trap(); }
     r.value
 };
 
 /** Checked unsigned subtraction (`a - b`), trapping on underflow (`a < b`). */
-pub unsignedSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(.Hint) {
+pub unsignedSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
     r := prim.unsignedIntSubOverflow<BITS>(a, b);
     if cast<Bool>(r.overflow) { prim.trap(); }
     r.value
 };
 
 /** Checked unsigned multiplication (`a * b`), trapping on `BITS`-bit overflow. */
-pub unsignedMul := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(.Hint) {
+pub unsignedMul := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
     r := prim.unsignedIntMulOverflow<BITS>(a, b);
     if cast<Bool>(r.overflow) { prim.trap(); }
     r.value
 };
 
 /** Checked unsigned division (`a / b`), trapping on `b == 0`. */
-pub unsignedDiv := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(.Hint) {
+pub unsignedDiv := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
     if cast<Bool>(prim.intEq<BITS>(b, cast<prim.IntegerBits<BITS>>(0))) { prim.trap(); }
     prim.unsignedIntDiv<BITS>(a, b)
 };
 
 /** Checked unsigned remainder (`a % b`), trapping on `b == 0`. */
-pub unsignedRem := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(.Hint) {
+pub unsignedRem := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
     if cast<Bool>(prim.intEq<BITS>(b, cast<prim.IntegerBits<BITS>>(0))) { prim.trap(); }
     prim.unsignedIntRem<BITS>(a, b)
 };
@@ -239,7 +257,9 @@ pub floatNeg := fn<BITS: Int>(a: prim.FloatBits<BITS>): prim.FloatBits<BITS> #in
 };
 
 /** IEEE-754 floating-point fused multiply-add (`a * b + c`). */
-pub floatFma := fn<BITS: Int>(a: prim.FloatBits<BITS>, b: prim.FloatBits<BITS>, c: prim.FloatBits<BITS>): prim.FloatBits<BITS> #inline(.Hint) {
+pub floatFma := fn<BITS: Int>(a: prim.FloatBits<BITS>, b: prim.FloatBits<BITS>, c: prim.FloatBits<BITS>): prim.FloatBits<BITS> #inline(
+    .Hint
+) {
     prim.floatFma<BITS>(a, b, c)
 };
 
@@ -332,23 +352,30 @@ pub boolCmp := fn(a: Bool, b: Bool): Ordering {
 
 /** Checked left shift trapping when `amount < 0` or `amount >= BITS`. */
 pub intShiftLeft := fn<BITS: Int>(a: prim.IntegerBits<BITS>, amount: prim.RawInt): prim.IntegerBits<BITS> #inline(.Hint) {
-    if cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(0))) or not cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(BITS))) {
+    if cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(0))) or
+        not cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(BITS))) {
         prim.trap();
     }
     prim.intShiftLeft<BITS>(a, cast<prim.IntegerBits<BITS>>(amount))
 };
 
 /** Checked arithmetic right shift trapping when `amount < 0` or `amount >= BITS`. */
-pub signedIntShiftRight := fn<BITS: Int>(a: prim.IntegerBits<BITS>, amount: prim.RawInt): prim.IntegerBits<BITS> #inline(.Hint) {
-    if cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(0))) or not cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(BITS))) {
+pub signedIntShiftRight := fn<BITS: Int>(a: prim.IntegerBits<BITS>, amount: prim.RawInt): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
+    if cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(0))) or
+        not cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(BITS))) {
         prim.trap();
     }
     prim.signedIntShiftRight<BITS>(a, cast<prim.IntegerBits<BITS>>(amount))
 };
 
 /** Checked logical right shift trapping when `amount < 0` or `amount >= BITS`. */
-pub unsignedIntShiftRight := fn<BITS: Int>(a: prim.IntegerBits<BITS>, amount: prim.RawInt): prim.IntegerBits<BITS> #inline(.Hint) {
-    if cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(0))) or not cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(BITS))) {
+pub unsignedIntShiftRight := fn<BITS: Int>(a: prim.IntegerBits<BITS>, amount: prim.RawInt): prim.IntegerBits<BITS> #inline(
+    .Hint
+) {
+    if cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(0))) or
+        not cast<Bool>(prim.signedIntLt<64>(amount, cast<prim.RawInt>(BITS))) {
         prim.trap();
     }
     prim.unsignedIntShiftRight<BITS>(a, cast<prim.IntegerBits<BITS>>(amount))
@@ -360,30 +387,49 @@ pub intWrappingNeg := fn<BITS: Int>(a: prim.IntegerBits<BITS>): prim.IntegerBits
 };
 
 /** Checked signed addition returning `(value, ok)` (`ok = false` on overflow). */
-pub signedCheckedAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub signedCheckedAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) #inline(.Hint) {
     r := prim.signedIntAddOverflow<BITS>(a, b);
-    if cast<Bool>(r.overflow) { (value = cast<prim.IntegerBits<BITS>>(0), ok = false) } else { (value = r.value, ok = true) }
+    if cast<Bool>(r.overflow) {
+        (value = cast<prim.IntegerBits<BITS>>(0), ok = false)
+    } else { (value = r.value, ok = true) }
 };
 
 /** Checked signed subtraction returning `(value, ok)` (`ok = false` on overflow). */
-pub signedCheckedSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub signedCheckedSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) #inline(.Hint) {
     r := prim.signedIntSubOverflow<BITS>(a, b);
-    if cast<Bool>(r.overflow) { (value = cast<prim.IntegerBits<BITS>>(0), ok = false) } else { (value = r.value, ok = true) }
+    if cast<Bool>(r.overflow) {
+        (value = cast<prim.IntegerBits<BITS>>(0), ok = false)
+    } else { (value = r.value, ok = true) }
 };
 
 /** Checked signed multiplication returning `(value, ok)` (`ok = false` on overflow). */
-pub signedCheckedMul := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub signedCheckedMul := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) #inline(.Hint) {
     r := prim.signedIntMulOverflow<BITS>(a, b);
-    if cast<Bool>(r.overflow) { (value = cast<prim.IntegerBits<BITS>>(0), ok = false) } else { (value = r.value, ok = true) }
+    if cast<Bool>(r.overflow) {
+        (value = cast<prim.IntegerBits<BITS>>(0), ok = false)
+    } else { (value = r.value, ok = true) }
 };
 
 /** Checked signed division returning `(value, ok)` (`ok = false` on zero or `MIN / -1`). */
-pub signedCheckedDiv := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) {
+pub signedCheckedDiv := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) {
     z := cast<prim.IntegerBits<BITS>>(0);
     neg1 := prim.intBitNot<BITS>(z);
     topSh := prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), cast<prim.IntegerBits<64>>(1));
     minV := prim.intShiftLeft<BITS>(cast<prim.IntegerBits<BITS>>(1), cast<prim.IntegerBits<BITS>>(topSh));
-    if cast<Bool>(prim.intEq<BITS>(b, z)) or (cast<Bool>(prim.intEq<BITS>(a, minV)) and cast<Bool>(prim.intEq<BITS>(b, neg1))) {
+    if cast<Bool>(prim.intEq<BITS>(b, z)) or
+        (cast<Bool>(prim.intEq<BITS>(a, minV)) and cast<Bool>(prim.intEq<BITS>(b, neg1))) {
         (value = z, ok = false)
     } else {
         (value = prim.signedIntDiv<BITS>(a, b), ok = true)
@@ -391,7 +437,10 @@ pub signedCheckedDiv := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.Integer
 };
 
 /** Checked signed remainder returning `(value, ok)` (`ok = false` on zero; `MIN % -1 == 0`). */
-pub signedCheckedRem := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) {
+pub signedCheckedRem := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) {
     z := cast<prim.IntegerBits<BITS>>(0);
     neg1 := prim.intBitNot<BITS>(z);
     topSh := prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), cast<prim.IntegerBits<64>>(1));
@@ -406,46 +455,80 @@ pub signedCheckedRem := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.Integer
 };
 
 /** Checked signed negation returning `(value, ok)` (`ok = false` on `MIN`). */
-pub signedCheckedNeg := fn<BITS: Int>(a: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub signedCheckedNeg := fn<BITS: Int>(a: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(
+    .Hint
+) {
     r := prim.signedIntSubOverflow<BITS>(cast<prim.IntegerBits<BITS>>(0), a);
-    if cast<Bool>(r.overflow) { (value = cast<prim.IntegerBits<BITS>>(0), ok = false) } else { (value = r.value, ok = true) }
+    if cast<Bool>(r.overflow) {
+        (value = cast<prim.IntegerBits<BITS>>(0), ok = false)
+    } else { (value = r.value, ok = true) }
 };
 
 /** Checked unsigned addition returning `(value, ok)` (`ok = false` on overflow). */
-pub unsignedCheckedAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub unsignedCheckedAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) #inline(.Hint) {
     r := prim.unsignedIntAddOverflow<BITS>(a, b);
-    if cast<Bool>(r.overflow) { (value = cast<prim.IntegerBits<BITS>>(0), ok = false) } else { (value = r.value, ok = true) }
+    if cast<Bool>(r.overflow) {
+        (value = cast<prim.IntegerBits<BITS>>(0), ok = false)
+    } else { (value = r.value, ok = true) }
 };
 
 /** Checked unsigned subtraction returning `(value, ok)` (`ok = false` on underflow). */
-pub unsignedCheckedSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub unsignedCheckedSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) #inline(.Hint) {
     r := prim.unsignedIntSubOverflow<BITS>(a, b);
-    if cast<Bool>(r.overflow) { (value = cast<prim.IntegerBits<BITS>>(0), ok = false) } else { (value = r.value, ok = true) }
+    if cast<Bool>(r.overflow) {
+        (value = cast<prim.IntegerBits<BITS>>(0), ok = false)
+    } else { (value = r.value, ok = true) }
 };
 
 /** Checked unsigned multiplication returning `(value, ok)` (`ok = false` on overflow). */
-pub unsignedCheckedMul := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub unsignedCheckedMul := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) #inline(.Hint) {
     r := prim.unsignedIntMulOverflow<BITS>(a, b);
-    if cast<Bool>(r.overflow) { (value = cast<prim.IntegerBits<BITS>>(0), ok = false) } else { (value = r.value, ok = true) }
+    if cast<Bool>(r.overflow) {
+        (value = cast<prim.IntegerBits<BITS>>(0), ok = false)
+    } else { (value = r.value, ok = true) }
 };
 
 /** Checked unsigned division returning `(value, ok)` (`ok = false` on zero). */
-pub unsignedCheckedDiv := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub unsignedCheckedDiv := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) #inline(.Hint) {
     z := cast<prim.IntegerBits<BITS>>(0);
-    if cast<Bool>(prim.intEq<BITS>(b, z)) { (value = z, ok = false) } else { (value = prim.unsignedIntDiv<BITS>(a, b), ok = true) }
+    if cast<Bool>(prim.intEq<BITS>(b, z)) {
+        (value = z, ok = false)
+    } else { (value = prim.unsignedIntDiv<BITS>(a, b), ok = true) }
 };
 
 /** Checked unsigned remainder returning `(value, ok)` (`ok = false` on zero). */
-pub unsignedCheckedRem := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (value: prim.IntegerBits<BITS>, ok: Bool) #inline(.Hint) {
+pub unsignedCheckedRem := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    value: prim.IntegerBits<BITS>,
+    ok: Bool
+) #inline(.Hint) {
     z := cast<prim.IntegerBits<BITS>>(0);
-    if cast<Bool>(prim.intEq<BITS>(b, z)) { (value = z, ok = false) } else { (value = prim.unsignedIntRem<BITS>(a, b), ok = true) }
+    if cast<Bool>(prim.intEq<BITS>(b, z)) {
+        (value = z, ok = false)
+    } else { (value = prim.unsignedIntRem<BITS>(a, b), ok = true) }
 };
 
 /** Wrapping left rotation by `amount` bits (handles any signed `amount`). */
 pub intRotateLeft := fn<BITS: Int>(a: prim.IntegerBits<BITS>, amount: prim.RawInt): prim.IntegerBits<BITS> {
     mask64 := prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), cast<prim.IntegerBits<64>>(1));
     s := cast<prim.IntegerBits<BITS>>(prim.intBitAnd<64>(amount, mask64));
-    comp := cast<prim.IntegerBits<BITS>>(prim.intBitAnd<64>(prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), prim.intBitAnd<64>(amount, mask64)), mask64));
+    comp := cast<prim.IntegerBits<BITS>>(
+        prim.intBitAnd<64>(
+            prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), prim.intBitAnd<64>(amount, mask64)),
+            mask64
+        )
+    );
     prim.intBitOr<BITS>(prim.intShiftLeft<BITS>(a, s), prim.unsignedIntShiftRight<BITS>(a, comp))
 };
 
@@ -453,7 +536,12 @@ pub intRotateLeft := fn<BITS: Int>(a: prim.IntegerBits<BITS>, amount: prim.RawIn
 pub intRotateRight := fn<BITS: Int>(a: prim.IntegerBits<BITS>, amount: prim.RawInt): prim.IntegerBits<BITS> {
     mask64 := prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), cast<prim.IntegerBits<64>>(1));
     s := cast<prim.IntegerBits<BITS>>(prim.intBitAnd<64>(amount, mask64));
-    comp := cast<prim.IntegerBits<BITS>>(prim.intBitAnd<64>(prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), prim.intBitAnd<64>(amount, mask64)), mask64));
+    comp := cast<prim.IntegerBits<BITS>>(
+        prim.intBitAnd<64>(
+            prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), prim.intBitAnd<64>(amount, mask64)),
+            mask64
+        )
+    );
     prim.intBitOr<BITS>(prim.unsignedIntShiftRight<BITS>(a, s), prim.intShiftLeft<BITS>(a, comp))
 };
 
@@ -463,7 +551,9 @@ pub signedSaturatingAdd := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.Inte
     if cast<Bool>(r.overflow) {
         topSh := prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), cast<prim.IntegerBits<64>>(1));
         minV := prim.intShiftLeft<BITS>(cast<prim.IntegerBits<BITS>>(1), cast<prim.IntegerBits<BITS>>(topSh));
-        if cast<Bool>(prim.signedIntLt<BITS>(b, cast<prim.IntegerBits<BITS>>(0))) { minV } else { prim.intBitNot<BITS>(minV) }
+        if cast<Bool>(prim.signedIntLt<BITS>(b, cast<prim.IntegerBits<BITS>>(0))) {
+            minV
+        } else { prim.intBitNot<BITS>(minV) }
     } else {
         r.value
     }
@@ -475,7 +565,9 @@ pub signedSaturatingSub := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.Inte
     if cast<Bool>(r.overflow) {
         topSh := prim.intSubWrap<64>(cast<prim.IntegerBits<64>>(BITS), cast<prim.IntegerBits<64>>(1));
         minV := prim.intShiftLeft<BITS>(cast<prim.IntegerBits<BITS>>(1), cast<prim.IntegerBits<BITS>>(topSh));
-        if cast<Bool>(prim.signedIntLt<BITS>(cast<prim.IntegerBits<BITS>>(0), b)) { minV } else { prim.intBitNot<BITS>(minV) }
+        if cast<Bool>(prim.signedIntLt<BITS>(cast<prim.IntegerBits<BITS>>(0), b)) {
+            minV
+        } else { prim.intBitNot<BITS>(minV) }
     } else {
         r.value
     }
@@ -567,8 +659,14 @@ pub byteSwap16 := fn(a: prim.IntegerBits<16>): prim.IntegerBits<16> #inline(.Hin
 pub byteSwap32 := fn(a: prim.IntegerBits<32>): prim.IntegerBits<32> {
     m := cast<prim.IntegerBits<32>>(255);
     b0 := prim.intShiftLeft<32>(prim.intBitAnd<32>(a, m), cast<prim.IntegerBits<32>>(24));
-    b1 := prim.intShiftLeft<32>(prim.intBitAnd<32>(prim.unsignedIntShiftRight<32>(a, cast<prim.IntegerBits<32>>(8)), m), cast<prim.IntegerBits<32>>(16));
-    b2 := prim.intShiftLeft<32>(prim.intBitAnd<32>(prim.unsignedIntShiftRight<32>(a, cast<prim.IntegerBits<32>>(16)), m), cast<prim.IntegerBits<32>>(8));
+    b1 := prim.intShiftLeft<32>(
+        prim.intBitAnd<32>(prim.unsignedIntShiftRight<32>(a, cast<prim.IntegerBits<32>>(8)), m),
+        cast<prim.IntegerBits<32>>(16)
+    );
+    b2 := prim.intShiftLeft<32>(
+        prim.intBitAnd<32>(prim.unsignedIntShiftRight<32>(a, cast<prim.IntegerBits<32>>(16)), m),
+        cast<prim.IntegerBits<32>>(8)
+    );
     b3 := prim.intBitAnd<32>(prim.unsignedIntShiftRight<32>(a, cast<prim.IntegerBits<32>>(24)), m);
     prim.intBitOr<32>(prim.intBitOr<32>(b0, b1), prim.intBitOr<32>(b2, b3))
 };
@@ -577,18 +675,42 @@ pub byteSwap32 := fn(a: prim.IntegerBits<32>): prim.IntegerBits<32> {
 pub byteSwap64 := fn(a: prim.IntegerBits<64>): prim.IntegerBits<64> {
     m := cast<prim.IntegerBits<64>>(255);
     b0 := prim.intShiftLeft<64>(prim.intBitAnd<64>(a, m), cast<prim.IntegerBits<64>>(56));
-    b1 := prim.intShiftLeft<64>(prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(8)), m), cast<prim.IntegerBits<64>>(48));
-    b2 := prim.intShiftLeft<64>(prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(16)), m), cast<prim.IntegerBits<64>>(40));
-    b3 := prim.intShiftLeft<64>(prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(24)), m), cast<prim.IntegerBits<64>>(32));
-    b4 := prim.intShiftLeft<64>(prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(32)), m), cast<prim.IntegerBits<64>>(24));
-    b5 := prim.intShiftLeft<64>(prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(40)), m), cast<prim.IntegerBits<64>>(16));
-    b6 := prim.intShiftLeft<64>(prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(48)), m), cast<prim.IntegerBits<64>>(8));
+    b1 := prim.intShiftLeft<64>(
+        prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(8)), m),
+        cast<prim.IntegerBits<64>>(48)
+    );
+    b2 := prim.intShiftLeft<64>(
+        prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(16)), m),
+        cast<prim.IntegerBits<64>>(40)
+    );
+    b3 := prim.intShiftLeft<64>(
+        prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(24)), m),
+        cast<prim.IntegerBits<64>>(32)
+    );
+    b4 := prim.intShiftLeft<64>(
+        prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(32)), m),
+        cast<prim.IntegerBits<64>>(24)
+    );
+    b5 := prim.intShiftLeft<64>(
+        prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(40)), m),
+        cast<prim.IntegerBits<64>>(16)
+    );
+    b6 := prim.intShiftLeft<64>(
+        prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(48)), m),
+        cast<prim.IntegerBits<64>>(8)
+    );
     b7 := prim.intBitAnd<64>(prim.unsignedIntShiftRight<64>(a, cast<prim.IntegerBits<64>>(56)), m);
-    prim.intBitOr<64>(prim.intBitOr<64>(prim.intBitOr<64>(b0, b1), prim.intBitOr<64>(b2, b3)), prim.intBitOr<64>(prim.intBitOr<64>(b4, b5), prim.intBitOr<64>(b6, b7)))
+    prim.intBitOr<64>(
+        prim.intBitOr<64>(prim.intBitOr<64>(b0, b1), prim.intBitOr<64>(b2, b3)),
+        prim.intBitOr<64>(prim.intBitOr<64>(b4, b5), prim.intBitOr<64>(b6, b7))
+    )
 };
 
 /** Exact `2*BITS`-bit signed widening product `(lo, hi)` for `BITS <= 32`. */
-pub signedWideningMulNarrow := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (lo: prim.IntegerBits<BITS>, hi: prim.IntegerBits<BITS>) {
+pub signedWideningMulNarrow := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    lo: prim.IntegerBits<BITS>,
+    hi: prim.IntegerBits<BITS>
+) {
     pa := prim.signedIntExtend<BITS, 64>(a);
     pb := prim.signedIntExtend<BITS, 64>(b);
     prod := prim.intMulWrap<64>(pa, pb);
@@ -598,7 +720,10 @@ pub signedWideningMulNarrow := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.
 };
 
 /** Exact `2*BITS`-bit unsigned widening product `(lo, hi)` for `BITS <= 32`. */
-pub unsignedWideningMulNarrow := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (lo: prim.IntegerBits<BITS>, hi: prim.IntegerBits<BITS>) {
+pub unsignedWideningMulNarrow := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: prim.IntegerBits<BITS>): (
+    lo: prim.IntegerBits<BITS>,
+    hi: prim.IntegerBits<BITS>
+) {
     pa := prim.unsignedIntExtend<BITS, 64>(a);
     pb := prim.unsignedIntExtend<BITS, 64>(b);
     prod := prim.intMulWrap<64>(pa, pb);
@@ -608,7 +733,10 @@ pub unsignedWideningMulNarrow := fn<BITS: Int>(a: prim.IntegerBits<BITS>, b: pri
 };
 
 /** Exact 128-bit unsigned widening product `(lo, hi)` of two 64-bit unsigned integers. */
-pub unsignedWideningMul64 := fn(a: prim.IntegerBits<64>, b: prim.IntegerBits<64>): (lo: prim.IntegerBits<64>, hi: prim.IntegerBits<64>) {
+pub unsignedWideningMul64 := fn(a: prim.IntegerBits<64>, b: prim.IntegerBits<64>): (
+    lo: prim.IntegerBits<64>,
+    hi: prim.IntegerBits<64>
+) {
     m32 := cast<prim.IntegerBits<64>>(4294967295);
     sh32 := cast<prim.IntegerBits<64>>(32);
     al := prim.intBitAnd<64>(a, m32);
@@ -619,14 +747,26 @@ pub unsignedWideningMul64 := fn(a: prim.IntegerBits<64>, b: prim.IntegerBits<64>
     p1 := prim.intMulWrap<64>(al, bh);
     p2 := prim.intMulWrap<64>(ah, bl);
     p3 := prim.intMulWrap<64>(ah, bh);
-    mid := prim.intAddWrap<64>(prim.intAddWrap<64>(prim.unsignedIntShiftRight<64>(p0, sh32), prim.intBitAnd<64>(p1, m32)), prim.intBitAnd<64>(p2, m32));
-    hiVal := prim.intAddWrap<64>(prim.intAddWrap<64>(prim.intAddWrap<64>(p3, prim.unsignedIntShiftRight<64>(p1, sh32)), prim.unsignedIntShiftRight<64>(p2, sh32)), prim.unsignedIntShiftRight<64>(mid, sh32));
+    mid := prim.intAddWrap<64>(
+        prim.intAddWrap<64>(prim.unsignedIntShiftRight<64>(p0, sh32), prim.intBitAnd<64>(p1, m32)),
+        prim.intBitAnd<64>(p2, m32)
+    );
+    hiVal := prim.intAddWrap<64>(
+        prim.intAddWrap<64>(
+            prim.intAddWrap<64>(p3, prim.unsignedIntShiftRight<64>(p1, sh32)),
+            prim.unsignedIntShiftRight<64>(p2, sh32)
+        ),
+        prim.unsignedIntShiftRight<64>(mid, sh32)
+    );
     loVal := prim.intBitOr<64>(prim.intBitAnd<64>(p0, m32), prim.intShiftLeft<64>(prim.intBitAnd<64>(mid, m32), sh32));
     (lo = loVal, hi = hiVal)
 };
 
 /** Exact 128-bit signed widening product `(lo, hi)` of two 64-bit signed integers. */
-pub signedWideningMul64 := fn(a: prim.IntegerBits<64>, b: prim.IntegerBits<64>): (lo: prim.IntegerBits<64>, hi: prim.IntegerBits<64>) {
+pub signedWideningMul64 := fn(a: prim.IntegerBits<64>, b: prim.IntegerBits<64>): (
+    lo: prim.IntegerBits<64>,
+    hi: prim.IntegerBits<64>
+) {
     u := unsignedWideningMul64(a, b);
     z := cast<prim.IntegerBits<64>>(0);
     var hi := u.hi;
@@ -645,24 +785,45 @@ pub byteSwapPtr := fn(a: prim.IntegerBits<prim.TARGET_PTR_BITS>): prim.IntegerBi
 };
 
 /** Exact `2*TARGET_PTR_BITS`-bit signed widening product `(lo, hi)`. */
-pub signedWideningMulPtr := fn(a: prim.IntegerBits<prim.TARGET_PTR_BITS>, b: prim.IntegerBits<prim.TARGET_PTR_BITS>): (lo: prim.IntegerBits<prim.TARGET_PTR_BITS>, hi: prim.IntegerBits<prim.TARGET_PTR_BITS>) {
+pub signedWideningMulPtr := fn(a: prim.IntegerBits<prim.TARGET_PTR_BITS>, b: prim.IntegerBits<prim.TARGET_PTR_BITS>): (
+    lo: prim.IntegerBits<prim.TARGET_PTR_BITS>,
+    hi: prim.IntegerBits<prim.TARGET_PTR_BITS>
+) {
     if cast<Bool>(prim.intEq<64>(cast<prim.RawInt>(prim.TARGET_PTR_BITS), cast<prim.RawInt>(32))) {
         r := signedWideningMulNarrow<32>(cast<prim.IntegerBits<32>>(a), cast<prim.IntegerBits<32>>(b));
-        (lo = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.lo), hi = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.hi))
+        (
+            lo = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.lo),
+            hi = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.hi)
+        )
     } else {
         r := signedWideningMul64(cast<prim.IntegerBits<64>>(a), cast<prim.IntegerBits<64>>(b));
-        (lo = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.lo), hi = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.hi))
+        (
+            lo = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.lo),
+            hi = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.hi)
+        )
     }
 };
 
 /** Exact `2*TARGET_PTR_BITS`-bit unsigned widening product `(lo, hi)`. */
-pub unsignedWideningMulPtr := fn(a: prim.IntegerBits<prim.TARGET_PTR_BITS>, b: prim.IntegerBits<prim.TARGET_PTR_BITS>): (lo: prim.IntegerBits<prim.TARGET_PTR_BITS>, hi: prim.IntegerBits<prim.TARGET_PTR_BITS>) {
+pub unsignedWideningMulPtr := fn(
+    a: prim.IntegerBits<prim.TARGET_PTR_BITS>,
+    b: prim.IntegerBits<prim.TARGET_PTR_BITS>
+): (
+    lo: prim.IntegerBits<prim.TARGET_PTR_BITS>,
+    hi: prim.IntegerBits<prim.TARGET_PTR_BITS>
+) {
     if cast<Bool>(prim.intEq<64>(cast<prim.RawInt>(prim.TARGET_PTR_BITS), cast<prim.RawInt>(32))) {
         r := unsignedWideningMulNarrow<32>(cast<prim.IntegerBits<32>>(a), cast<prim.IntegerBits<32>>(b));
-        (lo = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.lo), hi = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.hi))
+        (
+            lo = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.lo),
+            hi = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.hi)
+        )
     } else {
         r := unsignedWideningMul64(cast<prim.IntegerBits<64>>(a), cast<prim.IntegerBits<64>>(b));
-        (lo = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.lo), hi = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.hi))
+        (
+            lo = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.lo),
+            hi = cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(r.hi)
+        )
     }
 };
 

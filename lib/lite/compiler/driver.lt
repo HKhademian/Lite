@@ -192,7 +192,10 @@ consumeDriverOptFlag := fn(arg: String, args: mut List<String>, optCliFlags: mut
 };
 
 /** Evaluates project/workspace `lite.lt` in sandboxed LiteVM to resolve a custom named preset from `optPresets`. */
-loadCustomPresetFromManifest := fn(presetName: String, effProject: String, effStdlib: String, effPreload: String): (found: Bool, config: optCfg.OptConfig) {
+loadCustomPresetFromManifest := fn(presetName: String, effProject: String, effStdlib: String, effPreload: String): (
+    found: Bool,
+    config: optCfg.OptConfig
+) {
     if effProject == "" or effStdlib == "" {
         return (found = false, config = optCfg.OptConfig.O1);
     }
@@ -561,7 +564,9 @@ parseDriverArgs := fn(rawArgs: List<String>): DriverConfig {
 /** Fast path: executes or dumps a precompiled binary `.ltbc` file directly. */
 runPrebuiltLtbc := fn(cfg: DriverConfig): Unit {
     cwd0 := proc.cwd();
-    ltbcAbs := if cfg.runLtbcPath.startsWith("/") or cwd0 == "" or cwd0 == "." { cfg.runLtbcPath } else { path.join(cwd0, cfg.runLtbcPath) };
+    ltbcAbs := if cfg.runLtbcPath.startsWith("/") or cwd0 == "" or cwd0 == "." {
+        cfg.runLtbcPath
+    } else { path.join(cwd0, cfg.runLtbcPath) };
     rawBytes := readIntBytesDriver(ltbcAbs);
     if rawBytes.length == 0 {
         io.errorLine("lite: cannot read or empty .ltbc file: " + ltbcAbs);
@@ -582,7 +587,9 @@ runPrebuiltLtbc := fn(cfg: DriverConfig): Unit {
 /** Fast path: reloads a precompiled binary `.lmir` file and emits or runs it. */
 runPrebuiltLmir := fn(cfg: DriverConfig): Unit {
     cwd0 := proc.cwd();
-    lmirAbs := if cfg.runLmirPath.startsWith("/") or cwd0 == "" or cwd0 == "." { cfg.runLmirPath } else { path.join(cwd0, cfg.runLmirPath) };
+    lmirAbs := if cfg.runLmirPath.startsWith("/") or cwd0 == "" or cwd0 == "." {
+        cfg.runLmirPath
+    } else { path.join(cwd0, cfg.runLmirPath) };
     rawBytes := readIntBytesDriver(lmirAbs);
     if rawBytes.length == 0 {
         io.errorLine("lite: cannot read or empty .lmir file: " + lmirAbs);
@@ -668,7 +675,10 @@ runSourceFormatOrDump := fn(cfg: DriverConfig, target: String): Unit {
 };
 
 /** Runs per-stage microsecond timing instrumentation for `--timings-only`. */
-runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.TargetProfile, optConfig: optCfg.OptConfig, wasmStackSize: Int, outFile: String): Unit {
+runTimingsOnly := fn(
+    sess: mut check.CheckSession, target: String, prof: lower.TargetProfile, optConfig: optCfg.OptConfig,
+    wasmStackSize: Int, outFile: String
+): Unit {
     srcForLex := fs.readText(target) else { "" };
     t0 := time.monotonicNs();
     _lrT := lexer.tokenize(srcForLex);
@@ -690,7 +700,11 @@ runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.T
     }
     opt.optimizeLmirWithConfig(mut lmT, optConfig);
     t5 := time.monotonicNs();
-    wOptsT := emitWasm.WasmEmitOptions { stackSizeBytes = wasmStackSize, icf = optConfig.icf, wasmLocalCoalesce = optConfig.wasmLocalCoalesce };
+    wOptsT := emitWasm.WasmEmitOptions {
+        stackSizeBytes = wasmStackSize,
+        icf = optConfig.icf,
+        wasmLocalCoalesce = optConfig.wasmLocalCoalesce
+    };
     wT := emitWasm.emitWasmWithOptions(lmT, wOptsT);
     t6 := time.monotonicNs();
     if not wT.ok {
@@ -704,12 +718,24 @@ runTimingsOnly := fn(sess: mut check.CheckSession, target: String, prof: lower.T
     optUs := (t5 - t4) / 1000;
     emitUs := (t6 - t5) / 1000;
     totalUs := (t6 - t0) / 1000;
-    writeTextOutput(outFile, "{\"lexUs\":" + lexUs.toText() + ",\"parseUs\":" + parseUs.toText() + ",\"checkUs\":" + checkUs.toText() + ",\"lowerUs\":" + lowerUs.toText() + ",\"optUs\":" + optUs.toText() + ",\"emitUs\":" + emitUs.toText() + ",\"totalUs\":" + totalUs.toText() + "}\n");
+    writeTextOutput(
+        outFile,
+        "{\"lexUs\":" + lexUs.toText() + ",\"parseUs\":" + parseUs.toText() + ",\"checkUs\":" + checkUs.toText() +
+            ",\"lowerUs\":" + lowerUs.toText() + ",\"optUs\":" + optUs.toText() + ",\"emitUs\":" + emitUs.toText() +
+            ",\"totalUs\":" + totalUs.toText() + "}\n"
+    );
 };
 
 /** Dispatches final artifact emission for a lowered `LmirModule`. */
-emitCompiledModule := fn(lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: String, libraryFlag: Bool, target: String, outFile: String, wasmStackSize: Int, optConfig: optCfg.OptConfig): Unit {
-    wOpts := emitWasm.WasmEmitOptions { stackSizeBytes = wasmStackSize, icf = optConfig.icf, wasmLocalCoalesce = optConfig.wasmLocalCoalesce };
+emitCompiledModule := fn(
+    lm: lmir.LmirModule, emitFmt: EmitFormat, emitMode: String, libraryFlag: Bool, target: String, outFile: String,
+    wasmStackSize: Int, optConfig: optCfg.OptConfig
+): Unit {
+    wOpts := emitWasm.WasmEmitOptions {
+        stackSizeBytes = wasmStackSize,
+        icf = optConfig.icf,
+        wasmLocalCoalesce = optConfig.wasmLocalCoalesce
+    };
     match emitFmt {
         .Wasm {
             wRes := emitWasm.emitWasmWithOptions(lm, wOpts);
@@ -799,7 +825,11 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
 
     cwd := proc.cwd();
-    rawEntry := if cfg.entryArg =!= "" { cfg.entryArg } else if cfg.nameOverride =!= "" { cfg.nameOverride } else if cfg.evalExpr =!= "" { "eval.lts" } else { "stdin.lts" };
+    rawEntry := if cfg.entryArg =!= "" {
+        cfg.entryArg
+    } else if cfg.nameOverride =!= "" {
+        cfg.nameOverride
+    } else if cfg.evalExpr =!= "" { "eval.lts" } else { "stdin.lts" };
     target := if rawEntry.startsWith("/") or cwd == "" or cwd == "." { rawEntry } else { path.join(cwd, rawEntry) };
     envProj := proc.envGet("LITE_PROJECT_ROOT");
     envStd := proc.envGet("LITE_STDLIB_DIR");
@@ -842,7 +872,8 @@ pub run := fn(rawArgs: List<String>): Unit {
         }
     }
     inEffProj := effProject =!= "" and (target == effProject or target.startsWith(effProject + "/"));
-    envPreMatchesProj := envPre.found and envPre.value =!= "" and projPre =!= "" and path.normalize(envPre.value) == path.normalize(projPre);
+    envPreMatchesProj := envPre.found and envPre.value =!= "" and projPre =!= "" and
+        path.normalize(envPre.value) == path.normalize(projPre);
     effPreload := if cfg.hasPreloadFlag { cfg.preloadFile }
     else if targetPre =!= "" and fs.kind(targetPre) == fs.FILE_KIND_FILE { targetPre }
     else if envPre.found and envPre.value =!= "" and (inEffProj or not envPreMatchesProj) { envPre.value }
@@ -880,8 +911,18 @@ pub run := fn(rawArgs: List<String>): Unit {
     else if runLvm or cfg.dumpLvmFlag { false }
     else { emitFmt == .Wasm or emitFmt == .Wat or emitFmt == .Wit or emitFmt == .Pkg };
     prof := if cfg.targetProfile == "wasi" { lower.wasiProfile() }
-    else if cfg.targetProfile == "linux" or cfg.targetProfile == "linux-x64" { lower.TargetProfile { os = "linux", arch = "x86_64", ptrBits = 64, wordBits = 64, simdBits = 128, freestanding = cfg.freestandingFlag } }
-    else if cfg.targetProfile == "windows" or cfg.targetProfile == "win32" { lower.TargetProfile { os = "windows", arch = "x86_64", ptrBits = 64, wordBits = 64, simdBits = 128, freestanding = cfg.freestandingFlag } }
+    else if cfg.targetProfile == "linux" or cfg.targetProfile == "linux-x64" {
+        lower.TargetProfile {
+            os = "linux", arch = "x86_64", ptrBits = 64, wordBits = 64, simdBits = 128,
+            freestanding = cfg.freestandingFlag
+        }
+    }
+    else if cfg.targetProfile == "windows" or cfg.targetProfile == "win32" {
+        lower.TargetProfile {
+            os = "windows", arch = "x86_64", ptrBits = 64, wordBits = 64, simdBits = 128,
+            freestanding = cfg.freestandingFlag
+        }
+    }
     else if useWasmProf { lower.wasm32Profile() }
     else if cfg.freestandingFlag { lower.native64FreestandingProfile() }
     else { lower.native64Profile() };
@@ -910,7 +951,10 @@ pub run := fn(rawArgs: List<String>): Unit {
             }
         }
         var effDbgFn := if cfg.lvmFn == "_start" { lmir.ENTRY_MAIN } else { cfg.lvmFn };
-        if effDbgFn == lmir.ENTRY_MAIN and not progDbg.fnIdxByName.has(lmir.ENTRY_MAIN) and progDbg.fnIdxByName.has("main") { effDbgFn = "main"; }
+        if effDbgFn == lmir.ENTRY_MAIN and not progDbg.fnIdxByName.has(lmir.ENTRY_MAIN) and
+            progDbg.fnIdxByName.has("main") {
+            effDbgFn = "main";
+        }
         writeTextOutput(cfg.outFile, litevm.lvmDebugStepJson(progDbg, effDbgFn, cfg.debugSteps, bpSet) + "\n");
         return;
     }

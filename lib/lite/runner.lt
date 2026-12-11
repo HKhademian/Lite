@@ -275,8 +275,10 @@ pub buildPlayWrapper := fn(
         if debugHud {
             footer = footer +
                 "    vtCap := win.vitals();\n" +
-                "    __lpDrawStageBar(win, canvasW, canvasH, barH, barH > 0, false, false, " + initFpsMode.toText() + ", true, false, 60);\n" +
-                "    __lpDrawDebugHud(win, 60, 166, 12, __lpFloorInt(((vtCap.memoryBytes / 1048576.0) * 10.0) + 0.5), vtCap.frameCount, " + initFpsMode.toText() + ", false, false);\n";
+                "    __lpDrawStageBar(win, canvasW, canvasH, barH, barH > 0, false, false, " + initFpsMode.toText() +
+                ", true, false, 60);\n" +
+                "    __lpDrawDebugHud(win, 60, 166, 12, __lpFloorInt(((vtCap.memoryBytes / 1048576.0) * 10.0) + 0.5), vtCap.frameCount, " +
+                initFpsMode.toText() + ", false, false);\n";
         }
         footer = footer +
             "    win.present();\n" +
@@ -468,7 +470,9 @@ pub runScript := fn(opts: RunOptions): RunResult {
         };
         canvasAlias := findModuleAlias(srcText, "gfx/canvas");
         if canvasAlias =!= "" {
-            resolvedCapture := if opts.play.capturePath == "" { "" } else { path.resolve(proc.cwd(), opts.play.capturePath) };
+            resolvedCapture := if opts.play.capturePath == "" {
+                ""
+            } else { path.resolve(proc.cwd(), opts.play.capturePath) };
             wrapped := buildPlayWrapper(
                 srcText, canvasAlias, opts.play.scale, opts.play.fps, opts.play.uncap,
                 opts.play.debugHud, opts.play.showBar, opts.play.startFullscreen, resolvedCapture
@@ -581,7 +585,9 @@ pub runProjectWithOpt := fn(
     if rawEntry == "" {
         return failRun(2, "lite run: no entry file specified and project manifest has no entry", "");
     }
-    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    absEntry := if path.isAbsolute(rawEntry) {
+        path.normalize(rawEntry)
+    } else { path.resolve(ctx.project.rootDir, rawEntry) };
     if useLvm {
         ev := eval.evalFileInContext(ctx, absEntry, 5000000);
         if ev.stdout =!= "" { io.output(ev.stdout); }

@@ -214,7 +214,8 @@ pub SsoString.equals := fn(a: Self, b: Self): Bool {
     nb := b.byteLen();
     if na =!= nb { return false; }
     if not a.isInline() and not b.isInline() {
-        return cast<Int>(mem.memCmp<Byte>(a.repr.ext.ptr, b.repr.ext.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(na))) == 0;
+        return cast<Int>(mem.memCmp<Byte>(a.repr.ext.ptr, b.repr.ext.ptr, cast<IntegerBits<mem.TARGET_PTR_BITS>>(na))) ==
+            0;
     }
     var i := 0;
     loop i < na {
@@ -263,7 +264,10 @@ pub SsoString.concat := fn(a: Self, b: Self): SsoString {
     if b.isInline() {
         var j := 0;
         loop j < nb {
-            mem.ptrStore<Byte>(mem.ptrAdd<Byte>(dstB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(j)), cast<Byte>(b.byteAt(j)));
+            mem.ptrStore<Byte>(
+                mem.ptrAdd<Byte>(dstB, cast<IntegerBits<mem.TARGET_PTR_BITS>>(j)),
+                cast<Byte>(b.byteAt(j))
+            );
             j += 1;
         }
     } else {

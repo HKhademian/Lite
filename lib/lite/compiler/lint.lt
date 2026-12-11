@@ -264,7 +264,8 @@ lintFunctionBody := fn(
         pCnt := countNonTypeParams(m, paramStart, paramCount);
         if pCnt > limits.maxFnParams {
             pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-params",
-                "function " + dispName + " has " + pCnt.toText() + " parameters (limit: " + limits.maxFnParams.toText() + ")");
+                "function " + dispName + " has " + pCnt.toText() + " parameters (limit: " +
+                    limits.maxFnParams.toText() + ")");
         }
     }
 
@@ -277,7 +278,8 @@ lintFunctionBody := fn(
         fnLines := bEndTok.line - bStartTok.line + 1;
         if fnLines > limits.maxFnLines {
             pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-lines",
-                "function " + dispName + " spans " + fnLines.toText() + " lines (limit: " + limits.maxFnLines.toText() + ")");
+                "function " + dispName + " spans " + fnLines.toText() + " lines (limit: " + limits.maxFnLines.toText() +
+                    ")");
         }
     }
 
@@ -290,7 +292,8 @@ lintFunctionBody := fn(
         }
         if symCount > limits.maxFnSymbols {
             pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-symbols",
-                "function " + dispName + " has " + symCount.toText() + " tokens (limit: " + limits.maxFnSymbols.toText() + ")");
+                "function " + dispName + " has " + symCount.toText() + " tokens (limit: " +
+                    limits.maxFnSymbols.toText() + ")");
         }
     }
 
@@ -299,11 +302,13 @@ lintFunctionBody := fn(
         walkExprMetrics(m, bodyExprId, 0, mut metrics);
         if limits.maxFnDepth > 0 and metrics.maxDepth > limits.maxFnDepth {
             pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-depth",
-                "function " + dispName + " reaches nesting depth " + metrics.maxDepth.toText() + " (limit: " + limits.maxFnDepth.toText() + ")");
+                "function " + dispName + " reaches nesting depth " + metrics.maxDepth.toText() + " (limit: " +
+                    limits.maxFnDepth.toText() + ")");
         }
         if limits.maxFnComplexity > 0 and metrics.complexity > limits.maxFnComplexity {
             pushWarn(mut out, m.path, sTok.line, sTok.column, sTok.line, sTok.column + sTok.text.length, "max-fn-complexity",
-                "function " + dispName + " has cyclomatic complexity " + metrics.complexity.toText() + " (limit: " + limits.maxFnComplexity.toText() + ")");
+                "function " + dispName + " has cyclomatic complexity " + metrics.complexity.toText() + " (limit: " +
+                    limits.maxFnComplexity.toText() + ")");
         }
     }
 };
@@ -316,9 +321,13 @@ lintDeclList := fn(m: ast.ModuleAst, declIds: List<Int>, limits: LintLimits, out
         if d.initExprId >= 0 and d.initExprId < m.exprs.length {
             ie := m.exprs[d.initExprId];
             if ie.kind == ast.ExprKind.FnLit or ie.kind == ast.ExprKind.Lambda {
-                lintFunctionBody(m, fullName, d.tokenId, d.endTokenId, ie.paramStart, ie.paramCount, ie.rhsId, limits, mut out);
+                lintFunctionBody(
+                    m, fullName, d.tokenId, d.endTokenId, ie.paramStart, ie.paramCount, ie.rhsId, limits, mut out
+                );
             } else if d.kind == ast.DeclKind.Fn {
-                lintFunctionBody(m, fullName, d.tokenId, d.endTokenId, d.paramStart, d.paramCount, d.initExprId, limits, mut out);
+                lintFunctionBody(
+                    m, fullName, d.tokenId, d.endTokenId, d.paramStart, d.paramCount, d.initExprId, limits, mut out
+                );
             }
         } else if d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default {
             var fi := 0;
@@ -327,7 +336,10 @@ lintDeclList := fn(m: ast.ModuleAst, declIds: List<Int>, limits: LintLimits, out
                 if fld.defaultExprId >= 0 and fld.defaultExprId < m.exprs.length {
                     fe := m.exprs[fld.defaultExprId];
                     if fe.kind == ast.ExprKind.FnLit or fe.kind == ast.ExprKind.Lambda {
-                        lintFunctionBody(m, fld.name, fld.tokenId, fe.endTokenId, fe.paramStart, fe.paramCount, fe.rhsId, limits, mut out);
+                        lintFunctionBody(
+                            m, fld.name, fld.tokenId, fe.endTokenId, fe.paramStart, fe.paramCount, fe.rhsId, limits,
+                            mut out
+                        );
                     }
                 }
                 fi += 1;
@@ -391,13 +403,15 @@ lintLinesAndFileMetrics := fn(m: ast.ModuleAst, limits: LintLimits, out: mut Lis
             effChars := maxCodeCol - strPayloadSaved - commentSaved;
             if effChars > limits.maxLineChars {
                 pushWarn(mut out, m.path, lineNum, 1, lineNum, maxCodeCol + 1, "max-line-chars",
-                    "line exceeds " + limits.maxLineChars.toText() + " characters (" + effChars.toText() + " code chars)");
+                    "line exceeds " + limits.maxLineChars.toText() + " characters (" + effChars.toText() +
+                        " code chars)");
             }
         }
 
         if limits.maxLineSymbols > 0 and semSymCount > limits.maxLineSymbols {
             pushWarn(mut out, m.path, lineNum, 1, lineNum, maxCodeCol + 1, "max-line-symbols",
-                "line has " + semSymCount.toText() + " semantic tokens (limit: " + limits.maxLineSymbols.toText() + ")");
+                "line has " + semSymCount.toText() + " semantic tokens (limit: " + limits.maxLineSymbols.toText() +
+                    ")");
         }
     }
 
@@ -425,7 +439,8 @@ lintLinesAndFileMetrics := fn(m: ast.ModuleAst, limits: LintLimits, out: mut Lis
         }
         if declCount > limits.maxFileDecls {
             pushWarn(mut out, m.path, 1, 1, 1, 2, "max-file-decls",
-                "file has " + declCount.toText() + " top-level declarations (limit: " + limits.maxFileDecls.toText() + ")");
+                "file has " + declCount.toText() + " top-level declarations (limit: " + limits.maxFileDecls.toText() +
+                    ")");
         }
     }
 };
@@ -483,7 +498,8 @@ lintSortedImports := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
 
         if hasPrev and format.compareImportOrder(prevSpec, prevTie, d.specifier, tie) > 0 {
             pushWarn(mut out, m.path, sTok.line, sTok.column, eTok.line, eTok.column + eTok.text.length, "sorted-imports",
-                "import \"" + d.specifier + "\" is out of canonical sort order after \"" + prevSpec + "\" (run `lite fmt`)");
+                "import \"" + d.specifier + "\" is out of canonical sort order after \"" + prevSpec +
+                    "\" (run `lite fmt`)");
         }
 
         hasPrev = true;
@@ -502,7 +518,8 @@ lintUndocumentedPubs := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
         d := m.decls[dId];
         if not d.isPub { continue; }
         if d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.DestructureImport or
-            d.kind == ast.DeclKind.PubImport or (d.kind == ast.DeclKind.Destructure and d.isAliasDestr) or d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or
+            d.kind == ast.DeclKind.PubImport or (d.kind == ast.DeclKind.Destructure and d.isAliasDestr) or
+            d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.Default or
             d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;
         }
@@ -654,7 +671,8 @@ isSpreadImportDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
             var di := m.decls.length - 1;
             loop di >= 0 {
                 cand := m.decls[di];
-                if cand.name == tn.name and (cand.kind == ast.DeclKind.Alias or cand.kind == ast.DeclKind.Distinct) and cand.initExprId >= 0 {
+                if cand.name == tn.name and (cand.kind == ast.DeclKind.Alias or cand.kind == ast.DeclKind.Distinct) and
+                    cand.initExprId >= 0 {
                     return comptimeExprHasFileImportBranch(m, cand.initExprId, 0);
                 }
                 di -= 1;
@@ -686,7 +704,9 @@ lintNoSpreadImports := fn(m: ast.ModuleAst, declIds: List<Int>, isDeny: Bool, ou
         eIdx := if d.endTokenId >= d.tokenId and d.endTokenId < tLen { d.endTokenId } else { d.tokenId };
         eTok := m.tokens[eIdx];
         el := if eTok.line >= sTok.line { eTok.line } else { sTok.line };
-        ec := if el == sTok.line and eTok.column + eTok.text.length > sTok.column { eTok.column + eTok.text.length } else { sTok.column + 1 };
+        ec := if el == sTok.line and eTok.column + eTok.text.length > sTok.column {
+            eTok.column + eTok.text.length
+        } else { sTok.column + 1 };
         msg := if d.isPub {
             "wildcard spread import injects all upstream pub symbols into local scope; use export-only 'pub import \"...\";' for re-export barrels and explicit '{ ... } := import \"...\";' for local dependencies (or override 'noSpreadImport' in lite.lt)"
         } else {

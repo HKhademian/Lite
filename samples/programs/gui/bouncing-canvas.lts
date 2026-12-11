@@ -15,7 +15,11 @@ roundInt := fn(v: Float): Int {
     var lo := 0;
     loop lo < hi {
         mid := (lo + hi + 1) / 2;
-        if cast<Float>(mid) <= v + 0.5 { lo = mid; } else { hi = mid - 1; }
+        if cast<Float>(mid) <= v + 0.5 {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
     }
     lo
 };

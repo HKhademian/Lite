@@ -19,7 +19,9 @@ pub Glyph := record {
 
 /** Returns the `idx`-th column bitmask (`0..4`) of `g`. */
 pub Glyph.col := fn(g: Self, idx: Int): Int {
-    if idx == 0 { g.c0 } else if idx == 1 { g.c1 } else if idx == 2 { g.c2 } else if idx == 3 { g.c3 } else if idx == 4 { g.c4 } else { 0 }
+    if idx == 0 {
+        g.c0
+    } else if idx == 1 { g.c1 } else if idx == 2 { g.c2 } else if idx == 3 { g.c3 } else if idx == 4 { g.c4 } else { 0 }
 };
 
 /** Returns `(first, last)` non-empty column indices of `g`, or `(1, 0)` when empty. */

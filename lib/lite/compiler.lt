@@ -52,15 +52,22 @@ compileWithSession := fn(
     emptyMods: List<String> = [];
     prof := match target {
         .Wasm or .Wat or .Wit or .Pkg { lower.wasm32Profile() }
-        .C or .Lvm or .H or .Lti { if freestanding { lower.native64FreestandingProfile() } else { lower.native64Profile() } }
+        .C or .Lvm or .H or .Lti {
+            if freestanding { lower.native64FreestandingProfile() } else { lower.native64Profile() }
+        }
     };
     lm := lower.lowerProjectWithConfig(mut sess, targetPath, prof, true, optConfig);
     if not lm.ok {
-        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = lm.error, modules = sess.modulePaths };
+        return CompileResult {
+            ok = false, output = "", bytes = emptyBytes, error = lm.error, modules = sess.modulePaths
+        };
     }
     vr := validate.validateLmir(lm);
     if not vr.ok {
-        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = "lmir-validate: " + vr.errors.join("; "), modules = sess.modulePaths };
+        return CompileResult {
+            ok = false, output = "", bytes = emptyBytes, error = "lmir-validate: " + vr.errors.join("; "),
+            modules = sess.modulePaths
+        };
     }
     mods := sess.modulePaths;
     match target {
@@ -93,9 +100,13 @@ compileWithSession := fn(
         .Lvm {
             prog := litevm.compileLmirToLvm(lm);
             if not prog.ok {
-                return CompileResult { ok = false, output = "", bytes = emptyBytes, error = prog.error, modules = mods };
+                return CompileResult {
+                    ok = false, output = "", bytes = emptyBytes, error = prog.error, modules = mods
+                };
             }
-            CompileResult { ok = true, output = litevm.serializeLvm(prog), bytes = emptyBytes, error = "", modules = mods }
+            CompileResult {
+                ok = true, output = litevm.serializeLvm(prog), bytes = emptyBytes, error = "", modules = mods
+            }
         }
         .Lti {
             CompileResult { ok = true, output = pkg.emitLtiHeader(lm), bytes = emptyBytes, error = "", modules = mods }
@@ -104,7 +115,10 @@ compileWithSession := fn(
             CompileResult { ok = true, output = pkg.emitWitHeader(lm), bytes = emptyBytes, error = "", modules = mods }
         }
         .Pkg {
-            CompileResult { ok = true, output = pkg.emitLtiHeader(lm) + "\n" + pkg.emitWitHeader(lm), bytes = emptyBytes, error = "", modules = mods }
+            CompileResult {
+                ok = true, output = pkg.emitLtiHeader(lm) + "\n" + pkg.emitWitHeader(lm), bytes = emptyBytes,
+                error = "", modules = mods
+            }
         }
     }
 };
@@ -138,10 +152,18 @@ pub compileSourceInContextWithOpt := fn(
     } else {
         logical
     };
-    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    var mut sess := check.newMultiRootCheckSession(
+        ctx.project.rootDir,
+        ctx.resolvedStdlibDir,
+        ctx.packageRoots,
+        ctx.resolvedPreloadPath
+    );
     project.applyContextAccessPolicies(mut sess, ctx);
     check.setVirtualFile(mut sess, targetPath, source);
-    compileWithSession(mut sess, targetPath, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize, optConfig)
+    compileWithSession(
+        mut sess, targetPath, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize,
+        optConfig
+    )
 };
 
 /** Compiles in-memory `source` inside a resolved multi-root `project.ResolvedContext`. */
@@ -163,7 +185,10 @@ pub compileInContextWithOpt := fn(
     }
     rawEntry := if entryPath =!= "" { entryPath } else { ctx.project.entry };
     if rawEntry == "" {
-        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = "no entry file specified and project manifest has no entry", modules = emptyMods };
+        return CompileResult {
+            ok = false, output = "", bytes = emptyBytes,
+            error = "no entry file specified and project manifest has no entry", modules = emptyMods
+        };
     }
     absEntry := if path.isAbsolute(rawEntry) {
         path.normalize(rawEntry)
@@ -172,9 +197,17 @@ pub compileInContextWithOpt := fn(
     } else {
         rawEntry
     };
-    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    var mut sess := check.newMultiRootCheckSession(
+        ctx.project.rootDir,
+        ctx.resolvedStdlibDir,
+        ctx.packageRoots,
+        ctx.resolvedPreloadPath
+    );
     project.applyContextAccessPolicies(mut sess, ctx);
-    compileWithSession(mut sess, absEntry, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize, optConfig)
+    compileWithSession(
+        mut sess, absEntry, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize,
+        optConfig
+    )
 };
 
 /** Compiles `entryPath` (or `ctx.project.entry` when empty) inside a resolved multi-root `project.ResolvedContext`. */
@@ -183,13 +216,24 @@ pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, targ
 };
 
 /** Programmatic dependency-graph query returning every module loaded from `entryPath` inside `ctx`. */
-pub inspectDependencies := fn(ctx: project.ResolvedContext, entryPath: String): (ok: Bool, modules: List<String>, error: String) {
+pub inspectDependencies := fn(ctx: project.ResolvedContext, entryPath: String): (
+    ok: Bool,
+    modules: List<String>,
+    error: String
+) {
     emptyMods: List<String> = [];
     if not ctx.ok { return (ok = false, modules = emptyMods, error = ctx.error); }
     rawEntry := if entryPath =!= "" { entryPath } else { ctx.project.entry };
     if rawEntry == "" { return (ok = false, modules = emptyMods, error = "no entry file specified"); }
-    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
-    var mut sess := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    absEntry := if path.isAbsolute(rawEntry) {
+        path.normalize(rawEntry)
+    } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    var mut sess := check.newMultiRootCheckSession(
+        ctx.project.rootDir,
+        ctx.resolvedStdlibDir,
+        ctx.packageRoots,
+        ctx.resolvedPreloadPath
+    );
     project.applyContextAccessPolicies(mut sess, ctx);
     res := check.checkProject(mut sess, absEntry, .ActiveAll);
     (ok = res.ok, modules = sess.modulePaths, error = res.error)
@@ -234,7 +278,9 @@ pub compileFile := fn(filePath: String, opts: CompileOptions): CompileResult {
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
     srcText := fs.readText(filePath) else(e) {
-        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = filePath + ": " + e.format(), modules = emptyMods };
+        return CompileResult {
+            ok = false, output = "", bytes = emptyBytes, error = filePath + ": " + e.format(), modules = emptyMods
+        };
     };
     resolvedName := if opts.logicalName == "" or opts.logicalName == "input.lts" { filePath } else { opts.logicalName };
     effectiveOpts := CompileOptions {

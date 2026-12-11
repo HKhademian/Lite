@@ -490,28 +490,40 @@ pub newDataDoc := fn(): DataDoc {
 /** Appends a null node and returns its ID. */
 pub docPushNull := fn(doc: mut DataDoc): Int {
     id := doc.nodes.length;
-    mut doc.nodes.pushBack(DataNode { kind = .Null, boolVal = false, intVal = 0, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
+    mut doc.nodes.pushBack(
+        DataNode {
+            kind = .Null, boolVal = false, intVal = 0, strVal = "", childStart = 0, childCount = 0, keyStart = 0
+        }
+    );
     id
 };
 
 /** Appends a bool node and returns its ID. */
 pub docPushBool := fn(doc: mut DataDoc, v: Bool): Int {
     id := doc.nodes.length;
-    mut doc.nodes.pushBack(DataNode { kind = .Bool, boolVal = v, intVal = 0, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
+    mut doc.nodes.pushBack(
+        DataNode { kind = .Bool, boolVal = v, intVal = 0, strVal = "", childStart = 0, childCount = 0, keyStart = 0 }
+    );
     id
 };
 
 /** Appends an int node and returns its ID. */
 pub docPushInt := fn(doc: mut DataDoc, v: Int): Int {
     id := doc.nodes.length;
-    mut doc.nodes.pushBack(DataNode { kind = .Int, boolVal = false, intVal = v, strVal = "", childStart = 0, childCount = 0, keyStart = 0 });
+    mut doc.nodes.pushBack(
+        DataNode { kind = .Int, boolVal = false, intVal = v, strVal = "", childStart = 0, childCount = 0, keyStart = 0 }
+    );
     id
 };
 
 /** Appends a string node and returns its ID. */
 pub docPushString := fn(doc: mut DataDoc, v: String): Int {
     id := doc.nodes.length;
-    mut doc.nodes.pushBack(DataNode { kind = .String, boolVal = false, intVal = 0, strVal = v, childStart = 0, childCount = 0, keyStart = 0 });
+    mut doc.nodes.pushBack(
+        DataNode {
+            kind = .String, boolVal = false, intVal = 0, strVal = v, childStart = 0, childCount = 0, keyStart = 0
+        }
+    );
     id
 };
 
@@ -520,7 +532,12 @@ pub docPushArray := fn(doc: mut DataDoc, items: List<Int>): Int {
     cStart := doc.childIds.length;
     loop items as it { mut doc.childIds.pushBack(it); }
     id := doc.nodes.length;
-    mut doc.nodes.pushBack(DataNode { kind = .Array, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = items.length, keyStart = 0 });
+    mut doc.nodes.pushBack(
+        DataNode {
+            kind = .Array, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = items.length,
+            keyStart = 0
+        }
+    );
     id
 };
 
@@ -536,7 +553,12 @@ pub docPushObject := fn(doc: mut DataDoc, keys: List<String>, vals: List<Int>): 
         i += 1;
     }
     id := doc.nodes.length;
-    mut doc.nodes.pushBack(DataNode { kind = .Object, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = n, keyStart = kStart });
+    mut doc.nodes.pushBack(
+        DataNode {
+            kind = .Object, boolVal = false, intVal = 0, strVal = "", childStart = cStart, childCount = n,
+            keyStart = kStart
+        }
+    );
     id
 };
 
@@ -966,7 +988,9 @@ pub impl DataDocDecoder as Decoder {
         if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
         fid := docField(self.doc, self.curId, name);
         if fid < 0 { return .err(Error.new("DecodeError", "missing object field: " + name)); }
-        if self.doc.nodes[fid].kind =!= .Object { return .err(Error.new("DecodeError", "expected object field: " + name)); }
+        if self.doc.nodes[fid].kind =!= .Object {
+            return .err(Error.new("DecodeError", "expected object field: " + name));
+        }
         mut self.idStack.pushBack(self.curId);
         self.curId = fid;
         true
@@ -1008,7 +1032,9 @@ pub impl DataDocDecoder as Decoder {
         loop i < nd.childCount {
             cid := self.doc.childIds[nd.childStart + i];
             cnd := self.doc.nodes[cid];
-            if cnd.kind =!= .String { return .err(Error.new("DecodeError", "expected string element in field: " + name)); }
+            if cnd.kind =!= .String {
+                return .err(Error.new("DecodeError", "expected string element in field: " + name));
+            }
             mut out.pushBack(cnd.strVal);
             i += 1;
         }

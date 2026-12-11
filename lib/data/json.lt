@@ -125,7 +125,12 @@ scanStringToken := fn(source: String, start: Int, decode: Bool): JsonString {
             hit := text.earliestIndex(segSlash, text.earliestIndex(segLf, text.earliestIndex(segCr, segTab)));
             if hit < 0 { break; }
             if hit =!= segSlash {
-                return JsonString { ok = false, value = "", next = pos + hit, error = "unescaped control character in string" };
+                return JsonString {
+                    ok = false,
+                    value = "",
+                    next = pos + hit,
+                    error = "unescaped control character in string"
+                };
             }
             hasEscapes = true;
             if decode and hit > segRunStart {
@@ -166,7 +171,8 @@ scanStringToken := fn(source: String, start: Int, decode: Bool): JsonString {
                 code := firstHex.value;
                 consumed = 6;
                 if decode {
-                    if code >= 55296 and code <= 56319 and absSlash + 11 < size and source.at(absSlash + 6) == "\\" and source.at(absSlash + 7) == "u" {
+                    if code >= 55296 and code <= 56319 and absSlash + 11 < size and source.at(absSlash + 6) == "\\" and
+                        source.at(absSlash + 7) == "u" {
                         secondHex := parseHex4(source, absSlash + 8);
                         if secondHex.ok and secondHex.value >= 56320 and secondHex.value <= 57343 {
                             pair: List<Int> = [code, secondHex.value];
@@ -650,7 +656,10 @@ pub quoteString := fn(value: String): String {
     mut out.append("\"");
     var runStart := 0;
     loop true {
-        hit := text.earliestIndex(nextQuote, text.earliestIndex(nextSlash, text.earliestIndex(nextLf, text.earliestIndex(nextCr, nextTab))));
+        hit := text.earliestIndex(
+            nextQuote,
+            text.earliestIndex(nextSlash, text.earliestIndex(nextLf, text.earliestIndex(nextCr, nextTab)))
+        );
         if hit < 0 { break; }
         if hit > runStart { mut out.append(value.slice(runStart, hit)); }
         if hit == nextQuote {

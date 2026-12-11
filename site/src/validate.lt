@@ -200,7 +200,11 @@ findSortedTextIndex := fn(sortedItems: List<String>, target: String): Int {
         mid := lo + (hi - lo) :/ 2;
         item := sortedItems[mid];
         if item == target { return mid; }
-        if item.compare(target) < 0 { lo = mid + 1; } else { hi = mid - 1; }
+        if item.compare(target) < 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
     }
     -1
 };
@@ -266,7 +270,11 @@ findSortedKeyIndex := fn(keys: List<String>, order: List<Int>, target: String): 
         mid := lo + (hi - lo) :/ 2;
         cmp := keys[order[mid]].compare(target);
         if cmp == 0 { return order[mid]; }
-        if cmp < 0 { lo = mid + 1; } else { hi = mid - 1; }
+        if cmp < 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
     }
     -1
 };

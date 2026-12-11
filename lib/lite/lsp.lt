@@ -24,19 +24,25 @@ pub hoverInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceT
 };
 
 /** Computes go-to-definition location at 1-based `(line, column)` inside `ctx`. */
-pub definitionInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int): LspLocation {
+pub definitionInContext := fn(
+    ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int
+): LspLocation {
     var mut sess := newWorkspaceSession(ctx);
     impl.definitionAt(mut sess, normalizeInCtx(ctx, filePath), sourceText, line, column)
 };
 
 /** Computes completions at 1-based `(line, column)` inside `ctx`. */
-pub completeInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int): List<LspCompletion> {
+pub completeInContext := fn(
+    ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int
+): List<LspCompletion> {
     var mut sess := newWorkspaceSession(ctx);
     impl.completeAt(mut sess, normalizeInCtx(ctx, filePath), sourceText, line, column)
 };
 
 /** Computes project-wide rename edits at 1-based `(line, column)` inside `ctx`. */
-pub renameInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int, newName: String): LspRenameResult {
+pub renameInContext := fn(
+    ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int, newName: String
+): LspRenameResult {
     var mut sess := newWorkspaceSession(ctx);
     impl.renameAt(mut sess, normalizeInCtx(ctx, filePath), sourceText, line, column, newName)
 };
@@ -48,7 +54,9 @@ pub documentSymbolsInContext := fn(ctx: project.ResolvedContext, filePath: Strin
 };
 
 /** Formats Lite source text cleanly using explicit formatting options. */
-pub formatSourceOpts := fn(sourceText: String, opts: fmtCore.FormatOptions): String { impl.formatSourceOpts(sourceText, opts) };
+pub formatSourceOpts := fn(sourceText: String, opts: fmtCore.FormatOptions): String {
+    impl.formatSourceOpts(sourceText, opts)
+};
 
 /** Formats Lite source text cleanly using `ctx`'s resolved `FormatConfig`. */
 pub formatInContext := fn(ctx: project.ResolvedContext, sourceText: String): String {
@@ -59,7 +67,9 @@ pub formatInContext := fn(ctx: project.ResolvedContext, sourceText: String): Str
 pub formatSource := fn(sourceText: String): String { impl.formatSource(sourceText) };
 
 /** Rewrites canonical `lite://` Markdown links to workspace `file://` URIs. */
-pub rewriteLiteUrisInMarkdown := fn(md: String, rootDir: String): String { impl.rewriteLiteUrisInMarkdown(md, rootDir) };
+pub rewriteLiteUrisInMarkdown := fn(md: String, rootDir: String): String {
+    impl.rewriteLiteUrisInMarkdown(md, rootDir)
+};
 
 pub definitionJson := fn(loc: LspLocation): String { impl.definitionJson(loc) };
 pub hoverJson := fn(h: LspHover): String { impl.hoverJson(h) };

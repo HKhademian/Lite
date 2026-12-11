@@ -110,7 +110,10 @@ pub buildWebHtml := fn(titleText: String, jsBody: String): String {
     mut out.append(".lite-bar{display:flex;gap:16px;align-items:center;color:#94a3b8;font-size:12px}.lite-err{color:#f87171;white-space:pre-wrap;max-width:92vw;margin:0}\n");
     mut out.append("</style>\n</head>\n<body>\n");
     mut out.append("<canvas id=\"lite-stage\" tabindex=\"0\" width=\"320\" height=\"200\"></canvas>\n");
-    mut out.append("<div class=\"lite-bar\"><strong>" + safeTitle + "</strong><span>Click stage for keyboard &amp; audio</span><span id=\"lite-fps\"></span></div>\n");
+    mut out.append(
+        "<div class=\"lite-bar\"><strong>" + safeTitle +
+            "</strong><span>Click stage for keyboard &amp; audio</span><span id=\"lite-fps\"></span></div>\n"
+    );
     mut out.append("<pre id=\"lite-err\" class=\"lite-err\"></pre>\n");
     mut out.append("<script type=\"module\">\n");
     mut out.append("if (typeof globalThis.process === 'undefined') {\n");
@@ -250,7 +253,10 @@ loadWasmRuntimeJs := fn(root: String): String {
     if fs.kind(srcTs) == fs.FILE_KIND_FILE {
         emptyEnv: List<String> = [];
         script := "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1]).href); process.stdout.write(m.wasmRuntimeJs);";
-        res := proc.run(toolHost.nodeExecPath(), ["--experimental-strip-types", "--input-type=module", "-e", script, srcTs], root, emptyEnv, true, "");
+        res := proc.run(
+            toolHost.nodeExecPath(), ["--experimental-strip-types", "--input-type=module", "-e", script, srcTs], root,
+            emptyEnv, true, ""
+        );
         if res.error == "" and res.status == 0 and res.stdout =!= "" {
             return res.stdout;
         }
@@ -394,7 +400,8 @@ pub findWasmToolchain := fn(): (ok: Bool, cc: String, ldDir: String, error: Stri
 
     var ldDir := "";
     envLdDir := proc.envGet("LITE_WASM_LD_DIR");
-    if envLdDir.found and envLdDir.value =!= "" and fs.kind(path.join(envLdDir.value, wasmLdName)) == fs.FILE_KIND_FILE {
+    if envLdDir.found and envLdDir.value =!= "" and
+        fs.kind(path.join(envLdDir.value, wasmLdName)) == fs.FILE_KIND_FILE {
         ldDir = envLdDir.value;
     }
     if ldDir == "" and cc =!= "" {
@@ -434,11 +441,21 @@ failBuild := fn(status: Int, error: String, stderr: String): BuildResult {
 pub buildScript := fn(opts: BuildOptions): BuildResult {
     hostOs := hostOsName();
     isWasmTarget := opts.platform == TargetPlatform.Wasm or opts.platform == TargetPlatform.Wasi;
-    if (opts.platform == TargetPlatform.Macos or opts.platform == TargetPlatform.Linux or opts.platform == TargetPlatform.Windows) and platformName(opts.platform) =!= hostOs {
-        return failBuild(2, "lite build: cross-compiling native binary for " + platformName(opts.platform) + " on " + hostOs + " is not supported yet", "");
+    if (opts.platform == TargetPlatform.Macos or opts.platform == TargetPlatform.Linux or opts.platform == TargetPlatform.Windows) and
+        platformName(opts.platform) =!= hostOs {
+        return failBuild(
+            2,
+            "lite build: cross-compiling native binary for " + platformName(opts.platform) + " on " + hostOs +
+                " is not supported yet",
+            ""
+        );
     }
     if isWasmTarget and opts.sanitize {
-        return failBuild(2, "lite build: --sanitize is not supported for --platform " + platformName(opts.platform), "");
+        return failBuild(
+            2,
+            "lite build: --sanitize is not supported for --platform " + platformName(opts.platform),
+            ""
+        );
     }
     if opts.scriptPath == "" {
         return failBuild(2, "lite build: missing source .lts path", "");
@@ -459,7 +476,9 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     } else {
         baseNoExt
     };
-    finalOut := if opts.outputPath =!= "" { path.resolve(proc.cwd(), opts.outputPath) } else { path.resolve(proc.cwd(), defaultName) };
+    finalOut := if opts.outputPath =!= "" {
+        path.resolve(proc.cwd(), opts.outputPath)
+    } else { path.resolve(proc.cwd(), defaultName) };
     outParent := path.parentDir(finalOut);
     if outParent =!= "" and not path.isDirectory(outParent) {
         fs.makeDir(outParent) else(e) {
@@ -540,7 +559,14 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         if opts.sizeOpt or effectiveCcOpt == "-O3" {
             wasmOpt := findOnPath("wasm-opt");
             if wasmOpt =!= "" {
-                _wo := proc.run(wasmOpt, [effectiveCcOpt, "--enable-simd", "--enable-bulk-memory", "--enable-sign-ext", "--enable-mutable-globals", finalOut, "-o", finalOut], "", emptyEnv, true, "");
+                _wo := proc.run(
+                    wasmOpt,
+                    [
+                        effectiveCcOpt, "--enable-simd", "--enable-bulk-memory", "--enable-sign-ext",
+                        "--enable-mutable-globals", finalOut, "-o", finalOut
+                    ],
+                    "", emptyEnv, true, ""
+                );
             }
         }
         if opts.platform == TargetPlatform.Wasm {
@@ -638,7 +664,9 @@ pub buildProjectWithOpt := fn(
     if rawEntry == "" {
         return failBuild(2, "lite build: project has no entry file", "");
     }
-    absEntry := if path.isAbsolute(rawEntry) { path.normalize(rawEntry) } else { path.resolve(ctx.project.rootDir, rawEntry) };
+    absEntry := if path.isAbsolute(rawEntry) {
+        path.normalize(rawEntry)
+    } else { path.resolve(ctx.project.rootDir, rawEntry) };
     platParsed := parsePlatform(ctx.project.target.platform);
     plat := if platParsed.ok { platParsed.value } else { TargetPlatform.Native };
     outDir := if ctx.project.target.outDir =!= "" {

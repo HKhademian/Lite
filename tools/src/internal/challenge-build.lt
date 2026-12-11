@@ -206,7 +206,9 @@ findClosingDoubleDiv := fn(html: String, startPos: Int): Int {
             ch := html.at(afterWs);
             if ch == " " or ch == "\n" or ch == "\r" or ch == "\t" {
                 afterWs = afterWs + 1;
-            } else { break; }
+            } else {
+                break;
+            }
         }
         if html.startsWithAt(afterWs, "</div>") {
             return c1;
@@ -871,7 +873,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                 if "abcdefghijklmnopqrstuvwxyz".contains(ch) {
                     pfx = pfx + ch;
                     pi = pi + 1;
-                } else { break; }
+                } else {
+                    break;
+                }
             }
             if pfx == "abc" or pfx == "arc" or pfx == "agc" {
                 mf := json.findField(mText, 0, pid);
@@ -1103,7 +1107,9 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                     if ch.isDigit() or ch == "." {
                         if ch.isDigit() { sawDigit = true; }
                         numStart = numStart - 1;
-                    } else { break; }
+                    } else {
+                        break;
+                    }
                 }
                 if sawDigit {
                     rParsed := challenges.parseScaledNumberText(row.slice(numStart, pctPos));

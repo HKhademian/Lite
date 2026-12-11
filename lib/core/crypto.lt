@@ -95,7 +95,10 @@ sha256Compress := fn(
     h0In: UnsignedInt32, h1In: UnsignedInt32, h2In: UnsignedInt32, h3In: UnsignedInt32,
     h4In: UnsignedInt32, h5In: UnsignedInt32, h6In: UnsignedInt32, h7In: UnsignedInt32,
     block: List<Int>, offset: Int
-): (h0: UnsignedInt32, h1: UnsignedInt32, h2: UnsignedInt32, h3: UnsignedInt32, h4: UnsignedInt32, h5: UnsignedInt32, h6: UnsignedInt32, h7: UnsignedInt32) {
+): (
+    h0: UnsignedInt32, h1: UnsignedInt32, h2: UnsignedInt32, h3: UnsignedInt32, h4: UnsignedInt32, h5: UnsignedInt32,
+    h6: UnsignedInt32, h7: UnsignedInt32
+) {
     var w: [UnsignedInt32; 64];
     loop 0..16 as i {
         p := offset + i * 4;

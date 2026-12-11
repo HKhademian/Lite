@@ -116,7 +116,10 @@ pub Camera3D.project := fn(cam: Self, worldPoint: FVec3, viewportW: Float, viewp
 };
 
 /** Unprojects a viewport pixel `(screenX, screenY)` into a world-space ray `(origin, dir)`, or `.None` if the camera matrix is singular. */
-pub Camera3D.unprojectRay := fn(cam: Self, screenX: Float, screenY: Float, viewportW: Float, viewportH: Float): Option<(origin: FVec3, dir: FVec3)> {
+pub Camera3D.unprojectRay := fn(cam: Self, screenX: Float, screenY: Float, viewportW: Float, viewportH: Float): Option<(
+    origin: FVec3,
+    dir: FVec3
+)> {
     if viewportW <= 0.0 or viewportH <= 0.0 {
         return .None;
     }

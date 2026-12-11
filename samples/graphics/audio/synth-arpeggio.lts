@@ -74,7 +74,11 @@ onCanvasKeyDown := fn(key: String): Unit #export("__lite_play_onCanvasKeyDown") 
         spaceHeld = true;
         playing = not playing;
         elapsed = 0.0;
-        if playing { triggerStep(); } else { drawPads(); }
+        if playing {
+            triggerStep();
+        } else {
+            drawPads();
+        }
     } else if key == "ArrowRight" or key == "d" {
         stepIndex = (stepIndex + 1) % 4;
         triggerStep();
