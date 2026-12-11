@@ -3,9 +3,140 @@
 const te = new TextEncoder();
 const td = new TextDecoder('utf-8', { fatal: false });
 
-export function normalizePosix(cwd, raw) {
+export interface CreateMemVfsOpts {
+  strictRealpath?: boolean;
+  stdin?: string | Uint8Array | ArrayBufferLike | ArrayLike<number>;
+}
+
+export interface LiteHostStat {
+  kind: number;
+  size: number;
+  mtimeNs: number;
+}
+
+export interface LiteHostFs {
+  readStdin?: (cap: number) => Uint8Array;
+  fsListDir?: (path: string) => string | null;
+  fsRealpath?: (path: string) => string | null;
+  fsMkdir?: (path: string) => number;
+  fsRemove?: (path: string) => number;
+  sysOpen?: (path: string, flags: number, mode?: number) => number;
+  sysRead?: (fd: number, cap: number) => Uint8Array | number | null;
+  sysWrite?: (fd: number, bytes: Uint8Array) => number;
+  sysSeek?: (fd: number, offset: number, whence: number) => number;
+  sysClose?: (fd: number) => number;
+  sysStat?: (path: string) => LiteHostStat;
+  sysMkdir?: (path: string, recursive: boolean) => number;
+  sysRemove?: (path: string, recursive: boolean) => number;
+  sysSymlink?: (target: string, link: string) => number;
+  sysMktempDir?: (prefix: string) => string | null;
+}
+
+export interface MemVfs extends LiteHostFs {
+  cwd: string;
+  fileMap: Map<string, Uint8Array>;
+  dirSet: Set<string>;
+  writtenPaths: Set<string>;
+  addParents: (p: string) => void;
+  readStdin: (cap: number) => Uint8Array;
+  fsKind: (rawPath: string) => number;
+  fsListDir: (p: string) => string | null;
+  fsRealpath: (p: string) => string | null;
+  fsOpen: (p: string, mode: number) => number;
+  fsRead: (fd: number, cap: number) => Uint8Array | null;
+  fsWrite: (fd: number, bytes: Uint8Array) => number;
+  fsClose: (fd: number) => number;
+  fsMkdir: (p: string) => number;
+  fsRemove: (p: string) => number;
+  snapshotTextFiles: () => Record<string, string>;
+  sysOpen: (p: string, flags: number) => number;
+  sysRead: (fd: number, cap: number) => Uint8Array | number;
+  sysWrite: (fd: number, bytes: Uint8Array) => number;
+  sysSeek: (fd: number, offset: number, whence: number) => number;
+  sysClose: (fd: number) => number;
+  sysStat: (p: string) => LiteHostStat;
+  sysMkdir: (p: string, recursive: boolean) => number;
+  sysRemove: (p: string, recursive: boolean) => number;
+  sysMktempDir: (prefix: string) => string;
+}
+
+interface MemVfsReadFd {
+  path: string;
+  mode: 0;
+  buf: Uint8Array;
+  pos: number;
+  sys?: undefined;
+}
+
+interface MemVfsWriteFd {
+  path: string;
+  mode: number;
+  chunks: Uint8Array[];
+  sys?: undefined;
+}
+
+interface MemVfsSysFd {
+  path: string;
+  sys: true;
+  flags: number;
+  buf: Uint8Array;
+  pos: number;
+  mode?: undefined;
+}
+
+type MemVfsFdState = MemVfsReadFd | MemVfsWriteFd | MemVfsSysFd;
+
+export interface LiteHostSurface {
+  w: number;
+  h: number;
+  title: string;
+  pixels: Uint8Array;
+  open: boolean;
+  fullscreen: boolean;
+  px: number;
+  py: number;
+  pdown: boolean;
+  events: Array<[number, string]>;
+  wheelDelta: number;
+  dtMs: number;
+  runRegistered: boolean;
+}
+
+export interface LiteHostStateOut {
+  setInStart?: (v: boolean) => void;
+  getRegisteredRunHandle?: () => bigint;
+  getRegisteredRunCb?: () => [unknown, unknown] | null;
+  getLastSurface?: () => LiteHostSurface | null;
+  drainTones?: () => number[];
+  surfaceBeforeStep?: (dtMs: number) => LiteHostSurface | null;
+  surfaceAfterStep?: (keep: boolean) => void;
+  surfaceKeyDown?: (k: string) => void;
+  surfaceKeyUp?: (k: string) => void;
+  surfaceWheel?: (dy: number) => void;
+  surfacePtrMove?: (x: number, y: number) => void;
+  surfacePtrDown?: (x: number, y: number) => void;
+  surfacePtrUp?: (x: number, y: number) => void;
+  surfaceClose?: () => void;
+}
+
+export interface LiteHostCoreOpts {
+  getMem: () => WebAssembly.Memory | null | undefined;
+  writeOutBytes: (bytes: Uint8Array) => void;
+  writeErrBytes: (bytes: Uint8Array) => void;
+  getArgs?: (() => readonly string[]) | undefined;
+  getCwd?: (() => string) | undefined;
+  getEntryPath?: (() => string) | undefined;
+  getExecPath?: (() => string) | undefined;
+  getEnv?: ((key: string) => string | null | undefined) | undefined;
+  hostFs?: LiteHostFs | null | undefined;
+  onExit?: ((code: number) => never | void) | undefined;
+  interactiveSurface?: boolean | undefined;
+  stateOut?: LiteHostStateOut | undefined;
+}
+
+export function normalizePosix(cwd: string, raw?: string | null): string {
   const base = !raw || !String(raw).startsWith('/') ? (cwd || '/') + '/' + (raw || '') : String(raw);
-  const out = [];
+  const out: string[] = [];
   for (const p of base.split('/')) {
     if (!p || p === '.') continue;
     if (p === '..') { if (out.length > 0) out.pop(); }
@@ -14,20 +145,26 @@ export function normalizePosix(cwd, raw) {
   return '/' + out.join('/');
 }
 
-export function createMemVfs(cwd, initialFiles, opts) {
+export function createMemVfs(
+  cwd: string,
+  initialFiles?: ReadonlyMap<string, string | Uint8Array> | Record<string, string | Uint8Array> | null,
+  opts?: CreateMemVfsOpts | null,
+): MemVfs {
   const normCwd = normalizePosix('/', cwd || '/');
   const strictRealpath = Boolean(opts && opts.strictRealpath);
   const stdinBytes = opts && opts.stdin
-    ? (typeof opts.stdin === 'string' ? te.encode(opts.stdin) : new Uint8Array(opts.stdin))
+    ? (typeof opts.stdin === 'string'
+      ? te.encode(opts.stdin)
+      : (opts.stdin instanceof Uint8Array ? new Uint8Array(opts.stdin) : new Uint8Array(opts.stdin as ArrayBufferLike)))
     : new Uint8Array(0);
   let stdinPos = 0;
-  const fileMap = new Map();
-  const dirSet = new Set(['/', normCwd]);
-  const writtenPaths = new Set();
-  const fds = new Map();
+  const fileMap = new Map<string, Uint8Array>();
+  const dirSet = new Set<string>(['/', normCwd]);
+  const writtenPaths = new Set<string>();
+  const fds = new Map<number, MemVfsFdState>();
   let nextFd = 3;
   let tmpDirSeq = 1;
-  const addParents = (p) => {
+  const addParents = (p: string): void => {
     let cur = p;
     while (cur.length > 1) {
       const idx = cur.lastIndexOf('/');
@@ -36,7 +173,9 @@ export function createMemVfs(cwd, initialFiles, opts) {
     }
   };
   if (initialFiles) {
-    const entries = initialFiles instanceof Map ? Array.from(initialFiles.entries()) : Object.entries(initialFiles);
+    const entries: Array<[string, string | Uint8Array]> = initialFiles instanceof Map
+      ? Array.from(initialFiles.entries())
+      : Object.entries(initialFiles as Record<string, string | Uint8Array>);
     for (const [k, v] of entries) {
       const np = normalizePosix(normCwd, k);
       const b = typeof v === 'string' ? te.encode(v) : (v instanceof Uint8Array ? new Uint8Array(v) : new Uint8Array(0));
@@ -44,7 +183,7 @@ export function createMemVfs(cwd, initialFiles, opts) {
       addParents(np);
     }
   }
-  const fsKind = (rawPath) => {
+  const fsKind = (rawPath: string): number => {
     const np = normalizePosix(normCwd, rawPath);
     if (fileMap.has(np)) return 1;
     if (dirSet.has(np)) return 2;
@@ -52,10 +191,10 @@ export function createMemVfs(cwd, initialFiles, opts) {
     for (const k of fileMap.keys()) { if (k.startsWith(pref)) return 2; }
     return 0;
   };
-  const fsListDirArr = (rawPath) => {
+  const fsListDirArr = (rawPath: string): string[] | null => {
     const np = normalizePosix(normCwd, rawPath);
     const pref = np === '/' ? '/' : np + '/';
-    const items = new Set();
+    const items = new Set<string>();
     let found = dirSet.has(np);
     for (const k of fileMap.keys()) {
       if (k.startsWith(pref)) {
@@ -77,7 +216,7 @@ export function createMemVfs(cwd, initialFiles, opts) {
     }
     return found ? Array.from(items).sort() : null;
   };
-  const readStdin = (cap) => {
+  const readStdin = (cap: number): Uint8Array => {
     if (stdinPos >= stdinBytes.length) return new Uint8Array(0);
     const take = Math.min(cap >>> 0, stdinBytes.length - stdinPos);
     const slice = stdinBytes.subarray(stdinPos, stdinPos + take);
@@ -92,16 +231,16 @@ export function createMemVfs(cwd, initialFiles, opts) {
     addParents,
     readStdin,
     fsKind,
-    fsListDir(p) {
+    fsListDir(p: string): string | null {
       const arr = fsListDirArr(p);
       return arr === null ? null : arr.join('\n');
     },
-    fsRealpath(p) {
+    fsRealpath(p: string): string | null {
       const np = normalizePosix(normCwd, p);
       if (strictRealpath && fsKind(np) === 0) return null;
       return np;
     },
-    fsOpen(p, mode) {
+    fsOpen(p: string, mode: number): number {
       const np = normalizePosix(normCwd, p);
       if (mode === 0) {
         const data = fileMap.get(np);
@@ -116,27 +255,27 @@ export function createMemVfs(cwd, initialFiles, opts) {
       fds.set(fd, { path: np, mode, chunks: existing ? [existing] : [] });
       return fd;
     },
-    fsRead(fd, cap) {
+    fsRead(fd: number, cap: number): Uint8Array | null {
       if (fd === 0) return readStdin(cap);
       const st = fds.get(fd);
-      if (!st || st.mode !== 0) return null;
+      if (!st || st.sys || st.mode !== 0 || !('buf' in st)) return null;
       const take = Math.min(cap >>> 0, st.buf.length - st.pos);
       if (take <= 0) return new Uint8Array(0);
       const slice = st.buf.subarray(st.pos, st.pos + take);
       st.pos += take;
       return slice;
     },
-    fsWrite(fd, bytes) {
+    fsWrite(fd: number, bytes: Uint8Array): number {
       const st = fds.get(fd);
-      if (!st || st.mode === 0) return -1;
+      if (!st || st.sys || st.mode === 0 || !('chunks' in st)) return -1;
       st.chunks.push(new Uint8Array(bytes));
       return bytes.length;
     },
-    fsClose(fd) {
+    fsClose(fd: number): number {
       const st = fds.get(fd);
       if (!st) return -1;
       fds.delete(fd);
-      if (st.mode !== 0) {
+      if (!st.sys && st.mode !== 0 && 'chunks' in st) {
         let total = 0;
         for (const c of st.chunks) total += c.length;
         const merged = new Uint8Array(total);
@@ -147,12 +286,12 @@ export function createMemVfs(cwd, initialFiles, opts) {
       }
       return 0;
     },
-    fsMkdir(p) {
+    fsMkdir(p: string): number {
       const np = normalizePosix(normCwd, p);
       dirSet.add(np); addParents(np);
       return 0;
     },
-    fsRemove(p) {
+    fsRemove(p: string): number {
       const np = normalizePosix(normCwd, p);
       fileMap.delete(np); dirSet.delete(np);
       const pref = np === '/' ? '/' : np + '/';
@@ -160,12 +299,12 @@ export function createMemVfs(cwd, initialFiles, opts) {
       for (const d of Array.from(dirSet)) { if (d.startsWith(pref)) dirSet.delete(d); }
       return 0;
     },
-    snapshotTextFiles() {
-      const obj = {};
+    snapshotTextFiles(): Record<string, string> {
+      const obj: Record<string, string> = {};
       for (const [k, v] of fileMap.entries()) obj[k] = td.decode(v);
       return obj;
     },
-    sysOpen(p, flags) {
+    sysOpen(p: string, flags: number): number {
       const np = normalizePosix(normCwd, p);
       const wantWrite = (flags & 2) !== 0;
       const wantCreate = (flags & 4) !== 0;
@@ -175,7 +314,7 @@ export function createMemVfs(cwd, initialFiles, opts) {
       if (fsKind(np) === 2) return -9;
       const existing = fileMap.get(np);
       if (wantCreateNew && existing) return -3;
-      let buf;
+      let buf: Uint8Array;
       if (!existing) {
         if (!wantCreate && !wantCreateNew) return -1;
         addParents(np);
@@ -193,7 +332,7 @@ export function createMemVfs(cwd, initialFiles, opts) {
       fds.set(fd, { path: np, sys: true, flags, buf, pos: wantAppend ? buf.length : 0 });
       return fd;
     },
-    sysRead(fd, cap) {
+    sysRead(fd: number, cap: number): Uint8Array | number {
       if (fd === 0) return readStdin(cap);
       const st = fds.get(fd);
       if (!st || !st.sys) return -6;
@@ -202,7 +341,7 @@ export function createMemVfs(cwd, initialFiles, opts) {
       st.pos += take;
       return slice;
     },
-    sysWrite(fd, bytes) {
+    sysWrite(fd: number, bytes: Uint8Array): number {
       const st = fds.get(fd);
       if (!st || !st.sys || (st.flags & 2) === 0) return -6;
       const pos = (st.flags & 16) !== 0 ? st.buf.length : st.pos;
@@ -218,7 +357,7 @@ export function createMemVfs(cwd, initialFiles, opts) {
       writtenPaths.add(st.path);
       return bytes.length;
     },
-    sysSeek(fd, offset, whence) {
+    sysSeek(fd: number, offset: number, whence: number): number {
       const st = fds.get(fd);
       if (!st || !st.sys) return -6;
       const base = whence === 1 ? st.pos : (whence === 2 ? st.buf.length : 0);
@@ -227,7 +366,7 @@ export function createMemVfs(cwd, initialFiles, opts) {
       st.pos = next;
       return next;
     },
-    sysClose(fd) {
+    sysClose(fd: number): number {
       const st = fds.get(fd);
       if (!st) return 0;
       if (st.sys && (st.flags & 2) !== 0) {
@@ -237,21 +376,21 @@ export function createMemVfs(cwd, initialFiles, opts) {
       fds.delete(fd);
       return 0;
     },
-    sysStat(p) {
+    sysStat(p: string): LiteHostStat {
       const np = normalizePosix(normCwd, p);
       const k = fsKind(np);
       if (k === 0) return { kind: -1, size: 0, mtimeNs: 0 };
       const data = k === 1 ? fileMap.get(np) : null;
       return { kind: k === 1 ? 1 : (k === 2 ? 2 : 4), size: data ? data.length : 0, mtimeNs: 0 };
     },
-    sysMkdir(p, recursive) {
+    sysMkdir(p: string, recursive: boolean): number {
       const np = normalizePosix(normCwd, p);
       if (fileMap.has(np)) return -3;
       if (!recursive && dirSet.has(np)) return -3;
       dirSet.add(np); addParents(np);
       return 0;
     },
-    sysRemove(p, recursive) {
+    sysRemove(p: string, recursive: boolean): number {
       const np = normalizePosix(normCwd, p);
       const k = fsKind(np);
       if (k === 0) return recursive ? 0 : -1;
@@ -261,7 +400,7 @@ export function createMemVfs(cwd, initialFiles, opts) {
       }
       return this.fsRemove(np);
     },
-    sysMktempDir(prefix) {
+    sysMktempDir(prefix: string): string {
       const safe = String(prefix || 'lite-').replace(/[^a-zA-Z0-9._-]/g, '_') || 'lite-';
       const dp = '/tmp/' + safe + (tmpDirSeq++);
       this.fsMkdir(dp);
@@ -270,49 +409,53 @@ export function createMemVfs(cwd, initialFiles, opts) {
   };
 }
 
-export function createLiteHostCore(opts) {
+export function createLiteHostCore(opts: LiteHostCoreOpts) {
   const { getMem, writeOutBytes, writeErrBytes, getArgs, getCwd, getEntryPath, getExecPath, getEnv, hostFs, onExit, interactiveSurface, stateOut } = opts;
-  const u8 = () => new Uint8Array(getMem().buffer);
-  const readStr = (ptr, len) => {
+  const u8 = (): Uint8Array => {
+    const m = getMem();
+    if (!m) throw new Error('WASM memory unavailable');
+    return new Uint8Array(m.buffer);
+  };
+  const readStr = (ptr: number | bigint, len: number | bigint): string => {
     const m = getMem();
     if (!m) return '';
     return td.decode(new Uint8Array(m.buffer, Number(ptr) >>> 0, Number(len) >>> 0));
   };
-  const writeBytesToDst = (bytes, dstPtr, cap) => {
+  const writeBytesToDst = (bytes: Uint8Array, dstPtr: number, cap: number | bigint): bigint => {
     const n = bytes.length;
     const c = Math.max(0, Number(cap));
     const ptr = dstPtr >>> 0;
     if (ptr > 0 && c > 0 && n > 0) u8().set(bytes.subarray(0, Math.min(c, n)), ptr);
     return BigInt(n);
   };
-  const sysDirs = new Map();
+  const sysDirs = new Map<number, { items: string[]; idx: number }>();
   let nextSysDir = 1;
   let inStart = false;
-  const surfaces = new Map();
+  const surfaces = new Map<bigint, LiteHostSurface>();
   let nextSurfH = 1n;
   let lastSurfH = 0n;
   let registeredRunHandle = 0n;
-  let registeredRunCb = null;
-  const surfTones = [];
-  const getSurf = (h) => surfaces.get(BigInt(h)) || null;
+  let registeredRunCb: [unknown, unknown] | null = null;
+  const surfTones: number[] = [];
+  const getSurf = (h: number | bigint): LiteHostSurface | null => surfaces.get(BigInt(h)) || null;
   if (stateOut) {
-    stateOut.setInStart = (v) => { inStart = Boolean(v); };
+    stateOut.setInStart = (v: boolean) => { inStart = Boolean(v); };
     stateOut.getRegisteredRunHandle = () => registeredRunHandle;
     stateOut.getRegisteredRunCb = () => registeredRunCb;
     stateOut.getLastSurface = () => getSurf(lastSurfH);
     stateOut.drainTones = () => surfTones.splice(0, surfTones.length);
-    stateOut.surfaceBeforeStep = (dtMs) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) s.dtMs = Math.max(0, Number(dtMs) | 0); return s; };
-    stateOut.surfaceAfterStep = (keep) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s && !keep) s.open = false; };
-    stateOut.surfaceKeyDown = (k) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) s.events.push([1, String(k ?? '')]); };
-    stateOut.surfaceKeyUp = (k) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) s.events.push([2, String(k ?? '')]); };
-    stateOut.surfaceWheel = (dy) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s && Number.isFinite(Number(dy))) s.wheelDelta += Number(dy); };
-    stateOut.surfacePtrMove = (x, y) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); } };
-    stateOut.surfacePtrDown = (x, y) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); s.pdown = true; } };
-    stateOut.surfacePtrUp = (x, y) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); s.pdown = false; } };
+    stateOut.surfaceBeforeStep = (dtMs: number) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) s.dtMs = Math.max(0, Number(dtMs) | 0); return s; };
+    stateOut.surfaceAfterStep = (keep: boolean) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s && !keep) s.open = false; };
+    stateOut.surfaceKeyDown = (k: string) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) s.events.push([1, String(k ?? '')]); };
+    stateOut.surfaceKeyUp = (k: string) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) s.events.push([2, String(k ?? '')]); };
+    stateOut.surfaceWheel = (dy: number) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s && Number.isFinite(Number(dy))) s.wheelDelta += Number(dy); };
+    stateOut.surfacePtrMove = (x: number, y: number) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); } };
+    stateOut.surfacePtrDown = (x: number, y: number) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); s.pdown = true; } };
+    stateOut.surfacePtrUp = (x: number, y: number) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) { s.px = Number(x ?? 0); s.py = Number(y ?? 0); s.pdown = false; } };
     stateOut.surfaceClose = () => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) s.open = false; };
   }
   return {
-    sys_fd_read(fd, dstPtr, cap) {
+    sys_fd_read(fd: number | bigint, dstPtr: number, cap: number | bigint): bigint {
       const f = Number(fd), c = Math.max(0, Number(cap));
       if (c <= 0) return 0n;
       const res = hostFs && hostFs.sysRead ? hostFs.sysRead(f, c) : (f === 0 && hostFs && hostFs.readStdin ? hostFs.readStdin(c) : -14);
@@ -321,7 +464,7 @@ export function createLiteHostCore(opts) {
       if (res.length > 0 && (dstPtr >>> 0) > 0) u8().set(res, dstPtr >>> 0);
       return BigInt(res.length);
     },
-    sys_fd_write(fd, srcPtr, len) {
+    sys_fd_write(fd: number | bigint, srcPtr: number, len: number | bigint): bigint {
       const f = Number(fd), n = Math.max(0, Number(len));
       if (n <= 0) return 0n;
       const raw = new Uint8Array(u8().subarray(srcPtr >>> 0, (srcPtr >>> 0) + n));
@@ -329,12 +472,12 @@ export function createLiteHostCore(opts) {
       if (f === 2) { writeErrBytes(raw); return BigInt(n); }
       return hostFs && hostFs.sysWrite ? BigInt(hostFs.sysWrite(f, raw)) : -14n;
     },
-    sys_fd_flush() { return 0n; },
-    sys_fd_seek(fd, off, whence) { return hostFs && hostFs.sysSeek ? BigInt(hostFs.sysSeek(Number(fd), Number(off), Number(whence))) : -14n; },
-    sys_fd_close(fd) { const f = Number(fd); return f <= 2 ? 0n : (hostFs && hostFs.sysClose ? BigInt(hostFs.sysClose(f)) : 0n); },
-    sys_fd_set_nonblock() { return 0n; },
-    sys_fs_open(p, l, flags, mode) { return hostFs && hostFs.sysOpen ? BigInt(hostFs.sysOpen(readStr(p, Number(l)), Number(flags), Number(mode || 0))) : -14n; },
-    sys_fs_stat(p, l, outSizePtr, outMtimePtr) {
+    sys_fd_flush(): bigint { return 0n; },
+    sys_fd_seek(fd: number | bigint, off: number | bigint, whence: number | bigint): bigint { return hostFs && hostFs.sysSeek ? BigInt(hostFs.sysSeek(Number(fd), Number(off), Number(whence))) : -14n; },
+    sys_fd_close(fd: number | bigint): bigint { const f = Number(fd); return f <= 2 ? 0n : (hostFs && hostFs.sysClose ? BigInt(hostFs.sysClose(f)) : 0n); },
+    sys_fd_set_nonblock(): bigint { return 0n; },
+    sys_fs_open(p: number | bigint, l: number | bigint, flags: number | bigint, mode: number | bigint): bigint { return hostFs && hostFs.sysOpen ? BigInt(hostFs.sysOpen(readStr(p, Number(l)), Number(flags), Number(mode || 0))) : -14n; },
+    sys_fs_stat(p: number | bigint, l: number | bigint, outSizePtr: number, outMtimePtr: number): bigint {
       const st = hostFs && hostFs.sysStat ? hostFs.sysStat(readStr(p, Number(l))) : { kind: -14, size: 0, mtimeNs: 0 };
       if (st.kind < 0) return BigInt(st.kind);
       const m = getMem();
@@ -345,56 +488,56 @@ export function createLiteHostCore(opts) {
       }
       return BigInt(st.kind);
     },
-    sys_fs_mkdir(p, l, rec) {
+    sys_fs_mkdir(p: number | bigint, l: number | bigint, rec: number | bigint): bigint {
       const pathStr = readStr(p, Number(l));
       if (hostFs && hostFs.sysMkdir) return BigInt(hostFs.sysMkdir(pathStr, Number(rec) !== 0));
       return hostFs && hostFs.fsMkdir && hostFs.fsMkdir(pathStr) === 0 ? 0n : -14n;
     },
-    sys_fs_remove(p, l, rec) {
+    sys_fs_remove(p: number | bigint, l: number | bigint, rec: number | bigint): bigint {
       const pathStr = readStr(p, Number(l));
       if (hostFs && hostFs.sysRemove) return BigInt(hostFs.sysRemove(pathStr, Number(rec) !== 0));
       return hostFs && hostFs.fsRemove && hostFs.fsRemove(pathStr) === 0 ? 0n : -14n;
     },
-    sys_fs_symlink(tp, tl, lp, ll) { return hostFs && hostFs.sysSymlink ? BigInt(hostFs.sysSymlink(readStr(tp, Number(tl)), readStr(lp, Number(ll)))) : -14n; },
-    sys_fs_realpath(p, l, dstPtr, cap) {
+    sys_fs_symlink(tp: number | bigint, tl: number | bigint, lp: number | bigint, ll: number | bigint): bigint { return hostFs && hostFs.sysSymlink ? BigInt(hostFs.sysSymlink(readStr(tp, Number(tl)), readStr(lp, Number(ll)))) : -14n; },
+    sys_fs_realpath(p: number | bigint, l: number | bigint, dstPtr: number, cap: number | bigint): bigint {
       const rp = hostFs && hostFs.fsRealpath ? hostFs.fsRealpath(readStr(p, Number(l))) : normalizePosix(getCwd ? getCwd() : '/', readStr(p, Number(l)));
       if (!rp) return -1n;
       return writeBytesToDst(te.encode(rp), dstPtr, cap);
     },
-    sys_fs_mktemp_dir(p, l, dstPtr, cap) {
+    sys_fs_mktemp_dir(p: number | bigint, l: number | bigint, dstPtr: number, cap: number | bigint): bigint {
       const dp = hostFs && hostFs.sysMktempDir ? hostFs.sysMktempDir(readStr(p, Number(l))) : null;
       if (!dp) return -16n;
       return writeBytesToDst(te.encode(dp), dstPtr, cap);
     },
-    sys_dir_open(p, l) {
+    sys_dir_open(p: number | bigint, l: number | bigint): bigint {
       const txt = hostFs && hostFs.fsListDir ? hostFs.fsListDir(readStr(p, Number(l))) : null;
       if (txt === null || txt === undefined) return -1n;
       const h = nextSysDir++;
       sysDirs.set(h, { items: txt.length > 0 ? txt.split('\n') : [], idx: 0 });
       return BigInt(h);
     },
-    sys_dir_next(h, dstPtr, cap) {
+    sys_dir_next(h: number | bigint, dstPtr: number, cap: number | bigint): bigint {
       const d = sysDirs.get(Number(h));
       if (!d) return -6n;
       if (d.idx >= d.items.length) return 0n;
-      return writeBytesToDst(te.encode(d.items[d.idx++]), dstPtr, cap);
+      return writeBytesToDst(te.encode(d.items[d.idx++] ?? ''), dstPtr, cap);
     },
-    sys_dir_close(h) { sysDirs.delete(Number(h)); return 0n; },
-    sys_net_tcp_connect() { return -14n; },
-    sys_net_tcp_listen() { return -14n; },
-    sys_net_tcp_accept() { return -14n; },
-    sys_net_udp_bind() { return -14n; },
-    sys_net_local_port() { return -14n; },
-    sys_poll_wait() { return 0n; },
-    sys_arg_count() { return BigInt(getArgs ? getArgs().length : 0); },
-    sys_arg_at(idx, dstPtr, cap) {
+    sys_dir_close(h: number | bigint): bigint { sysDirs.delete(Number(h)); return 0n; },
+    sys_net_tcp_connect(): bigint { return -14n; },
+    sys_net_tcp_listen(): bigint { return -14n; },
+    sys_net_tcp_accept(): bigint { return -14n; },
+    sys_net_udp_bind(): bigint { return -14n; },
+    sys_net_local_port(): bigint { return -14n; },
+    sys_poll_wait(): bigint { return 0n; },
+    sys_arg_count(): bigint { return BigInt(getArgs ? getArgs().length : 0); },
+    sys_arg_at(idx: number | bigint, dstPtr: number, cap: number | bigint): bigint {
       const a = getArgs ? getArgs() : [];
       const i = Number(idx);
       if (i < 0 || i >= a.length) return -1n;
       return writeBytesToDst(te.encode(String(a[i])), dstPtr, cap);
     },
-    sys_exit(code) { if (onExit) onExit(Number(code)); },
-    crypto_random_fill(dstPtr, count) {
+    sys_exit(code: number | bigint): void { if (onExit) onExit(Number(code)); },
+    crypto_random_fill(dstPtr: number, count: number | bigint): void {
       const n = Math.max(0, Number(count));
       if (n === 0) return;
       const csprng = globalThis.crypto;
@@ -405,45 +548,45 @@ export function createLiteHostCore(opts) {
       const base = dstPtr >>> 0;
       for (let off = 0; off < n; off += 65536) {
         const take = Math.min(65536, n - off);
-        csprng.getRandomValues(memU8.subarray(base + off, base + off + take));
+        csprng.getRandomValues(memU8.subarray(base + off, base + off + take) as Uint8Array<ArrayBuffer>);
       }
     },
-    time_monotonic_ns() {
+    time_monotonic_ns(): bigint {
       if (typeof process !== 'undefined' && process.hrtime && typeof process.hrtime.bigint === 'function') return process.hrtime.bigint();
       return BigInt(Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 1000000));
     },
-    time_epoch_ns() { return BigInt(Date.now()) * 1000000n; },
-    time_sleep_ms() {},
-    time_utc_offset_sec() { return BigInt(-new Date().getTimezoneOffset() * 60); },
-    proc_cwd_buf(dstPtr, cap) { return writeBytesToDst(te.encode(getCwd ? getCwd() : '/'), dstPtr, cap); },
-    proc_entry_path_buf(dstPtr, cap) {
+    time_epoch_ns(): bigint { return BigInt(Date.now()) * 1000000n; },
+    time_sleep_ms(): void {},
+    time_utc_offset_sec(): bigint { return BigInt(-new Date().getTimezoneOffset() * 60); },
+    proc_cwd_buf(dstPtr: number, cap: number | bigint): bigint { return writeBytesToDst(te.encode(getCwd ? getCwd() : '/'), dstPtr, cap); },
+    proc_entry_path_buf(dstPtr: number, cap: number | bigint): bigint {
       const p = getEntryPath ? getEntryPath() : ((getCwd ? getCwd() : '/project') + '/playground.lts');
       return writeBytesToDst(te.encode(p), dstPtr, cap);
     },
-    proc_exec_path_buf(dstPtr, cap) { return writeBytesToDst(te.encode(getExecPath ? getExecPath() : '/usr/bin/lite'), dstPtr, cap); },
-    proc_env_get_buf(np, nl, dstPtr, cap) {
+    proc_exec_path_buf(dstPtr: number, cap: number | bigint): bigint { return writeBytesToDst(te.encode(getExecPath ? getExecPath() : '/usr/bin/lite'), dstPtr, cap); },
+    proc_env_get_buf(np: number | bigint, nl: number | bigint, dstPtr: number, cap: number | bigint): bigint {
       const val = getEnv ? getEnv(readStr(np, Number(nl))) : undefined;
       if (val === undefined || val === null) return -1n;
       return writeBytesToDst(te.encode(String(val)), dstPtr, cap);
     },
-    proc_last_stdout_buf() { return 0n; },
-    proc_last_stderr_buf() { return 0n; },
-    proc_last_err_buf(dstPtr, cap) { return writeBytesToDst(te.encode('process execution unsupported in wasm runtime'), dstPtr, cap); },
-    pool_cpu_count() { return 1n; },
-    host_surf_open(tp, tl, w, h) {
+    proc_last_stdout_buf(): bigint { return 0n; },
+    proc_last_stderr_buf(): bigint { return 0n; },
+    proc_last_err_buf(dstPtr: number, cap: number | bigint): bigint { return writeBytesToDst(te.encode('process execution unsupported in wasm runtime'), dstPtr, cap); },
+    pool_cpu_count(): bigint { return 1n; },
+    host_surf_open(tp: number | bigint, tl: number | bigint, w: number | bigint, h: number | bigint): bigint {
       const sw = Math.max(1, Number(w) | 0), sh = Math.max(1, Number(h) | 0);
       const id = nextSurfH++;
       lastSurfH = id;
       surfaces.set(id, { w: sw, h: sh, title: readStr(tp, Number(tl)) || 'Lite', pixels: new Uint8Array(sw * sh * 4), open: true, fullscreen: false, px: 0, py: 0, pdown: false, events: [], wheelDelta: 0, dtMs: 16, runRegistered: false });
       return id;
     },
-    host_surf_resize(h, w, h2) {
+    host_surf_resize(h: number | bigint, w: number | bigint, h2: number | bigint): void {
       const s = getSurf(h);
       if (!s) return;
       const nw = Math.max(1, Number(w) | 0), nh = Math.max(1, Number(h2) | 0);
       s.w = nw; s.h = nh; s.pixels = new Uint8Array(nw * nh * 4);
     },
-    host_surf_present_rgba(h, rgbaPtr, w, h2) {
+    host_surf_present_rgba(h: number | bigint, rgbaPtr: number | bigint, w: number | bigint, h2: number | bigint): void {
       const s = getSurf(h);
       if (!s) return;
       const nw = Math.max(1, Number(w) | 0), nh = Math.max(1, Number(h2) | 0), byteLen = nw * nh * 4;
@@ -452,7 +595,7 @@ export function createLiteHostCore(opts) {
       if (s.w !== nw || s.h !== nh || s.pixels.length !== byteLen) { s.w = nw; s.h = nh; s.pixels = new Uint8Array(byteLen); }
       s.pixels.set(memU8.subarray(ptr, ptr + byteLen));
     },
-    host_surf_poll(h, dstPtr, cap) {
+    host_surf_poll(h: number | bigint, dstPtr: number | bigint, cap: number | bigint): bigint {
       const s = getSurf(h), c = Math.max(0, Number(cap)), base = Number(dstPtr) >>> 0, m = getMem();
       if (!s || c < 48 || base === 0 || !m || base + 48 > m.buffer.byteLength) return 0n;
       const dv = new DataView(m.buffer), memU8 = u8();
@@ -465,7 +608,9 @@ export function createLiteHostCore(opts) {
       dv.setFloat64(base + 32, s.wheelDelta, true);
       let pos = 48, evCount = 0;
       for (let i = 0; i < s.events.length; i += 1) {
-        const [kind, key] = s.events[i], kb = te.encode(key), kl = Math.min(255, kb.length);
+        const ev = s.events[i];
+        if (!ev) continue;
+        const [kind, key] = ev, kb = te.encode(key), kl = Math.min(255, kb.length);
         if (pos + 2 + kl > c || base + pos + 2 + kl > memU8.length) break;
         memU8[base + pos] = kind & 0xff;
         memU8[base + pos + 1] = kl & 0xff;
@@ -477,12 +622,12 @@ export function createLiteHostCore(opts) {
       s.events.length = 0; s.wheelDelta = 0;
       return BigInt(pos);
     },
-    host_surf_close(h) { const s = getSurf(h); if (s && !(inStart && s.runRegistered)) s.open = false; },
-    host_audio_tone(freq, durMs, vol) {
+    host_surf_close(h: number | bigint): void { const s = getSurf(h); if (s && !(inStart && s.runRegistered)) s.open = false; },
+    host_audio_tone(freq: number | bigint, durMs: number | bigint, vol: number | bigint): void {
       const f = Number(freq), d = Number(durMs), v = Number(vol);
       if (f >= 20 && f <= 20000 && d > 0 && d <= 3000 && v > 0 && v <= 100) surfTones.push(f, d, v);
     },
-    host_surf_run_register(h, cbA, cbB) {
+    host_surf_run_register(h: number | bigint, cbA: number | bigint, cbB: number | bigint): number {
       const bid = BigInt(h), s = getSurf(bid);
       if (s) s.runRegistered = true;
       registeredRunHandle = bid;

@@ -29,7 +29,7 @@ import {
 import { heroSample, sampleGroups, showcaseSamples } from './groups.ts';
 import { escapeHtml, highlightC, highlightLite, highlightTs, highlightWat } from './highlight.ts';
 import { extractLiteUrisFromMarkdown, LiteAcademyGraph, parseLiteUri, relativeWebHref, rewriteLiteUriHtml, validateBuiltSiteReferences } from './lite-uri.ts';
-import { createPlayStage, createWorkerClient, mapPointerToCell, renderFrameToImageData } from './play-stage.ts';
+import { createPlayStage, createWorkerClient, mapPointerToCell, renderFrameToImageData, type PlayFrameLike } from './play-stage.ts';
 import { playGroups, playSamples } from './play-samples.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderGeneratedToolbar, renderSplitHandle } from './ui-blocks.ts';
@@ -3392,7 +3392,7 @@ test('orb-catcher-game tutorial exports Play hooks, renders non-zero pixels, and
   assert.equal(compiled.ok, true, `${tutorialRel} wasm compile failed: ${compiled.stderr}`);
   assert(compiled.bytes !== null && compiled.bytes.length > 0, `${tutorialRel}: empty wasm bytes`);
 
-  const mod = new WebAssembly.Module(compiled.bytes);
+  const mod = new WebAssembly.Module(compiled.bytes as BufferSource);
   const exportNames = new Set(WebAssembly.Module.exports(mod).map((e) => e.name));
   for (const required of [
     '__lite_play_onCanvasInit',
@@ -3407,7 +3407,7 @@ test('orb-catcher-game tutorial exports Play hooks, renders non-zero pixels, and
   assert.equal(runRes.exitCode, 0, `${tutorialRel}: unexpected exitCode=${String(runRes.exitCode)} stderr=${runRes.stderr}`);
   assert(runRes.play !== null, `${tutorialRel}: expected active Play session`);
   try {
-    const countNonZeroRgba = (frame: { width: number; height: number; ops?: number[]; pixels?: number[]; rgba?: Uint8Array | Uint8ClampedArray }): number => {
+    const countNonZeroRgba = (frame: PlayFrameLike): number => {
       assert(frame.width > 0 && frame.height > 0, `${tutorialRel}: invalid frame dimensions ${frame.width}x${frame.height}`);
       const rgba = new Uint8ClampedArray(frame.width * frame.height * 4);
       renderFrameToImageData(frame, rgba, frame.width, frame.height);
@@ -3552,7 +3552,7 @@ test('INC-20261211-02: 3D Surface samples run >= 60 frames with bounded WASM mem
       let f1Drawn = { nonZero: 0, colors: 0 };
       let f60Drawn = { nonZero: 0, colors: 0 };
       for (let frameIdx = 1; frameIdx <= 60; frameIdx += 1) {
-        const st = sess.play.update(0.016);
+        const st: number = sess.play.update(0.016);
         assert.equal(st, 0, `${file}: stopped or trapped on frame ${frameIdx} (st=${st})`);
         if (frameIdx === 1) {
           f1Drawn = countDrawn(sess.play.frame().rgba);
