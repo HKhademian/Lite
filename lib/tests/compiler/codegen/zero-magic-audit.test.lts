@@ -797,12 +797,10 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         test.check("site/wasm-runtime.ts has zero Wave 073 banned " + tok, not wasmRtSrc.contains(tok));
         test.check("bootstrap/lite-wasm-host-core.ts has zero Wave 073 banned " + tok, not coreRtSrc.contains(tok));
     }
-    coreStart := coreRtSrc.indexOf("export function createLiteHostCore(", 0);
-    coreEnd := coreRtSrc.indexOf("export function attachLegacyCompilerShims(", coreStart);
-    coreBody := if coreStart >= 0 and coreEnd > coreStart { coreRtSrc.slice(coreStart, coreEnd) } else { "" };
-    test.check("createLiteHostCore found for Wave 073 audit", coreBody.length > 0);
-    test.check("createLiteHostCore has zero __lite_alloc calls", not coreBody.contains("__lite_alloc"));
-    test.check("createLiteHostCore has zero float_to_text shims", not coreBody.contains("float_to_text") and not coreBody.contains("float32_to_text"));
+    test.check("bootstrap/lite-wasm-host-core.ts has zero __lite_alloc calls", not coreRtSrc.contains("__lite_alloc"));
+    test.check("bootstrap/lite-wasm-host-core.ts has zero attachLegacyCompilerShims", not coreRtSrc.contains("attachLegacyCompilerShims"));
+    test.check("bootstrap/lite-wasm-host-core.ts has zero float_to_text shims", not coreRtSrc.contains("float_to_text") and not coreRtSrc.contains("float32_to_text"));
+    test.check("bootstrap/lite-wasm-host-core.ts has zero legacy proc_env_get_found/val", not coreRtSrc.contains("proc_env_get_found") and not coreRtSrc.contains("proc_env_get_val"));
     emitWasmSrc := fs.readText(path.join(libRoot, "lite/compiler/emit-wasm.lt")) else { "" };
     test.check("emit-wasm.lt emits zero lite_host.float_to_text / float32_to_text imports",
         not emitWasmSrc.contains("\"float_to_text\"") and not emitWasmSrc.contains("\"float32_to_text\""));

@@ -1565,17 +1565,6 @@ callLvmProcHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmV
     if extNm == "proc_last_err_buf" and args.length >= 2 {
         return lvmWriteStrToBuf(mut vm, "process execution unsupported in lvm", args[0].intVal, args[1].intVal);
     }
-    if extNm == "proc_cwd" { return valString(process.cwd()); }
-    if extNm == "proc_exec_path" { return valString(process.execPath()); }
-    if extNm == "proc_entry_path" { return valString(process.entryPath()); }
-    if extNm == "proc_env_get_found" and args.length >= 1 {
-        r := process.envGet(args[0].strVal);
-        vm.lastStrText = r.value;
-        return valBool(r.found);
-    }
-    if extNm == "proc_env_get_val" { return valString(vm.lastStrText); }
-    if extNm == "proc_last_stdout" or extNm == "proc_last_stderr" { return valString(""); }
-    if extNm == "proc_last_err" { return valString("process execution unsupported in lvm"); }
     valInt(-1)
 };
 
@@ -1583,7 +1572,7 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm.startsWith("sys_") {
         return callLvmSysHost(mut vm, extNm, args);
     }
-    if extNm.startsWith("proc_") {
+    if extNm.startsWith("proc_") and extNm.endsWith("_buf") {
         return callLvmProcHost(mut vm, extNm, args);
     }
     if extNm == "crypto_random_fill" and args.length >= 2 {
@@ -1628,7 +1617,6 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "time_epoch_ns" { return valInt(time.epochNs()); }
     if extNm == "time_sleep_ms" { return valUnit(); }
     if extNm == "time_utc_offset_sec" { return valInt(lvmLocalUtcOffsetSec()); }
-    if extNm == "time_local_date" { return valString(time.localDate()); }
     if extNm == "host_surf_open" { return valInt(1); }
     if extNm == "host_surf_resize" or extNm == "host_surf_present_rgba" or extNm == "host_surf_close" or extNm == "host_audio_tone" {
         return valUnit();

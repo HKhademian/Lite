@@ -5,7 +5,6 @@ import {
   normalizePosix,
   createMemVfs,
   createLiteHostCore,
-  attachLegacyCompilerShims,
 } from "./lite-wasm-host-core.ts";
 
 export { normalizePosix };
@@ -179,7 +178,6 @@ export async function createNodeFsHost({ args = ["compiler.wasm"], cwd = process
 /** Instantiates and runs `compiler.wasm` against either Node FS or Virtual FS host. */
 export async function runCompilerWasm(wasmSource, host) {
   let mem = null;
-  let legacyAllocFn = null;
   const u8 = () => new Uint8Array(mem.buffer);
   const dv = () => new DataView(mem.buffer);
   const readStr = (ptr, len) => td.decode(u8().subarray(ptr >>> 0, (ptr >>> 0) + (len >>> 0)));
@@ -195,7 +193,7 @@ export async function runCompilerWasm(wasmSource, host) {
   for (const b of encodedArgs) totalArgBytes += b.length;
 
   const getEnv = (k) => (host.env && Object.prototype.hasOwnProperty.call(host.env, k) ? host.env[k] : process.env[k]);
-  const liteHost = attachLegacyCompilerShims(createLiteHostCore({
+  const liteHost = createLiteHostCore({
     getMem: () => mem,
     writeOutBytes: (b) => outChunks.push(b),
     writeErrBytes: (b) => errChunks.push(b),
@@ -204,7 +202,7 @@ export async function runCompilerWasm(wasmSource, host) {
     getEnv,
     hostFs: host,
     onExit: (code) => { throw new WasmExit(code); },
-  }), { getMem: () => mem, getAlloc: () => legacyAllocFn, getCwd: () => host.cwd || "/", getEnv });
+  });
 
   const mod = wasmSource instanceof WebAssembly.Module ? wasmSource : await WebAssembly.compile(wasmSource);
   const inst = await WebAssembly.instantiate(mod, {
@@ -271,7 +269,6 @@ export async function runCompilerWasm(wasmSource, host) {
     },
   });
   mem = inst.exports.memory;
-  legacyAllocFn = inst.exports.__lite_alloc || null;
 
   let exitCode = 0;
   try {

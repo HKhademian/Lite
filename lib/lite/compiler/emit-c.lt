@@ -3383,7 +3383,6 @@ emitCFreestandingFmtAndSort := fn(b: mut tb.TextBuilder, needIntFmt: Bool, needS
 };
 
 emitCPosixFsHost := fn(b: mut tb.TextBuilder): Unit {
-    mut b.append("static lt_str lt_env_last_val LT_UNUSED = { .raw = { 0u, 0u } };\n");
     mut b.append("static lt_str lt_proc_last_out LT_UNUSED = { .raw = { 0u, 0u } };\n");
     mut b.append("static lt_str lt_proc_last_err LT_UNUSED = { .raw = { 0u, 0u } };\n");
     mut b.append("static lt_str lt_proc_last_msg LT_UNUSED = { .raw = { 0u, 0u } };\n");
@@ -3401,15 +3400,6 @@ emitCPosixFsHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static int64_t LT_UNUSED proc_last_stdout_buf(void *dst, int64_t cap) { return lt_copy_to_buf(lt_str_data(&lt_proc_last_out), lt_str_byte_len(lt_proc_last_out), dst, cap); }\n");
     mut b.append("static int64_t LT_UNUSED proc_last_stderr_buf(void *dst, int64_t cap) { return lt_copy_to_buf(lt_str_data(&lt_proc_last_err), lt_str_byte_len(lt_proc_last_err), dst, cap); }\n");
     mut b.append("static int64_t LT_UNUSED proc_last_err_buf(void *dst, int64_t cap) { return lt_copy_to_buf(lt_str_data(&lt_proc_last_msg), lt_str_byte_len(lt_proc_last_msg), dst, cap); }\n");
-    /* Pre-promote gen1_dual legacy C11 wrappers (retired immediately post-Wave-073 promote). */
-    mut b.append("static lt_str LT_UNUSED proc_cwd(void) { char buf[4096]; if (!getcwd(buf, sizeof(buf))) return LT_EMPTY_STR; return lt_cstr_to_lt(buf); }\n");
-    mut b.append("static lt_str LT_UNUSED proc_entry_path(void) { char buf[4096]; int64_t n = proc_entry_path_buf(buf, (int64_t)sizeof(buf)); return n > 0 ? lt_str_make(buf, (size_t)(n < (int64_t)sizeof(buf) ? n : (int64_t)sizeof(buf)), -1) : LT_EMPTY_STR; }\n");
-    mut b.append("static lt_str LT_UNUSED proc_exec_path(void) { char buf[4096]; int64_t n = proc_exec_path_buf(buf, (int64_t)sizeof(buf)); return n > 0 ? lt_str_make(buf, (size_t)(n < (int64_t)sizeof(buf) ? n : (int64_t)sizeof(buf)), -1) : LT_EMPTY_STR; }\n");
-    mut b.append("static bool LT_UNUSED proc_env_get_found(lt_str name) { char *cn = lt_cstr_dup(name); if (!cn) { lt_env_last_val = LT_EMPTY_STR; return false; } const char *v = getenv(cn); free(cn); if (!v) { lt_env_last_val = LT_EMPTY_STR; return false; } lt_env_last_val = lt_cstr_to_lt(v); return true; }\n");
-    mut b.append("static lt_str LT_UNUSED proc_env_get_val(void) { return lt_env_last_val; }\n");
-    mut b.append("static lt_str LT_UNUSED proc_last_stdout(void) { return lt_proc_last_out; }\n");
-    mut b.append("static lt_str LT_UNUSED proc_last_stderr(void) { return lt_proc_last_err; }\n");
-    mut b.append("static lt_str LT_UNUSED proc_last_err(void) { return lt_proc_last_msg; }\n");
     mut b.append("static lt_str LT_UNUSED lt_read_fd_all(int fd) { if (fd < 0) return LT_EMPTY_STR; if (lseek(fd, 0, SEEK_SET) < 0) return LT_EMPTY_STR; size_t cap = 4096u, len = 0; char *buf = (char *)malloc(cap); if (!buf) return LT_EMPTY_STR; for (;;) { if (len + 4096u + 1u > cap) { cap *= 2u; char *nb = (char *)realloc(buf, cap); if (!nb) { free(buf); return LT_EMPTY_STR; } buf = nb; } ssize_t nr = read(fd, buf + len, 4096u); if (nr < 0) { if (errno == EINTR) continue; break; } if (nr == 0) break; len += (size_t)nr; } buf[len] = '\\0'; return lt_str_from_malloc(buf, len, -1); }\n");
     mut b.append("static int LT_UNUSED lt_open_unlinked_tmp(const char *pfx) { const char *td = getenv(\"TMPDIR\"); if (!td || !td[0]) td = \"/tmp\"; size_t tdl = lt_strlen(td); while (tdl > 1u && td[tdl - 1u] == '/') tdl--; char *p = (char *)malloc(tdl + 1u + lt_strlen(pfx) + 8u); if (!p) return -1; lt_memcpy(p, td, tdl); p[tdl] = '/'; sprintf(p + tdl + 1u, \"%sXXXXXX\", pfx); int fd = mkstemp(p); if (fd >= 0) unlink(p); free(p); return fd; }\n");
     mut b.append("static void LT_UNUSED proc_reset(void) { for (int64_t i = 0; i < lt_proc_argc; i++) free(lt_proc_args[i]); lt_proc_argc = 0; for (int64_t i = 0; i < lt_proc_envc; i++) free(lt_proc_envs[i]); lt_proc_envc = 0; }\n");
@@ -3503,11 +3493,9 @@ emitCTimeHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static void LT_UNUSED time_sleep_ms(int64_t ms) { if (ms <= 0) return; struct timespec ts; ts.tv_sec = ms / 1000; ts.tv_nsec = (ms % 1000) * 1000000L; while (nanosleep(&ts, &ts) < 0 && errno == EINTR) {} }\n");
     mut b.append("static int64_t LT_UNUSED lt_days_from_civil(int64_t y, int64_t m, int64_t d) { y -= (m <= 2) ? 1 : 0; int64_t era = (y >= 0 ? y : y - 399) / 400; int64_t yoe = y - era * 400; int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1; int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; return era * 146097 + doe - 719468; }\n");
     mut b.append("static int64_t LT_UNUSED time_utc_offset_sec(void) { time_t t = time(NULL); struct tm lt_val, gt_val; if (!localtime_r(&t, &lt_val) || !gmtime_r(&t, &gt_val)) return 0; int64_t ld = lt_days_from_civil((int64_t)lt_val.tm_year + 1900, (int64_t)lt_val.tm_mon + 1, (int64_t)lt_val.tm_mday); int64_t gd = lt_days_from_civil((int64_t)gt_val.tm_year + 1900, (int64_t)gt_val.tm_mon + 1, (int64_t)gt_val.tm_mday); return (ld - gd) * 86400 + ((int64_t)lt_val.tm_hour - (int64_t)gt_val.tm_hour) * 3600 + ((int64_t)lt_val.tm_min - (int64_t)gt_val.tm_min) * 60 + ((int64_t)lt_val.tm_sec - (int64_t)gt_val.tm_sec); }\n");
-    mut b.append("static lt_str LT_UNUSED time_local_date(void) { time_t t = time(NULL); struct tm tm_val; if (!localtime_r(&t, &tm_val)) return LT_STR_SSO(\"1970-01-01\", 10); char buf[16]; int n = snprintf(buf, sizeof(buf), \"%04d-%02d-%02d\", tm_val.tm_year + 1900, tm_val.tm_mon + 1, tm_val.tm_mday); return n > 0 ? lt_str_make(buf, (size_t)n, (int64_t)n) : LT_STR_SSO(\"1970-01-01\", 10); }\n");
     mut b.append("#else\n");
     mut b.append("static void LT_UNUSED time_sleep_ms(int64_t ms) { (void)ms; }\n");
     mut b.append("static int64_t LT_UNUSED time_utc_offset_sec(void) { return 0; }\n");
-    mut b.append("static lt_str LT_UNUSED time_local_date(void) { return LT_STR_SSO(\"1970-01-01\", 10); }\n");
     mut b.append("#endif\n");
 };
 

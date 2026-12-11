@@ -10,15 +10,6 @@ procEnvGetBuf := fn(namePtr: RawPtr<Byte>, nameLen: Int, dst: RawPtr<Byte>, cap:
 procLastStdoutBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_last_stdout_buf");
 procLastStderrBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_last_stderr_buf");
 procLastErrBuf := fn(dst: RawPtr<Byte>, cap: Int): Int #extern("lite_host", "proc_last_err_buf");
-/* Pre-promote gen1_dual native C11 fallback externs (retired immediately post-Wave-073 promote). */
-procCwdLegacy := fn(): String #extern("lite_host", "proc_cwd");
-procExecPathLegacy := fn(): String #extern("lite_host", "proc_exec_path");
-procEntryPathLegacy := fn(): String #extern("lite_host", "proc_entry_path");
-procEnvGetFoundLegacy := fn(name: String): Bool #extern("lite_host", "proc_env_get_found");
-procEnvGetValLegacy := fn(): String #extern("lite_host", "proc_env_get_val");
-procLastStdoutLegacy := fn(): String #extern("lite_host", "proc_last_stdout");
-procLastStderrLegacy := fn(): String #extern("lite_host", "proc_last_stderr");
-procLastErrLegacy := fn(): String #extern("lite_host", "proc_last_err");
 procReset := fn(): Unit #extern("lite_host", "proc_reset");
 procPushArg := fn(arg: String): Unit #extern("lite_host", "proc_push_arg");
 procPushEnv := fn(entry: String): Unit #extern("lite_host", "proc_push_env");
@@ -45,17 +36,17 @@ readHostText := fn(fill: fn(RawPtr<Byte>, Int): Int): String {
 
 /** Returns the current process working directory. */
 pub cwd := fn(): String {
-    procCwdLegacy()
+    readHostText(procCwdBuf)
 };
 
 /** Returns the host runtime executable path. */
 pub execPath := fn(): String {
-    procExecPathLegacy()
+    readHostText(procExecPathBuf)
 };
 
 /** Returns the executed entry path when running directly from a script entry, or `""`. */
 pub entryPath := fn(): String {
-    procEntryPathLegacy()
+    readHostText(procEntryPathBuf)
 };
 
 /** Returns the host operating system identifier (such as `"darwin"` or `"linux"`). */
@@ -75,20 +66,31 @@ pub runtimeVersion := fn(): String {
 
 /** Reads environment variable `name`, reporting whether it is set in the process environment. */
 pub envGet := fn(name: String): (found: Bool, value: String) {
-    found := procEnvGetFoundLegacy(name);
-    (found = found, value = procEnvGetValLegacy())
+    nb := name.bytes();
+    nameLen := nb.length;
+    namePtr := hio.slicePtr(nb);
+    mut buf := hio.zeroBuffer(256);
+    n := procEnvGetBuf(namePtr, nameLen, buf.rawDataPtr(), 256);
+    if n < 0 { return (found = false, value = ""); }
+    if n == 0 { return (found = true, value = ""); }
+    if n <= 256 { return (found = true, value = hio.bytesToStringLossy(buf, n)); }
+    mut buf2 := hio.zeroBuffer(n);
+    n2 := procEnvGetBuf(namePtr, nameLen, buf2.rawDataPtr(), n);
+    if n2 < 0 { return (found = false, value = ""); }
+    got := if n2 < n { n2 } else { n };
+    (found = true, value = hio.bytesToStringLossy(buf2, got))
 };
 
 readLastStdout := fn(): String {
-    procLastStdoutLegacy()
+    readHostText(procLastStdoutBuf)
 };
 
 readLastStderr := fn(): String {
-    procLastStderrLegacy()
+    readHostText(procLastStderrBuf)
 };
 
 readLastErr := fn(): String {
-    procLastErrLegacy()
+    readHostText(procLastErrBuf)
 };
 
 /** Runs `command` with `args`; empty `cwd` inherits current directory, `envOverrides` applies `KEY=VALUE` entries, and `capture` pipes stdout/stderr with `stdinText` instead of inheriting stdio. */

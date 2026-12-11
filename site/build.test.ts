@@ -3495,11 +3495,10 @@ test('Wave 073 anti-regression guard: WASM host runtimes stay ABI-opaque and fre
   assert(!siteRtSrc.includes('lt_wasm_'), 'site/wasm-runtime.ts must not contain legacy env.lt_wasm_* shims');
 
   const coreSrc = readFileSync(join(root, 'bootstrap', 'lite-wasm-host-core.ts'), 'utf8');
-  const coreStart = coreSrc.indexOf('export function createLiteHostCore(');
-  const coreEnd = coreSrc.indexOf('export function attachLegacyCompilerShims(');
-  assert(coreStart >= 0 && coreEnd > coreStart, 'expected createLiteHostCore body in bootstrap/lite-wasm-host-core.ts');
-  const coreBody = coreSrc.slice(coreStart, coreEnd);
-  for (const tok of ['__lite_alloc', 'float_to_text', 'float32_to_text', 'proc_env_get_found', 'proc_env_get_val', 'proc_cwd(']) {
-    assert(!coreBody.includes(tok), `createLiteHostCore must stay 100% ABI-opaque (found ${tok})`);
+  for (const tok of ['__lite_alloc', 'attachLegacyCompilerShims', 'float_to_text', 'float32_to_text', 'proc_env_get_found', 'proc_env_get_val', 'proc_cwd(']) {
+    assert(!coreSrc.includes(tok), `bootstrap/lite-wasm-host-core.ts must stay 100% ABI-opaque (found ${tok})`);
+    assert(!siteRtSrc.includes(tok) || tok === '__lite_alloc', `site/wasm-runtime.ts must not contain retired shim token (${tok})`);
   }
+  const nodeHostSrc = readFileSync(join(root, 'bootstrap', 'compiler-wasm-host.ts'), 'utf8');
+  assert(!nodeHostSrc.includes('__lite_alloc') && !nodeHostSrc.includes('attachLegacyCompilerShims'), 'bootstrap/compiler-wasm-host.ts must not reference __lite_alloc or attachLegacyCompilerShims');
 });

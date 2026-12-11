@@ -10,8 +10,6 @@ pub epochNs := fn(): Int #extern("lite_host", "time_epoch_ns");
 pub sleepMs := fn(ms: Int): Unit #extern("lite_host", "time_sleep_ms");
 
 timeUtcOffsetSec := fn(): Int #extern("lite_host", "time_utc_offset_sec");
-/* Pre-promote gen1_dual native C11 fallback extern (retired immediately post-Wave-073 promote). */
-timeLocalDateLegacy := fn(): String #extern("lite_host", "time_local_date");
 
 /** Returns wall-clock milliseconds since the Unix epoch. */
 pub epochMs := fn(): Int {
@@ -45,7 +43,11 @@ formatYearText := fn(year: Int): String {
 
 /** Returns the current local calendar date formatted as `YYYY-MM-DD`. */
 pub localDate := fn(): String {
-    timeLocalDateLegacy()
+    secTotal := (epochNs() / 1000000000) + timeUtcOffsetSec();
+    secInDay := ((secTotal % 86400) + 86400) % 86400;
+    daysSinceEpoch := (secTotal - secInDay) / 86400;
+    d := civilDateFromDays(daysSinceEpoch);
+    formatYearText(d.year) + "-" + padFixed(d.month, 2) + "-" + padFixed(d.day, 2)
 };
 
 /** Returns the current UTC wall-clock timestamp formatted as ISO-8601 text. */
@@ -63,7 +65,6 @@ pub utcIsoNow := fn(): String {
         padFixed(millisecond, 3) + "Z"
 };
 
-tgt := import "lite/intrinsic/target";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
