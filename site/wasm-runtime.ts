@@ -100,14 +100,15 @@ export async function createDirectWasmSession(bytes, opts = {}) {
   let play = null;
   let staticFrame = null;
   const runHandle = hostState.getRegisteredRunHandle();
+  const runCb = hostState.getRegisteredRunCb();
   const lastSurf = hostState.getLastSurface();
   const hasPlayCanvas = typeof exports.__lite_play_canvas_width === 'function';
-  if (runHandle && lastSurf && typeof exports.__lite_surf_step === 'function') {
+  if (runHandle && runCb && lastSurf && typeof exports.__lite_surf_step === 'function') {
     const readSurfFrame = () => ({ width: lastSurf.w, height: lastSurf.h, title: lastSurf.title, playing: Boolean(lastSurf.open), hasUpdate: true, rgba: new Uint8Array(lastSurf.pixels) });
     const stepSurface = (dtMs) => {
       if (!lastSurf.open) return 1;
       hostState.surfaceBeforeStep(dtMs);
-      const keep = Boolean(exports.__lite_surf_step(runHandle));
+      const keep = Boolean(exports.__lite_surf_step(runHandle, runCb[0], runCb[1]));
       hostState.surfaceAfterStep(keep);
       return keep ? 0 : 1;
     };

@@ -12,18 +12,6 @@ pub Texture := record {
     pub height: Int;
 };
 
-/** Per-frame input and geometry snapshot returned by `Surface.poll`. */
-pub FrameInput := record {
-    pub open: Bool;
-    pub width: Int;
-    pub height: Int;
-    pub pointerX: Float;
-    pub pointerY: Float;
-    pub pointerDown: Bool;
-    pub key: String;
-    pub deltaMs: Int;
-};
-
 /** Live performance and resource vitals returned by `Surface.vitals`. */
 pub Vitals := record {
     pub frameCount: Int;
@@ -58,9 +46,6 @@ pub Point.of := fn(x: Float, y: Float): Self {
     Self { =x, =y }
 };
 
-/** Frame callback invoked once per frame by `Surface.run`; return `false` to stop the loop. */
-pub FrameCallback := alias #Escaping fn(FrameInput): Bool;
-
 SurfaceSlot := record {
     alive: Bool;
     hostHandle: Int;
@@ -82,7 +67,6 @@ SurfaceSlot := record {
     pendingKey: String;
     keysDown: Set<String>;
     prevKeysDown: Set<String>;
-    runCb: Option<FrameCallback>;
 };
 
 TextureSlot := record {
@@ -125,7 +109,7 @@ ensureTables := fn(): Unit {
             frameCount = 0, lastPresentNs = 0, frameTimeMs = 0.0, avgFrameTimeMs = 0.0,
             pointerX = 0.0, pointerY = 0.0, pointerDown = false, prevPointerDown = false,
             wheelDelta = 0.0, deltaMs = 16, pendingKey = "",
-            keysDown = emptyKeySet(), prevKeysDown = emptyKeySet(), runCb = .None
+            keysDown = emptyKeySet(), prevKeysDown = emptyKeySet()
         });
     }
     if not texInited {
@@ -177,8 +161,7 @@ pub Surface.open := fn(title: String, width: Int, height: Int): Self {
         deltaMs = 16,
         pendingKey = "",
         keysDown = emptyKeySet(),
-        prevKeysDown = emptyKeySet(),
-        runCb = .None
+        prevKeysDown = emptyKeySet()
     };
     var idx := 1;
     loop idx < surfSlots.length {
@@ -273,7 +256,6 @@ closeInternal := fn(h: Int, force: Bool): Unit {
     if not force and st.runRegistered { return; }
     st.open = false;
     st.runRegistered = false;
-    st.runCb = .None;
     gfxHost.closeSurface(st.hostHandle);
     mut surfSlots.setAt(h, st);
 };
@@ -301,7 +283,7 @@ stepWithCallback := fn(h: Int, onFrame: FrameCallback): Bool {
 };
 
 /** Exported single-frame step invoked by browser rAF hosts for the registered `Surface.run` callback. */
-__lite_surf_step := fn(hostHandle: Int): Bool #export("__lite_surf_step") {
+__lite_surf_step := fn(hostHandle: Int, onFrame: FrameCallback): Bool #export("__lite_surf_step") {
     var slotId := 0;
     var i := 1;
     loop i < surfSlots.length {
@@ -312,11 +294,7 @@ __lite_surf_step := fn(hostHandle: Int): Bool #export("__lite_surf_step") {
         i += 1;
     }
     if slotId <= 0 { return false; }
-    cbOpt := surfSlots[slotId].runCb;
-    match cbOpt {
-        .Some(cb) { stepWithCallback(slotId, cb) }
-        .None { false }
-    }
+    stepWithCallback(slotId, onFrame)
 };
 
 /** Runs a portable host-driven frame loop (`poll -> onFrame -> present`) across desktop, headless, and browser hosts until the surface closes or `onFrame` returns `false`. */
@@ -324,8 +302,7 @@ pub Surface.run := fn(surface: Self, onFrame: FrameCallback): Unit {
     h := surface.handle;
     if not validSurf(h) { return; }
     var mut st := surfSlots[h];
-    st.runCb = .Some(onFrame);
-    registered := gfxHost.registerRun(st.hostHandle);
+    registered := gfxHost.registerRun(st.hostHandle, onFrame);
     st.runRegistered = registered;
     mut surfSlots.setAt(h, st);
     if not registered {
@@ -686,6 +663,7 @@ pub scratchRewind := fn(mark: Int): Unit {
 time := import "core/time";
 { Color } := import "gfx/color";
 fbLib := import "gfx/framebuffer";
+pub { FrameCallback, FrameInput } := import "gfx/internal/host/contract";
 gfxHost := import "gfx/internal/host/select";
 pub { Rect } := import "math/geom";
 math := import "math/scalar";
@@ -693,7 +671,6 @@ math := import "math/scalar";
 { Float } := import "type/float";
 { Int } := import "type/int";
 { List } := import "type/list";
-{ Option } := import "type/option";
 { Set } := import "type/set";
 { String } := import "type/string";
 { Byte } := import "type/uint";

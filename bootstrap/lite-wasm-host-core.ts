@@ -292,11 +292,13 @@ export function createLiteHostCore(opts) {
   let nextSurfH = 1n;
   let lastSurfH = 0n;
   let registeredRunHandle = 0n;
+  let registeredRunCb = null;
   const surfTones = [];
   const getSurf = (h) => surfaces.get(BigInt(h)) || null;
   if (stateOut) {
     stateOut.setInStart = (v) => { inStart = Boolean(v); };
     stateOut.getRegisteredRunHandle = () => registeredRunHandle;
+    stateOut.getRegisteredRunCb = () => registeredRunCb;
     stateOut.getLastSurface = () => getSurf(lastSurfH);
     stateOut.drainTones = () => surfTones.splice(0, surfTones.length);
     stateOut.surfaceBeforeStep = (dtMs) => { const s = getSurf(registeredRunHandle || lastSurfH); if (s) s.dtMs = Math.max(0, Number(dtMs) | 0); return s; };
@@ -480,10 +482,11 @@ export function createLiteHostCore(opts) {
       const f = Number(freq), d = Number(durMs), v = Number(vol);
       if (f >= 20 && f <= 20000 && d > 0 && d <= 3000 && v > 0 && v <= 100) surfTones.push(f, d, v);
     },
-    host_surf_run_register(h) {
+    host_surf_run_register(h, cbA, cbB) {
       const bid = BigInt(h), s = getSurf(bid);
       if (s) s.runRegistered = true;
       registeredRunHandle = bid;
+      registeredRunCb = [cbA, cbB];
       return interactiveSurface ? 1 : 0;
     },
   };

@@ -19,8 +19,9 @@ pub surfClose := fn(handle: Int): Unit #extern("lite_host", "host_surf_close");
 pub audioTone := fn(frequency: Int, durationMs: Int, volume: Int): Unit #extern("lite_host", "host_audio_tone");
 
 /** Native targets drive `Surface.run` synchronously in Lite (`false`). */
-pub surfRunRegister := fn(handle: Int): Bool {
+pub surfRunRegister := fn(handle: Int, onFrame: c.FrameCallback): Bool {
     _ := handle;
+    _ := onFrame;
     false
 };
 

@@ -49,8 +49,9 @@ pub audioTone := fn(frequency: Int, durationMs: Int, volume: Int): Unit {
 };
 
 /** Headless targets always run synchronously (`false`). */
-pub surfRunRegister := fn(handle: Int): Bool {
+pub surfRunRegister := fn(handle: Int, onFrame: c.FrameCallback): Bool {
     _h := handle;
+    _f := onFrame;
     false
 };
 

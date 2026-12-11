@@ -67,9 +67,9 @@ pub playAudioTone := fn(frequency: Int, durationMs: Int, volume: Int): Unit {
     backend.audioTone(frequency, durationMs, volume);
 };
 
-/** Registers a surface handle with the browser rAF driver (`false` on synchronous hosts). */
-pub registerRun := fn(handle: Int): Bool {
-    backend.surfRunRegister(handle)
+/** Registers a surface handle and opaque frame callback with the browser rAF driver (`false` on synchronous hosts). */
+pub registerRun := fn(handle: Int, onFrame: c.FrameCallback): Bool {
+    backend.surfRunRegister(handle, onFrame)
 };
 
 /** Touches `backend.audioTone` so lazy `context` audio callers always resolve the target audio binding. */
@@ -186,6 +186,7 @@ target := import "core/target";
 { Float } := import "type/float";
 { Int } := import "type/int";
 { List } := import "type/list";
+{ bitCast } := import "type/number";
 { String } := import "type/string";
 { Byte, UnsignedInt64 } := import "type/uint";
 { Unit } := import "type/unit";

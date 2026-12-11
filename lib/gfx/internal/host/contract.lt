@@ -21,6 +21,21 @@ pub EVENT_KEY_UP := 2;
 /** Re-exported raw byte pointer alias from `core/internal/host-io/contract`. */
 pub BytePtr := alias hio.BytePtr;
 
+/** Per-frame input snapshot delivered to `Surface.poll` and `Surface.run`. */
+pub FrameInput := record {
+    pub open: Bool;
+    pub width: Int;
+    pub height: Int;
+    pub pointerX: Float;
+    pub pointerY: Float;
+    pub pointerDown: Bool;
+    pub key: String;
+    pub deltaMs: Int;
+};
+
+/** Frame callback invoked once per frame by `Surface.run`; return `false` to stop the loop. */
+pub FrameCallback := alias #Escaping fn(FrameInput): Bool;
+
 /** Minimal platform display & audio host module interface (`comptime`-selected in `select.lt`). */
 pub GfxHostBackend := interface {
     pub surfOpen: fn(titlePtr: BytePtr, titleLen: Int, width: Int, height: Int): Int;
@@ -29,10 +44,12 @@ pub GfxHostBackend := interface {
     pub surfPoll: fn(handle: Int, dstPtr: BytePtr, cap: Int): Int;
     pub surfClose: fn(handle: Int): Unit;
     pub audioTone: fn(frequency: Int, durationMs: Int, volume: Int): Unit;
-    pub surfRunRegister: fn(handle: Int): Bool;
+    pub surfRunRegister: fn(handle: Int, onFrame: FrameCallback): Bool;
 };
 
 hio := import "core/internal/host-io/contract";
 { Bool } := import "type/bool";
+{ Float } := import "type/float";
 { Int } := import "type/int";
+{ String } := import "type/string";
 { Unit } := import "type/unit";

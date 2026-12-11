@@ -18,8 +18,8 @@ pub surfClose := fn(handle: Int): Unit #extern("lite_host", "host_surf_close");
 /** Emits a short synthesized tone (`frequency` Hz, `durationMs` ms, `volume` 1..100). */
 pub audioTone := fn(frequency: Int, durationMs: Int, volume: Int): Unit #extern("lite_host", "host_audio_tone");
 
-/** Registers `handle` with the browser host rAF driver (`true` = host drives `__lite_surf_step`). */
-pub surfRunRegister := fn(handle: Int): Bool #extern("lite_host", "host_surf_run_register");
+/** Registers `handle` and opaque `onFrame` with the browser host rAF driver (`true` = host drives `__lite_surf_step`). */
+pub surfRunRegister := fn(handle: Int, onFrame: c.FrameCallback): Bool #extern("lite_host", "host_surf_run_register");
 
 { Bool } := import "type/bool";
 { Int } := import "type/int";
