@@ -4108,6 +4108,9 @@ Parser.tryParseDestructureDecl := fn(p: mut Self, startIdx: Int, isPub: Bool, is
                                 patExprId = -1, typeId = tyId, childStart = 0, childCount = 0, hasSpread = false, tokenId = eTokIdx
                             });
                         }
+                    } else {
+                        mut p.failTok(t, "expected identifier in destructuring pattern");
+                        return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
                     }
                 }
                 if p.peek().isSym(",") { _cm := mut p.advance(); }

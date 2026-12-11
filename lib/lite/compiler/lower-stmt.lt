@@ -983,6 +983,12 @@ emitAssignThroughRawPtr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
 };
 
 lowerAssignToName := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, modPath: String, s: ast.StmtNode, lhsNode: ast.ExprNode, rhsE: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
+    if lhsNode.text == "_" {
+        mut evS := lmir.makeStmt(.ExprEval);
+        evS.exprId = rhsE;
+        mut outStmts.pushBack(evS);
+        return;
+    }
     var valExpr := rhsE;
     var targetNm := lowerTypes.resolveLocalName(ctx, lhsNode.text);
     locRes := lowerTypes.findLowerLocal(ctx, targetNm);

@@ -16820,6 +16820,10 @@ bindCopyDestrEntries := fn(
             lNm := if ent.kind == .Rename { ent.localName } else { ent.fieldName };
             if lNm =!= "" and lNm =!= "_" {
                 var elemTy := resolveDestrEntryType(sess, valTy, spec, ent.fieldName, i);
+                if elemTy == TY_UNKNOWN and valTy =!= TY_UNKNOWN and valTy =!= TY_ERROR and valTy =!= TY_ANY {
+                    setError(mut sess, modPath, eLoc.line, eLoc.column, "cannot destructure binding '" + lNm + "' from type " + formatType(sess, valTy));
+                    return false;
+                }
                 if ent.typeId >= 0 {
                     annE := resolveAstTypeIn(mut sess, m, modPath, ent.typeId, selfTyId, tParams);
                     if sess.hasError { return false; }
@@ -16835,6 +16839,10 @@ bindCopyDestrEntries := fn(
             }
         } else if ent.kind == .Nested {
             subTy := resolveDestrEntryType(sess, valTy, spec, ent.fieldName, i);
+            if subTy == TY_UNKNOWN and valTy =!= TY_UNKNOWN and valTy =!= TY_ERROR and valTy =!= TY_ANY {
+                setError(mut sess, modPath, eLoc.line, eLoc.column, "cannot destructure nested field '" + ent.fieldName + "' from type " + formatType(sess, valTy));
+                return false;
+            }
             if not bindCopyDestrEntries(mut sess, m, modPath, ent.childStart, ent.childCount, subTy, "{", effMut, effVar, selfTyId, tParams, mut locals, depth) {
                 return false;
             }
@@ -20327,6 +20335,11 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             return TY_UNIT;
         }
         .Break {
+            if st.label == "" and sess.curLoopDepth <= 0 {
+                bLoc := tokLoc(m, st.tokenId);
+                setError(mut sess, modPath, bLoc.line, bLoc.column, "'break' without label is only valid inside a loop");
+                return TY_ERROR;
+            }
             if st.rhsId >= 0 {
                 bValTy := checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
@@ -20342,6 +20355,11 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             return TY_NEVER;
         }
         .Continue {
+            if sess.curLoopDepth <= 0 {
+                cLoc := tokLoc(m, st.tokenId);
+                setError(mut sess, modPath, cLoc.line, cLoc.column, "'continue' is only valid inside a loop");
+                return TY_ERROR;
+            }
             if st.rhsId >= 0 {
                 _cValTy := checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
