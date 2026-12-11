@@ -19,9 +19,7 @@ lowerDestrEntriesRec := fn(
     initTd := if initTy >= 0 and initTy < mod.types.length { mod.types[initTy] } else { mod.types[6] };
     seqGetFn := if spec == "[" and (initTd.kind == .Record or initTd.kind == .Array) {
         gf0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, initTy, "IndexGetView", 2);
-        if gf0 =!= "" and (mod.fnIdxByName.has(gf0) or ctx.fnRetTypes.has(gf0)) {
-            gf0
-        } else { resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, initTy, "at") }
+        if gf0 =!= "" and (mod.fnIdxByName.has(gf0) or ctx.fnRetTypes.has(gf0)) { gf0 } else { "" }
     } else { "" };
     var ni := 0;
     loop ni < count {
@@ -29,18 +27,10 @@ lowerDestrEntriesRec := fn(
         if ent.kind == .Spread {
             if spec == "[" and ent.localName =!= "" and ent.localName =!= "_" {
                 sliceFn := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, initTy, "slice");
-                lenFn := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, initTy, "length");
                 var restE := tmpRefId;
                 if sliceFn =!= "" {
                     mut icStart := lmir.makeExpr(.IntConst, 2); icStart.intVal = ni;
-                    lenE := if lenFn =!= "" {
-                        lSp := lmir.pushChildren(mut mod, [tmpRefId]);
-                        mut dcL := lmir.makeExpr(.DirectCall, 2); dcL.strVal = lenFn; dcL.argStart = lSp.start; dcL.argCount = lSp.count;
-                        lmir.pushExpr(mut mod, dcL)
-                    } else {
-                        mut fgL := lmir.makeExpr(.FieldGet, 2); fgL.lhsId = tmpRefId; fgL.strVal = "length";
-                        lmir.pushExpr(mut mod, fgL)
-                    };
+                    lenE := lowerDecl.emitHasLengthExpr(mut mod, mut ctx, sess, modPath, tmpRefId, initTy);
                     sArgs := lmir.pushChildren(mut mod, [tmpRefId, lmir.pushExpr(mut mod, icStart), lenE]);
                     sRet := ctx.fnRetTypes.getOr(sliceFn, initTy);
                     mut dcS := lmir.makeExpr(.DirectCall, sRet); dcS.strVal = sliceFn; dcS.argStart = sArgs.start; dcS.argCount = sArgs.count;
@@ -376,6 +366,18 @@ pub coerceArrayExprToList := fn(
     srcExpr := mod.exprs[srcExprId];
     if srcExpr.typeId == targetRecTy { return srcExprId; }
     isSrcArrInit := srcExpr.kind == .ArrayInit;
+    if not isSrcArrInit {
+        avFn := lowerDecl.ensureAsViewFnForPair(mut mod, mut ctx, sess, srcExpr.typeId, targetRecTy, false);
+        if avFn =!= "" {
+            isAvPl := srcExpr.kind == .LocalGet or srcExpr.kind == .GlobalGet or srcExpr.kind == .FieldGet or
+                srcExpr.kind == .PtrDerefMut;
+            avSrc := if isAvPl { srcExprId } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, srcExprId, mut outStmts, depth) };
+            avSp := lmir.pushChildren(mut mod, [avSrc]);
+            mut dcAv := lmir.makeExpr(.DirectCall, targetRecTy);
+            dcAv.strVal = avFn; dcAv.argStart = avSp.start; dcAv.argCount = avSp.count;
+            return lmir.pushExpr(mut mod, dcAv);
+        }
+    }
     isSrcArrTy := srcExpr.typeId >= 0 and srcExpr.typeId < mod.types.length and
         mod.types[srcExpr.typeId].kind == .Array;
     if not isSrcArrInit and not isSrcArrTy { return srcExprId; }
@@ -1986,9 +1988,9 @@ lowerStmtBreakContinue := fn(
         cVal := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);
         if cVal >= 0 and mod.exprs[cVal].typeId =!= 0 and mod.exprs[cVal].kind =!= .UnitConst {
             lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, cVal, mut outStmts);
-            cPushFn := resolveOrInstantiateRecordMethod(
-                mut mod, mut ctx, sess, modPath, ctx.loopCollectListTy, "pushBack"
-            );
+            cPushFn := if ctx.loopCollectPushFn =!= "" {
+                ctx.loopCollectPushFn
+            } else { lowerDecl.ensureCollectBuilderFnsForType(mut mod, mut ctx, sess, ctx.loopCollectListTy).pushFn };
             mut lgCol := lmir.makeExpr(.LocalGet, ctx.loopCollectListTy); lgCol.strVal = ctx.loopCollectListName;
             pSpC := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCol), cVal]);
             mut dcPC := lmir.makeExpr(.DirectCall, 0); dcPC.strVal = cPushFn; dcPC.argStart = pSpC.start; dcPC.argCount = pSpC.count;

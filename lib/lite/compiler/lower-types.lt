@@ -212,6 +212,7 @@ pub LowerCtx := record {
     pub loopItemBaseOffsetName: String = "";
     pub loopCollectListName: String = "";
     pub loopCollectListTy: Int = -1;
+    pub loopCollectPushFn: String = "";
     pub curLoopTag: String = "";
     pub curLoopValName: String = "";
     pub curLoopCntName: String = "";
@@ -338,6 +339,10 @@ pub LowerCtx := record {
     pub litImplFnByKey: Map<String, String> = [];
     pub litImplFnSet: Set<String> = [];
     pub opImplFnByKey: Map<String, String> = [];
+    pub asViewFnByPair: Map<String, String> = [];
+    pub asMutViewFnByPair: Map<String, String> = [];
+    pub collectCreateFnByTy: Map<Int, String> = [];
+    pub collectPushFnByTy: Map<Int, String> = [];
     pub implAssocTypes: Map<String, Int> = [];
     pub curExpectedUnionTy: Int = -1;
     pub genFnModByKey: Map<String, String> = [];
@@ -4427,6 +4432,35 @@ findBlanketDropFnNameForIface := fn(sess: check.CheckSession, specName: String, 
     ""
 };
 
+/** Computes the unique mangled function name for an `AsView<V>` / `AsMutView<V>` impl method (`Target$AsView$viewTy.asView`). */
+pub registerAsViewImplFnName := fn(
+    mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession,
+    m: ast.ModuleAst, modPath: String, targetTy: Int, targetName: String, ifaceName: String,
+    canonK: String, ifaceAstId: Int, fldName: String
+): String {
+    var viewTy := -1;
+    if ifaceAstId >= 0 and ifaceAstId < m.types.length {
+        ifTn := m.types[ifaceAstId];
+        if ifTn.kind == .Generic and ifTn.childCount >= 1 {
+            viewTy = lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[ifTn.childStart]);
+        }
+    }
+    fnName := if viewTy >= 0 {
+        targetName + "$" + ifaceName + "$" + viewTy.toText() + "." + fldName
+    } else {
+        targetName + "$" + ifaceName + "." + fldName
+    };
+    if targetTy >= 0 and viewTy >= 0 {
+        pairK := targetTy.toText() + "->" + viewTy.toText();
+        if canonK == intrinsics.KEY_SUGAR_AS_MUT_VIEW {
+            mut ctx.asMutViewFnByPair.set(pairK, fnName);
+        } else {
+            mut ctx.asViewFnByPair.set(pairK, fnName);
+        }
+    }
+    fnName
+};
+
 /** Pre-registers return type or generic-method entry for one field of a generic `impl` block. */
 preRegisterGenImplMethodRet := fn(
     mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession,
@@ -4467,6 +4501,9 @@ preRegisterGenImplMethodRet := fn(
     }
     if fldIntrG == intrinsics.KEY_SUGAR_TO_ERROR_FN or canonK == intrinsics.KEY_SUGAR_TO_ERROR {
         mut ctx.toErrorFnByPair.set(rId.toText() + "->" + mRetTy.toText(), implFnName);
+    } else if canonK == intrinsics.KEY_SUGAR_COLLECT_BUILDER {
+        if fldName == "create" { mut ctx.collectCreateFnByTy.set(rId, implFnName); }
+        else if fldName == "push" { mut ctx.collectPushFnByTy.set(rId, implFnName); }
     }
     if mRetIsMutG {
         mRetTy = ensureRawPtrTypeId(mut mod, ctx, mRetTy);
@@ -4662,6 +4699,10 @@ pub preRegisterGenericImplsForType := fn(
             } else if isSugarOpCanonKey(canonK) {
                 registerOrPickOpImplFnName(
                     mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, canonK, idcl.initExprId, iFld.name
+                )
+            } else if canonK == intrinsics.KEY_SUGAR_AS_VIEW or canonK == intrinsics.KEY_SUGAR_AS_MUT_VIEW {
+                registerAsViewImplFnName(
+                    mut mod, mut ctx, sess, im, impModPath, rId, specName, ifaceName, canonK, idcl.initExprId, iFld.name
                 )
             } else {
                 specName + "$" + ifaceName + "." + iFld.name

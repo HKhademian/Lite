@@ -166,7 +166,7 @@ custPreloadSrc := [
     "pub default RangeExclusive as RangeExclusiveLiteral<Int>;",
     "pub default MySpecialArray<N, T, ArenaAllocator> as ArraySugar<T, N>;",
     "pub default SliceView<T> as SliceViewSugar<T>;",
-    "pub default SliceMut<T> as SliceMutSugar<T>;",
+    "pub default mut SliceMut<T> as SliceMutSugar<T>;",
     "pub default Option<T> as OptionSugar<T>;",
     "pub default<T, E = AppError> Result<T, E> as ResultSugar<T, E>;",
     "pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;",
@@ -194,18 +194,21 @@ custMainPath := path.join(custDir, "main.lts");
 test.check("write custom main.lts", (match fs.writeText(custMainPath, custMainSrc) { .ok(_) { true } .err(_) { false } }));
 runAll3("custom_preload_curried", custDir, custMainPath, custPreloadPath, "37 55 404:missing\n");
 
-/* 3. SliceViewSugar<T> overridable to List<T> via module-local default */
+/* 3. SliceViewSugar<T> overridable to a custom view record via module-local default */
 listSliceSrc := [
     "io := import \"core/io\";",
-    "default List<T> as SliceViewSugar<T>;",
-    "sumList := fn(items: [Int]): Int {",
+    "MySlice := record<T: Type> { pub items: List<T>; };",
+    "impl<T: Type> MySlice<T> as SliceViewSugar<T>;",
+    "default MySlice<T> as SliceViewSugar<T>;",
+    "sumList := fn(s: [Int]): Int {",
     "    var total := 0;",
-    "    loop items as x { total += x; }",
+    "    loop s.items as x { total += x; }",
     "    total",
     "};",
-    "mut xs: [Int] = [4, 5, 6];",
+    "mut xs: List<Int> = [4, 5, 6];",
     "mut xs.pushBack(7);",
-    "io.outputLine(xs.length, sumList(xs));",
+    "ms: [Int] = MySlice<Int> { items = xs };",
+    "io.outputLine(ms.items.length, sumList(ms));",
     ""
 ].join("\n");
 listSlicePath := path.join(wsDir, "slice_as_list.lts");

@@ -2996,6 +2996,10 @@ lowerImplForConcreteTarget := fn(
                 mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, implCanon, d.initExprId,
                 iFld.name
             )
+        } else if implCanon == intrinsics.KEY_SUGAR_AS_VIEW or implCanon == intrinsics.KEY_SUGAR_AS_MUT_VIEW {
+            lowerTypes.registerAsViewImplFnName(
+                mut mod, mut ctx, sess, m, modPath, targetTy, targetName, ifaceName, implCanon, d.initExprId, iFld.name
+            )
         } else {
             targetName + "$" + ifaceName + "." + iFld.name
         };
@@ -4850,6 +4854,122 @@ pub ensureBlanketImplForIface := fn(
     }
 };
 
+/** Ensures the `AsView<dstTy>` or `AsMutView<dstTy>` method for `srcTy` is lowered, returning its LMIR fn name. */
+pub ensureAsViewFnForPair := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    srcTy: Int, dstTy: Int, isMut: Bool
+): String {
+    if srcTy < 0 or srcTy >= mod.types.length or dstTy < 0 or dstTy >= mod.types.length { return ""; }
+    pairK := srcTy.toText() + "->" + dstTy.toText();
+    ex0 := if isMut { ctx.asMutViewFnByPair.getOr(pairK, "") } else { ctx.asViewFnByPair.getOr(pairK, "") };
+    if ex0 =!= "" and mod.fnIdxByName.has(ex0) { return ex0; }
+    sTd := mod.types[srcTy];
+    tyKey := srcTy.toText();
+    if sTd.kind == .Array and not ctx.genInstBaseByTyKey.has(tyKey) {
+        arrModA := ctx.genRecModByKey.getOr("Array", "");
+        mut ctx.genInstBaseByTyKey.set(tyKey, arrModA + "#Array");
+        mut ctx.genInstSigByTyKey.set(tyKey, sTd.elemTypeId.toText() + "," + sTd.arrayLen.toText());
+        mut ctx.genInstIsConstByTyKey.set(tyKey, "0,1");
+        if arrModA =!= "" { mut ctx.typeModByTypeIdKey.set(tyKey, arrModA); }
+    }
+    if ctx.genInstBaseByTyKey.has(tyKey) {
+        lowerGenImplsForType(mut mod, mut ctx, sess, srcTy);
+        exG := if isMut { ctx.asMutViewFnByPair.getOr(pairK, "") } else { ctx.asViewFnByPair.getOr(pairK, "") };
+        if exG =!= "" and mod.fnIdxByName.has(exG) { return exG; }
+    }
+    wantCanon := if isMut { intrinsics.KEY_SUGAR_AS_MUT_VIEW } else { intrinsics.KEY_SUGAR_AS_VIEW };
+    emptyTP: Map<String, Int> = [];
+    emptyCP: Map<String, Int> = [];
+    var di := 0;
+    loop di < sess.implDeclList.length {
+        ie := sess.implDeclList[di];
+        if ie.targetName == sTd.name and
+            sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == wantCanon and
+            sess.moduleIdxByPath.has(ie.modPath) {
+            im := check.getModule(sess, ie.modPath);
+            if ie.declId >= 0 and ie.declId < im.decls.length and im.decls[ie.declId].paramCount == 0 {
+                lowerImplForConcreteTarget(
+                    mut mod, mut ctx, sess, im, ie.modPath, ie.declId, srcTy, sTd.name, emptyTP, emptyCP, false
+                );
+                exC := if isMut { ctx.asMutViewFnByPair.getOr(pairK, "") } else { ctx.asViewFnByPair.getOr(pairK, "") };
+                if exC =!= "" and mod.fnIdxByName.has(exC) { return exC; }
+            }
+        }
+        di += 1;
+    }
+    if isMut { ctx.asMutViewFnByPair.getOr(pairK, "") } else { ctx.asViewFnByPair.getOr(pairK, "") }
+};
+
+/** Ensures `CollectBuilder.create` and `.push` are lowered for `builderTy` via `KEY_SUGAR_COLLECT_BUILDER`. */
+pub ensureCollectBuilderFnsForType := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, builderTy: Int
+): (createFn: String, pushFn: String) {
+    if builderTy < 0 or builderTy >= mod.types.length { return (createFn = "", pushFn = ""); }
+    c0 := ctx.collectCreateFnByTy.getOr(builderTy, "");
+    p0 := ctx.collectPushFnByTy.getOr(builderTy, "");
+    if c0 =!= "" and p0 =!= "" and mod.fnIdxByName.has(c0) and mod.fnIdxByName.has(p0) {
+        return (createFn = c0, pushFn = p0);
+    }
+    if ctx.genInstBaseByTyKey.has(builderTy.toText()) {
+        lowerGenImplsForType(mut mod, mut ctx, sess, builderTy);
+        cG := ctx.collectCreateFnByTy.getOr(builderTy, "");
+        pG := ctx.collectPushFnByTy.getOr(builderTy, "");
+        if cG =!= "" and pG =!= "" { return (createFn = cG, pushFn = pG); }
+    }
+    bNm := mod.types[builderTy].name;
+    emptyTP: Map<String, Int> = [];
+    emptyCP: Map<String, Int> = [];
+    var di := 0;
+    loop di < sess.implDeclList.length {
+        ie := sess.implDeclList[di];
+        if ie.targetName == bNm and
+            sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == intrinsics.KEY_SUGAR_COLLECT_BUILDER and
+            sess.moduleIdxByPath.has(ie.modPath) {
+            im := check.getModule(sess, ie.modPath);
+            if ie.declId >= 0 and ie.declId < im.decls.length and im.decls[ie.declId].paramCount == 0 {
+                lowerImplForConcreteTarget(
+                    mut mod, mut ctx, sess, im, ie.modPath, ie.declId, builderTy, bNm, emptyTP, emptyCP, false
+                );
+                break;
+            }
+        }
+        di += 1;
+    }
+    (createFn = ctx.collectCreateFnByTy.getOr(builderTy, ""), pushFn = ctx.collectPushFnByTy.getOr(builderTy, ""))
+};
+
+/** Emits an `Int` length expression for `colRef` of type `colTy` via `HasLength` (property getter, field `length`, or fixed array extent). */
+pub emitHasLengthExpr := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    modPath: String, colRef: Int, colTy: Int
+): Int {
+    if colTy < 0 or colTy >= mod.types.length {
+        mut z := lmir.makeExpr(.IntConst, 2); z.intVal = 0;
+        return lmir.pushExpr(mut mod, z);
+    }
+    td := mod.types[colTy];
+    if td.kind == .Array {
+        mut lc := lmir.makeExpr(.IntConst, 2); lc.intVal = td.arrayLen;
+        return lmir.pushExpr(mut mod, lc);
+    }
+    if td.kind == .String {
+        return lmir.makeIntrinsicCall(mut mod, .StrByteLen, 2, [colRef]);
+    }
+    lenFn := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, colTy, "length");
+    if lenFn =!= "" and (mod.fnIdxByName.has(lenFn) or ctx.fnRetTypes.has(lenFn)) {
+        lSp := lmir.pushChildren(mut mod, [colRef]);
+        mut dc := lmir.makeExpr(.DirectCall, 2); dc.strVal = lenFn; dc.argStart = lSp.start; dc.argCount = lSp.count;
+        return lmir.pushExpr(mut mod, dc);
+    }
+    fLen := lowerTypes.findFieldTypeAndIdx(mod, colTy, "length");
+    if fLen.found {
+        mut fg := lmir.makeExpr(.FieldGet, fLen.typeId); fg.lhsId = colRef; fg.strVal = "length";
+        return lmir.pushExpr(mut mod, fg);
+    }
+    mut z0 := lmir.makeExpr(.IntConst, 2); z0.intVal = 0;
+    lmir.pushExpr(mut mod, z0)
+};
+
 /** On-demand lowering of a blanket `impl InterfaceA as InterfaceB` providing `methodName` for concrete `targetTy` (direct method call `x.methodName(...)`). */
 pub ensureBlanketMethodImplForType := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, targetTy: Int, methodName: String
@@ -5302,6 +5422,9 @@ registerImplErrorSugarHook := fn(
         lowerTypes.registerOptionRawFnSlot(mut ctx, targetTy, elT, fldIntrKey, fnName);
     } else if fldIntrKey == intrinsics.KEY_SUGAR_TO_ERROR_FN or implCanon == intrinsics.KEY_SUGAR_TO_ERROR {
         mut ctx.toErrorFnByPair.set(targetTy.toText() + "->" + retTy.toText(), fnName);
+    } else if implCanon == intrinsics.KEY_SUGAR_COLLECT_BUILDER {
+        if fnName.endsWith(".create") { mut ctx.collectCreateFnByTy.set(targetTy, fnName); }
+        else if fnName.endsWith(".push") { mut ctx.collectPushFnByTy.set(targetTy, fnName); }
     } else if fldIntrKey == intrinsics.KEY_SUGAR_PANIC_FROM_MSG_FN or implCanon == intrinsics.KEY_SUGAR_PANIC_TYPE {
         mut ctx.panicFromMsgFnByTypeId.set(targetTy, fnName);
     }

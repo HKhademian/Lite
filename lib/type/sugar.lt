@@ -46,6 +46,12 @@ pub impl<T: Type, N: Int> Array<T, N> as AsMutView<SliceMut<T>> {
     };
 };
 
+pub impl<T: Type> SliceMut<T> as AsView<SliceView<T>> {
+    asView := fn(self: Self): SliceView<T> #inline(.Hint) {
+        SliceMut<T>.asView(self)
+    };
+};
+
 pub impl<T: Type> List<T> as CollectBuilder<T> {
     create := fn(): Self #inline(.Hint) { [] };
     push := fn(self: mut Self, value: T): Unit #inline(.Hint) {

@@ -2114,53 +2114,63 @@ coerceCallArgsToParamTypes := fn(
         gotATy := mod.exprs[argIds[pai]].typeId;
         if expPTy >= 0 and expPTy < mod.types.length and gotATy >= 0 and gotATy < mod.types.length and
             expPTy =!= gotATy {
-            if lowerTypes.isBorrowedSliceLmirTy(mod, ctx, expPTy) and
-                lowerTypes.isOwnedListLmirTy(mod, ctx, gotATy) {
-                lenFnSl := lowerStmt.resolveOrInstantiateRecordMethod(
-                    mut mod, mut ctx, sess, modPath, gotATy, "length"
-                );
-                isSlArgPl := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and
-                    (mod.exprs[argIds[pai]].kind == .LocalGet or mod.exprs[argIds[pai]].kind == .GlobalGet or mod.exprs[argIds[pai]].kind == .FieldGet);
-                slArgIsMut := (pai < argMutFlags.length and argMutFlags[pai] and isSlArgPl) or
-                    mod.types[expPTy].hasDrop;
-                fromFnSl := lowerStmt.resolveOrInstantiateRecordMethod(
-                    mut mod, mut ctx, sess, modPath, expPTy,
-                    if slArgIsMut { "fromMutListRange" } else { "fromListRange" }
-                );
-                useSlList := if isSlArgPl {
+            isArgMutV := pai < argMutFlags.length and argMutFlags[pai];
+            isArrInitA := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and
+                mod.exprs[argIds[pai]].kind == .ArrayInit;
+            effAvFn := if not isArrInitA and mod.types[expPTy].kind == .Record {
+                fM := if isArgMutV {
+                    lowerDecl.ensureAsViewFnForPair(mut mod, mut ctx, sess, gotATy, expPTy, true)
+                } else { "" };
+                if fM =!= "" { fM } else {
+                    lowerDecl.ensureAsViewFnForPair(mut mod, mut ctx, sess, gotATy, expPTy, false)
+                }
+            } else { "" };
+            if effAvFn =!= "" {
+                isAvPl := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and
+                    (mod.exprs[argIds[pai]].kind == .LocalGet or mod.exprs[argIds[pai]].kind == .GlobalGet or mod.exprs[argIds[pai]].kind == .FieldGet or mod.exprs[argIds[pai]].kind == .PtrDerefMut);
+                avSrc := if isAvPl {
                     argIds[pai]
                 } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, argIds[pai], mut outStmts, depth) };
-                lSpSl := lmir.pushChildren(mut mod, [useSlList]);
-                mut dcLenSl := lmir.makeExpr(.DirectCall, 2); dcLenSl.strVal = lenFnSl; dcLenSl.argStart = lSpSl.start; dcLenSl.argCount = lSpSl.count;
-                mut zSl := lmir.makeExpr(.IntConst, 2); zSl.intVal = 0;
-                fSpSl := lmir.pushChildren(
-                    mut mod,
-                    [useSlList, lmir.pushExpr(mut mod, zSl), lmir.pushExpr(mut mod, dcLenSl)]
-                );
-                mut dcFrSl := lmir.makeExpr(.DirectCall, expPTy); dcFrSl.strVal = fromFnSl; dcFrSl.argStart = fSpSl.start; dcFrSl.argCount = fSpSl.count;
-                mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcFrSl));
-            } else if lowerTypes.isBorrowedSliceLmirTy(mod, ctx, expPTy) and mod.types[gotATy].kind == .Array {
-                arrElSl := if mod.types[gotATy].elemTypeId >= 0 {
-                    mod.types[gotATy].elemTypeId
-                } else { mod.types[expPTy].elemTypeId };
-                isArrSlPl := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and
-                    (mod.exprs[argIds[pai]].kind == .LocalGet or mod.exprs[argIds[pai]].kind == .GlobalGet or mod.exprs[argIds[pai]].kind == .FieldGet);
-                arrSlPl := if isArrSlPl {
-                    argIds[pai]
-                } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, argIds[pai], mut outStmts, depth) };
-                rawPtrSl := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, arrElSl);
-                addrArrSl := lmir.makeIntrinsicCall(mut mod, .AddrOf, rawPtrSl, [arrSlPl]);
-                mut arrLenSl := lmir.makeExpr(.IntConst, 2); arrLenSl.intVal = mod.types[gotATy].arrayLen;
-                fromRawSl := lowerStmt.resolveOrInstantiateRecordMethod(
-                    mut mod, mut ctx, sess, modPath, expPTy, "fromRaw"
-                );
-                frSpSl := lmir.pushChildren(mut mod, [addrArrSl, lmir.pushExpr(mut mod, arrLenSl)]);
-                mut dcFrArr := lmir.makeExpr(.DirectCall, expPTy); dcFrArr.strVal = fromRawSl; dcFrArr.argStart = frSpSl.start; dcFrArr.argCount = frSpSl.count;
-                mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcFrArr));
+                avSp := lmir.pushChildren(mut mod, [avSrc]);
+                mut dcAv := lmir.makeExpr(.DirectCall, expPTy);
+                dcAv.strVal = effAvFn; dcAv.argStart = avSp.start; dcAv.argCount = avSp.count;
+                mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcAv));
             } else if lowerTypes.isUnionType(mod, expPTy) or ctx.autoWrapStartByTypeId.has(expPTy) {
-                uArg := lowerStmt.coerceArrayForUnion(
+                var uArg := lowerStmt.coerceArrayForUnion(
                     mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth
                 );
+                if lowerTypes.isUnionType(mod, expPTy) and not isArrInitA {
+                    uTd := mod.types[expPTy];
+                    var hasDirectU := false;
+                    var uci := 0;
+                    loop uci < uTd.paramCount {
+                        if mod.childIds[uTd.paramStart + uci] == gotATy {
+                            hasDirectU = true;
+                            break;
+                        }
+                        uci += 1;
+                    }
+                    if not hasDirectU {
+                        var uvi := 0;
+                        loop uvi < uTd.paramCount {
+                            uMemTy := mod.childIds[uTd.paramStart + uvi];
+                            uAvFn := if isArgMutV {
+                                lowerDecl.ensureAsViewFnForPair(mut mod, mut ctx, sess, gotATy, uMemTy, true)
+                            } else { "" };
+                            uAvEff := if uAvFn =!= "" { uAvFn } else {
+                                lowerDecl.ensureAsViewFnForPair(mut mod, mut ctx, sess, gotATy, uMemTy, false)
+                            };
+                            if uAvEff =!= "" {
+                                uAvSp := lmir.pushChildren(mut mod, [uArg]);
+                                mut dcUAv := lmir.makeExpr(.DirectCall, uMemTy);
+                                dcUAv.strVal = uAvEff; dcUAv.argStart = uAvSp.start; dcUAv.argCount = uAvSp.count;
+                                uArg = lmir.pushExpr(mut mod, dcUAv);
+                                break;
+                            }
+                            uvi += 1;
+                        }
+                    }
+                }
                 mut argIds.setAt(
                     pai,
                     lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, uArg, mut outStmts, depth)
