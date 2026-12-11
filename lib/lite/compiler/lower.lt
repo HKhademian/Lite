@@ -6266,11 +6266,12 @@ propagateModuleAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
                     if not lowerTypes.aliasHasMod(ctx, alKey) {
                         var tgtM := if d.kind == .Alias and d.typeId >= 0 {
                             lowerTypes.resolveLowerModType(ctx, m, mp, d.typeId)
-                        } else if d.kind == .Alias and d.initExprId >= 0 {
-                            lowerTypes.resolveLowerModExpr(ctx, m, mp, d.initExprId)
                         } else {
                             ""
                         };
+                        if tgtM == "" and d.kind == .Alias and d.initExprId >= 0 {
+                            tgtM = lowerTypes.resolveLowerModExpr(ctx, m, mp, d.initExprId);
+                        }
                         if tgtM == "" {
                             dk := mp + "#" + dId.toText();
                             if sess.declEntryIdxByKey.has(dk) {

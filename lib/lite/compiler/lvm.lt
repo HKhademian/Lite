@@ -1734,6 +1734,13 @@ propagateInlineBytesComposites := fn(m: lmir.LmirModule, inlineBytesTypes: mut L
     loop tiI < m.types.length {
         tdI := m.types[tiI];
         if inlineBytesTypes[tiI] {
+            if tdI.kind == .Array and tdI.elemTypeId >= 0 and tdI.elemTypeId < m.types.length and not inlineBytesTypes[tdI.elemTypeId] and lvmTypeIsPod(m, tdI.elemTypeId, 0) {
+                ekA := m.types[tdI.elemTypeId].kind;
+                if ekA == .Record or ekA == .Array or ekA == .Tuple {
+                    mut inlineBytesTypes.setAt(tdI.elemTypeId, true);
+                    changed = true;
+                }
+            }
             var fiI := 0;
             loop fiI < tdI.fieldCount {
                 fTyI := m.fields[tdI.fieldStart + fiI].typeId;
@@ -1850,6 +1857,11 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
                 if subTy >= 0 and subTy < m.types.length and m.types[subTy].kind == .Array and lvmTypeIsPod(m, subTy, 0) {
                     mut inlineBytesTypes.setAt(subTy, true);
                 }
+            }
+        } else if (ae.kind == .PtrLoad or ae.kind == .PtrDerefMut or (ae.kind == .IntrinsicCall and ae.intrinsicOp == .PtrLoad)) and ae.typeId >= 0 and ae.typeId < m.types.length and lvmTypeIsPod(m, ae.typeId, 0) {
+            ptK := m.types[ae.typeId].kind;
+            if ptK == .Record or ptK == .Array or ptK == .Tuple {
+                mut inlineBytesTypes.setAt(ae.typeId, true);
             }
         }
         eiAddr += 1;

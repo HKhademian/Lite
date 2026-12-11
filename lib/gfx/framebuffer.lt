@@ -443,19 +443,17 @@ pushU32Be := fn(out: mut List<Byte>, v: UnsignedInt32): Unit {
     mut out.pushBack(cast<Byte>(v.bitAnd(255)));
 };
 
+CRC32_NIBBLE_TABLE: [UnsignedInt32; 16] = [
+    0, 498536548, 997073096, 651767980,
+    1994146192, 1802195444, 1303535960, 1342533948,
+    3988292384, 4027552580, 3604390888, 3412177804,
+    2607071920, 2262029012, 2685067896, 3183342108,
+];
+
 crc32Update := fn(crcIn: UnsignedInt32, b: Byte): UnsignedInt32 {
-    poly: UnsignedInt32 = 3988292384;
-    var c := crcIn.bitXor(cast<UnsignedInt32>(cast<Int>(b)));
-    var bit := 0;
-    loop bit < 8 {
-        if c.bitAnd(1) =!= 0 {
-            c = c.shiftRight(1).bitXor(poly);
-        } else {
-            c = c.shiftRight(1);
-        }
-        bit += 1;
-    }
-    c
+    c0 := crcIn.bitXor(cast<UnsignedInt32>(cast<Int>(b)));
+    c1 := c0.shiftRight(4).bitXor(CRC32_NIBBLE_TABLE[cast<Int>(c0.bitAnd(15))]);
+    c1.shiftRight(4).bitXor(CRC32_NIBBLE_TABLE[cast<Int>(c1.bitAnd(15))])
 };
 
 appendPngChunk := fn(out: mut List<Byte>, t0: Int, t1: Int, t2: Int, t3: Int, payload: List<Byte>): Unit {

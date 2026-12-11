@@ -25063,6 +25063,8 @@ checkIfIsCheckExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
         lrIs := lookupLocal(locals, vName);
         if lrIs.found {
             var nb := makeLocalBinding(vName, narrowTy, lrIs.binding.isMut, lrIs.binding.isVar, depth + 1, loc.line, loc.column);
+            nb.declFnDepth = lrIs.binding.declFnDepth;
+            nb.declLoopDepth = lrIs.binding.declLoopDepth;
             nb.isNarrowedVar = lrIs.binding.isVar or lrIs.binding.isMut;
             nb.narrowOrigTy = origTy;
             mut locals.pushBack(nb);
@@ -25116,6 +25118,8 @@ checkIfIsCheckExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Stri
             lrEl := lookupLocal(locals, vName);
             if lrEl.found {
                 var neb := makeLocalBinding(vName, elseTy, lrEl.binding.isMut, lrEl.binding.isVar, depth + 1, loc.line, loc.column);
+                neb.declFnDepth = lrEl.binding.declFnDepth;
+                neb.declLoopDepth = lrEl.binding.declLoopDepth;
                 neb.isNarrowedVar = lrEl.binding.isVar or lrEl.binding.isMut;
                 neb.narrowOrigTy = origTy;
                 mut locals.pushBack(neb);
@@ -29529,6 +29533,28 @@ hydrateCachedLazyDepHashes := fn(sess: mut CheckSession, normEntry: String, effD
     }
 };
 
+/** Eagerly resolves top-level `alias comptime if ...` / `alias import ...` module aliases across loaded modules (`P0-W17A10-2`). */
+resolveLoadedComptimeModAliases := fn(sess: mut CheckSession): Unit {
+    var ctModIdx := 0;
+    loop not sess.hasError and ctModIdx < sess.modulePaths.length {
+        ctMp := sess.modulePaths[ctModIdx];
+        if not sess.exhaustiveOnlyModules.has(ctMp) {
+            ctM := getModule(sess, ctMp);
+            loop ctM.topDecls as ctDId {
+                ctD := ctM.decls[ctDId];
+                if ctD.kind == .Alias and ctD.paramCount == 0 and ctD.initExprId >= 0 and ctD.initExprId < ctM.exprs.length {
+                    ctEk := ctM.exprs[ctD.initExprId].kind;
+                    if ctEk == .Comptime or ctEk == .Import {
+                        _ctTy := ensureDeclResolved(mut sess, ctMp, ctDId, false);
+                        if sess.hasError { break; }
+                    }
+                }
+            }
+        }
+        ctModIdx += 1;
+    }
+};
+
 /** Typechecks `entryPath` using `mode` (`ActiveAll` or `DemandOnly`), leveraging all 3 cache layers. */
 pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMode): CheckResult {
     resetTransientState(mut sess);
@@ -29713,6 +29739,9 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             }
         }
     }
+
+    /* 4b. Resolve top-level `alias comptime if ...` module aliases across loaded modules (`P0-W17A10-2`). */
+    resolveLoadedComptimeModAliases(mut sess);
 
     /* 5. Drain pending function / property bodies in FIFO order (supports arbitrary mutual recursion & cyclic imports) */
     drainPendingBodies(mut sess);

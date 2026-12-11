@@ -5956,6 +5956,14 @@ pub typeNeedsFieldCopy := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, dep
     false
 };
 
+/** Returns `true` when a `$`-prefixed synthetic local is a borrowed alias/scrutinee rather than an owned value temp. */
+isBorrowedSynthLocalName := fn(nm: String): Bool {
+    nm.startsWith("$anfp_") or nm.startsWith("$tdrop_") or nm.startsWith("$nar_") or nm.startsWith("$is_") or
+        nm.startsWith("$scr_") or nm.startsWith("$mscr_") or nm.startsWith("$spr_") or nm.startsWith("$coro_") or
+        nm.startsWith("$iter_") or nm.startsWith("$lcol_") or nm.startsWith("$lbuf_") or nm.startsWith("$pat_") or
+        nm == "$self" or nm == "$recv" or nm == "$env" or nm == "$input"
+};
+
 pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: Int, srcExprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int, isMutDest: Bool): Int {
     if targetTy < 0 or targetTy >= mod.types.length or srcExprId < 0 or srcExprId >= mod.exprs.length {
         return srcExprId;
@@ -5964,7 +5972,8 @@ pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetT
         return srcExprId;
     }
     srcK := mod.exprs[srcExprId].kind;
-    srcIsOwnedTemp := srcK == .LocalGet and mod.exprs[srcExprId].strVal.startsWith("$") and not mod.exprs[srcExprId].strVal.startsWith("$anfp_") and not (findLowerLocal(ctx, mod.exprs[srcExprId].strVal).found and findLowerLocal(ctx, mod.exprs[srcExprId].strVal).local.needsDrop);
+    srcNm := if srcK == .LocalGet { mod.exprs[srcExprId].strVal } else { "" };
+    srcIsOwnedTemp := srcK == .LocalGet and srcNm.startsWith("$") and not isBorrowedSynthLocalName(srcNm) and not (findLowerLocal(ctx, srcNm).found and findLowerLocal(ctx, srcNm).local.needsDrop);
     isPlace := (srcK == .LocalGet and not srcIsOwnedTemp) or srcK == .GlobalGet or srcK == .FieldGet or srcK == .PtrDerefMut;
     tTd := mod.types[targetTy];
     copyFn := ctx.copyFnByTypeId.getOr(targetTy, "");
@@ -6112,7 +6121,7 @@ pub isOwnedTempExpr := fn(mod: lmir.LmirModule, ctx: LowerCtx, exprId: Int): Boo
     if exprId < 0 or exprId >= mod.exprs.length { return false; }
     e := mod.exprs[exprId];
     if e.kind == .DirectCall or e.kind == .IndirectCall or e.kind == .RecordInit { return true; }
-    if e.kind == .LocalGet and e.strVal.startsWith("$") and not e.strVal.startsWith("$anfp_") and not e.strVal.startsWith("$tdrop_") {
+    if e.kind == .LocalGet and e.strVal.startsWith("$") and not isBorrowedSynthLocalName(e.strVal) {
         loc := findLowerLocal(ctx, e.strVal);
         return not (loc.found and loc.local.needsDrop);
     }

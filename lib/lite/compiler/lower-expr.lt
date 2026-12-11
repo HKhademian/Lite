@@ -5590,10 +5590,15 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     savedFldRec := ctx.curExpectedRecordTy;
     ctx.curExpectedLitTargetTy = -1;
     ctx.curExpectedRecordTy = -1;
-    recv := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
+    var recv := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
     ctx.curExpectedLitTargetTy = savedFldLit;
     ctx.curExpectedRecordTy = savedFldRec;
     rTy := mod.exprs[recv].typeId;
+    var recvOwnedTempDrop := false;
+    if not ctx.wantPropPlaceExpr and lowerTypes.isOwnedTempExpr(mod, ctx, recv) and lowerTypes.typeHasDrop(mod, ctx, rTy, 0) {
+        recv = lowerTypes.registerStmtTempDrop(mut mod, mut ctx, recv, mut outStmts, depth);
+        recvOwnedTempDrop = true;
+    }
     if lowerTypes.isUnionType(mod, rTy) {
         ufr := tryLowerUnionFieldRead(mut mod, mut ctx, recv, rTy, e.text, mut outStmts, depth);
         if ufr >= 0 { return ufr; }
@@ -5662,7 +5667,11 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
             fgP.lhsId = promF.parentExpr;
             fgP.strVal = promF.leafName;
             fgP.intVal = promF.leafIdx;
-            return lmir.pushExpr(mut mod, fgP);
+            fgPId := lmir.pushExpr(mut mod, fgP);
+            if recvOwnedTempDrop and not ctx.wantPropPlaceExpr {
+                return lowerTypes.ownExprForTemp(mut mod, mut ctx, promF.leafTy, fgPId, mut outStmts, depth);
+            }
+            return fgPId;
         }
     }
     mut fg := lmir.makeExpr(.FieldGet, fInfo.typeId);
@@ -5671,7 +5680,11 @@ lowerFieldExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         mod.fields[mod.types[rTy].fieldStart + fInfo.idx].name
     } else { e.text };
     fg.intVal = fInfo.idx;
-    lmir.pushExpr(mut mod, fg)
+    fgId := lmir.pushExpr(mut mod, fg);
+    if recvOwnedTempDrop and not ctx.wantPropPlaceExpr {
+        return lowerTypes.ownExprForTemp(mut mod, mut ctx, fInfo.typeId, fgId, mut outStmts, depth);
+    }
+    fgId
 };
 
 /** Lowers a `.Range` literal (`a..b`, `a..=b`, `a..`, `..b`, `..=b`, `..`) via active default range literal bindings. */
@@ -5754,6 +5767,11 @@ pub emitIndexModifyCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
 lowerIndexExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     var recv := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
     rTy := mod.exprs[recv].typeId;
+    var recvOwnedTempDrop := false;
+    if not ctx.wantPropPlaceExpr and lowerTypes.isOwnedTempExpr(mod, ctx, recv) and lowerTypes.typeHasDrop(mod, ctx, rTy, 0) {
+        recv = lowerTypes.registerStmtTempDrop(mut mod, mut ctx, recv, mut outStmts, depth);
+        recvOwnedTempDrop = true;
+    }
     mut idxStmts: List<lmir.LmirStmt> = [];
     savedWPK := ctx.wantPropPlaceExpr;
     ctx.wantPropPlaceExpr = false;
@@ -5802,7 +5820,11 @@ lowerIndexExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     }
     modFnRo := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, rTy, "IndexModify", idxKeyTy);
     if modFnRo =!= "" and (mod.fnIdxByName.has(modFnRo) or ctx.fnRetTypes.has(modFnRo)) {
-        return emitIndexModifyCall(mut mod, mut ctx, modFnRo, recv, idx, mut outStmts, depth);
+        resModRo := emitIndexModifyCall(mut mod, mut ctx, modFnRo, recv, idx, mut outStmts, depth);
+        if recvOwnedTempDrop and not ctx.wantPropPlaceExpr and resModRo >= 0 and resModRo < mod.exprs.length {
+            return lowerTypes.ownExprForTemp(mut mod, mut ctx, mod.exprs[resModRo].typeId, resModRo, mut outStmts, depth);
+        }
+        return resModRo;
     }
     dynGetFld := lowerTypes.findFieldTypeAndIdx(mod, rTy, "get");
     if dynGetFld.found and dynGetFld.typeId >= 0 and dynGetFld.typeId < mod.types.length and mod.types[dynGetFld.typeId].kind == .Fn {

@@ -1,0 +1,202 @@
+/** Wave 17B Soundness & Post-17A.10 QA Regression Suite:
+    - P0-W073-1: Owned-temp `Drop` cleanup on field/index projection (`makeRec().flag`, `xs[i].flag`, `makeRec().items`, `makeRec().t`) under Clang ASan+UBSan, GCC-16, Direct `.wasm`, and LiteVM
+    - P0-W17A10-1: `SoftwareFramebuffer` + `encodePng(130x130)` compiled with `-Oz` passes GCC-16 `-O2 -fstrict-aliasing -Wall -Wextra -Werror` without hang
+    - P0-W17A10-2: Importing `gfx/surface` (e.g. `surf.Rect`) without calling `Surface.open` links cleanly on Clang & GCC-16 (`-O0` & `-Oz`)
+    - P0-W17A10-3: `proc.envGet` > 256B retry (`utf8Cache` POD array in LiteVM) succeeds on LiteVM & C11
+    - P1-W17A10-4: `is`-narrowing on `var x: Int | List<Int>` preserves narrowing across `x.length` and `x[0]` without premature drop or spurious capture invalidation. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+gcc16Bin := "/opt/homebrew/bin/gcc-16";
+hasGcc16 := fs.kind(gcc16Bin) == fs.FILE_KIND_FILE;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17b-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+runC11AndGcc := fn(label: String, src: String, expOut: String, cfg: optCfg.OptConfig, extraEnv: List<String>): Unit {
+    virt := path.join(root, "__w17b_" + label + ".lts");
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProjectWithConfig(mut sessC, virt, lower.native64Profile(), true, cfg);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccRes := proc.run(ccBin, ["-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"], wsDir, emptyEnv, true, "");
+    test.checkInt(label + " C Clang ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    if ccRes.status == 0 {
+        mut runEnv: List<String> = ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"];
+        loop extraEnv as ev { mut runEnv.pushBack(ev); }
+        cRun := proc.run(binPath, [], wsDir, runEnv, true, "");
+        test.checkInt(label + " C Clang run ok: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " C Clang output", expOut, cRun.stdout);
+    }
+    if hasGcc16 {
+        gccBin := path.join(wsDir, label + "_gcc.bin");
+        gRes := proc.run(gcc16Bin, ["-std=c11", "-O2", "-fstrict-aliasing", "-Wall", "-Wextra", "-Werror", cPath, "-o", gccBin, "-lm"], wsDir, emptyEnv, true, "");
+        test.checkInt(label + " GCC-16 -O2 -Werror build: " + gRes.stderr, 0, gRes.status);
+        if gRes.status == 0 {
+            gRun := proc.run(gccBin, [], wsDir, extraEnv, true, "");
+            test.checkInt(label + " GCC-16 run ok: " + gRun.stderr, 0, gRun.status);
+            test.checkText(label + " GCC-16 output", expOut, gRun.stdout);
+        }
+    }
+};
+
+runAll3 := fn(label: String, src: String, expOut: String, cfg: optCfg.OptConfig): Unit {
+    runC11AndGcc(label, src, expOut, cfg, emptyEnv);
+
+    virt := path.join(root, "__w17b_" + label + ".lts");
+    var mut sessL := check.newCheckSession(root);
+    check.setVirtualFile(mut sessL, virt, src);
+    lmL := lower.lowerProjectWithConfig(mut sessL, virt, lower.native64Profile(), true, cfg);
+    lvmRes := litevm.evalLmir(lmL, lmir.ENTRY_MAIN, []);
+    test.check(label + " LVM ok: " + lvmRes.error, lvmRes.ok);
+    test.checkText(label + " LVM output", expOut, lvmRes.stdout);
+
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProjectWithConfig(mut sessW, virt, lower.wasm32Profile(), true, cfg);
+    test.check(label + " WASM lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    nodeScript :=
+    "import { readFileSync } from 'node:fs';\n" +
+        "import { runLiteWasm } from './site/compile.ts';\n" +
+        "const bytes = new Uint8Array(readFileSync(process.argv[1]));\n" +
+        "new WebAssembly.Module(bytes);\n" +
+        "const r = await runLiteWasm(bytes);\n" +
+        "if (!r.ok) { console.error(r.error); process.exit(1); }\n" +
+        "process.stdout.write(r.stdout);\n";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", nodeScript, wPath], root, emptyEnv, true, "");
+    test.checkInt(label + " WASM run ok: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " WASM output", expOut, wRun.stdout);
+};
+
+/* 1. P0-W073-1: Owned temp Drop cleanup on field/index projections (zero leaks, zero double-drops). */
+p0W073Src :=
+"io := import \"core/io\";\n" +
+    "{ Bool } := import \"type/bool\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "{ List } := import \"type/list\";\n" +
+    "{ String } := import \"type/string\";\n" +
+    "{ Unit } := import \"type/unit\";\n" +
+    "{ Copy, Drop } := import \"type/lifecycle\";\n" +
+    "var gDrops := 0;\n" +
+    "Tracker := record { id: Int; };\n" +
+    "impl Tracker as Copy {\n" +
+    "    copy := fn(self: Self): Self { Tracker { id = self.id } };\n" +
+    "}\n" +
+    "impl Tracker as Drop {\n" +
+    "    drop := fn(self: mut Self): Unit { gDrops += 1; };\n" +
+    "}\n" +
+    "OwnedRec := record { flag: Bool; t: Tracker; items: List<Int>; };\n" +
+    "makeRec := fn(k: Int): OwnedRec {\n" +
+    "    OwnedRec { flag = k % 2 == 0, t = Tracker { id = k }, items = [k, k + 1] }\n" +
+    "};\n" +
+    "run := fn(): Int {\n" +
+    "    var sum := 0;\n" +
+    "    mut xs: List<OwnedRec> = [makeRec(0), makeRec(1), makeRec(2)];\n" +
+    "    var i := 0;\n" +
+    "    loop i < 20 {\n" +
+    "        if makeRec(i).flag { sum += 1; }\n" +
+    "        if xs[i % 3].flag { sum += 10; }\n" +
+    "        sub := makeRec(i).items;\n" +
+    "        sum += sub[0];\n" +
+    "        tr := makeRec(i).t;\n" +
+    "        sum += tr.id;\n" +
+    "        i += 1;\n" +
+    "    }\n" +
+    "    sum\n" +
+    "};\n" +
+    "s := run();\n" +
+    "io.outputLine(\"sum=\" + s.toText() + \",drops=\" + gDrops.toText());\n";
+runAll3("p0_w073_1_O0", p0W073Src, "sum=520,drops=106\n", optCfg.OptConfig.O0);
+runAll3("p0_w073_1_Oz", p0W073Src, "sum=520,drops=106\n", optCfg.OptConfig.Oz);
+
+/* 2. P0-W17A10-1: SoftwareFramebuffer + encodePng(130x130) compiled with -Oz under GCC-16 -O2. */
+p0PngSrc :=
+"io := import \"core/io\";\n" +
+    "fb := import \"gfx/framebuffer\";\n" +
+    "gfx := import \"gfx/color\";\n" +
+    "mut b := fb.SoftwareFramebuffer.create(130, 130);\n" +
+    "mut b.clear(gfx.Color.fromRgb(10, 20, 30));\n" +
+    "png := fb.encodePng(b);\n" +
+    "io.outputLine(\"png_len=\" + png.length.toText());\n";
+runC11AndGcc("p0_w17a10_1_png_Oz", p0PngSrc, "png_len=67803\n", optCfg.OptConfig.Oz, emptyEnv);
+
+/* 3. P0-W17A10-2: Importing gfx/surface without calling Surface.open links cleanly on Clang & GCC-16 (-O0 & -Oz). */
+p0SurfSrc :=
+"io := import \"core/io\";\n" +
+    "surf := import \"gfx/surface\";\n" +
+    "r := surf.Rect { x = 1.0, y = 2.0, width = 3.0, height = 4.0 };\n" +
+    "io.outputLine(\"rect_w=\" + r.width.toText());\n";
+runC11AndGcc("p0_w17a10_2_surf_O0", p0SurfSrc, "rect_w=3\n", optCfg.OptConfig.O0, emptyEnv);
+runC11AndGcc("p0_w17a10_2_surf_Oz", p0SurfSrc, "rect_w=3\n", optCfg.OptConfig.Oz, emptyEnv);
+
+/* 4. P0-W17A10-3: proc.envGet > 256B retry on LiteVM & C11. */
+p0EnvSrc :=
+"io := import \"core/io\";\n" +
+    "proc := import \"core/process\";\n" +
+    "res := proc.envGet(\"LITE_W17B_BIG_ENV\");\n" +
+    "io.outputLine(\"env=\" + res.found.toText() + \":\" + res.value.length.toText());\n";
+bigVal := "A".repeat(350);
+envPath := path.join(wsDir, "p0_w17a10_3_env.lts");
+test.check("write env test", (match fs.writeText(envPath, p0EnvSrc) { .ok(_) { true } .err(_) { false } }));
+envRunLvm := proc.run(path.join(root, "bin/lite"), ["run", "--target", "lvm", envPath], root, ["LITE_W17B_BIG_ENV=" + bigVal], true, "");
+test.checkInt("p0_w17a10_3 LVM exit 0: " + envRunLvm.stderr, 0, envRunLvm.status);
+test.checkText("p0_w17a10_3 LVM output", "env=true:350\n", envRunLvm.stdout);
+runC11AndGcc("p0_w17a10_3_env_Oz", p0EnvSrc, "env=true:350\n", optCfg.OptConfig.Oz, ["LITE_W17B_BIG_ENV=" + bigVal]);
+
+/* 5. P1-W17A10-4: is-narrowing on var x: Int | List<Int> across x.length and x[0] on all 3 backends. */
+p1NarrowSrc :=
+"io := import \"core/io\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "{ List } := import \"type/list\";\n" +
+    "{ Unit } := import \"type/unit\";\n" +
+    "run := fn(): Unit {\n" +
+    "    var x: Int | List<Int> = [10, 20, 30];\n" +
+    "    if x is List<Int> {\n" +
+    "        io.outputLine(\"len=\" + x.length.toText());\n" +
+    "        v := x[0];\n" +
+    "        io.outputLine(\"v0=\" + v.toText() + \",v2=\" + x[2].toText());\n" +
+    "    }\n" +
+    "};\n" +
+    "run();\n";
+runAll3("p1_w17a10_4_narrow_O0", p1NarrowSrc, "len=3\nv0=10,v2=30\n", optCfg.OptConfig.O0);
+runAll3("p1_w17a10_4_narrow_Oz", p1NarrowSrc, "len=3\nv0=10,v2=30\n", optCfg.OptConfig.Oz);
+
+_rm := fs.remove(wsDir);
+test.done("wave17b-soundness-and-qa");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
