@@ -495,7 +495,7 @@ validateCoroFrameTypes := fn(m: lmir.LmirModule, errors: mut List<String>): Unit
     var cti := 0;
     loop cti < m.types.length and errors.length < MAX_VALIDATION_ERRORS {
         td := m.types[cti];
-        if td.kind == .Record and (td.name.startsWith("CoroFrame$") or td.name.startsWith("CoroBlock$")) {
+        if td.kind == .Record and td.isCoroFrame {
             if td.fieldCount < 1 or m.fields[td.fieldStart].name =!= "$state" {
                 addError(mut errors, "coro frame " + td.name + ": missing $state field at index 0");
             }
@@ -542,8 +542,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
                 "type[" + ti.toText() + "] " + td.name + ": invalid elemTypeId " + td.elemTypeId.toText()
             );
         }
-        if not inOptRange(td.keyTypeId, typeCount) and
-            not (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL) {
+        if not inOptRange(td.keyTypeId, typeCount) {
             addError(
                 mut errors,
                 "type[" + ti.toText() + "] " + td.name + ": invalid keyTypeId " + td.keyTypeId.toText()

@@ -8319,7 +8319,7 @@ tryLowerProtocolLiteral := fn(
         bIdxD := check.lookupActiveDefaultBinding(sess, modPath, litKindName);
         if bIdxD >= 0 {
             bD := sess.defaultBindings[bIdxD];
-            if not lowerTypes.isStdPrimDefaultName(bD.targetBaseName) and sess.moduleIdxByPath.has(bD.modPath) {
+            if sess.moduleIdxByPath.has(bD.modPath) {
                 targetTy = lowerTypes.lowerTypeNode(
                     mut mod, mut ctx, sess, check.getModule(sess, bD.modPath), bD.modPath, bD.targetTypeId
                 );

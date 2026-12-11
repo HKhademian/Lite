@@ -2418,16 +2418,18 @@ lowerImplMethodBody := fn(
     lSpan := lmir.pushLocals(mut mod, lmirLocals);
     pSpan := lmir.pushChildren(mut mod, paramIds);
     implHasNoPanic := check.attrSpanGetIntrinsicAttr(sess, srcModPath, fnE.armStart, fnE.armCount, .NoPanic).found;
-    _fid := lmir.pushFn(
-        mut mod,
-        lmir.LmirFn {
-            name = implFnName, retTypeId = effImplRetTy, retIsMut = implRetIsMut, paramStart = pSpan.start,
-            paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlkId,
-            noPanic = not ctx.fnMayPanic,
-            inlinePolicy = lowerTypes.inlinePolicyOfAttrSpan(sess, srcModPath, fnE.armStart, fnE.armCount, .Default),
-            effect = .Mutating, intrinsicName = fnIntrinsicTag, hasNoPanicAttr = implHasNoPanic
-        }
-    );
+    if not mod.fnIdxByName.has(implFnName) {
+        _fid := lmir.pushFn(
+            mut mod,
+            lmir.LmirFn {
+                name = implFnName, retTypeId = effImplRetTy, retIsMut = implRetIsMut, paramStart = pSpan.start,
+                paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlkId,
+                noPanic = not ctx.fnMayPanic,
+                inlinePolicy = lowerTypes.inlinePolicyOfAttrSpan(sess, srcModPath, fnE.armStart, fnE.armCount, .Default),
+                effect = .Mutating, intrinsicName = fnIntrinsicTag, hasNoPanicAttr = implHasNoPanic
+            }
+        );
+    }
     if not ctx.fnParamTypeStartByName.has(implFnName) {
         ptStIm := ctx.fnParamTypesPool.length;
         loop paramIds as ptiIm { mut ctx.fnParamTypesPool.pushBack(ptiIm); }
@@ -2862,15 +2864,17 @@ finalizeLoweredGenericFn := fn(
         lmir.LmirEffect.Pure
     } else { lmir.LmirEffect.Mutating };
     genIsNoPanic := lowerTypes.isNoPanicDecl(sess, ownerModPath, om, gd);
-    _gf := lmir.pushFn(
-        mut mod,
-        lmir.LmirFn {
-            name = fnName, retTypeId = retTy, retIsMut = retIsMut, paramStart = pSpan.start, paramCount = pSpan.count,
-            localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlkId, noPanic = not ctx.fnMayPanic,
-            inlinePolicy = lowerTypes.inlinePolicyOfDecl(sess, ownerModPath, om, gd), effect = eff,
-            hasNoPanicAttr = genIsNoPanic
-        }
-    );
+    if not mod.fnIdxByName.has(fnName) {
+        _gf := lmir.pushFn(
+            mut mod,
+            lmir.LmirFn {
+                name = fnName, retTypeId = retTy, retIsMut = retIsMut, paramStart = pSpan.start, paramCount = pSpan.count,
+                localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlkId, noPanic = not ctx.fnMayPanic,
+                inlinePolicy = lowerTypes.inlinePolicyOfDecl(sess, ownerModPath, om, gd), effect = eff,
+                hasNoPanicAttr = genIsNoPanic
+            }
+        );
+    }
     if registerRetTy { mut ctx.fnRetTypes.set(fnName, retTy); }
     ptSt := ctx.fnParamTypesPool.length;
     loop paramIds as pti { mut ctx.fnParamTypesPool.pushBack(pti); }
@@ -6681,28 +6685,6 @@ isConstGlobalInitExpr := fn(m: lmir.LmirModule, exprId: Int): Bool {
     k == .IntConst or k == .BoolConst or k == .FloatConst or k == .EnumInit
 };
 
-ensureProcEnvResTypeId := fn(mod: mut lmir.LmirModule): Int {
-    peKey := "$Tup#found:1;value:4;";
-    if mod.typeIdxByKey.has(peKey) { return mod.typeIdxByKey[peKey]; }
-    strTd := mod.types[4];
-    sAln := if strTd.byteAlign > 0 { strTd.byteAlign } else { 4 };
-    sOff := lowerTypes.alignUp(mod.types[1].byteSize, sAln);
-    totSz := lowerTypes.alignUp(sOff + strTd.byteSize, sAln);
-    mut flds: List<lmir.LmirField> = [
-        lmir.LmirField { name = "found", typeId = 1, byteOffset = 0, bitOffset = 0 },
-        lmir.LmirField { name = "value", typeId = 4, byteOffset = sOff, bitOffset = sOff * 8 }
-    ];
-    fSpan := lmir.pushFields(mut mod, flds);
-    lmir.pushType(
-        mut mod,
-        lmir.LmirType {
-            kind = .Tuple, name = "$ProcEnvRes", bitSize = totSz * 8, byteSize = totSz, byteAlign = sAln,
-            fieldStart = fSpan.start, fieldCount = fSpan.count
-        },
-        peKey
-    )
-};
-
 pub inferTopExprType := fn(
     mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, mp: String, exprId: Int, depth: Int
 ): Int {
@@ -6831,17 +6813,6 @@ pub inferTopExprType := fn(
             if bn.kind == .Name {
                 tgtM := lowerTypes.aliasGetMod(ctx, mp + "#" + bn.text);
                 if tgtM =!= "" {
-                    if tgtM.endsWith("core/process.lt") {
-                        if cn.text == "envGet" { return ensureProcEnvResTypeId(mut mod); }
-                        if cn.text == "cwd" or cn.text == "entryPath" or cn.text == "execPath" or
-                            cn.text == "runtimeVersion" {
-                            return 4;
-                        }
-                    }
-                    if tgtM.endsWith("core/time.lt") {
-                        if cn.text == "monotonicNs" or cn.text == "epochNs" or cn.text == "epochMs" { return 2; }
-                        if cn.text == "localDate" { return 4; }
-                    }
                     fnNm := ctx.modFnNameMap.getOr(tgtM + "#" + cn.text, cn.text);
                     if ctx.fnRetTypes.has(fnNm) { return ctx.fnRetTypes[fnNm]; }
                 } else if ctx.globalVarTypes.has(bn.text) {
@@ -6865,9 +6836,6 @@ pub inferTopExprType := fn(
                     } else if ctx.fnRetTypes.has(candM) {
                         return ctx.fnRetTypes[candM];
                     } else {
-                        if bn.text == "Float32x4" and (cn.text == "splat" or cn.text == "load") {
-                            return lowerTypes.ensureSimdF32x4TypeId(mut mod);
-                        }
                         stTy0 := lowerTypes.resolveTypeInMod(ctx, mod, mp, bn.text);
                         if stTy0 >= 0 and ctx.genInstBaseByTyKey.has(stTy0.toText()) { return stTy0; }
                     }
@@ -6876,9 +6844,6 @@ pub inferTopExprType := fn(
                 al := m.exprs[bn.lhsId].text;
                 tgtM := lowerTypes.aliasGetMod(ctx, mp + "#" + al);
                 if tgtM =!= "" {
-                    if bn.text == "Float32x4" and (cn.text == "splat" or cn.text == "load") {
-                        return lowerTypes.ensureSimdF32x4TypeId(mut mod);
-                    }
                     resS2 := lowerTypes.resolveStaticMethodInMod(ctx, mod, tgtM, bn.text, cn.text);
                     if resS2 =!= "" and ctx.fnRetTypes.has(resS2) { return ctx.fnRetTypes[resS2]; }
                     candM := bn.text + "." + cn.text;
@@ -9361,7 +9326,7 @@ finalizeStructuralLmirFlags := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.Lowe
     loop ti < mod.types.length {
         var td := mod.types[ti];
         tk := ti.toText();
-        if ctx.coroFrameMetaByTypeId.has(tk) { td.isCoroFrame = true; }
+        if ctx.coroFrameMetaByTypeId.has(tk) and not ctx.dynCoroTypeIds.has(ti) { td.isCoroFrame = true; }
         if td.name.startsWith("$Env_") { td.isHeapEnv = true; }
         if td.kind == .Slice {
             td.isNoEscape = true;
@@ -9418,7 +9383,8 @@ finalizeStructuralLmirFlags := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.Lowe
             f.isEntry = true;
             f.isSynthetic = true;
         }
-        if coroResumeFns.has(f.name) {
+        if coroResumeFns.has(f.name) or
+            (f.name.startsWith("$DynCoro_") and (f.name.endsWith(".__dyn_coro_resume") or f.name.endsWith(".resume"))) {
             f.isCoroResume = true;
             f.isSynthetic = true;
         }

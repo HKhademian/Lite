@@ -188,7 +188,7 @@ cZeroInitForType := fn(m: lmir.LmirModule, typeId: Int): String {
         .Unit or .Never { res = "0"; }
         .Bool { res = "false"; }
         .FloatBits { res = "0.0"; }
-        .Record { res = if td.name.startsWith("$Env_") { "NULL" } else { "{0}" }; }
+        .Record { res = if td.isHeapEnv { "NULL" } else { "{0}" }; }
         .String or .Tuple or .Array or .Union or .Simd or .SimdBus { res = "{0}"; }
         .RawPtr or .Any { res = "NULL"; }
         .Fn { res = "0"; }
@@ -202,7 +202,7 @@ cZeroCompoundInit := fn(m: lmir.LmirModule, typeId: Int, depth: Int): String {
     td := m.types[typeId];
     tyStr := cTypeName(m, typeId);
     if td.kind == .String { return "LT_EMPTY_STR"; }
-    if td.kind == .Record and td.name.startsWith("$Env_") { return "NULL"; }
+    if td.kind == .Record and td.isHeapEnv { return "NULL"; }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Union or td.kind == .Array {
         return "((" + tyStr + "){0})";
     }
@@ -250,7 +250,7 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
     if vis[ti] =!= 0 { return; }
     mut vis.setAt(ti, 1);
     td := m.types[ti];
-    if td.kind == .Record and td.name.startsWith("$Env_") {
+    if td.kind == .Record and td.isHeapEnv {
         var fi0 := 0;
         loop fi0 < td.fieldCount {
             emitCompositeTypeDefRec(m, m.fields[td.fieldStart + fi0].typeId, mut vis, mut b);
@@ -486,7 +486,7 @@ emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuild
                 mut b.append(")\n");
                 ci += 1;
             }
-        } else if td.kind == .Record and td.name.startsWith("$Env_") {
+        } else if td.kind == .Record and td.isHeapEnv {
             mut b.append("typedef struct lt_t_");
             mut b.append(ti0.toText());
             mut b.append("_s *lt_t_");
@@ -527,7 +527,7 @@ emitCTypeDefs := fn(m: lmir.LmirModule, liveTypes: Set<Int>, b: mut tb.TextBuild
 cTypeIsComposite := fn(m: lmir.LmirModule, typeId: Int): Bool {
     if typeId < 0 or typeId >= m.types.length { return false; }
     td := m.types[typeId];
-    if td.kind == .Record { return not td.name.startsWith("$Env_"); }
+    if td.kind == .Record { return not td.isHeapEnv; }
     td.kind == .Tuple or td.kind == .Array or td.kind == .Union
 };
 
@@ -949,7 +949,7 @@ pub emitCHeader := fn(m: lmir.LmirModule): String {
 
 cIsEnvPtrType := fn(m: lmir.LmirModule, typeId: Int): Bool {
     typeId >= 0 and typeId < m.types.length and m.types[typeId].kind == .Record and
-        m.types[typeId].name.startsWith("$Env_")
+        m.types[typeId].isHeapEnv
 };
 
 cSignedTypeForBits := fn(bitSize: Int): String {
@@ -3960,7 +3960,7 @@ emitCPoolHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("}\n");
 };
 
-collectEnumNameLeaves := fn(m: lmir.LmirModule, blkId: Int, out: mut List<String>, depth: Int): Bool {
+collectEnumNameLeaves := fn(m: lmir.LmirModule, blkId: Int, baseIdx: Int, out: mut List<String>, depth: Int): Bool {
     if blkId < 0 or blkId >= m.blocks.length or depth > 24 { return false; }
     blk := m.blocks[blkId];
     if blk.stmtCount =!= 1 { return false; }
@@ -3969,9 +3969,21 @@ collectEnumNameLeaves := fn(m: lmir.LmirModule, blkId: Int, out: mut List<String
         mut out.pushBack(m.exprs[s.exprId].strVal);
         return true;
     }
-    if s.kind == .If and s.thenBlockId >= 0 and s.elseBlockId >= 0 {
-        return collectEnumNameLeaves(m, s.thenBlockId, mut out, depth + 1) and
-            collectEnumNameLeaves(m, s.elseBlockId, mut out, depth + 1);
+    if s.kind == .If and s.thenBlockId >= 0 and s.elseBlockId >= 0 and s.condId >= 0 and s.condId < m.exprs.length {
+        ce := m.exprs[s.condId];
+        if ce.kind == .Unary and ce.op == "not" and ce.lhsId >= 0 and ce.lhsId < m.exprs.length {
+            inE := m.exprs[ce.lhsId];
+            if inE.kind == .IntrinsicCall and inE.intrinsicOp == .SignedIntLt and inE.argCount == 2 and
+                m.exprs[m.childIds[inE.argStart]].kind == .IntConst and
+                m.exprs[m.childIds[inE.argStart + 1]].kind == .LocalGet {
+                midV := m.exprs[m.childIds[inE.argStart]].intVal;
+                beforeN := out.length;
+                if not collectEnumNameLeaves(m, s.thenBlockId, baseIdx, mut out, depth + 1) { return false; }
+                if midV =!= baseIdx + (out.length - beforeN) - 1 { return false; }
+                return collectEnumNameLeaves(m, s.elseBlockId, midV + 1, mut out, depth + 1);
+            }
+        }
+        return false;
     }
     if s.kind == .Switch and s.caseCount > 0 {
         mut byTag: Map<Int, String> = [];
@@ -3979,14 +3991,16 @@ collectEnumNameLeaves := fn(m: lmir.LmirModule, blkId: Int, out: mut List<String
         loop sci < s.caseCount {
             sc := m.switchCases[s.caseStart + sci];
             mut leaf: List<String> = [];
-            if not collectEnumNameLeaves(m, sc.blockId, mut leaf, depth + 1) or leaf.length =!= 1 { return false; }
+            if not collectEnumNameLeaves(m, sc.blockId, sc.caseVal, mut leaf, depth + 1) or leaf.length =!= 1 {
+                return false;
+            }
             mut byTag.set(sc.caseVal, leaf[0]);
             sci += 1;
         }
         var ti := 0;
         loop ti < s.caseCount {
-            if not byTag.has(ti) { return false; }
-            mut out.pushBack(byTag[ti]);
+            if not byTag.has(baseIdx + ti) { return false; }
+            mut out.pushBack(byTag[baseIdx + ti]);
             ti += 1;
         }
         return true;
@@ -4063,7 +4077,7 @@ scanC11RuntimeNeeds := fn(em: C11Emitter): C11RuntimeNeeds {
     loop envScanTi < m.types.length {
         if em.liveTypes.has(envScanTi) {
             tdScan := m.types[envScanTi];
-            if tdScan.kind == .Record and tdScan.name.startsWith("$Env_") {
+            if tdScan.kind == .Record and tdScan.isHeapEnv {
                 hasEnvTypes = true;
                 needClosures = true;
             }
@@ -4264,7 +4278,7 @@ emitC11SupportAndPools := fn(em: C11Emitter, b: mut tb.TextBuilder, needs: C11Ru
     loop envTi < m.types.length {
         if em.liveTypes.has(envTi) {
             eTd := m.types[envTi];
-            if eTd.kind == .Record and eTd.name.startsWith("$Env_") {
+            if eTd.kind == .Record and eTd.isHeapEnv {
                 mut b.append("static lt_t_"); mut b.append(envTi.toText()); mut b.append(" LT_UNUSED lt_new_env_"); mut b.append(
                     envTi.toText()
                 ); mut b.append("(");
@@ -4798,9 +4812,13 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         if cFnSymbol(f) == "main" { hasCMain = true; }
         em.emitFnSignature(fnIdx, f, mut b, false);
         mut b.append(" {\n");
-        if f.name.startsWith("$__enum_name_") and f.paramCount == 1 and f.retTypeId == 4 and f.bodyBlockId >= 0 {
+        if f.paramCount == 1 and f.retTypeId >= 0 and f.retTypeId < m.types.length and
+            m.types[f.retTypeId].kind == .String and f.bodyBlockId >= 0 and
+            m.locals[f.localStart].typeId >= 0 and m.locals[f.localStart].typeId < m.types.length and
+            (m.types[m.locals[f.localStart].typeId].kind == .Enum or
+                m.types[m.locals[f.localStart].typeId].kind == .SignedBits) {
             mut enNames: List<String> = [];
-            if collectEnumNameLeaves(m, f.bodyBlockId, mut enNames, 0) and enNames.length > 0 {
+            if collectEnumNameLeaves(m, f.bodyBlockId, 0, mut enNames, 0) and enNames.length > 0 {
                 tagIdent := em.localIdent(fnIdx, m.locals[f.localStart].name);
                 mut b.append(bodyInd); mut b.append("static const lt_str lt_en_tbl["); mut b.append(
                     enNames.length.toText()

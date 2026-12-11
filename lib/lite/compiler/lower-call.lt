@@ -1018,7 +1018,7 @@ lowerFieldCalleeTarget := fn(
         resStatic := lowerTypes.resolveStaticMethodInMod(ctx, mod, modPath, rawBaseNm, calleeNode.text);
         cRes := if resStatic =!= "" {
             resStatic
-        } else if rawBaseNm =!= "Simd" and rawBaseNm =!= "Int32x4" and not ctx.genRecModByKey.has(rawBaseNm) and
+        } else if not ctx.genRecModByKey.has(rawBaseNm) and
             lowerTypes.resolveTypeInMod(ctx, mod, modPath, rawBaseNm) < 0 and not ctx.fnRetTypes.has(candFull) and
             not mod.fnIdxByName.has(candFull) and
             (ctx.fnRetTypes.has(calleeNode.text) or mod.fnIdxByName.has(calleeNode.text)) {
@@ -2742,7 +2742,6 @@ resolveIntrinsicRetAndLane := fn(
 ): (retTy: Int, laneTag: Int) {
     arg0Ty := if argIds.length >= 1 { mod.exprs[argIds[0]].typeId } else { 2 };
     var simdLaneTy := -1;
-    var simdForceI32Legacy := false;
     var laneTag := 0;
     isLaneTypedSimd := intrOp == .SimdSplat or intrOp == .SimdExtractLane or intrOp == .SimdReplaceLane
     or intrOp == .SimdLaneAdd or intrOp == .SimdLaneSub or intrOp == .SimdLaneMul or intrOp == .SimdLaneDiv
@@ -2750,18 +2749,9 @@ resolveIntrinsicRetAndLane := fn(
         intrOp == .SimdLaneFma;
     if isLaneTypedSimd and calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
         simdLaneTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
-        if calleeNode.childCount >= 2 {
-            bArgAst := m.types[m.childIds[calleeNode.childStart + 1]];
-            if bArgAst.kind == .LiteralInt and bArgAst.name == "4" and simdLaneTy >= 0 and
-                simdLaneTy < mod.types.length and mod.types[simdLaneTy].kind == .SignedBits and
-                mod.types[simdLaneTy].bitSize == 64 {
-                simdForceI32Legacy = true;
-            }
-        }
     }
     if isLaneTypedSimd {
-        if simdForceI32Legacy { laneTag = lmir.LmirSimdLane.LaneI32.tag(); }
-        else if simdLaneTy >= 0 { laneTag = lmir.simdLaneFromLmirType(mod, simdLaneTy).tag(); }
+        if simdLaneTy >= 0 { laneTag = lmir.simdLaneFromLmirType(mod, simdLaneTy).tag(); }
         else if intrOp == .SimdSplat and arg0Ty >= 0 { laneTag = lmir.simdLaneFromLmirType(mod, arg0Ty).tag(); }
         else if intrOp == .SimdReplaceLane and argIds.length >= 3 {
             laneTag = lmir.simdLaneFromLmirType(mod, mod.exprs[argIds[2]].typeId).tag();
@@ -2903,7 +2893,7 @@ resolveIntrinsicRetAndLane := fn(
             } else if arg0Ty >= 0 { arg0Ty } else { 2 };
         }
         .PtrDiff or .MemCmp or .SimdExtractI32 { retTy = 2; }
-        .SimdExtractLane { retTy = if simdForceI32Legacy { 2 } else if simdLaneTy >= 0 { simdLaneTy } else { 2 }; }
+        .SimdExtractLane { retTy = if simdLaneTy >= 0 { simdLaneTy } else { 2 }; }
         .MemCopy or .MemMove or .MemZero or .PtrStore { retTy = 0; }
         .SimdSplatI32 or .SimdAddI32 or .SimdMulI32 {
             retTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .SimdBus, "SimdBus<128>", 128);

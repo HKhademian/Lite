@@ -124,17 +124,17 @@ pub parseWasmStackSize := fn(raw: String): (ok: Bool, bytes: Int, error: String)
     (ok = true, bytes = alignUp(total, WASM_PAGE_BYTES), error = "")
 };
 
-/** True when `typeId` is a heap-allocated closure/dyn capture environment (`$Env_*`, matching `emit-c.lt`). */
+/** True when `typeId` is a heap-allocated closure/dyn capture environment (`isHeapEnv`, matching `emit-c.lt`). */
 pub isHeapEnvType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): Bool {
     if typeId < 0 or typeId >= m.types.length { return false; }
     td := m.types[typeId];
-    td.kind == .Record and td.name.startsWith("$Env_")
+    td.kind == .Record and td.isHeapEnv
 };
 
 wasmFieldMemSize := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId, depth: Int): Int {
     if typeId < 0 or typeId >= m.types.length { return 0; }
     fTd := m.types[typeId];
-    if fTd.kind == .Record and fTd.name.startsWith("$Env_") { return 4; }
+    if fTd.kind == .Record and fTd.isHeapEnv { return 4; }
     if fTd.kind == .Record or fTd.kind == .Tuple or fTd.kind == .Array or fTd.kind == .Union {
         return effectiveCompositeSize(m, typeId, depth + 1);
     }
@@ -180,7 +180,7 @@ effectiveCompositeSize := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId, depth:
         elSz := if td.elemTypeId >= 0 and td.elemTypeId < m.types.length {
             eTd := m.types[td.elemTypeId];
             if eTd.kind == .Record or eTd.kind == .Tuple or eTd.kind == .Array or eTd.kind == .Union {
-                if eTd.kind == .Record and eTd.name.startsWith("$Env_") {
+                if eTd.kind == .Record and eTd.isHeapEnv {
                     4
                 } else { effectiveCompositeSize(m, td.elemTypeId, depth + 1) }
             } else if eTd.byteSize > 0 { eTd.byteSize } else { 0 }
@@ -255,7 +255,7 @@ pub classifyLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): WasmTyp
             WasmTypeRepr { kind = .Pair, valType1 = .I32, valType2 = .I32, byteSize = 8, byteAlign = 4 }
         }
         .Record {
-            if td.name.startsWith("$Env_") {
+            if td.isHeapEnv {
                 WasmTypeRepr { kind = .HeapEnvRef, valType1 = .I32, valType2 = .Void, byteSize = 4, byteAlign = 4 }
             } else {
                 effSz := effectiveCompositeSize(m, typeId, 0);

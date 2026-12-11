@@ -142,8 +142,7 @@ lvmTypeIsPod := fn(m: lmir.LmirModule, tyId: Int, depth: Int): Bool {
             true
         }
         .Record or .Array or .Tuple {
-            if td.name.startsWith("$ChildUnion_") or td.name.startsWith("CoroFrame$") or
-                td.name.startsWith("CoroBlock$") {
+            if td.isCoroFrame or td.isHeapEnv {
                 return false;
             }
             var fi := 0;
@@ -1480,12 +1479,7 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                                 m.fns[m.fnIdxByName[srcEL.strVal]].intrinsicName == intrinsics.KEY_LIFECYCLE_COPY_FN;
                             isCopySrcV := srcEL.kind == .LocalGet or srcEL.kind == .GlobalGet or
                                 srcEL.kind == .FieldGet or isCopyFnCallV;
-                            isNonValueRecV := srcTdV.name.startsWith("$CoroFrame_") or
-                                srcTdV.name.startsWith("CoroFrame$") or srcTdV.name.startsWith("CoroBlock$") or
-                                srcTdV.name.startsWith("$ChildUnion_") or srcTdV.name.startsWith("$Dyn_") or
-                                srcTdV.name.startsWith("$Closure_") or srcTdV.name.startsWith("SliceView$") or
-                                srcTdV.name.contains("$SliceView$") or srcTdV.name.startsWith("SliceMut$") or
-                                srcTdV.name.contains("$SliceMut$");
+                            isNonValueRecV := srcTdV.isCoroFrame or srcTdV.isHeapEnv or srcTdV.isNoEscape;
                             needValCopyV := isCopySrcV and
                                 ((srcTdV.kind == .Array) or ((srcTdV.kind == .Tuple or srcTdV.kind == .Union) and not isNonValueRecV) or (srcTdV.kind == .Record and not isNonValueRecV and (srcTdV.isOverlap or srcTdV.hasCopy or not s.strVal.startsWith("$"))));
                             if needValCopyV {

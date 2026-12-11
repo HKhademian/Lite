@@ -22,7 +22,6 @@ pub LiteMIRModule := alias LmirModule;
 pub ENTRY_MAIN := "$main";
 
 pub NO_LMIR_TYPE_ID: LmirTypeId = -1;
-pub SET_KEY_SENTINEL: LmirTypeId = -2;
 pub NO_LMIR_EXPR_ID: LmirExprId = -1;
 pub NO_LMIR_STMT_ID: LmirStmtId = -1;
 pub NO_LMIR_BLOCK_ID: LmirBlockId = -1;

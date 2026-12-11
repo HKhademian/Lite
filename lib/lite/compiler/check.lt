@@ -30,10 +30,6 @@ pub TyKind := enum {
     UInt;
     Float;
     String;
-    List;
-    Slice;
-    Map;
-    Set;
     Tuple;
     Array;
     Union;
@@ -1481,7 +1477,7 @@ resolveDestrEntryType := fn(sess: CheckSession, initTy: Int, spec: String, origN
     slD := extractBorrowedSliceInfo(sess, initTy);
     if lsD.ok { return lsD.elemTy; }
     if slD.ok { return slD.elemTy; }
-    if spec == "[" or td.kind == .Array or td.kind == .List or td.kind == .Slice {
+    if spec == "[" or td.kind == .Array {
         return td.elemTy;
     }
     if td.kind == .Record or td.kind == .Tuple {
@@ -1652,8 +1648,7 @@ implTargetArgMatchesAst := fn(
                 } else if gi == 1 { actTd.keyTy } else if gi == 2 { actTd.retTy } else { TY_UNKNOWN }
             } else if gi < actTd.childCount {
                 sess.tyChildren[actTd.childStart + gi]
-            } else if gi == 0 and
-                (actTd.kind == .Array or actTd.kind == .List or actTd.kind == .Slice or actTd.kind == .Set) {
+            } else if gi == 0 and actTd.kind == .Array {
                 actTd.elemTy
             } else { TY_UNKNOWN };
             if not implTargetArgMatchesAst(sess, im, id, im.childIds[argAst.childStart + gi], subActual, depth + 1) {
@@ -2337,10 +2332,6 @@ pub formatType := fn(sess: CheckSession, tyId: Int): String {
         .Never { "Never" }
         .Any { "Any" }
         .Error { "Error" }
-        .List { "List<" + formatType(sess, td.elemTy) + ">" }
-        .Slice { "Slice<" + formatType(sess, td.elemTy) + ">" }
-        .Map { "Map<" + formatType(sess, td.keyTy) + ", " + formatType(sess, td.elemTy) + ">" }
-        .Set { "Set<" + formatType(sess, td.elemTy) + ">" }
         .Array {
             "[" + formatType(sess, td.elemTy) + "; " + (if td.declId >= 0 { td.declId.toText() } else { "N" }) + "]"
         }
@@ -2844,10 +2835,6 @@ typeImplementsInterfaceDesc := fn(sess: CheckSession, callerMod: String, aTd: Ty
         .Bool { mut startNodes.pushBack("Bool"); }
         .String { mut startNodes.pushBack("String"); }
         .Unit { mut startNodes.pushBack("Unit"); }
-        .List { mut startNodes.pushBack("List"); }
-        .Set { mut startNodes.pushBack("Set"); }
-        .Map { mut startNodes.pushBack("Map"); }
-        .Slice { mut startNodes.pushBack("Slice"); }
         .Array { mut startNodes.pushBack("Array"); }
         .Enum { mut startNodes.pushBack("Enum"); }
         .Tuple { mut startNodes.pushBack("Tuple"); }
@@ -2869,10 +2856,6 @@ typeImplementsInterfaceInMod := fn(sess: CheckSession, callerMod: String, aTd: T
         .Bool { mut startNodes.pushBack("Bool"); }
         .String { mut startNodes.pushBack("String"); }
         .Unit { mut startNodes.pushBack("Unit"); }
-        .List { mut startNodes.pushBack("List"); }
-        .Set { mut startNodes.pushBack("Set"); }
-        .Map { mut startNodes.pushBack("Map"); }
-        .Slice { mut startNodes.pushBack("Slice"); }
         .Array { mut startNodes.pushBack("Array"); }
         .Enum { mut startNodes.pushBack("Enum"); }
         .Tuple { mut startNodes.pushBack("Tuple"); }
@@ -2893,7 +2876,6 @@ typeImplementsInterface := fn(sess: CheckSession, aTd: TyDesc, ifaceName: String
 extractListSugarInfo := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: Int) {
     if tyId < 0 or tyId >= sess.types.length { return (ok = false, elemTy = TY_UNKNOWN); }
     td := sess.types[tyId];
-    if td.kind == .List { return (ok = true, elemTy = td.elemTy); }
     if td.kind == .Record and td.name =!= "" and td.childCount >= 1 and
         sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_LIT_FROM_RAW_LIST) and
         not sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_SUGAR_SLICE_VIEW_TYPE) and
@@ -2917,7 +2899,6 @@ extractListSugarInfo := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: In
 extractBorrowedSliceInfo := fn(sess: CheckSession, tyId: Int): (ok: Bool, elemTy: Int, isMut: Bool) {
     if tyId < 0 or tyId >= sess.types.length { return (ok = false, elemTy = TY_UNKNOWN, isMut = false); }
     td := sess.types[tyId];
-    if td.kind == .Slice { return (ok = true, elemTy = td.elemTy, isMut = false); }
     if td.kind == .Record and td.name =!= "" and td.childCount >= 1 {
         if sess.canonicalImplKinds.has(td.name + "#" + intrinsics.KEY_SUGAR_SLICE_MUT_TYPE) {
             return (ok = true, elemTy = sess.tyChildren[td.childStart], isMut = true);
@@ -3555,20 +3536,6 @@ typesCompatibleEx := fn(sess: CheckSession, expected: Int, actual: Int, allowAut
             typesCompatibleEx(sess, aTd.keyTy, eTd.keyTy, false) and
             typesCompatibleEx(sess, eTd.retTy, aTd.retTy, false);
     }
-    if eTd.kind == .List and aTd.kind == .List {
-        return typesCompatibleEx(sess, eTd.elemTy, aTd.elemTy, false) and
-            typesCompatibleEx(sess, aTd.elemTy, eTd.elemTy, false);
-    }
-    if eTd.kind == .Map and aTd.kind == .Map {
-        return typesCompatibleEx(sess, eTd.keyTy, aTd.keyTy, false) and
-            typesCompatibleEx(sess, aTd.keyTy, eTd.keyTy, false) and
-            typesCompatibleEx(sess, eTd.elemTy, aTd.elemTy, false) and
-            typesCompatibleEx(sess, aTd.elemTy, eTd.elemTy, false);
-    }
-    if eTd.kind == .Set and aTd.kind == .Set {
-        return typesCompatibleEx(sess, eTd.elemTy, aTd.elemTy, false) and
-            typesCompatibleEx(sess, aTd.elemTy, eTd.elemTy, false);
-    }
     if eTd.kind == .Array and aTd.kind == .Array {
         if eTd.declId >= 0 and aTd.declId >= 0 and eTd.declId =!= aTd.declId { return false; }
         return typesCompatibleEx(sess, eTd.elemTy, aTd.elemTy, false);
@@ -3610,7 +3577,7 @@ typesCompatibleEx := fn(sess: CheckSession, expected: Int, actual: Int, allowAut
         return genericArgsCompatible(sess, eTd, aTd);
     }
     if eTd.kind == .Interface and
-        (aTd.kind == .Interface or aTd.kind == .Record or aTd.kind == .Enum or aTd.kind == .Tuple or aTd.kind == .Distinct or aTd.kind == .Int or aTd.kind == .UInt or aTd.kind == .Float or aTd.kind == .Bool or aTd.kind == .String or aTd.kind == .Unit or aTd.kind == .List or aTd.kind == .Set or aTd.kind == .Map or aTd.kind == .Slice or aTd.kind == .Array or aTd.kind == .Coro) {
+        (aTd.kind == .Interface or aTd.kind == .Record or aTd.kind == .Enum or aTd.kind == .Tuple or aTd.kind == .Distinct or aTd.kind == .Int or aTd.kind == .UInt or aTd.kind == .Float or aTd.kind == .Bool or aTd.kind == .String or aTd.kind == .Unit or aTd.kind == .Array or aTd.kind == .Coro) {
         return typeImplementsInterfaceDesc(sess, sess.currentCheckModPath, aTd, eTd);
     }
     if eTd.kind == .Record and aTd.kind == .Record {
@@ -7291,10 +7258,10 @@ rejectModuleInValueType := fn(
         }
         return rejectModuleInValueType(mut sess, modPath, loc, td.retTy, contextMsg, depth + 1);
     }
-    if td.kind == .List or td.kind == .Set or td.kind == .Slice or td.kind == .Array {
+    if td.kind == .Array {
         return rejectModuleInValueType(mut sess, modPath, loc, td.elemTy, contextMsg, depth + 1);
     }
-    if td.kind == .Map or td.kind == .Coro {
+    if td.kind == .Coro {
         if not rejectModuleInValueType(mut sess, modPath, loc, td.elemTy, contextMsg, depth + 1) { return false; }
         if not rejectModuleInValueType(mut sess, modPath, loc, td.keyTy, contextMsg, depth + 1) { return false; }
         return rejectModuleInValueType(mut sess, modPath, loc, td.retTy, contextMsg, depth + 1);
@@ -8122,7 +8089,7 @@ checkGenericParamConstraintRec := fn(
         return true;
     }
     if ptn.kind == .Slice or ptn.kind == .SliceMut or ptn.kind == .Array {
-        elTy := if aTd.kind == .Slice or aTd.kind == .Array or aTd.kind == .List or aTd.kind == .Set {
+        elTy := if aTd.kind == .Array {
             aTd.elemTy
         } else if aTd.childCount >= 1 {
             sess.tyChildren[aTd.childStart]
@@ -8136,10 +8103,8 @@ checkGenericParamConstraintRec := fn(
         loop ci < ptn.childCount {
             subTy := if ci < aTd.childCount {
                 sess.tyChildren[aTd.childStart + ci]
-            } else if ci == 0 and (aTd.kind == .List or aTd.kind == .Set or aTd.kind == .Slice or aTd.kind == .Array) {
+            } else if ci == 0 and aTd.kind == .Array {
                 aTd.elemTy
-            } else if aTd.kind == .Map {
-                if ci == 0 { aTd.keyTy } else if ci == 1 { aTd.elemTy } else { TY_UNKNOWN }
             } else { TY_UNKNOWN };
             if not checkGenericParamConstraintRec(
                 mut sess, cm, calleeMod, callMod, cm.childIds[ptn.childStart + ci], subTy, boundTps, boundCtIds, loc,
@@ -8288,7 +8253,6 @@ typeOwnerKey := fn(sess: CheckSession, tyId: Int): String {
         .Float { if td.name =!= "" { td.name } else { "Float" } }
         .String { "String" }
         .Bool { "Bool" }
-        .List { "List" }
         _ { td.kind.name + "#" + td.name }
     };
     if td.childCount > 0 and (td.kind == .Record or td.kind == .Enum or td.kind == .Distinct or td.kind == .Interface) {
@@ -9392,8 +9356,6 @@ computeTypeLayout := fn(sess: CheckSession, tyId: Int, depth: Int): (
             return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8);
         }
         .String { return (ok = true, bitSize = 128, byteSize = 16, byteAlign = 8); }
-        .Slice { return (ok = true, bitSize = 192, byteSize = 24, byteAlign = 8); }
-        .List or .Map or .Set { return (ok = true, bitSize = 32, byteSize = 4, byteAlign = 4); }
         .Fn { return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8); }
         .Distinct {
             if td.intrinsicKey == intrinsics.KEY_TYPE_RAW_PTR {
@@ -10349,13 +10311,6 @@ canonicalTypeKey := fn(sess: CheckSession, tyId: Int, depth: Int): String {
         .Unit { "Unit" }
         .Never { "Never" }
         .Any { "Any" }
-        .List { "List<" + canonicalTypeKey(sess, td.elemTy, depth + 1) + ">" }
-        .Slice { "Slice<" + canonicalTypeKey(sess, td.elemTy, depth + 1) + ">" }
-        .Set { "Set<" + canonicalTypeKey(sess, td.elemTy, depth + 1) + ">" }
-        .Map {
-            "Map<" + canonicalTypeKey(sess, td.keyTy, depth + 1) + "," + canonicalTypeKey(sess, td.elemTy, depth + 1) +
-                ">"
-        }
         .Array { "[" + canonicalTypeKey(sess, td.elemTy, depth + 1) + ";" + td.declId.toText() + "]" }
         .Record or .Enum or .Distinct or .Interface {
             baseK := if td.modulePath =!= "" { td.modulePath + "::" + td.name } else { td.name };
@@ -12721,10 +12676,6 @@ canonTypeBaseKey := fn(sess: CheckSession, typeId: Int): String {
         .Float { if td.name == "Float64" { "Float" } else { td.name } }
         .Tuple { "Tuple" }
         .Array { "Array" }
-        .List { "List" }
-        .Map { "Map" }
-        .Set { "Set" }
-        .Slice { "Slice" }
         .Coro { "Coro" }
         _ { td.name }
     }
@@ -12739,8 +12690,7 @@ typesExactSame := fn(sess: CheckSession, a: Int, b: Int): Bool {
     if ta.kind =!= tb.kind {
         aKey := canonTypeBaseKey(sess, a);
         bKey := canonTypeBaseKey(sess, b);
-        if aKey =!= "" and aKey == bKey and
-            (aKey == "List" or aKey == "Set" or aKey == "Slice" or aKey == "Option" or aKey == "Array") {
+        if aKey == "Array" and bKey == "Array" {
             aEl := if ta.kind == .Record or ta.kind == .Enum {
                 if ta.childCount >= 1 { sess.tyChildren[ta.childStart] } else { TY_UNKNOWN }
             } else { ta.elemTy };
@@ -12748,21 +12698,6 @@ typesExactSame := fn(sess: CheckSession, a: Int, b: Int): Bool {
                 if tb.childCount >= 1 { sess.tyChildren[tb.childStart] } else { TY_UNKNOWN }
             } else { tb.elemTy };
             return typesExactSame(sess, aEl, bEl);
-        }
-        if aKey == "Map" and bKey == "Map" {
-            aK := if ta.kind == .Record {
-                if ta.childCount >= 1 { sess.tyChildren[ta.childStart] } else { TY_UNKNOWN }
-            } else { ta.keyTy };
-            aV := if ta.kind == .Record {
-                if ta.childCount >= 2 { sess.tyChildren[ta.childStart + 1] } else { TY_UNKNOWN }
-            } else { ta.elemTy };
-            bK := if tb.kind == .Record {
-                if tb.childCount >= 1 { sess.tyChildren[tb.childStart] } else { TY_UNKNOWN }
-            } else { tb.keyTy };
-            bV := if tb.kind == .Record {
-                if tb.childCount >= 2 { sess.tyChildren[tb.childStart + 1] } else { TY_UNKNOWN }
-            } else { tb.elemTy };
-            return typesExactSame(sess, aK, bK) and typesExactSame(sess, aV, bV);
         }
         return false;
     }
@@ -12807,12 +12742,6 @@ typesExactSame := fn(sess: CheckSession, a: Int, b: Int): Bool {
     }
     if ta.kind == .Array {
         return ta.declId == tb.declId and typesExactSame(sess, ta.elemTy, tb.elemTy);
-    }
-    if ta.kind == .List or ta.kind == .Set or ta.kind == .Slice {
-        return typesExactSame(sess, ta.elemTy, tb.elemTy);
-    }
-    if ta.kind == .Map {
-        return typesExactSame(sess, ta.keyTy, tb.keyTy) and typesExactSame(sess, ta.elemTy, tb.elemTy);
     }
     if ta.kind == .Coro {
         return typesExactSame(sess, ta.elemTy, tb.elemTy) and typesExactSame(sess, ta.keyTy, tb.keyTy) and
@@ -12937,8 +12866,7 @@ matchCanonOwnerPattern := fn(sess: CheckSession, patTy: Int, actualTy: Int): (ok
     if pt.kind =!= at.kind {
         pKey := canonTypeBaseKey(sess, patTy);
         aKey := canonTypeBaseKey(sess, actualTy);
-        if pKey =!= "" and pKey == aKey and
-            (pKey == "List" or pKey == "Set" or pKey == "Slice" or pKey == "Option" or pKey == "Array") {
+        if pKey == "Array" and aKey == "Array" {
             pEl := if pt.kind == .Record or pt.kind == .Enum {
                 if pt.childCount >= 1 { sess.tyChildren[pt.childStart] } else { TY_UNKNOWN }
             } else { pt.elemTy };
@@ -12947,24 +12875,6 @@ matchCanonOwnerPattern := fn(sess: CheckSession, patTy: Int, actualTy: Int): (ok
             } else { at.elemTy };
             if pEl == TY_UNKNOWN { return (ok = true, score = 1); }
             return matchCanonOwnerPattern(sess, pEl, aEl);
-        }
-        if pKey == "Map" and aKey == "Map" {
-            pK := if pt.kind == .Record {
-                if pt.childCount >= 1 { sess.tyChildren[pt.childStart] } else { TY_UNKNOWN }
-            } else { pt.keyTy };
-            pV := if pt.kind == .Record {
-                if pt.childCount >= 2 { sess.tyChildren[pt.childStart + 1] } else { TY_UNKNOWN }
-            } else { pt.elemTy };
-            aK := if at.kind == .Record {
-                if at.childCount >= 1 { sess.tyChildren[at.childStart] } else { TY_UNKNOWN }
-            } else { at.keyTy };
-            aV := if at.kind == .Record {
-                if at.childCount >= 2 { sess.tyChildren[at.childStart + 1] } else { TY_UNKNOWN }
-            } else { at.elemTy };
-            if pK == TY_UNKNOWN { return (ok = true, score = 1); }
-            mk := matchCanonOwnerPattern(sess, pK, aK);
-            mv := matchCanonOwnerPattern(sess, pV, aV);
-            if mk.ok and mv.ok { return (ok = true, score = mk.score + mv.score); }
         }
         return (ok = false, score = 0);
     }
@@ -13003,9 +12913,6 @@ matchCanonOwnerPattern := fn(sess: CheckSession, patTy: Int, actualTy: Int): (ok
             ci += 1;
         }
         return (ok = true, score = total);
-    }
-    if pt.kind == .List or pt.kind == .Slice or pt.kind == .Set {
-        return matchCanonOwnerPattern(sess, pt.elemTy, at.elemTy);
     }
     if pt.kind == .Coro {
         mY := matchCanonOwnerPattern(sess, pt.elemTy, at.elemTy);
@@ -14738,23 +14645,6 @@ resolveAstGenericType := fn(
     if sess.hasError or baseTy == TY_ERROR { return TY_ERROR; }
     if baseTy >= 0 and baseTy < sess.types.length {
         bTd := sess.types[baseTy];
-        if bTd.kind == .List and bTd.elemTy == TY_UNKNOWN and a0 =!= TY_UNKNOWN {
-            return pushTy(mut sess, TyDesc { kind = .List, name = "List", elemTy = a0 });
-        }
-        if bTd.kind == .Set and bTd.elemTy == TY_UNKNOWN and a0 =!= TY_UNKNOWN {
-            return pushTy(mut sess, TyDesc { kind = .Set, name = "Set", elemTy = a0 });
-        }
-        if bTd.kind == .Map and (bTd.keyTy == TY_UNKNOWN or bTd.elemTy == TY_UNKNOWN) and a0 =!= TY_UNKNOWN {
-            return pushTy(
-                mut sess,
-                TyDesc {
-                    kind = .Map, name = "Map", modulePath = "", declId = -1,
-                    elemTy = if bTd.elemTy == TY_UNKNOWN { a1 } else { bTd.elemTy },
-                    keyTy = if bTd.keyTy == TY_UNKNOWN { a0 } else { bTd.keyTy }, retTy = TY_UNKNOWN, childStart = 0,
-                    childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-                }
-            );
-        }
         if bTd.modulePath =!= "" and bTd.declId >= 0 and sess.moduleIdxByPath.has(bTd.modulePath) {
             bm := getModule(sess, bTd.modulePath);
             if bTd.declId < bm.decls.length {
@@ -15747,23 +15637,6 @@ unifyImplTargetPattern := fn(
             sess, sess.tyChildren[pTd.childStart], aTd.elemTy, implTps, mut boundTys, depth + 1
         );
     }
-    if pTd.kind == .List or pTd.kind == .Slice or pTd.kind == .Set {
-        if aTd.kind =!= pTd.kind { return false; }
-        if pTd.elemTy =!= TY_UNKNOWN and aTd.elemTy =!= TY_UNKNOWN {
-            return unifyImplTargetPattern(sess, pTd.elemTy, aTd.elemTy, implTps, mut boundTys, depth + 1);
-        }
-        if pTd.childCount >= 1 and aTd.childCount >= 1 {
-            return unifyImplTargetPattern(
-                sess, sess.tyChildren[pTd.childStart], sess.tyChildren[aTd.childStart], implTps, mut boundTys, depth + 1
-            );
-        }
-        return true;
-    }
-    if pTd.kind == .Map {
-        if aTd.kind =!= .Map { return false; }
-        if not unifyImplTargetPattern(sess, pTd.keyTy, aTd.keyTy, implTps, mut boundTys, depth + 1) { return false; }
-        return unifyImplTargetPattern(sess, pTd.elemTy, aTd.elemTy, implTps, mut boundTys, depth + 1);
-    }
     if pTd.kind == .Record or pTd.kind == .Distinct or pTd.kind == .Enum or pTd.kind == .Interface {
         if pTd.name =!= "" and aTd.name =!= "" and pTd.name =!= aTd.name { return false; }
         var ci := 0;
@@ -15960,13 +15833,7 @@ pub resolveResumableContract := fn(
 resolveIterableOrIteratorElemTy := fn(sess: mut CheckSession, seqTy: Int): Int {
     if seqTy < 0 or seqTy >= sess.types.length { return TY_UNKNOWN; }
     sTd := sess.types[seqTy];
-    targetNm := if sTd.kind == .Array {
-        "Array"
-    } else if sTd.kind == .List {
-        "List"
-    } else if sTd.kind == .Slice {
-        "Slice"
-    } else if sTd.kind == .Set { "Set" } else if sTd.kind == .Map { "Map" } else { sTd.name };
+    targetNm := if sTd.kind == .Array { "Array" } else { sTd.name };
     if targetNm == "" { return TY_UNKNOWN; }
     candKeys: List<String> = [
         intrinsics.KEY_SUGAR_ITERABLE,
@@ -15994,15 +15861,8 @@ resolveIterableOrIteratorElemTy := fn(sess: mut CheckSession, seqTy: Int): Int {
                                 var argTyI := TY_UNKNOWN;
                                 if pi < sTd.childCount {
                                     argTyI = sess.tyChildren[sTd.childStart + pi];
-                                } else if sTd.kind == .Array or sTd.kind == .List or sTd.kind == .Slice or
-                                    sTd.kind == .Set {
+                                } else if sTd.kind == .Array {
                                     if pi == 0 { argTyI = sTd.elemTy; }
-                                } else if sTd.kind == .Map {
-                                    if pi == 0 {
-                                        argTyI = sTd.keyTy;
-                                    } else if pi == 1 {
-                                        argTyI = sTd.elemTy;
-                                    }
                                 }
                                 if argTyI >= 0 and argTyI =!= TY_UNKNOWN {
                                     mut savedNms.pushBack(tp.name);
@@ -16227,7 +16087,7 @@ instantiateStdListTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int,
     if listSym.found and listSym.kind == .Decl {
         return instantiateDeclWithTypeArgs(mut sess, listSym.targetMod, listSym.targetDeclId, [elemTy], modPath, loc);
     }
-    pushTy(mut sess, TyDesc { kind = .List, name = "List", elemTy = elemTy })
+    TY_UNKNOWN
 };
 
 instantiateStdSliceTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
@@ -16239,7 +16099,7 @@ instantiateStdSliceTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int
     if sliceSym.found and sliceSym.kind == .Decl {
         return instantiateDeclWithTypeArgs(mut sess, sliceSym.targetMod, sliceSym.targetDeclId, [elemTy], modPath, loc);
     }
-    pushTy(mut sess, TyDesc { kind = .Slice, name = "SliceView", elemTy = elemTy, isNoEscape = true })
+    TY_UNKNOWN
 };
 
 instantiateSugarOptionTy := fn(sess: mut CheckSession, modPath: String, elemTy: Int, loc: (line: Int, column: Int)): Int {
@@ -22394,11 +22254,7 @@ resolveIndexImpl := fn(
         }
         return (found = true, hasAny = true, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1);
     }
-    rTargetNm := if rTd.kind == .Array {
-        "Array"
-    } else if rTd.kind == .List {
-        "List"
-    } else if rTd.kind == .Slice { "Slice" } else if rTd.kind == .Map { "Map" } else { rTd.name };
+    rTargetNm := if rTd.kind == .Array { "Array" } else { rTd.name };
     var hasAny := false;
     var ii := 0;
     loop ii < sess.indexImplDecls.length {
@@ -22433,14 +22289,8 @@ resolveIndexImpl := fn(
                                 var argTy := TY_UNKNOWN;
                                 if pi < rTd.childCount {
                                     argTy = sess.tyChildren[rTd.childStart + pi];
-                                } else if rTd.kind == .Array or rTd.kind == .List or rTd.kind == .Slice {
+                                } else if rTd.kind == .Array {
                                     if pi == 0 { argTy = rTd.elemTy; }
-                                } else if rTd.kind == .Map {
-                                    if pi == 0 {
-                                        argTy = rTd.keyTy;
-                                    } else if pi == 1 {
-                                        argTy = rTd.elemTy;
-                                    }
                                 }
                                 if argTy >= 0 and argTy =!= TY_UNKNOWN {
                                     mut savedNms.pushBack(pNm);
@@ -24689,10 +24539,8 @@ opImplTypeParamConstraintsSatisfied := fn(sess: mut CheckSession, ref: OpImplRef
     loop ai < id.paramCount {
         aTy := if ai < lTd.childCount {
             sess.tyChildren[lTd.childStart + ai]
-        } else if ai == 0 and (lTd.kind == .List or lTd.kind == .Slice or lTd.kind == .Array or lTd.kind == .Set) {
+        } else if ai == 0 and lTd.kind == .Array {
             lTd.elemTy
-        } else if lTd.kind == .Map {
-            if ai == 0 { lTd.keyTy } else if ai == 1 { lTd.elemTy } else { TY_UNKNOWN }
         } else { TY_UNKNOWN };
         mut argTys.pushBack(aTy);
         ai += 1;
@@ -25231,13 +25079,7 @@ checkFieldUnionRead := fn(
 checkFieldPrivateImplAccess := fn(
     sess: mut CheckSession, modPath: String, recvTy: Int, rTd: TyDesc, memberName: String, loc: (line: Int, column: Int)
 ): (ok: Bool, foundPubImpl: Bool, implFnTy: Int) {
-    targetNm := if rTd.kind == .Array {
-        "Array"
-    } else if rTd.kind == .List {
-        "List"
-    } else if rTd.kind == .Slice {
-        "Slice"
-    } else if rTd.kind == .Set { "Set" } else if rTd.kind == .Map { "Map" } else { rTd.name };
+    targetNm := if rTd.kind == .Array { "Array" } else { rTd.name };
     var pii := 0;
     var foundPubImplMem := false;
     var foundImplFnTy := TY_UNKNOWN;
@@ -25819,17 +25661,10 @@ substTypeParamsInTy := fn(
             ii += 1;
         }
     }
-    if td.kind == .List or td.kind == .Slice or td.kind == .Set or td.kind == .Array {
+    if td.kind == .Array {
         ne := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
         if ne == td.elemTy { return tyId; }
         var nt := td; nt.elemTy = ne;
-        return pushTy(mut sess, nt);
-    }
-    if td.kind == .Map {
-        nk := substTypeParamsInTy(mut sess, td.keyTy, pNames, pVals, selfTy, depth + 1);
-        ne := substTypeParamsInTy(mut sess, td.elemTy, pNames, pVals, selfTy, depth + 1);
-        if nk == td.keyTy and ne == td.elemTy { return tyId; }
-        var nt := td; nt.keyTy = nk; nt.elemTy = ne;
         return pushTy(mut sess, nt);
     }
     if (td.kind == .Record or td.kind == .Enum or td.kind == .Distinct) and td.childCount > 0 {
@@ -26981,8 +26816,7 @@ checkFieldFallbackMember := fn(
             return TY_ERROR;
         }
     }
-    if not isGenericTypeRecv and
-        (rTd.name =!= "" or rTd.kind == .Array or rTd.kind == .List or rTd.kind == .Slice or rTd.kind == .Set or rTd.kind == .Map) {
+    if not isGenericTypeRecv and (rTd.name =!= "" or rTd.kind == .Array) {
         implAcc := checkFieldPrivateImplAccess(mut sess, modPath, recvTy, rTd, e.text, loc);
         if not implAcc.ok { return TY_ERROR; }
         if implAcc.implFnTy =!= TY_UNKNOWN {
@@ -27002,8 +26836,7 @@ checkFieldFallbackMember := fn(
         isConcreteFieldOwner := ((rTd.kind == .Record or rTd.kind == .Distinct) and rTd.modulePath =!= "") or
             rTd.kind == .Int or rTd.kind == .UInt or rTd.kind == .Float or rTd.kind == .Bool or rTd.kind == .String or
             rTd.kind == .Enum or rTd.kind == .Unit or rTd.kind == .Array or rTd.kind == .Tuple or
-            rTd.kind == .Fn or rTd.kind == .Interface or rTd.kind == .Coro or
-            rTd.kind == .List or rTd.kind == .Set or rTd.kind == .Map or rTd.kind == .Slice;
+            rTd.kind == .Fn or rTd.kind == .Interface or rTd.kind == .Coro;
         if not implAcc.foundPubImpl and isConcreteFieldOwner {
             setError(
                 mut sess, modPath, loc.line, loc.column,
@@ -27562,7 +27395,7 @@ unifyCallTypeParamsChecked := fn(
         }
         return (ok = true, tpName = "", expected = TY_UNKNOWN, actual = TY_UNKNOWN);
     }
-    if (pt.kind == .List or pt.kind == .Slice or pt.kind == .Set or pt.kind == .Array) and pt.kind == at.kind {
+    if pt.kind == .Array and at.kind == .Array {
         return unifyCallTypeParamsChecked(
             sess, calleeTy, outerTParams, pt.elemTy, at.elemTy, mut pNames, mut pVals, depth + 1
         );
@@ -32714,8 +32547,8 @@ checkListLitExpr := fn(
         uExpTy := unwrapBaseTy(sess, expectedTy);
         expTd := sess.types[uExpTy];
         eKind := expTd.kind;
-        if eKind == .Map or eKind == .Set or eKind == .List or eKind == .Array or eKind == .Slice {
-            if eKind == .Array and expTd.declId >= 0 and e.childCount =!= expTd.declId {
+        if eKind == .Array {
+            if expTd.declId >= 0 and e.childCount =!= expTd.declId {
                 setError(
                     mut sess, modPath, loc.line, loc.column,
                     "array literal length mismatch: expected " + expTd.declId.toText() + " element(s), got " +
@@ -32725,25 +32558,11 @@ checkListLitExpr := fn(
             }
             if e.childCount == 0 { return expectedTy; }
             hasContainerExp = true;
-            expWasArray = (eKind == .Array);
-            expIsMap = (eKind == .Map);
-            if expIsMap {
-                expKeyTy = expTd.keyTy;
-                expValTy = expTd.elemTy;
-                if hasForeignTypeParam(sess, expKeyTy, tParams, 0) {
-                    expKeyTy = TY_UNKNOWN;
-                    hasContainerExp = false;
-                }
-                if hasForeignTypeParam(sess, expValTy, tParams, 0) {
-                    expValTy = TY_UNKNOWN;
-                    hasContainerExp = false;
-                }
-            } else {
-                expElemTy = expTd.elemTy;
-                if hasForeignTypeParam(sess, expElemTy, tParams, 0) {
-                    expElemTy = TY_UNKNOWN;
-                    hasContainerExp = false;
-                }
+            expWasArray = true;
+            expElemTy = expTd.elemTy;
+            if hasForeignTypeParam(sess, expElemTy, tParams, 0) {
+                expElemTy = TY_UNKNOWN;
+                hasContainerExp = false;
             }
         } else if eKind == .Record or eKind == .Distinct {
             hasAssignItem := e.childCount > 0 and m.exprs[m.childIds[e.childStart]].kind == .Assign;

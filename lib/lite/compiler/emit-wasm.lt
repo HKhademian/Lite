@@ -1484,7 +1484,7 @@ buildFnLocals := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn): Built
             wt2 = if sc >= 2 { vts[1] } else { WasmValType.Void };
         }
         canPool := doPool and (sc == 1 or sc == 2) and not loc.needsZeroInit and liveAcc.firstPos.has(loc.name) and
-            not liveAcc.noPool.has(loc.name) and not loc.name.startsWith("$alive_");
+            not liveAcc.noPool.has(loc.name) and not loc.isAliveGuard;
         var assignedId: WasmLocalId = -1;
         if canPool {
             fP := liveAcc.firstPos[loc.name];

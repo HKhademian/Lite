@@ -633,37 +633,6 @@ pub lowerCheckTypeToLmir := fn(
         }
         .String { return 4; }
         .Never { return 5; }
-        .List {
-            elem := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
-            return ensureStdListRecordTy(mut mod, mut ctx, sess, elem);
-        }
-        .Slice {
-            elem := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
-            return ensureStdSliceRecordTy(mut mod, mut ctx, sess, elem);
-        }
-        .Set {
-            elem := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
-            return lmir.pushType(
-                mut mod,
-                lmir.LmirType {
-                    kind = .UnsignedBits, name = "Set<" + mod.types[elem].name + ">", bitSize = 32, byteSize = 4,
-                    byteAlign = 4, elemTypeId = elem, keyTypeId = lmir.SET_KEY_SENTINEL
-                },
-                "Set#" + elem.toText()
-            );
-        }
-        .Map {
-            kTy := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.keyTy, depth + 1);
-            vTy := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
-            return lmir.pushType(
-                mut mod,
-                lmir.LmirType {
-                    kind = .UnsignedBits, name = "Map<" + mod.types[kTy].name + ", " + mod.types[vTy].name + ">",
-                    bitSize = 32, byteSize = 4, byteAlign = 4, elemTypeId = vTy, keyTypeId = kTy
-                },
-                "Map#" + kTy.toText() + "#" + vTy.toText()
-            );
-        }
         .Array {
             elem := lowerCheckTypeToLmir(mut mod, mut ctx, sess, td.elemTy, depth + 1);
             n := if td.declId >= 0 { td.declId } else { 0 };
@@ -1915,8 +1884,7 @@ pub unifyParamAstWithLmirType := fn(
             );
             return;
         }
-        if (td.kind == .Slice or (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL)) and
-            td.elemTypeId >= 0 {
+        if td.kind == .Slice and td.elemTypeId >= 0 {
             unifyParamAstWithLmirType(
                 mod, ctx, m, m.childIds[tn.childStart], td.elemTypeId, typeParamSet, constParamSet, mut inferredTys,
                 mut inferredConsts, depth + 1
@@ -7061,11 +7029,6 @@ pub lowerEnumToValue := fn(
     lmir.pushExpr(mut mod, lgRes)
 };
 
-/** True when `nm` is one of the 4 standard primitive literal defaults (`Bool`, `Int`, `Float`, `String`). */
-pub isStdPrimDefaultName := fn(nm: String): Bool {
-    nm == "Bool" or nm == "Int" or nm == "Float" or nm == "String"
-};
-
 /** Lowers the concrete target type of `sess.defaultBindings[bIdx]` with positional LMIR type/const args. */
 pub lowerDefaultBindingType := fn(
     mod: mut lmir.LmirModule,
@@ -7900,7 +7863,7 @@ pub zeroExprForLmirTypeDepth := fn(mod: mut lmir.LmirModule, typeId: Int, recDep
         return lmir.pushExpr(mut mod, np);
     }
     if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union {
-        if td.name.startsWith("$Env_") or recDepth >= 8 {
+        if td.isHeapEnv or recDepth >= 8 {
             mut z := lmir.makeExpr(.IntConst, typeId); z.intVal = 0;
             return lmir.pushExpr(mut mod, z);
         }
@@ -8334,7 +8297,7 @@ pub ensureBoxEnvTypeId := fn(mod: mut lmir.LmirModule, innerTy: Int): Int {
         mut mod,
         lmir.LmirType {
             kind = .Record, name = "$Env_Box_" + innerTy.toText(), bitSize = sz * 8, byteSize = sz, byteAlign = aln,
-            hasDrop = tTd.hasDrop, fieldStart = fSpan.start, fieldCount = fSpan.count
+            hasDrop = tTd.hasDrop, isHeapEnv = true, fieldStart = fSpan.start, fieldCount = fSpan.count
         },
         key
     )
