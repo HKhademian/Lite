@@ -3344,6 +3344,33 @@ emitWasmSimdExtractReplaceIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, 
     return false;
 };
 
+/** Emits single-rounding IEEE-754 SIMD FMA per lane (`f64x2` / `f32x4`) matching C11 `lt_math_fma` and LiteVM (`P1-18`). */
+emitWasmSimdFloatFma := fn(ctx: WasmEmitter, st: mut WasmEmitFnState, code: mut List<Int>, isF64: Bool): Unit {
+    vA := wasmScratchV128(mut st);
+    vB := wasmScratchV128B(mut st);
+    vC := wasmScratchV128C(mut st);
+    emitOp(mut code, .LocalSet); pushU32Leb(mut code, vC);
+    emitOp(mut code, .LocalSet); pushU32Leb(mut code, vB);
+    emitOp(mut code, .LocalSet); pushU32Leb(mut code, vA);
+    nLanes := if isF64 { 2 } else { 4 };
+    var li := 0;
+    loop li < nLanes {
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, vA);
+        emitSimd(mut code, if isF64 { .F64x2ExtractLane } else { .F32x4ExtractLane }); mut code.pushBack(li);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, vB);
+        emitSimd(mut code, if isF64 { .F64x2ExtractLane } else { .F32x4ExtractLane }); mut code.pushBack(li);
+        emitOp(mut code, .LocalGet); pushU32Leb(mut code, vC);
+        emitSimd(mut code, if isF64 { .F64x2ExtractLane } else { .F32x4ExtractLane }); mut code.pushBack(li);
+        emitCallReloc(mut st, mut code, if isF64 { ctx.rtIds.fmaF64Fn } else { ctx.rtIds.fmaF32Fn });
+        if li == 0 {
+            emitSimd(mut code, if isF64 { .F64x2Splat } else { .F32x4Splat });
+        } else {
+            emitSimd(mut code, if isF64 { .F64x2ReplaceLane } else { .F32x4ReplaceLane }); mut code.pushBack(li);
+        }
+        li += 1;
+    }
+};
+
 emitWasmSimdF32AndBitIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, e: lmir.LmirExpr): Bool {
     match e.intrinsicOp {
         .SimdSplatF32 {
@@ -3382,14 +3409,12 @@ emitWasmSimdF32AndBitIntrinsic := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: m
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
                 match lane {
                     .LaneF64 {
-                        emitSimd(mut code, .F64x2Mul);
                         emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
-                        emitSimd(mut code, .F64x2Add);
+                        emitWasmSimdFloatFma(ctx, mut st, mut code, true);
                     }
                     .LaneF32 {
-                        emitSimd(mut code, .F32x4Mul);
                         emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
-                        emitSimd(mut code, .F32x4Add);
+                        emitWasmSimdFloatFma(ctx, mut st, mut code, false);
                     }
                     .LaneI64 or .LaneU64 {
                         emitSimd(mut code, .I64x2Mul);

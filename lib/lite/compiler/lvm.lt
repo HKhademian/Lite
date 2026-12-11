@@ -211,8 +211,8 @@ emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: lmir.LmirBinaryOp): Unit {
 /** Compiles pointer/memory LMIR intrinsics into LVM ops. */
 compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, e: lmir.LmirExpr): Bool {
     match e.intrinsicOp {
-        .Trap or .None {
-            if e.intrinsicOp == .Trap and e.argCount >= 1 {
+        .Trap {
+            if e.argCount >= 1 {
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
                 mut op := makeOp(.Panic);
                 op.intArg = if fCtx.hasRecoverOrUnwind { 1 } else { 3 };
@@ -220,7 +220,7 @@ compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut 
             } else {
                 mut op := makeOp(.Panic);
                 op.intArg = if fCtx.hasRecoverOrUnwind { 0 } else { 2 };
-                op.strArg = if e.intrinsicOp == .Trap { "trap" } else { "unknown intrinsic None" };
+                op.strArg = "trap";
                 mut ops.pushBack(op);
             }
             mut ops.pushBack(makeOp(.PushUnit));
@@ -269,12 +269,44 @@ compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut 
         .PtrCast or .AddrOf or .ArrayDataPtr or .ArrayDataPtrMut {
             if e.argCount >= 1 {
                 a0 := m.childIds[e.argStart];
-                if a0 >= 0 and a0 < m.exprs.length and m.exprs[a0].kind == .PtrDerefMut {
+                a0Valid := a0 >= 0 and a0 < m.exprs.length;
+                if a0Valid and m.exprs[a0].kind == .PtrDerefMut {
                     compileExprToLvm(m, fCtx, mut ops, m.exprs[a0].lhsId);
-                } else if e.intrinsicOp == .AddrOf and a0 >= 0 and a0 < m.exprs.length and m.exprs[a0].kind == .LocalGet and fCtx.slotMemLocals.has(m.exprs[a0].strVal) {
+                } else if e.intrinsicOp == .AddrOf and a0Valid and m.exprs[a0].kind == .LocalGet and fCtx.slotMemLocals.has(m.exprs[a0].strVal) {
                     mut ld := makeOp(.LoadLocal);
                     ld.intArg = fCtx.localSlotByName.getOr(m.exprs[a0].strVal, 0);
                     mut ops.pushBack(ld);
+                } else if e.intrinsicOp == .AddrOf and a0Valid and m.exprs[a0].kind == .FieldGet and m.exprs[a0].lhsId >= 0 and lvmIsInlineBytesType(fCtx, m.exprs[m.exprs[a0].lhsId].typeId) {
+                    fgE := m.exprs[a0];
+                    recvTd := m.types[m.exprs[fgE.lhsId].typeId];
+                    var offA := 0;
+                    var fiA := 0;
+                    loop fiA < recvTd.fieldCount {
+                        fA := m.fields[recvTd.fieldStart + fiA];
+                        if fA.name == fgE.strVal {
+                            offA = fA.byteOffset;
+                            break;
+                        }
+                        fiA += 1;
+                    }
+                    compileExprToLvm(m, fCtx, mut ops, fgE.lhsId);
+                    if offA > 0 {
+                        mut offOpA := makeOp(.PushInt); offOpA.intArg = offA; mut ops.pushBack(offOpA);
+                        mut ops.pushBack(makeOp(.Add));
+                    }
+                } else if e.intrinsicOp == .AddrOf and a0Valid and not lvmIsInlineBytesType(fCtx, m.exprs[a0].typeId) {
+                    /* Spill non-addressable rvalues / non-slotMem values into linear memory (`P1-18`). */
+                    a0Ty := m.exprs[a0].typeId;
+                    mlA := lvmMemLayoutForType(m, a0Ty);
+                    allocSzA := if mlA.byteSize > 8 { mlA.byteSize } else { 8 };
+                    compileExprToLvm(m, fCtx, mut ops, a0);
+                    mut st2A := makeOp(.StoreLocal); st2A.intArg = fCtx.memTmpSlot2; mut ops.pushBack(st2A);
+                    mut maA := makeOp(.MemAlloc); maA.intArg = allocSzA; mut ops.pushBack(maA);
+                    mut st1A := makeOp(.StoreLocal); st1A.intArg = fCtx.memTmpSlot1; mut ops.pushBack(st1A);
+                    mut ld1A := makeOp(.LoadLocal); ld1A.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ld1A);
+                    mut ld2A := makeOp(.LoadLocal); ld2A.intArg = fCtx.memTmpSlot2; mut ops.pushBack(ld2A);
+                    mut msA := makeOp(.MemStore); msA.intArg = mlA.width; msA.intArg2 = mlA.kindTag; mut ops.pushBack(msA);
+                    mut ldRetA := makeOp(.LoadLocal); ldRetA.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ldRetA);
                 } else {
                     compileExprToLvm(m, fCtx, mut ops, a0);
                 }
@@ -545,14 +577,12 @@ compileCastAndFloatIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, 
             if e.argCount >= 3 {
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
-                mut ops.pushBack(makeOp(.Mul));
                 compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart + 2]);
-                mut ops.pushBack(makeOp(.Add));
-                if dstBits <= 32 {
-                    mut op := makeOp(.BitCast);
-                    op.intArg = 5;
-                    mut ops.pushBack(op);
-                }
+                mut fmaOp := makeOp(.SimdOp);
+                fmaOp.strArg = if dstBits <= 32 { "floatFma32" } else { "floatFma64" };
+                fmaOp.intArg = 3;
+                fmaOp.intArg2 = 0;
+                mut ops.pushBack(fmaOp);
             } else { mut ops.pushBack(makeOp(.PushFloat)); }
             true
         }
@@ -569,6 +599,11 @@ compileCastAndFloatIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, 
                 _ { LvmOpKind.Le }
             };
             mut ops.pushBack(makeOp(fOp));
+            if dstBits <= 32 and (e.intrinsicOp == .FloatAdd or e.intrinsicOp == .FloatSub or e.intrinsicOp == .FloatMul or e.intrinsicOp == .FloatDiv) {
+                mut r32 := makeOp(.BitCast);
+                r32.intArg = 5;
+                mut ops.pushBack(r32);
+            }
             true
         }
         _ { false }
@@ -624,10 +659,16 @@ compileIntBitAndCmpIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, 
             else if e.intrinsicOp == .UnsignedIntShiftRight { emitLvmMaskBits(mut ops, dstBits); }
             compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
             if dstBits > 0 and dstBits < 64 {
-                mut sm := makeOp(.PushInt);
-                sm.intArg = if dstBits > 1 { dstBits - 1 } else { 0 };
-                mut ops.pushBack(sm);
-                mut ops.pushBack(makeOp(.BitAnd));
+                if dstBits == 1 {
+                    mut sm := makeOp(.PushInt); sm.intArg = 0; mut ops.pushBack(sm);
+                    mut ops.pushBack(makeOp(.BitAnd));
+                } else if dstBits.bitAnd(dstBits - 1) == 0 {
+                    mut sm := makeOp(.PushInt); sm.intArg = dstBits - 1; mut ops.pushBack(sm);
+                    mut ops.pushBack(makeOp(.BitAnd));
+                } else {
+                    mut sm := makeOp(.PushInt); sm.intArg = dstBits; mut ops.pushBack(sm);
+                    mut ops.pushBack(makeOp(.RemU));
+                }
             }
             if e.intrinsicOp == .IntShiftLeft {
                 mut ops.pushBack(makeOp(.Shl));
@@ -688,7 +729,12 @@ compileIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut Lis
             op.intArg2 = lmir.simdLaneForExpr(m, e).tag();
             mut ops.pushBack(op);
         }
-        _ { }
+        _ {
+            mut badOp := makeOp(.Panic);
+            badOp.intArg = -999;
+            badOp.strArg = "lvm: unsupported intrinsic " + e.intrinsicOp.canonicalName();
+            mut ops.pushBack(badOp);
+        }
     };
 };
 
@@ -1332,7 +1378,8 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                             srcTdV := m.types[srcEL.typeId];
                             isCopyFnCallV := srcEL.kind == .DirectCall and m.fnIdxByName.has(srcEL.strVal) and m.fns[m.fnIdxByName[srcEL.strVal]].intrinsicName == intrinsics.KEY_LIFECYCLE_COPY_FN;
                             isCopySrcV := srcEL.kind == .LocalGet or srcEL.kind == .GlobalGet or srcEL.kind == .FieldGet or isCopyFnCallV;
-                            needValCopyV := isCopySrcV and ((srcTdV.kind == .Array) or (srcTdV.kind == .Record and not srcTdV.name.startsWith("$CoroFrame_") and not srcTdV.name.startsWith("CoroFrame$") and not srcTdV.name.startsWith("CoroBlock$") and not srcTdV.name.startsWith("$ChildUnion_") and not srcTdV.name.startsWith("$Dyn_") and not srcTdV.name.startsWith("$Closure_") and not srcTdV.name.startsWith("SliceView$") and not srcTdV.name.contains("$SliceView$") and not srcTdV.name.startsWith("SliceMut$") and not srcTdV.name.contains("$SliceMut$") and (srcTdV.isOverlap or srcTdV.hasCopy or not s.strVal.startsWith("$"))));
+                            isNonValueRecV := srcTdV.name.startsWith("$CoroFrame_") or srcTdV.name.startsWith("CoroFrame$") or srcTdV.name.startsWith("CoroBlock$") or srcTdV.name.startsWith("$ChildUnion_") or srcTdV.name.startsWith("$Dyn_") or srcTdV.name.startsWith("$Closure_") or srcTdV.name.startsWith("SliceView$") or srcTdV.name.contains("$SliceView$") or srcTdV.name.startsWith("SliceMut$") or srcTdV.name.contains("$SliceMut$");
+                            needValCopyV := isCopySrcV and ((srcTdV.kind == .Array) or ((srcTdV.kind == .Tuple or srcTdV.kind == .Union) and not isNonValueRecV) or (srcTdV.kind == .Record and not isNonValueRecV and (srcTdV.isOverlap or srcTdV.hasCopy or not s.strVal.startsWith("$"))));
                             if needValCopyV {
                                 mut mcOp := makeOp(.MemClone);
                                 mcOp.intArg = lvmMemLayoutForType(m, srcEL.typeId).byteSize;
@@ -1607,7 +1654,8 @@ initLvmFnSlotMemory := fn(
     loop li < f.localCount {
         loc := m.locals[f.localStart + li];
         mut slotMap.set(loc.name, li);
-        if loc.name.contains("$es_") or addrTakenLvm.has(loc.name) {
+        isInlParam := li < f.paramCount and loc.typeId >= 0 and loc.typeId < inlineBytesTypes.length and inlineBytesTypes[loc.typeId];
+        if not isInlParam and (loc.name.contains("$es_") or addrTakenLvm.has(loc.name)) {
             mut slotMemSet.add(loc.name);
             mut slotMemTys.set(loc.name, loc.typeId);
             mlInit := lvmMemLayoutForType(m, loc.typeId);
@@ -1848,6 +1896,14 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     mut opLinesOut: List<Int> = [];
     var oLi := 0;
     loop oLi < ops.length {
+        if ops[oLi].kind == .Panic and ops[oLi].intArg == -999 {
+            return LvmProgram {
+                ok = false, error = ops[oLi].strArg, ops = emptyOps, fns = emptyFns, fnIdxByName = emptyFnMap,
+                externNameByFnName = emptyExtMap,
+                recordFieldCounts = emptyRecCounts, fieldIdxByKey = emptyFieldMap,
+                globalNames = emptyGNames, globalIdxByName = emptyGMap, globalInits = emptyGInits
+            };
+        }
         mut opLinesOut.pushBack(0);
         oLi += 1;
     }

@@ -265,7 +265,37 @@ pub coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     isSrcArrTy := srcExpr.typeId >= 0 and srcExpr.typeId < mod.types.length and mod.types[srcExpr.typeId].kind == .Array;
     if not isSrcArrInit and not isSrcArrTy { return srcExprId; }
     fromListFn := lowerDecl.ensureLitImplForType(mut mod, mut ctx, sess, targetRecTy, intrinsics.KEY_LIT_FROM_RAW_LIST);
-    if fromListFn == "" { return srcExprId; }
+    if fromListFn == "" {
+        cntM := if isSrcArrInit { srcExpr.argCount } else { mod.types[srcExpr.typeId].arrayLen };
+        if cntM == 0 {
+            fromMapFn := lowerDecl.ensureLitImplForType(mut mod, mut ctx, sess, targetRecTy, intrinsics.KEY_LIT_FROM_RAW_MAP);
+            if fromMapFn =!= "" {
+                var kTy := mod.types[targetRecTy].keyTypeId;
+                var vTy := mod.types[targetRecTy].elemTypeId;
+                if mod.fnIdxByName.has(fromMapFn) {
+                    fmFn := mod.fns[mod.fnIdxByName[fromMapFn]];
+                    if fmFn.paramCount >= 2 {
+                        p0Ty := mod.childIds[fmFn.paramStart];
+                        p1Ty := mod.childIds[fmFn.paramStart + 1];
+                        if p0Ty >= 0 and p0Ty < mod.types.length and mod.types[p0Ty].kind == .RawPtr and mod.types[p0Ty].elemTypeId >= 0 { kTy = mod.types[p0Ty].elemTypeId; }
+                        if p1Ty >= 0 and p1Ty < mod.types.length and mod.types[p1Ty].kind == .RawPtr and mod.types[p1Ty].elemTypeId >= 0 { vTy = mod.types[p1Ty].elemTypeId; }
+                    }
+                }
+                if kTy < 0 { kTy = 2; }
+                if vTy < 0 { vTy = 2; }
+                kPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, kTy);
+                vPtrTy := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, vTy);
+                nullK := lmir.makeIntrinsicCall(mut mod, .PtrNull, kPtrTy, []);
+                nullV := lmir.makeIntrinsicCall(mut mod, .PtrNull, vPtrTy, []);
+                mut zLenM := lmir.makeExpr(.IntConst, 2); zLenM.intVal = 0;
+                aSpM := lmir.pushChildren(mut mod, [nullK, nullV, lmir.pushExpr(mut mod, zLenM)]);
+                mut dcM := lmir.makeExpr(.DirectCall, targetRecTy);
+                dcM.strVal = fromMapFn; dcM.argStart = aSpM.start; dcM.argCount = aSpM.count;
+                return lmir.pushExpr(mut mod, dcM);
+            }
+        }
+        return srcExprId;
+    }
     var expElTy := mod.types[targetRecTy].elemTypeId;
     if mod.fnIdxByName.has(fromListFn) {
         flFn := mod.fns[mod.fnIdxByName[fromListFn]];

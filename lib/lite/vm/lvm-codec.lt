@@ -466,20 +466,33 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     fltPool := bin.readFloatPool(mut r);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
 
+    /* Hard resource caps preventing malformed `.ltbc` OOM / DoS (`P0-C08`). */
+    maxRecs := 65536;
+    maxRecFields := 4096;
+    maxFieldKeys := 262144;
+    maxGlobals := 65536;
+    maxFns := 65536;
+    maxLocals := 65536;
+    maxExterns := 65536;
+    maxOps := 4194304;
+    maxMeta := 65536;
+
     /* Section 3: Record layouts */
     recCount := bin.readCheckedCount(mut r, "record count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    if recCount > maxRecs { return emptyBadProgram("ltbc: record count exceeds cap"); }
     mut recFieldCounts: List<Int> = [];
     var ri := 0;
     loop ri < recCount {
         fc := bin.readUvarint(mut r);
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
-        if fc < 0 { return emptyBadProgram("ltbc: negative record field count"); }
+        if fc < 0 or fc > maxRecFields { return emptyBadProgram("ltbc: invalid record field count"); }
         mut recFieldCounts.pushBack(fc);
         ri += 1;
     }
     fkCount := bin.readCheckedCount(mut r, "field map count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    if fkCount > maxFieldKeys { return emptyBadProgram("ltbc: field map count exceeds cap"); }
     mut fieldIdxByKey: Map<String, Int> = [];
     var fi := 0;
     loop fi < fkCount {
@@ -493,6 +506,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     /* Section 4: Globals */
     gCount := bin.readCheckedCount(mut r, "global count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    if gCount > maxGlobals { return emptyBadProgram("ltbc: global count exceeds cap"); }
     mut globalNames: List<String> = [];
     mut globalIdxByName: Map<String, Int> = [];
     mut globalInits: List<LvmVal> = [];
@@ -527,6 +541,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     /* Section 5: Functions */
     fnCount := bin.readCheckedCount(mut r, "function count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    if fnCount > maxFns { return emptyBadProgram("ltbc: function count exceeds cap"); }
     mut fns: List<LvmFnMeta> = [];
     mut fnIdxByName: Map<String, LvmFnId> = [];
     var fni := 0;
@@ -537,8 +552,8 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         localCount := bin.readUvarint(mut r);
         flags := bin.readByte(mut r);
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
-        if paramCount < 0 or localCount < 0 {
-            return emptyBadProgram("ltbc: negative function slot count in " + fnName);
+        if paramCount < 0 or localCount < 0 or paramCount > maxLocals or localCount > maxLocals or paramCount > localCount {
+            return emptyBadProgram("ltbc: invalid function slot count in " + fnName);
         }
         mut fnIdxByName.set(fnName, fni);
         mut fns.pushBack(LvmFnMeta {
@@ -554,6 +569,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     /* Section 6: Host Extern Table */
     extCount := bin.readCheckedCount(mut r, "extern count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    if extCount > maxExterns { return emptyBadProgram("ltbc: extern count exceeds cap"); }
     mut externNameByFnName: Map<String, String> = [];
     var ei := 0;
     loop ei < extCount {
@@ -567,6 +583,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
     /* Section 7: Instruction Stream */
     opCount := bin.readCheckedCount(mut r, "opcode count", bytes.length);
     if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+    if opCount > maxOps { return emptyBadProgram("ltbc: opcode count exceeds cap"); }
     mut ops: List<LvmOp> = [];
     var oi := 0;
     loop oi < opCount {
@@ -604,6 +621,7 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         _metaTag := bin.readByte(mut r);
         tdCnt := bin.readCheckedCount(mut r, "typeDescs count", bytes.length);
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        if tdCnt > maxMeta { return emptyBadProgram("ltbc: typeDescs count exceeds cap"); }
         var tdi := 0;
         loop tdi < tdCnt {
             bSz := bin.readSvarint(mut r);
@@ -612,11 +630,15 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
             drI := bin.readSvarint(mut r);
             tyNm := bin.readPoolString(mut r, strPool);
             if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+            if bSz < 0 or bAln < 0 or cpI < -1 or cpI >= fnCount or drI < -1 or drI >= fnCount {
+                return emptyBadProgram("ltbc: invalid typeDesc entry at index " + tdi.toText());
+            }
             mut typeDescs.pushBack(LvmTypeDesc { byteSize = bSz, byteAlign = bAln, copyFnIdx = cpI, dropFnIdx = drI, typeName = tyNm });
             tdi += 1;
         }
         vtCnt := bin.readCheckedCount(mut r, "vtables count", bytes.length);
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        if vtCnt > maxMeta { return emptyBadProgram("ltbc: vtables count exceeds cap"); }
         var vti := 0;
         loop vti < vtCnt {
             vSt := bin.readUvarint(mut r);
@@ -627,12 +649,24 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         }
         vmCnt := bin.readCheckedCount(mut r, "vtableMethods count", bytes.length);
         if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+        if vmCnt > maxMeta * 4 { return emptyBadProgram("ltbc: vtableMethods count exceeds cap"); }
         var vmi := 0;
         loop vmi < vmCnt {
             vmF := bin.readSvarint(mut r);
             if not bin.readerOk(r) { return emptyBadProgram("ltbc: " + r.error); }
+            if vmF < -1 or vmF >= fnCount {
+                return emptyBadProgram("ltbc: invalid vtable method index at " + vmi.toText());
+            }
             mut vtableMethods.pushBack(vmF);
             vmi += 1;
+        }
+        var vci := 0;
+        loop vci < vtables.length {
+            vt := vtables[vci];
+            if vt.methodStart < 0 or vt.methodCount < 0 or vt.methodStart > vtableMethods.length or vt.methodCount > vtableMethods.length - vt.methodStart {
+                return emptyBadProgram("ltbc: vtable method range out of bounds at " + vci.toText());
+            }
+            vci += 1;
         }
     }
 
@@ -659,6 +693,14 @@ pub decodeLvmBinary := fn(bytes: List<Int>): LvmProgram {
         } else if op.kind == .JumpTable {
             if op.intArg2 < 0 or pi + 1 + op.intArg2 >= opCount {
                 return emptyBadProgram("ltbc: jump table span out of range at pc " + pi.toText());
+            }
+        } else if op.kind == .AllocRecord {
+            if op.intArg < 0 or op.intArg > maxRecFields {
+                return emptyBadProgram("ltbc: invalid AllocRecord field count at pc " + pi.toText());
+            }
+        } else if op.kind == .Call or op.kind == .CallIndirect or op.kind == .VtableCall {
+            if op.intArg < 0 or op.intArg > maxLocals {
+                return emptyBadProgram("ltbc: invalid call arg count at pc " + pi.toText());
             }
         }
         pi += 1;

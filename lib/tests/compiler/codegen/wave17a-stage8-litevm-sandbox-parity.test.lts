@@ -1,0 +1,373 @@
+/** Wave 17A Stage 17A.8 verification:
+    1. P0-C07 (LVM): .CallIndirect traps deterministically on null/zero/non-record closure handle
+    2. P0-C08 (LVM Sandbox): per-object .GetField/.SetField bounds, per-frame .LoadLocal/.StoreLocal bounds,
+       guest-trap INT64_MIN / -1 & INT64_MIN % -1 == 0, upfront lvmMemCheckRange on .StrFromBytes,
+       overflow-safe lvmMemCheckRange (INT64_MAX + len), typed memVals anti-forgery validation,
+       and decodeLvmBinary resource/CFG caps
+    3. P1-15: deep .MemClone + recursive Tuple/Union value isolation across C11, Direct .wasm, and LiteVM
+    4. P1-18: Float32 single-precision rounding (+,-,*,/), Simd sqrt(-4.0) -> NaN, single-rounding FloatFma (f64 & f32)
+       & Simd.fma parity, AddrOf rvalue linear-mem spilling, and hard compile error on unhandled LmirIntrinsicOp
+    5. DX-BUG-01: `./bin/lite run --target lvm` emits stdout cleanly */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+makeProg := fn(ops: List<lvmTypes.LvmOp>, localCount: Int): lvmTypes.LvmProgram {
+    mut fns: List<lvmTypes.LvmFnMeta> = [
+        lvmTypes.LvmFnMeta { name = "main", entryPc = 0, paramCount = 0, localCount = localCount, retIsVoid = false }
+    ];
+    mut fnMap: Map<String, Int> = [];
+    mut fnMap.set("main", 0);
+    emptyExt: Map<String, String> = [];
+    emptyRecs: List<Int> = [];
+    emptyFlds: Map<String, Int> = [];
+    emptyGN: List<String> = [];
+    emptyGM: Map<String, Int> = [];
+    emptyGI: List<lvmTypes.LvmVal> = [];
+    lvmTypes.LvmProgram {
+        ok = true, error = "", ops = ops, fns = fns, fnIdxByName = fnMap,
+        externNameByFnName = emptyExt, recordFieldCounts = emptyRecs, fieldIdxByKey = emptyFlds,
+        globalNames = emptyGN, globalIdxByName = emptyGM, globalInits = emptyGI
+    }
+};
+
+opInt := fn(v: Int): lvmTypes.LvmOp {
+    mut o := lvmTypes.makeOp(.PushInt);
+    o.intArg = v;
+    o
+};
+
+runRoundTrip := fn(prog: lvmTypes.LvmProgram): lvmTypes.LvmRunResult {
+    bytes := lvmCodec.encodeLvmBinary(prog);
+    dec := lvmCodec.decodeLvmBinary(bytes);
+    emptyArgs: List<lvmTypes.LvmVal> = [];
+    emptyBps: Set<Int> = [];
+    if not dec.ok {
+        return lvmTypes.LvmRunResult { ok = false, error = dec.error, value = lvmTypes.valUnit(), stdout = "", stepsExecuted = 0, outOfGas = false, hitBreakpoint = false, pausedPc = 0 };
+    }
+    lvmRt.runLvm(dec, "main", emptyArgs, 10000, emptyBps)
+};
+
+/* 1. P0-C07: null / non-record closure .CallIndirect trap */
+{
+    mut ciOp := lvmTypes.makeOp(.CallIndirect);
+    ciOp.intArg = 0;
+    pNullCls := makeProg([opInt(0), ciOp, lvmTypes.makeOp(.Halt)], 2);
+    rNullCls := runRoundTrip(pNullCls);
+    test.check("P0-C07 null closure CallIndirect traps", not rNullCls.ok and rNullCls.error.contains("null closure"));
+}
+
+/* 2. P0-C08: Per-object .GetField / .SetField OOB traps without leaking/corrupting adjacent heap objects */
+{
+    mut ar1 := lvmTypes.makeOp(.AllocRecord); ar1.intArg = 1; ar1.strArg = "BoxA";
+    mut ar2 := lvmTypes.makeOp(.AllocRecord); ar2.intArg = 1; ar2.strArg = "BoxB";
+    mut st0 := lvmTypes.makeOp(.StoreLocal); st0.intArg = 0;
+    mut st1 := lvmTypes.makeOp(.StoreLocal); st1.intArg = 1;
+    mut ld0 := lvmTypes.makeOp(.LoadLocal); ld0.intArg = 0;
+    mut gfBad := lvmTypes.makeOp(.GetField); gfBad.intArg = 1;
+    pGetOob := makeProg([opInt(111), ar1, st0, opInt(222), ar2, st1, ld0, gfBad, lvmTypes.makeOp(.Halt)], 2);
+    rGetOob := runRoundTrip(pGetOob);
+    test.check("P0-C08 GetField OOB traps", not rGetOob.ok and rGetOob.error.contains("field index out of bounds"));
+
+    mut sfBad := lvmTypes.makeOp(.SetField); sfBad.intArg = 1;
+    pSetOob := makeProg([opInt(111), ar1, st0, opInt(222), ar2, st1, ld0, opInt(999), sfBad, lvmTypes.makeOp(.Halt)], 2);
+    rSetOob := runRoundTrip(pSetOob);
+    test.check("P0-C08 SetField OOB traps", not rSetOob.ok and rSetOob.error.contains("field index out of bounds"));
+}
+
+/* 3. P0-C08: Per-frame .LoadLocal / .StoreLocal negative & past-localCount OOB traps */
+{
+    mut ldNeg := lvmTypes.makeOp(.LoadLocal); ldNeg.intArg = -1;
+    rLdNeg := runRoundTrip(makeProg([ldNeg, lvmTypes.makeOp(.Halt)], 2));
+    test.check("P0-C08 LoadLocal negative traps", not rLdNeg.ok and rLdNeg.error.contains("local slot out of bounds"));
+
+    mut ldHi := lvmTypes.makeOp(.LoadLocal); ldHi.intArg = 2;
+    rLdHi := runRoundTrip(makeProg([ldHi, lvmTypes.makeOp(.Halt)], 2));
+    test.check("P0-C08 LoadLocal >= localCount traps", not rLdHi.ok and rLdHi.error.contains("local slot out of bounds"));
+
+    mut stHi := lvmTypes.makeOp(.StoreLocal); stHi.intArg = 5;
+    rStHi := runRoundTrip(makeProg([opInt(1), stHi, lvmTypes.makeOp(.Halt)], 2));
+    test.check("P0-C08 StoreLocal >= localCount traps", not rStHi.ok and rStHi.error.contains("local slot out of bounds"));
+}
+
+/* 4. P0-C08: INT64_MIN / -1 guest-traps cleanly (zero host SIGFPE) & INT64_MIN % -1 == 0 */
+{
+    minI64 := (-9223372036854775807) - 1;
+    rDivMin := runRoundTrip(makeProg([opInt(minI64), opInt(-1), lvmTypes.makeOp(.Div), lvmTypes.makeOp(.Halt)], 1));
+    test.check("P0-C08 INT64_MIN / -1 guest traps", not rDivMin.ok and rDivMin.error.contains("overflow"));
+
+    mut ret1 := lvmTypes.makeOp(.Return); ret1.intArg = 1;
+    rRemMin := runRoundTrip(makeProg([opInt(minI64), opInt(-1), lvmTypes.makeOp(.Rem), ret1], 1));
+    test.check("P0-C08 INT64_MIN % -1 == 0", rRemMin.ok and rRemMin.value.intVal == 0);
+}
+
+/* 5. P0-C08: Huge/negative .StrFromBytes & INT64_MAX lvmMemCheckRange wraparound trap immediately */
+{
+    mut ma8 := lvmTypes.makeOp(.MemAlloc); ma8.intArg = 8;
+    rHugeStr := runRoundTrip(makeProg([ma8, opInt(1000000000), lvmTypes.makeOp(.StrFromBytes), lvmTypes.makeOp(.Halt)], 1));
+    test.check("P0-C08 huge StrFromBytes traps upfront", not rHugeStr.ok and rHugeStr.error.contains("out-of-bounds") and rHugeStr.stepsExecuted < 10);
+
+    rNegStr := runRoundTrip(makeProg([ma8, opInt(-4), lvmTypes.makeOp(.StrFromBytes), lvmTypes.makeOp(.Halt)], 1));
+    test.check("P0-C08 negative StrFromBytes traps", not rNegStr.ok and rNegStr.error.contains("negative"));
+
+    mut ml8 := lvmTypes.makeOp(.MemLoad); ml8.intArg = 8; ml8.intArg2 = 0;
+    rWrap := runRoundTrip(makeProg([opInt(9223372036854775807), ml8, lvmTypes.makeOp(.Halt)], 1));
+    test.check("P0-C08 INT64_MAX MemLoad wraparound traps", not rWrap.ok and rWrap.error.contains("out-of-bounds"));
+}
+
+/* 6. P0-C08: Forged memVals managed handle traps while legitimate MemCopy of handle succeeds */
+{
+    mut maA := lvmTypes.makeOp(.MemAlloc); maA.intArg = 8;
+    mut maB := lvmTypes.makeOp(.MemAlloc); maB.intArg = 8;
+    mut st0 := lvmTypes.makeOp(.StoreLocal); st0.intArg = 0;
+    mut st1 := lvmTypes.makeOp(.StoreLocal); st1.intArg = 1;
+    mut ld0 := lvmTypes.makeOp(.LoadLocal); ld0.intArg = 0;
+    mut ld1 := lvmTypes.makeOp(.LoadLocal); ld1.intArg = 1;
+    mut ps := lvmTypes.makeOp(.PushStr); ps.strArg = "secret-value";
+    mut msVal := lvmTypes.makeOp(.MemStore); msVal.intArg = 8; msVal.intArg2 = 5;
+    mut msRaw := lvmTypes.makeOp(.MemStore); msRaw.intArg = 8; msRaw.intArg2 = 0;
+    mut mlVal := lvmTypes.makeOp(.MemLoad); mlVal.intArg = 8; mlVal.intArg2 = 5;
+    mut ret1 := lvmTypes.makeOp(.Return); ret1.intArg = 1;
+
+    pForge := makeProg([maA, st0, maB, st1, ld0, ps, msVal, ld1, opInt(1), msRaw, ld1, mlVal, ret1], 2);
+    rForge := runRoundTrip(pForge);
+    test.check("P0-C08 forged memVals handle traps", not rForge.ok and rForge.error.contains("forged"));
+
+    pCopyOk := makeProg([maA, st0, maB, st1, ld0, ps, msVal, ld1, ld0, opInt(8), lvmTypes.makeOp(.MemCopy), ld1, mlVal, ret1], 2);
+    rCopyOk := runRoundTrip(pCopyOk);
+    test.check("P0-C08 MemCopy preserves valid memVals handle", rCopyOk.ok and rCopyOk.value.strVal == "secret-value");
+}
+
+/* 7. P0-C08: decodeLvmBinary rejects malformed paramCount > localCount & bad typeDesc metadata */
+{
+    mut badFns: List<lvmTypes.LvmFnMeta> = [
+        lvmTypes.LvmFnMeta { name = "main", entryPc = 0, paramCount = 4, localCount = 2, retIsVoid = false }
+    ];
+    mut fnMap: Map<String, Int> = []; mut fnMap.set("main", 0);
+    badProg := lvmTypes.LvmProgram {
+        ok = true, error = "", ops = [lvmTypes.makeOp(.Halt)], fns = badFns, fnIdxByName = fnMap,
+        externNameByFnName = [], recordFieldCounts = [], fieldIdxByKey = [],
+        globalNames = [], globalIdxByName = [], globalInits = []
+    };
+    badDec := lvmCodec.decodeLvmBinary(lvmCodec.encodeLvmBinary(badProg));
+    test.check("P0-C08 decodeLvmBinary rejects paramCount > localCount", not badDec.ok and badDec.error.contains("invalid function slot count"));
+
+    mut badTdProg := makeProg([lvmTypes.makeOp(.Halt)], 1);
+    badTdProg.typeDescs = [lvmTypes.LvmTypeDesc { byteSize = 8, byteAlign = 8, copyFnIdx = 99, dropFnIdx = -1, typeName = "Bad" }];
+    badTdDec := lvmCodec.decodeLvmBinary(lvmCodec.encodeLvmBinary(badTdProg));
+    test.check("P0-C08 decodeLvmBinary rejects OOB typeDesc copyFnIdx", not badTdDec.ok and badTdDec.error.contains("invalid typeDesc"));
+}
+
+/* 8. P1-18: compileLmirToLvm rejects unhandled LmirIntrinsicOp.None AND spills rvalue AddrOf to linear memory */
+{
+    mut badMod := lmir.newLmirModule("bad-intrinsic.lts", "macos", "arm64", 64, 128);
+    badExpr := lmir.makeIntrinsicCall(mut badMod, .None, 0, []);
+    mut es := lmir.makeStmt(.ExprEval); es.exprId = badExpr;
+    blkId := lmir.pushBlock(mut badMod, [es], -1);
+    emptyCh: List<Int> = [];
+    sp := lmir.pushChildren(mut badMod, emptyCh);
+    _f := lmir.pushFn(mut badMod, lmir.LmirFn {
+        name = "main", retTypeId = 0, paramStart = sp.start, paramCount = 0,
+        localStart = 0, localCount = 0, bodyBlockId = blkId, cleanupBlockId = -1,
+        noPanic = false, noSuspend = true, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    badLvm := lvm.compileLmirToLvm(badMod);
+    test.check("P1-18 unhandled LmirIntrinsicOp.None fails compileLmirToLvm", not badLvm.ok and badLvm.error.contains("unsupported intrinsic"));
+
+    /* Rvalue AddrOf(IntConst(42)) -> PtrLoad returns 42 cleanly from spilled linear memory */
+    mut addrMod := lmir.newLmirModule("addrof-rvalue.lts", "macos", "arm64", 64, 128);
+    ptrIntTy := lmir.pushType(mut addrMod, lmir.LmirType {
+        kind = .RawPtr, name = "RawPtr<Int>", bitSize = 64, byteSize = 8, byteAlign = 8,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
+        hasDrop = false, hasCopy = false, elemTypeId = 2, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+        }, "RawPtr<Int>");
+    mut c42 := lmir.makeExpr(.IntConst, 2); c42.intVal = 42;
+    c42Id := lmir.pushExpr(mut addrMod, c42);
+    addrId := lmir.makeIntrinsicCall(mut addrMod, .AddrOf, ptrIntTy, [c42Id]);
+    loadId := lmir.makeIntrinsicCall(mut addrMod, .PtrLoad, 2, [addrId]);
+    mut retS := lmir.makeStmt(.Return); retS.exprId = loadId;
+    aBlk := lmir.pushBlock(mut addrMod, [retS], -1);
+    spA := lmir.pushChildren(mut addrMod, emptyCh);
+    _fA := lmir.pushFn(mut addrMod, lmir.LmirFn {
+        name = "main", retTypeId = 2, paramStart = spA.start, paramCount = 0,
+        localStart = 0, localCount = 0, bodyBlockId = aBlk, cleanupBlockId = -1,
+        noPanic = false, noSuspend = true, isExport = false, exportName = "",
+        isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    addrProg := lvm.compileLmirToLvm(addrMod);
+    test.check("P1-18 rvalue AddrOf compiles", addrProg.ok);
+    rAddr := runRoundTrip(addrProg);
+    test.check("P1-18 rvalue AddrOf -> PtrLoad == 42", rAddr.ok and rAddr.value.intVal == 42);
+
+    /* Direct LVM SimdLaneSqrt(-4.0) -> NaN (lvmFloatSqrt(-x) == NaN, NOT 0.0) */
+    mut pfNeg4 := lvmTypes.makeOp(.PushFloat); pfNeg4.floatArg = -4.0;
+    mut splatOp := lvmTypes.makeOp(.SimdOp); splatOp.strArg = "simdSplat"; splatOp.intArg = 1; splatOp.intArg2 = 10;
+    mut sqrtOp := lvmTypes.makeOp(.SimdOp); sqrtOp.strArg = "simdLaneSqrt"; sqrtOp.intArg = 1; sqrtOp.intArg2 = 10;
+    mut extOp := lvmTypes.makeOp(.SimdOp); extOp.strArg = "simdExtractLane"; extOp.intArg = 2; extOp.intArg2 = 10;
+    mut retSqrt := lvmTypes.makeOp(.Return); retSqrt.intArg = 1;
+    rSqrtNeg := runRoundTrip(makeProg([pfNeg4, splatOp, sqrtOp, opInt(0), extOp, retSqrt], 1));
+    test.check("P1-18 lvmFloatSqrt(-4.0) returns NaN", rSqrtNeg.ok and rSqrtNeg.value.kind == .Float and (rSqrtNeg.value.floatVal =!= rSqrtNeg.value.floatVal));
+}
+
+/* 9. 3-Backend Differential Parity: P1-15 (deep MemClone + Tuple/Union) + P1-18 (Float32 rounding, sqrt(-4.0), f64/f32/Simd FMA) + DX-BUG-01 */
+tmpRes := fs.makeTempDir("lite-w17a-8-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+paritySrc := [
+    "io := import \"core/io\";",
+    "simd := import \"type/simd\";",
+    "{ Float, Float32, Float64 } := import \"type/float\";",
+    "{ Int } := import \"type/int\";",
+    "",
+    "/* P1-15: Deep record / tuple / union value isolation */",
+    "Inner := record { pub x: Int; pub y: Int; };",
+    "Outer := record { pub inner: Inner; pub tag: Int; };",
+    "a := Outer { inner = Inner { x = 10, y = 20 }, tag = 1 };",
+    "mut b := a;",
+    "b.inner.x = 99;",
+    "deepRecOk := a.inner.x == 10 and b.inner.x == 99;",
+    "",
+    "t1 := (Inner { x = 7, y = 8 }, 5);",
+    "mut t2 := t1;",
+    "t2.0.x = 77;",
+    "deepTupOk := t1.0.x == 7 and t2.0.x == 77;",
+    "",
+    "u1: Inner | Int = Inner { x = 3, y = 4 };",
+    "var u2 := u1;",
+    "match u2 {",
+    "    v: Inner { mut c := v; c.x = 33; u2 = c; }",
+    "    _: Int { }",
+    "};",
+    "u1x := match u1 { v: Inner { v.x } _: Int { -1 } };",
+    "u2x := match u2 { v: Inner { v.x } _: Int { -1 } };",
+    "deepUnionOk := u1x == 3 and u2x == 33;",
+    "",
+    "/* P1-18: Float32 single-precision rounding on +, -, *, / */",
+    "fBig: Float32 = cast<Float32>(16777216.0);",
+    "fOne: Float32 = cast<Float32>(1.0);",
+    "f32AddRounded := fBig + fOne == fBig;",
+    "f32SubRounded := (fBig + cast<Float32>(2.0)) - fOne == fBig;",
+    "f32Mul := cast<Float32>(3.0) * cast<Float32>(1.0) / cast<Float32>(3.0);",
+    "f32Div := cast<Float>(cast<Float32>(1.0) / cast<Float32>(3.0));",
+    "f32DivOk := f32Div =!= (1.0 / 3.0) and f32Div > 0.33333334 and f32Div < 0.33333335 and f32Mul == fOne;",
+    "",
+    "/* P1-18: Simd sqrt(NaN) -> NaN & Simd sqrt(-4.0) traps cleanly */",
+    "nan32: Float32 = cast<Float32>(0.0) / cast<Float32>(0.0);",
+    "nan64 := 0.0 / 0.0;",
+    "sv32 := simd.Simd<Float32, 4>.splat(nan32).sqrt();",
+    "sv32Lane := sv32.get(0);",
+    "sv64 := simd.Simd<Float64, 2>.splat(nan64).sqrt();",
+    "sv64Lane := sv64.get(0);",
+    "svPos := simd.Simd<Float64, 2>.splat(9.0).sqrt().get(0);",
+    "sqrtNegTrapped := try { _ := simd.Simd<Float32, 4>.splat(cast<Float32>(-4.0)).sqrt(); false } else { true };",
+    "sqrtNegNanOk := (sv32Lane =!= sv32Lane) and (sv64Lane =!= sv64Lane) and svPos == 3.0 and sqrtNegTrapped;",
+    "",
+    "/* P1-18: Single-rounding FloatFma & Simd.fma */",
+    "aF := 1.0 + 7.450580596923828e-9;",
+    "bF := 1.0 - 7.450580596923828e-9;",
+    "fma64 := aF.fma(bF, -1.0);",
+    "fma64Ok := fma64 < -5.5e-17 and fma64 > -5.6e-17;",
+    "sFma64 := simd.Simd<Float64, 2>.splat(aF).fma(simd.Simd<Float64, 2>.splat(bF), simd.Simd<Float64, 2>.splat(-1.0)).get(0);",
+    "sFma64Ok := sFma64 == fma64;",
+    "a32: Float32 = cast<Float32>(1.0 + 0.000244140625);",
+    "b32: Float32 = cast<Float32>(1.0 - 0.000244140625);",
+    "fma32 := a32.fma(b32, cast<Float32>(-1.0));",
+    "fma32Ok := cast<Float>(fma32) < -5.9e-8 and cast<Float>(fma32) > -6.0e-8;",
+    "sFma32 := simd.Simd<Float32, 4>.splat(a32).fma(simd.Simd<Float32, 4>.splat(b32), simd.Simd<Float32, 4>.splat(cast<Float32>(-1.0))).get(0);",
+    "sFma32Ok := sFma32 == fma32;",
+    "",
+    "io.outputLine(\"DEEP=\" + deepRecOk.toText() + \",\" + deepTupOk.toText() + \",\" + deepUnionOk.toText());",
+    "io.outputLine(\"F32=\" + f32AddRounded.toText() + \",\" + f32SubRounded.toText() + \",\" + f32DivOk.toText());",
+    "io.outputLine(\"SQRT=\" + sqrtNegNanOk.toText());",
+    "io.outputLine(\"FMA=\" + fma64Ok.toText() + \",\" + sFma64Ok.toText() + \",\" + fma32Ok.toText() + \",\" + sFma32Ok.toText());",
+    ""
+].join("\n");
+
+srcPath := path.join(wsDir, "parity.lts");
+_w := fs.writeText(srcPath, paritySrc);
+expectedOut := "DEEP=true,true,true\nF32=true,true,true\nSQRT=true\nFMA=true,true,true,true\n";
+
+/* Lower at native64 & wasm32 with O2, validate LMIR, and verify 3-backend parity */
+virtP := path.join(root, "__w17a8_parity.lts");
+var mut sessPC := check.newCheckSession(root);
+check.setVirtualFile(mut sessPC, virtP, paritySrc);
+lMod := lower.lowerProjectWithConfig(mut sessPC, virtP, lower.native64Profile(), true, optCfg.OptConfig.O2);
+test.check("parity lower ok: " + lMod.error, lMod.ok);
+vRes := validate.validateLmir(lMod);
+test.check("parity validateLmir ok: " + vRes.errors.join("; "), vRes.ok);
+
+/* Run on C11 (-O2 + ASan + UBSan + -Werror) */
+cRes := emitC.emitC(lMod, false);
+test.check("parity emitC ok", cRes.ok);
+cOutPath := path.join(wsDir, "parity.c");
+binPath := path.join(wsDir, "parity.bin");
+_wc := fs.writeText(cOutPath, cRes.code);
+ccRes := proc.run(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", cOutPath, "-o", binPath, "-lm"], wsDir, emptyEnv, true, "");
+test.check("parity C11 ASan+UBSan+Werror builds: " + ccRes.stderr, ccRes.status == 0);
+cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+test.check("parity C11 runs clean: " + cRun.stderr + " | out=" + cRun.stdout, cRun.status == 0);
+test.checkText("parity C11 stdout exact", expectedOut, cRun.stdout);
+
+/* Run on Direct .wasm */
+var mut sessPW := check.newCheckSession(root);
+check.setVirtualFile(mut sessPW, virtP, paritySrc);
+lModW := lower.lowerProjectWithConfig(mut sessPW, virtP, lower.wasm32Profile(), true, optCfg.OptConfig.O2);
+test.check("parity Wasm lower ok: " + lModW.error, lModW.ok);
+wRes := emitWasm.emitWasm(lModW);
+test.check("parity emitWasm ok: " + wRes.error, wRes.ok);
+wasmPath := path.join(wsDir, "parity.wasm");
+test.check("write parity.wasm ok", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
+nodeRunWasm := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(nodeBin, ["--input-type=module", "-e", nodeRunWasm], root, emptyEnv, true, "");
+test.check("parity Direct .wasm runs clean: " + wRun.stderr, wRun.status == 0);
+test.checkText("parity Direct .wasm == C11 stdout", expectedOut, wRun.stdout);
+
+/* Run on LiteVM */
+lvmProg := lvm.compileLmirToLvm(lMod);
+test.check("parity LiteVM compiles: " + lvmProg.error, lvmProg.ok);
+lvmDec := lvmCodec.decodeLvmBinary(lvmCodec.encodeLvmBinary(lvmProg));
+test.check("parity LiteVM decodes: " + lvmDec.error, lvmDec.ok);
+emptyArgs2: List<lvmTypes.LvmVal> = [];
+emptyBps2: Set<Int> = [];
+lvmRun := lvmRt.runLvm(lvmDec, lmir.ENTRY_MAIN, emptyArgs2, 10000000, emptyBps2);
+test.check("parity LiteVM runs clean: " + lvmRun.error, lvmRun.ok);
+test.checkText("parity LiteVM == C11 stdout", expectedOut, lvmRun.stdout);
+
+/* 10. DX-BUG-01: `./bin/lite run --target lvm` emits stdout cleanly */
+cliLvmRun := proc.run(path.join(root, "bin/lite"), ["run", "--target", "lvm", srcPath], root, emptyEnv, true, "");
+test.check("DX-BUG-01 lite run --target lvm exits 0: " + cliLvmRun.stderr, cliLvmRun.status == 0);
+test.checkText("DX-BUG-01 lite run --target lvm emits stdout", expectedOut, cliLvmRun.stdout);
+
+_rm := fs.remove(wsDir);
+test.done("wave17a-stage8-litevm-sandbox-parity");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+lvmCodec := import "lite/vm/lvm-codec";
+lvmRt := import "lite/vm/lvm-rt";
+lvmTypes := import "lite/vm/lvm-types";
+testBytes := import "tests/internal/test-bytes";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
