@@ -172,13 +172,13 @@ pub pollSurface := fn(handle: Int, buf: mut List<Byte>): PollSnapshot {
 };
 
 /** Packed poll event kind 1: key transitioned down (`[1, len, utf8...]`). */
-pub EVENT_KEY_DOWN := c.EVENT_KEY_DOWN;
+pub EVENT_KEY_DOWN: Int := 1;
 
 /** Packed poll event kind 2: key transitioned up (`[2, len, utf8...]`). */
-pub EVENT_KEY_UP := c.EVENT_KEY_UP;
+pub EVENT_KEY_UP: Int := 2;
 
 /** Packed `host_surf_poll` header size in bytes. */
-pub POLL_HEADER_BYTES := c.POLL_HEADER_BYTES;
+pub POLL_HEADER_BYTES: Int := 48;
 
 hio := import "core/internal/host-io/contract";
 target := import "core/target";
