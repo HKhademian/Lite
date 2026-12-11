@@ -4904,10 +4904,6 @@ lowerNameExpr := fn(
             );
         }
     }
-    if e.text == "TARGET_PTR_BITS" {
-        mut le := lmir.makeExpr(.IntConst, 2); le.strVal = "TARGET_PTR_BITS"; le.intVal = ctx.target.ptrBits;
-        return lmir.pushExpr(mut mod, le);
-    }
     sdTc := lowerTypes.resolveLowerSymbolDecl(sess, ctx, modPath, e.text);
     if sdTc.found {
         tcN := intrinsics.keyToTargetConst(check.declIntrinsicKeyReadOnly(sess, sdTc.declMod, sdTc.declId));
@@ -5768,12 +5764,6 @@ tryLowerModOrEnumField := fn(
     }
     chainMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, e.lhsId);
     if chainMod =!= "" {
-        if e.text == "TARGET_PTR_BITS" {
-            mut lc := lmir.makeExpr(.IntConst, 2);
-            lc.strVal = "TARGET_PTR_BITS";
-            lc.intVal = ctx.target.ptrBits;
-            return lmir.pushExpr(mut mod, lc);
-        }
         sdTcF := lowerTypes.resolveLowerSymbolDecl(sess, ctx, chainMod, e.text);
         if sdTcF.found {
             tcF := intrinsics.keyToTargetConst(check.declIntrinsicKeyReadOnly(sess, sdTcF.declMod, sdTcF.declId));
@@ -7877,7 +7867,9 @@ pub evalCalleeComptimeAtCallSite := fn(
     retTy: Int,
     depth: Int,
 ): (folded: Bool, exprId: Int) {
-    if calleeName == "compileError" or calleeName.endsWith("$compileError") {
+    if ctx.fnDeclModByName.has(calleeName) and ctx.fnDeclIdByName.has(calleeName) and
+        check.declIntrinsicKeyReadOnly(sess, ctx.fnDeclModByName[calleeName], ctx.fnDeclIdByName[calleeName]) ==
+        intrinsics.KEY_OP_COMPILE_ERROR {
         return (folded = false, exprId = -1);
     }
     var cModPath := "";

@@ -1041,8 +1041,7 @@ collectComptimeModBranches := fn(
         }
         .Call {
             /* Ignore diverging `compileError(...)` fallback arms in LSP intersection */
-            if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == ast.ExprKind.Name and
-                m.exprs[e.lhsId].text == "compileError" {
+            if checker.exprResolvesToCompileError(mut sess, m, modPath, e.lhsId) {
                 return;
             }
             mut out.pushBack(LspComptimeBranch { label = "expr", isOpaque = true, modPath = "", modLitDeclId = -1 });

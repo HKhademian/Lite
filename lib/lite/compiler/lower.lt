@@ -2295,7 +2295,7 @@ lowerImplMethodBody := fn(
     ctx.curSelfLmirTy = targetTy;
     ctx.curFnName = implFnName;
     implRetIsMut := lowerTypes.astTypeIsMut(srcMod, fnE.typeId) or
-        (ifaceName == "IndexModify" and fieldName == "modify");
+        fnIntrinsicTag == intrinsics.KEY_SUGAR_INDEX_MODIFY;
     effImplRetTy := if implRetIsMut { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, mRetTy) } else { mRetTy };
     if implRetIsMut {
         mut ctx.fnRetIsMut.add(implFnName);
@@ -2721,8 +2721,7 @@ lowerBodylessImplMethodField := fn(
     if canonTarget =!= "" and canonTarget =!= targetName {
         mut ctx.implMethodByTargetMethod.set(canonTarget + "." + fieldName, existingTmFn);
     }
-    if implCanon == intrinsics.KEY_SUGAR_INDEX_GET or implCanon == intrinsics.KEY_SUGAR_INDEX_SET or
-        implCanon == intrinsics.KEY_SUGAR_INDEX_MODIFY or ifaceName == "IndexGetMut" {
+    if lowerTypes.isIndexCanonKey(implCanon) {
         lowerTypes.bindIndexImplFnName(
             mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, d.initExprId, existingTmFn
         );
@@ -2983,8 +2982,7 @@ lowerImplForConcreteTarget := fn(
             ifi += 1;
             continue;
         }
-        isCanonIdx := implCanon == intrinsics.KEY_SUGAR_INDEX_GET or implCanon == intrinsics.KEY_SUGAR_INDEX_SET or
-            implCanon == intrinsics.KEY_SUGAR_INDEX_MODIFY or ifaceName == "IndexGetMut";
+        isCanonIdx := lowerTypes.isIndexCanonKey(implCanon);
         implFnName := if isCanonIdx {
             lowerTypes.registerOrPickIndexImplFnName(
                 mut mod, mut ctx, sess, m, modPath, targetName, canonTarget, ifaceName, d.initExprId, iFld.name
@@ -3100,9 +3098,14 @@ lowerImplForConcreteTarget := fn(
             ifi += 1;
             continue;
         }
+        methodIntrTag := if lifecycleTag =!= "" {
+            lifecycleTag
+        } else if implCanon == intrinsics.KEY_SUGAR_INDEX_MODIFY {
+            intrinsics.KEY_SUGAR_INDEX_MODIFY
+        } else { "" };
         lowerImplMethodBody(
             mut mod, mut ctx, sess, srcMod, srcModPath, fnE, implFnName, targetTy, targetName, ifaceName, iFld.name,
-            mRetTy, isInterfaceFieldSugarable(iFldM, iFld), lifecycleTag
+            mRetTy, isInterfaceFieldSugarable(iFldM, iFld), methodIntrTag
         );
         ifi += 1;
     }
@@ -3375,7 +3378,7 @@ pub lowerGenImplsForType := fn(
                 im := check.getModule(sess, impModPath);
                 if impDeclId >= 0 and impDeclId < im.decls.length {
                     idcl := im.decls[impDeclId];
-                    if not lowerTypes.isLazyRangeSliceImplDecl(im, idcl) and
+                    if not lowerTypes.isLazyRangeSliceImplDecl(sess, impModPath, impDeclId, im, idcl) and
                         not lowerTypes.isLazyIterImplDecl(sess, impModPath, impDeclId) {
                         mRes := lowerTypes.matchGenericImplTargetArgs(
                             mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst
@@ -5063,8 +5066,11 @@ pub ensureIndexImplForType := fn(
                         idcl := im.decls[impDeclId];
                         if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
                             ifTn := im.types[idcl.initExprId];
+                            wantIdxCanon := lowerTypes.indexIfaceCanonKey(ifaceName);
+                            candIdxCanon := sess.canonicalImplDeclKeys.getOr(impModPath + "#" + impDeclId.toText(), "");
                             if ifTn.kind == .Generic and ifTn.targetId >= 0 and
-                                (im.types[ifTn.targetId].name == ifaceName or (lowerTypes.isIndexGetIfaceName(ifaceName) and lowerTypes.isIndexGetIfaceName(im.types[ifTn.targetId].name))) and
+                                ((wantIdxCanon =!= "" and candIdxCanon == wantIdxCanon) or
+                                    im.types[ifTn.targetId].name == ifaceName) and
                                 ifTn.childCount >= 1 {
                                 mRes := lowerTypes.matchGenericImplTargetArgs(
                                     mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst
@@ -5742,21 +5748,39 @@ pub emitResultRawUnwrapErr := fn(mod: mut lmir.LmirModule, rf: lowerTypes.Result
     lmir.pushExpr(mut mod, dc)
 };
 
-/** Maps a canonical `FromRaw*Literal` key to its paired user-facing `From*Literal` interface name. */
-userLitIfaceForRawCanonKey := fn(canonKey: String): String {
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_BOOL { return "FromBoolLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_INT { return "FromIntegerLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_FLOAT { return "FromFloatingLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_STRING { return "FromStringLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_ARRAY { return "FromArrayLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_LIST { return "FromListLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_MAP { return "FromMapLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE { return "FromRangeExclusiveLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_INCLUSIVE_RANGE { return "FromRangeInclusiveLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_FROM { return "FromRangeFromLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_TO { return "FromRangeToExclusiveLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_TO_INCLUSIVE { return "FromRangeToInclusiveLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_FULL { return "FromRangeFullLiteral"; }
+/** Resolves the paired user-facing literal interface name for `canonKey` from blanket `impl<T: Type<UserIface>> T as RawLit` decls. */
+userLitIfaceForRawCanonKey := fn(sess: check.CheckSession, canonKey: String): String {
+    if canonKey == "" { return ""; }
+    var i := 0;
+    loop i < sess.implDeclList.length {
+        entry := sess.implDeclList[i];
+        dKey := entry.modPath + "#" + entry.declId.toText();
+        if sess.canonicalImplDeclKeys.getOr(dKey, "") == canonKey and sess.moduleIdxByPath.has(entry.modPath) {
+            im := check.getModule(sess, entry.modPath);
+            if entry.declId >= 0 and entry.declId < im.decls.length {
+                idcl := im.decls[entry.declId];
+                if idcl.paramCount >= 1 and idcl.typeId >= 0 and idcl.typeId < im.types.length and
+                    im.types[idcl.typeId].kind == .Name {
+                    tp0 := im.params[idcl.paramStart];
+                    if tp0.name == im.types[idcl.typeId].name and tp0.typeId >= 0 and
+                        tp0.typeId < im.types.length {
+                        bTn := im.types[tp0.typeId];
+                        if bTn.kind == .Generic and bTn.childCount >= 1 {
+                            cId := im.childIds[bTn.childStart];
+                            if cId >= 0 and cId < im.types.length {
+                                cTn := im.types[cId];
+                                if cTn.kind == .Generic and cTn.targetId >= 0 and cTn.targetId < im.types.length {
+                                    return im.types[cTn.targetId].name;
+                                }
+                                if cTn.kind == .Name and cTn.name =!= "" { return cTn.name; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
     ""
 };
 
@@ -5950,7 +5974,7 @@ pub ensureLitImplForType := fn(
         }
         di += 1;
     }
-    userIface := userLitIfaceForRawCanonKey(canonKey);
+    userIface := userLitIfaceForRawCanonKey(sess, canonKey);
     userRes := lowerUserLitIfaceForBridge(mut mod, mut ctx, sess, targetTy, targetName, userIface);
     if userRes.found {
         var bi := 0;

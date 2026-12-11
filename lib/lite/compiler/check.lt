@@ -2086,15 +2086,6 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                                     modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm, isPub = d.isPub
                                 }
                             );
-                            if iNm == "IndexGetView" or iNm == "IndexGetMut" or iNm == "IndexSet" or
-                                iNm == "IndexModify" {
-                                mut sess.indexImplDecls.pushBack(
-                                    IndexImplDeclRef {
-                                        modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm,
-                                        isPub = d.isPub
-                                    }
-                                );
-                            }
                         }
                         uci += 1;
                     }
@@ -2112,14 +2103,6 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                                 modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm, isPub = d.isPub
                             }
                         );
-                        if iNm == "IndexGetView" or iNm == "IndexGetMut" or iNm == "IndexSet" or
-                            iNm == "IndexModify" {
-                            mut sess.indexImplDecls.pushBack(
-                                IndexImplDeclRef {
-                                    modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm, isPub = d.isPub
-                                }
-                            );
-                        }
                     }
                 }
             }
@@ -4167,6 +4150,17 @@ preResolveImplIdentities := fn(sess: mut CheckSession): Unit {
                         mut sess.canonicalImplKinds.add(entry.targetName + "#" + orig.key);
                         if orig.key == intrinsics.KEY_LIFECYCLE_DROP {
                             markDropReaching(mut sess, entry.targetName);
+                        }
+                        if orig.key == intrinsics.KEY_SUGAR_INDEX_GET or
+                            orig.key == intrinsics.KEY_SUGAR_INDEX_GET_MUT or
+                            orig.key == intrinsics.KEY_SUGAR_INDEX_SET or
+                            orig.key == intrinsics.KEY_SUGAR_INDEX_MODIFY {
+                            mut sess.indexImplDecls.pushBack(
+                                IndexImplDeclRef {
+                                    modPath = entry.modPath, declId = entry.declId, targetName = entry.targetName,
+                                    ifaceName = entry.ifaceName, isPub = entry.isPub
+                                }
+                            );
                         }
                         registerOpImplRef(
                             mut sess, entry.targetName, orig.key, entry.modPath, entry.declId, entry.isPub
@@ -6668,6 +6662,28 @@ checkMetaAttrQuery := fn(
     (handled = true, tyId = tupT)
 };
 
+/** True when `exprId` resolves lexically to `#intrinsic(.Op.CompileError)`. */
+pub exprResolvesToCompileError := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length { return false; }
+    en := m.exprs[exprId];
+    if en.kind == .Name {
+        sym := lookupLocalModuleSymbol(mut sess, modPath, en.text);
+        return sym.found and sym.kind == .Decl and
+            resolveDeclIntrinsicKey(mut sess, sym.targetMod, sym.targetDeclId) == intrinsics.KEY_OP_COMPILE_ERROR;
+    }
+    if en.kind == .Field and en.lhsId >= 0 {
+        mut vis: Set<String> = [];
+        mRes := resolveModuleExprChain(mut sess, m, modPath, en.lhsId, mut vis);
+        if mRes.found {
+            mut eVis: Set<String> = [];
+            exp := lookupExportedDecl(mut sess, mRes.targetMod, en.text, mut eVis);
+            return exp.found and
+                resolveDeclIntrinsicKey(mut sess, exp.ownerMod, exp.declId) == intrinsics.KEY_OP_COMPILE_ERROR;
+        }
+    }
+    false
+};
+
 /** Intercepts Scope Meta reflection method calls (`.getAttr<A>()`, `.tryGetAttr<A>()`, `.hasAttr<A>()`, `.listAttrOf<A>()`) on `.`, `@tag`, or compile-time entities. */
 tryCheckMetaCallExpr := fn(
     sess: mut CheckSession,
@@ -6689,14 +6705,28 @@ tryCheckMetaCallExpr := fn(
     if innerE.kind =!= .DotName and innerE.kind =!= .Field {
         return (handled = false, tyId = TY_UNKNOWN);
     }
-    qKind := if innerE.text == "getAttr" { 1 }
-    else if innerE.text == "tryGetAttr" { 2 }
-    else if innerE.text == "hasAttr" { 3 }
-    else if innerE.text == "listAttrOf" { 4 }
-    else { 0 };
-    if qKind == 0 { return (handled = false, tyId = TY_UNKNOWN); }
+    var qKind := 0;
     scopeId := if innerE.kind == .DotName { -1 } else { innerE.lhsId };
     isStrict := innerE.kind == .DotName or (scopeId >= 0 and m.exprs[scopeId].kind == .MacroTag);
+    if not isStrict and scopeId >= 0 {
+        scTyRef0 := resolveExprAsTypeRef(mut sess, m, modPath, scopeId, selfTyId, tParams, locals);
+        if scTyRef0.isType and isTypeSingletonTy(sess, scTyRef0.tyId) {
+            mMem := lookupTypeOwnedMember(mut sess, modPath, scTyRef0.tyId, innerE.text);
+            if mMem.found {
+                mKey := resolveDeclIntrinsicKey(mut sess, mMem.declMod, mMem.declId);
+                if mKey == intrinsics.KEY_META_GET_ATTR { qKind = 1; }
+                else if mKey == intrinsics.KEY_META_LIST_ATTR_OF { qKind = 4; }
+            }
+        }
+    }
+    if qKind == 0 {
+        qKind = if innerE.text == "getAttr" { 1 }
+        else if innerE.text == "tryGetAttr" { 2 }
+        else if innerE.text == "hasAttr" { 3 }
+        else if innerE.text == "listAttrOf" { 4 }
+        else { 0 };
+    }
+    if qKind == 0 { return (handled = false, tyId = TY_UNKNOWN); }
     if not isStrict and scopeId >= 0 {
         scTyRef := resolveExprAsTypeRef(mut sess, m, modPath, scopeId, selfTyId, tParams, locals);
         if scTyRef.isType and not isTypeSingletonTy(sess, scTyRef.tyId) {
@@ -11409,8 +11439,7 @@ pub evalComptimeModuleExpr := fn(
             }
         }
         .Call {
-            if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .Name and
-                m.exprs[e.lhsId].text == "compileError" {
+            if exprResolvesToCompileError(mut sess, m, modPath, e.lhsId) {
                 var msg := "compileError triggered in comptime expression";
                 if e.childCount >= 1 {
                     mv := evalComptimeValInMod(mut sess, m, modPath, m.childIds[e.childStart], env, depth + 1);
@@ -34689,8 +34718,7 @@ collectExhaustiveModBranches := fn(
         }
         .Call {
             /* Ignore diverging `compileError(...)` fallback arms */
-            if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .Name and
-                m.exprs[e.lhsId].text == "compileError" {
+            if exprResolvesToCompileError(mut sess, m, modPath, e.lhsId) {
                 return true;
             }
             return true;

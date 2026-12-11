@@ -987,9 +987,22 @@ pub evalStaticSizeExpr := fn(
         return -1;
     }
     if e.kind == .Name {
-        if e.text == "TARGET_PTR_BITS" { return ctx.target.ptrBits; }
-        if e.text == "TARGET_WORD_BITS" { return ctx.target.wordBits; }
-        if e.text == "TARGET_SIMD_BITS" { return ctx.target.simdBits; }
+        sdTcS := resolveLowerSymbolDecl(sess, ctx, modPath, e.text);
+        if sdTcS.found {
+            tcS := intrinsics.keyToTargetConst(check.declIntrinsicKeyReadOnly(sess, sdTcS.declMod, sdTcS.declId));
+            if tcS == .WordBits { return ctx.target.wordBits; }
+            if tcS == .SimdBits { return ctx.target.simdBits; }
+            if sess.moduleIdxByPath.has(sdTcS.declMod) {
+                sdM := check.getModule(sess, sdTcS.declMod);
+                if sdTcS.declId >= 0 and sdTcS.declId < sdM.decls.length {
+                    sdD := sdM.decls[sdTcS.declId];
+                    if sdD.kind == .Value and not sdD.isVar and not sdD.isMut and sdD.initExprId >= 0 {
+                        evD := evalStaticSizeExpr(sess, sdM, sdTcS.declMod, sdD.initExprId, mod, ctx);
+                        if evD >= 0 { return evD; }
+                    }
+                }
+            }
+        }
         if ctx.curConstParamMap.has(e.text) { return ctx.curConstParamMap[e.text]; }
         mpC := lookupModParamConstWithParents(ctx, modPath, e.text);
         if mpC.found and mpC.kind == 1 { return mpC.intVal; }
@@ -1015,9 +1028,27 @@ pub evalStaticSizeExpr := fn(
         return evalStaticSizeExpr(sess, m, modPath, e.rhsId, mod, ctx);
     }
     if e.kind == .Field {
-        if e.text == "TARGET_PTR_BITS" { return ctx.target.ptrBits; }
-        if e.text == "TARGET_WORD_BITS" { return ctx.target.wordBits; }
-        if e.text == "TARGET_SIMD_BITS" { return ctx.target.simdBits; }
+        if e.lhsId >= 0 {
+            fModS := resolveLowerModExpr(ctx, m, modPath, e.lhsId);
+            if fModS =!= "" {
+                sdTcF := resolveLowerSymbolDecl(sess, ctx, fModS, e.text);
+                if sdTcF.found {
+                    tcF := intrinsics.keyToTargetConst(check.declIntrinsicKeyReadOnly(sess, sdTcF.declMod, sdTcF.declId));
+                    if tcF == .WordBits { return ctx.target.wordBits; }
+                    if tcF == .SimdBits { return ctx.target.simdBits; }
+                    if sess.moduleIdxByPath.has(sdTcF.declMod) {
+                        sdMF := check.getModule(sess, sdTcF.declMod);
+                        if sdTcF.declId >= 0 and sdTcF.declId < sdMF.decls.length {
+                            sdDF := sdMF.decls[sdTcF.declId];
+                            if sdDF.kind == .Value and not sdDF.isVar and not sdDF.isMut and sdDF.initExprId >= 0 {
+                                evDF := evalStaticSizeExpr(sess, sdMF, sdTcF.declMod, sdDF.initExprId, mod, ctx);
+                                if evDF >= 0 { return evDF; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Cast and m.exprs[e.lhsId].op == "generic" {
             gc := m.exprs[e.lhsId];
             if gc.lhsId >= 0 and gc.childCount == 1 and
@@ -1722,21 +1753,45 @@ pub ensureArrayTypeId := fn(mod: mut lmir.LmirModule, elemTy: Int, count: Int): 
     )
 };
 
+/** Maps an index protocol key or name to its canonical `KEY_SUGAR_INDEX_*` key. */
+pub indexIfaceCanonKey := fn(nmOrKey: String): String {
+    if nmOrKey == intrinsics.KEY_SUGAR_INDEX_GET or nmOrKey == "IndexGetView" { return intrinsics.KEY_SUGAR_INDEX_GET; }
+    if nmOrKey == intrinsics.KEY_SUGAR_INDEX_GET_MUT or nmOrKey == "IndexGetMut" { return intrinsics.KEY_SUGAR_INDEX_GET_MUT; }
+    if nmOrKey == intrinsics.KEY_SUGAR_INDEX_SET or nmOrKey == "IndexSet" { return intrinsics.KEY_SUGAR_INDEX_SET; }
+    if nmOrKey == intrinsics.KEY_SUGAR_INDEX_MODIFY or nmOrKey == "IndexModify" { return intrinsics.KEY_SUGAR_INDEX_MODIFY; }
+    ""
+};
+
+/** True when `canonKey` is one of the 4 canonical index protocol keys (`IndexGetView`/`IndexGetMut`/`IndexSet`/`IndexModify`). */
+pub isIndexCanonKey := fn(canonKey: String): Bool {
+    canonKey == intrinsics.KEY_SUGAR_INDEX_GET or canonKey == intrinsics.KEY_SUGAR_INDEX_GET_MUT or
+        canonKey == intrinsics.KEY_SUGAR_INDEX_SET or canonKey == intrinsics.KEY_SUGAR_INDEX_MODIFY
+};
+
+/** True when `typeName` implements any canonical `FromRawRange*` literal contract. */
+isRangeLitTargetType := fn(sess: check.CheckSession, typeName: String): Bool {
+    if typeName == "" { return false; }
+    sess.canonicalImplKinds.has(typeName + "#" + intrinsics.KEY_LIT_FROM_RAW_RANGE) or
+        sess.canonicalImplKinds.has(typeName + "#" + intrinsics.KEY_LIT_FROM_RAW_INCLUSIVE_RANGE) or
+        sess.canonicalImplKinds.has(typeName + "#" + intrinsics.KEY_LIT_FROM_RAW_RANGE_FROM) or
+        sess.canonicalImplKinds.has(typeName + "#" + intrinsics.KEY_LIT_FROM_RAW_RANGE_TO) or
+        sess.canonicalImplKinds.has(typeName + "#" + intrinsics.KEY_LIT_FROM_RAW_RANGE_TO_INCLUSIVE) or
+        sess.canonicalImplKinds.has(typeName + "#" + intrinsics.KEY_LIT_FROM_RAW_RANGE_FULL)
+};
+
 /** Returns true for range-keyed `IndexGetView` or `IndexGetMut` generic impls that should be lowered lazily on demand. */
-pub isLazyRangeSliceImplDecl := fn(im: ast.ModuleAst, idcl: ast.DeclNode): Bool {
+pub isLazyRangeSliceImplDecl := fn(
+    sess: check.CheckSession, modPath: String, declId: Int, im: ast.ModuleAst, idcl: ast.DeclNode
+): Bool {
     if idcl.initExprId < 0 or idcl.initExprId >= im.types.length { return false; }
     ifTn := im.types[idcl.initExprId];
     if ifTn.kind =!= .Generic or ifTn.targetId < 0 or ifTn.targetId >= im.types.length { return false; }
-    iNm := im.types[ifTn.targetId].name;
-    if iNm == "IndexGetMut" { return true; }
-    if isIndexGetIfaceName(iNm) and ifTn.childCount >= 1 {
+    canonK := sess.canonicalImplDeclKeys.getOr(modPath + "#" + declId.toText(), "");
+    if canonK == intrinsics.KEY_SUGAR_INDEX_GET_MUT { return true; }
+    if canonK == intrinsics.KEY_SUGAR_INDEX_GET and ifTn.childCount >= 1 {
         kId := im.childIds[ifTn.childStart];
         if kId >= 0 and kId < im.types.length and im.types[kId].kind == .Name {
-            kNm := im.types[kId].name;
-            if kNm == "RangeExclusive" or kNm == "RangeInclusive" or kNm == "RangeFrom" or kNm == "RangeToExclusive" or
-                kNm == "RangeToInclusive" or kNm == "RangeFull" {
-                return true;
-            }
+            return isRangeLitTargetType(sess, im.types[kId].name);
         }
     }
     false
@@ -4673,12 +4728,12 @@ pub preRegisterGenericImplsForType := fn(
                 ifi += 1;
                 continue;
             }
-            if isLazyRangeSliceImplDecl(im, idcl) or isSugarIterCanonKey(canonK) or isLitCanonKey(canonK) {
+            if isLazyRangeSliceImplDecl(sess, impModPath, impDeclId, im, idcl) or isSugarIterCanonKey(canonK) or
+                isLitCanonKey(canonK) {
                 ifi += 1;
                 continue;
             }
-            isCanonIdxG := canonK == intrinsics.KEY_SUGAR_INDEX_GET or canonK == intrinsics.KEY_SUGAR_INDEX_SET or
-                canonK == intrinsics.KEY_SUGAR_INDEX_MODIFY or ifaceName == "IndexGetMut";
+            isCanonIdxG := isIndexCanonKey(canonK);
             implFnName := if isCanonIdxG {
                 registerOrPickIndexImplFnName(
                     mut mod, mut ctx, sess, im, impModPath, specName, "", ifaceName, idcl.initExprId, iFld.name
@@ -8912,9 +8967,27 @@ pub evalConstBitsTypeArg := fn(
     }
     if argT.kind == .Name or argT.kind == .Qualified {
         argTail := lastDotTail(argT.name);
-        if argTail == "TARGET_PTR_BITS" { return ctx.target.ptrBits; }
-        if argTail == "TARGET_WORD_BITS" { return ctx.target.wordBits; }
-        if argTail == "TARGET_SIMD_BITS" { return ctx.target.simdBits; }
+        var tcMod := modPath;
+        if argT.kind == .Qualified and argT.targetId >= 0 {
+            qModT := resolveLowerModType(ctx, m, modPath, argT.targetId);
+            if qModT =!= "" { tcMod = qModT; }
+        }
+        sdArg := resolveLowerSymbolDecl(sess, ctx, tcMod, argTail);
+        if sdArg.found {
+            tcA := intrinsics.keyToTargetConst(check.declIntrinsicKeyReadOnly(sess, sdArg.declMod, sdArg.declId));
+            if tcA == .WordBits { return ctx.target.wordBits; }
+            if tcA == .SimdBits { return ctx.target.simdBits; }
+            if sess.moduleIdxByPath.has(sdArg.declMod) {
+                sdMA := check.getModule(sess, sdArg.declMod);
+                if sdArg.declId >= 0 and sdArg.declId < sdMA.decls.length {
+                    sdDA := sdMA.decls[sdArg.declId];
+                    if sdDA.kind == .Value and not sdDA.isVar and not sdDA.isMut and sdDA.initExprId >= 0 {
+                        evA := evalStaticSizeExpr(sess, sdMA, sdArg.declMod, sdDA.initExprId, mod, ctx);
+                        if evA >= 0 { return evA; }
+                    }
+                }
+            }
+        }
         if argT.kind == .Qualified and argT.targetId >= 0 and argT.targetId < m.types.length {
             otn := m.types[argT.targetId];
             if otn.kind == .Generic and otn.childCount == 1 and otn.targetId >= 0 and
