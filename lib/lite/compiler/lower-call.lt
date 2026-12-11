@@ -2040,20 +2040,6 @@ tryLowerStringArrayOptionDynMethod := fn(
             if ensuredIt =!= "" { calleeName = ensuredIt; }
         }
     }
-    if rtId >= 0 and rtId < mod.types.length and mod.types[rtId].kind == .Array and
-        not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
-        if mNm =!= "" and mod.types[rtId].elemTypeId >= 0 {
-            listTyA := lowerTypes.ensureStdListRecordTy(mut mod, mut ctx, sess, mod.types[rtId].elemTypeId);
-            listMethFn := lowerStmt.resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, listTyA, mNm);
-            if listMethFn =!= "" {
-                listRecv := lowerStmt.coerceArrayExprToList(
-                    mut mod, mut ctx, sess, modPath, listTyA, recvE, mut outStmts, depth
-                );
-                mut argIds.setAt(0, listRecv);
-                calleeName = listMethFn;
-            }
-        }
-    }
     if rtId >= 0 and rtId < mod.types.length and mod.types[rtId].kind =!= .Tuple and
         ctx.ifaceDeclIdByName.has(mod.types[rtId].name) {
         iTd := mod.types[rtId];
@@ -2727,16 +2713,16 @@ tryLowerStage11cIntrinsics := fn(
     (handled = false, exprId = -1)
 };
 
-/** Lowers lifecycle/pointer builtins (`ptrEq`, `copyValue`, `dropInPlace`). */
+/** Lowers lifecycle/pointer intrinsics (`Op.PtrEq`, `Op.CopyValue`, `Op.DropInPlace`) strictly by canonical intrinsic key. */
 tryLowerLifecycleBuiltinCall := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
-    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, tailIntr: String,
+    m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, cIntrKey: String,
     argIds: List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): (handled: Bool, exprId: Int) {
-    if tailIntr == "ptrEq" and argIds.length >= 2 {
+    if cIntrKey == intrinsics.KEY_OP_PTR_EQ and argIds.length >= 2 {
         return (handled = true, exprId = lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [argIds[0], argIds[1]]));
     }
-    if tailIntr == "copyValue" and argIds.length >= 1 {
+    if cIntrKey == intrinsics.KEY_OP_COPY_VALUE and argIds.length >= 1 {
         var cpElTy := mod.exprs[argIds[0]].typeId;
         if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
             cpElTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
@@ -2757,7 +2743,7 @@ tryLowerLifecycleBuiltinCall := fn(
         }
         return (handled = true, exprId = argIds[0]);
     }
-    if tailIntr == "dropInPlace" and argIds.length >= 1 {
+    if cIntrKey == intrinsics.KEY_OP_DROP_IN_PLACE and argIds.length >= 1 {
         var drElTy := -1;
         if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
             drElTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
@@ -3373,19 +3359,20 @@ emitResolvedDirectOrIntrCall := fn(
     calleeName: String, recvArg: Int, abiShareRetTy: Int,
     argIds: mut List<Int>, outStmts: mut List<lmir.LmirStmt>, depth: Int
 ): Int {
-    tailIntr := lowerTypes.lastDotTail(calleeName);
-    if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
-        cIntrKey := lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, e.lhsId);
+    cIntrKey := if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {
+        lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, e.lhsId)
+    } else { "" };
+    if cIntrKey =!= "" {
         s11cRes := tryLowerStage11cIntrinsics(
             mut mod, mut ctx, sess, m, modPath, calleeNode, cIntrKey, argIds, mut outStmts, depth
         );
         if s11cRes.handled { return s11cRes.exprId; }
         lcRes := tryLowerLifecycleBuiltinCall(
-            mut mod, mut ctx, sess, m, modPath, calleeNode, tailIntr, argIds, mut outStmts, depth
+            mut mod, mut ctx, sess, m, modPath, calleeNode, cIntrKey, argIds, mut outStmts, depth
         );
         if lcRes.handled { return lcRes.exprId; }
     }
-    intrOp := lmir.intrinsicOpFromName(tailIntr);
+    intrOp := if cIntrKey =!= "" { lmir.intrinsicOpFromKey(cIntrKey) } else { lmir.LmirIntrinsicOp.None };
     isIntr := not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) and
         intrOp =!= lmir.LmirIntrinsicOp.None;
     if isIntr and intrOp == .PtrStore and argIds.length >= 2 {
@@ -3410,7 +3397,7 @@ emitResolvedDirectOrIntrCall := fn(
         depth
     );
     retTy := finOwn.retTy;
-    if not isIntr and (calleeName == "compileError" or calleeName.endsWith("$compileError")) and argIds.length >= 1 {
+    if not isIntr and cIntrKey == intrinsics.KEY_OP_COMPILE_ERROR and argIds.length >= 1 {
         return lmir.makeIntrinsicCall(mut mod, .Trap, 5, [argIds[0]]);
     }
     if not isIntr and calleeName =!= "" {

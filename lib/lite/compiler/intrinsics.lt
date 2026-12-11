@@ -18,6 +18,7 @@ pub BuiltinAttrKind := enum {
     NoEscape;
     Escaping;
     AutoWrap;
+    NoPanic;
 };
 
 /** Small closed set of structural Meta categories and attribute target categories. */
@@ -99,6 +100,12 @@ pub KEY_ATTR_INLINE: String := idKey(id.IntrinsicId.Attr.Inline);
 pub KEY_ATTR_NOESCAPE: String := idKey(id.IntrinsicId.Attr.NoEscape);
 pub KEY_ATTR_ESCAPING: String := idKey(id.IntrinsicId.Attr.Escaping);
 pub KEY_ATTR_AUTOWRAP: String := idKey(id.IntrinsicId.Attr.AutoWrap);
+pub KEY_ATTR_NO_PANIC: String := idKey(id.IntrinsicId.Attr.NoPanic);
+pub KEY_OP_CAST: String := idKey(id.IntrinsicId.Op.Cast);
+pub KEY_OP_COMPILE_ERROR: String := idKey(id.IntrinsicId.Op.CompileError);
+pub KEY_OP_PTR_EQ: String := idKey(id.IntrinsicId.Op.PtrEq);
+pub KEY_OP_COPY_VALUE: String := idKey(id.IntrinsicId.Op.CopyValue);
+pub KEY_OP_DROP_IN_PLACE: String := idKey(id.IntrinsicId.Op.DropInPlace);
 pub KEY_LIFECYCLE_INIT: String := idKey(id.IntrinsicId.Lifecycle.Init);
 pub KEY_LIFECYCLE_MOVE: String := idKey(id.IntrinsicId.Lifecycle.Move);
 pub KEY_LIFECYCLE_COPY: String := idKey(id.IntrinsicId.Lifecycle.Copy);
@@ -127,6 +134,9 @@ pub KEY_META_AWAIT_CARRIER: String := idKey(id.IntrinsicId.Meta.AwaitCarrier);
 pub KEY_META_FIELD_GET: String := idKey(id.IntrinsicId.Meta.FieldGet);
 pub KEY_META_FIELD_SET: String := idKey(id.IntrinsicId.Meta.FieldSet);
 pub KEY_META_ZERO_INIT: String := idKey(id.IntrinsicId.Meta.ZeroInit);
+pub KEY_META_GET_ATTR: String := idKey(id.IntrinsicId.Meta.GetAttr);
+pub KEY_META_LIST_ATTR_OF: String := idKey(id.IntrinsicId.Meta.ListAttrOf);
+pub KEY_META_ATTRS: String := idKey(id.IntrinsicId.Meta.Attrs);
 pub KEY_OP_FLOAT64_TO_TEXT: String := idKey(id.IntrinsicId.Op.Float64ToText);
 pub KEY_OP_FLOAT32_TO_TEXT: String := idKey(id.IntrinsicId.Op.Float32ToText);
 pub KEY_OP_PTR_DEREF_MUT: String := idKey(id.IntrinsicId.Op.PtrDerefMut);
@@ -150,8 +160,13 @@ pub KEY_OP_RAW_STRING_VALUE: String := idKey(id.IntrinsicId.Op.RawStringValue);
 pub KEY_OP_RAW_STRING_BYTE_LEN: String := idKey(id.IntrinsicId.Op.RawStringByteLen);
 pub KEY_OP_RAW_STRING_BYTE_AT: String := idKey(id.IntrinsicId.Op.RawStringByteAt);
 pub KEY_SUGAR_INDEX_GET: String := idKey(id.IntrinsicId.Sugar.IndexGet);
+pub KEY_SUGAR_INDEX_GET_MUT: String := idKey(id.IntrinsicId.Sugar.IndexGetMut);
 pub KEY_SUGAR_INDEX_SET: String := idKey(id.IntrinsicId.Sugar.IndexSet);
 pub KEY_SUGAR_INDEX_MODIFY: String := idKey(id.IntrinsicId.Sugar.IndexModify);
+pub KEY_SUGAR_AS_VIEW: String := idKey(id.IntrinsicId.Sugar.AsView);
+pub KEY_SUGAR_AS_MUT_VIEW: String := idKey(id.IntrinsicId.Sugar.AsMutView);
+pub KEY_SUGAR_COLLECT_BUILDER: String := idKey(id.IntrinsicId.Sugar.CollectBuilder);
+pub KEY_SUGAR_HAS_LENGTH: String := idKey(id.IntrinsicId.Sugar.HasLength);
 pub KEY_SUGAR_ARRAY_TYPE: String := idKey(id.IntrinsicId.Sugar.ArrayType);
 pub KEY_SUGAR_SLICE_VIEW_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceViewType);
 pub KEY_SUGAR_SLICE_MUT_TYPE: String := idKey(id.IntrinsicId.Sugar.SliceMutType);
@@ -296,6 +311,7 @@ addCoreAndOpKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Op.SimdLaneFma,
         id.IntrinsicId.Op.Trap,
         id.IntrinsicId.Op.CompileError,
+        id.IntrinsicId.Op.Cast,
         id.IntrinsicId.Op.PtrNull,
         id.IntrinsicId.Op.PtrAdd,
         id.IntrinsicId.Op.PtrDiff,
@@ -384,6 +400,9 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Meta.Impl,
         id.IntrinsicId.Meta.Block,
         id.IntrinsicId.Meta.Control,
+        id.IntrinsicId.Meta.GetAttr,
+        id.IntrinsicId.Meta.ListAttrOf,
+        id.IntrinsicId.Meta.Attrs,
         id.IntrinsicId.Attr.AnyTarget,
         id.IntrinsicId.Attr.Contract,
         id.IntrinsicId.Attr.Repeatable,
@@ -400,6 +419,7 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Attr.NoEscape,
         id.IntrinsicId.Attr.Escaping,
         id.IntrinsicId.Attr.AutoWrap,
+        id.IntrinsicId.Attr.NoPanic,
         id.IntrinsicId.Sugar.Plus,
         id.IntrinsicId.Sugar.Minus,
         id.IntrinsicId.Sugar.Mul,
@@ -413,8 +433,13 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Sugar.Comparable,
         id.IntrinsicId.Sugar.RawComparable,
         id.IntrinsicId.Sugar.IndexGet,
+        id.IntrinsicId.Sugar.IndexGetMut,
         id.IntrinsicId.Sugar.IndexSet,
         id.IntrinsicId.Sugar.IndexModify,
+        id.IntrinsicId.Sugar.AsView,
+        id.IntrinsicId.Sugar.AsMutView,
+        id.IntrinsicId.Sugar.CollectBuilder,
+        id.IntrinsicId.Sugar.HasLength,
         id.IntrinsicId.Sugar.Iterator,
         id.IntrinsicId.Sugar.RawIterator,
         id.IntrinsicId.Sugar.Iterable,
@@ -502,6 +527,7 @@ buildBuiltinAttrMap := fn(): Map<String, BuiltinAttrKind> {
     mut m.set(idKey(id.IntrinsicId.Attr.NoEscape), .NoEscape);
     mut m.set(idKey(id.IntrinsicId.Attr.Escaping), .Escaping);
     mut m.set(idKey(id.IntrinsicId.Attr.AutoWrap), .AutoWrap);
+    mut m.set(idKey(id.IntrinsicId.Attr.NoPanic), .NoPanic);
     m
 };
 
@@ -577,7 +603,8 @@ buildDefaultableKeys := fn(): Set<String> {
         id.IntrinsicId.Sugar.PanicType,
         id.IntrinsicId.Sugar.GenType,
         id.IntrinsicId.Sugar.TaskType,
-        id.IntrinsicId.Sugar.FlowType
+        id.IntrinsicId.Sugar.FlowType,
+        id.IntrinsicId.Sugar.CollectBuilder
     ];
     loop toks as t { mut s.add(idKey(t)); }
     s
@@ -664,6 +691,98 @@ pub isTypeMetaCategory := fn(cat: MetaCategoryKind): Bool {
         cat == .Array or cat == .Function or cat == .Interface or cat == .Module
 };
 
+buildIntrinsicOpNameMap := fn(): Map<String, String> {
+    mut m: Map<String, String> = [];
+    mut m.set(idKey(id.IntrinsicId.Op.IntAddWrap), "intAddWrap");
+    mut m.set(idKey(id.IntrinsicId.Op.IntSubWrap), "intSubWrap");
+    mut m.set(idKey(id.IntrinsicId.Op.IntMulWrap), "intMulWrap");
+    mut m.set(idKey(id.IntrinsicId.Op.IntBitAnd), "intBitAnd");
+    mut m.set(idKey(id.IntrinsicId.Op.IntBitOr), "intBitOr");
+    mut m.set(idKey(id.IntrinsicId.Op.IntBitXor), "intBitXor");
+    mut m.set(idKey(id.IntrinsicId.Op.IntBitNot), "intBitNot");
+    mut m.set(idKey(id.IntrinsicId.Op.IntShiftLeft), "intShiftLeft");
+    mut m.set(idKey(id.IntrinsicId.Op.IntTruncate), "intTruncate");
+    mut m.set(idKey(id.IntrinsicId.Op.IntEq), "intEq");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntAddOverflow), "signedIntAddOverflow");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntAddOverflow), "unsignedIntAddOverflow");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntSubOverflow), "signedIntSubOverflow");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntSubOverflow), "unsignedIntSubOverflow");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntMulOverflow), "signedIntMulOverflow");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntMulOverflow), "unsignedIntMulOverflow");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntDiv), "signedIntDiv");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntDiv), "unsignedIntDiv");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntRem), "signedIntRem");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntRem), "unsignedIntRem");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntShiftRight), "signedIntShiftRight");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntShiftRight), "unsignedIntShiftRight");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntExtend), "signedIntExtend");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntExtend), "unsignedIntExtend");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntLt), "signedIntLt");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntLt), "unsignedIntLt");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatAdd), "floatAdd");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatSub), "floatSub");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatMul), "floatMul");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatDiv), "floatDiv");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatNeg), "floatNeg");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatFma), "floatFma");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatConvert), "floatConvert");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatEq), "floatEq");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatLt), "floatLt");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatLe), "floatLe");
+    mut m.set(idKey(id.IntrinsicId.Op.SignedIntToFloat), "signedIntToFloat");
+    mut m.set(idKey(id.IntrinsicId.Op.UnsignedIntToFloat), "unsignedIntToFloat");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatToSignedInt), "floatToSignedInt");
+    mut m.set(idKey(id.IntrinsicId.Op.FloatToUnsignedInt), "floatToUnsignedInt");
+    mut m.set(idKey(id.IntrinsicId.Op.BitCast), "bitCast");
+    mut m.set(idKey(id.IntrinsicId.Op.PtrNull), "ptrNull");
+    mut m.set(idKey(id.IntrinsicId.Op.PtrAdd), "ptrAdd");
+    mut m.set(idKey(id.IntrinsicId.Op.PtrDiff), "ptrDiff");
+    mut m.set(idKey(id.IntrinsicId.Op.PtrCast), "ptrCast");
+    mut m.set(idKey(id.IntrinsicId.Op.AddrOf), "addrOf");
+    mut m.set(idKey(id.IntrinsicId.Op.PtrLoad), "ptrLoad");
+    mut m.set(idKey(id.IntrinsicId.Op.PtrStore), "ptrStore");
+    mut m.set(idKey(id.IntrinsicId.Op.MemCopy), "memCopy");
+    mut m.set(idKey(id.IntrinsicId.Op.MemMove), "memMove");
+    mut m.set(idKey(id.IntrinsicId.Op.MemZero), "memZero");
+    mut m.set(idKey(id.IntrinsicId.Op.MemCmp), "memCmp");
+    mut m.set(idKey(id.IntrinsicId.Op.ArrayDataPtr), "arrayDataPtr");
+    mut m.set(idKey(id.IntrinsicId.Op.ArrayDataPtrMut), "arrayDataPtrMut");
+    mut m.set(idKey(id.IntrinsicId.Op.StrBytesPtr), "strBytesPtr");
+    mut m.set(idKey(id.IntrinsicId.Op.StrByteLen), "strByteLen");
+    mut m.set(idKey(id.IntrinsicId.Op.StrFromBytes), "strFromBytes");
+    mut m.set(idKey(id.IntrinsicId.Op.StrSubView), "strSubView");
+    mut m.set(idKey(id.IntrinsicId.Op.Float64ToText), "float64ToText");
+    mut m.set(idKey(id.IntrinsicId.Op.Float32ToText), "float32ToText");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdBitAnd), "simdBitAnd");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdBitOr), "simdBitOr");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdBitXor), "simdBitXor");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdBitNot), "simdBitNot");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdBitSelect), "simdBitSelect");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdSplat), "simdSplat");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdExtractLane), "simdExtractLane");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdReplaceLane), "simdReplaceLane");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdShuffle), "simdShuffle");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneAdd), "simdLaneAdd");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneSub), "simdLaneSub");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneMul), "simdLaneMul");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneDiv), "simdLaneDiv");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneMin), "simdLaneMin");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneMax), "simdLaneMax");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneCmp), "simdLaneCmp");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneSqrt), "simdLaneSqrt");
+    mut m.set(idKey(id.IntrinsicId.Op.SimdLaneFma), "simdLaneFma");
+    mut m.set(idKey(id.IntrinsicId.Op.Trap), "trap");
+    mut m.set(idKey(id.IntrinsicId.Op.SyncParkWait), "syncParkWait");
+    m
+};
+
+INTRINSIC_OP_NAME_MAP: Map<String, String> := buildIntrinsicOpNameMap();
+
+/** Maps a canonical `IntrinsicId.Op.*` key to its LMIR op name (`""` if not a direct LMIR op). */
+pub keyToOpName := fn(key: String): String {
+    INTRINSIC_OP_NAME_MAP.getOr(key, "")
+};
+
 /** Maps a canonical intrinsic key to its `TargetConstKind` (`.None` if not a target constant). */
 pub keyToTargetConst := fn(key: String): TargetConstKind {
     TARGET_CONST_MAP.getOr(key, .None)
@@ -691,7 +810,10 @@ pub extractConstStringExpr := fn(m: ast.ModuleAst, exprId: Int): String {
 };
 
 emptyAttrNode := fn(): ast.AttrNode {
-    ast.AttrNode { name = "", exprId = -1, argStart = 0, argCount = 0, isLeading = false, tokenId = 0, endTokenId = -1 }
+    ast.AttrNode {
+        name = "", exprId = -1, argStart = 0, argCount = 0, isLeading = false, tokenId = 0,
+        endTokenId = -1
+    }
 };
 
 /** Returns true when `a` syntactically invokes the Layer 0 `#intrinsic` bootstrap attribute. */
@@ -711,7 +833,10 @@ pub attrCallArgs := fn(m: ast.ModuleAst, a: ast.AttrNode): (start: Int, count: I
 };
 
 /** Finds the `#intrinsic` attribute on declaration `d` (or on its `FnLit` / `Property` getter). */
-pub findIntrinsicAttrInDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): (found: Bool, attr: ast.AttrNode) {
+pub findIntrinsicAttrInDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): (
+    found: Bool,
+    attr: ast.AttrNode
+) {
     var ai := 0;
     loop ai < d.attrCount {
         a := m.attrs[d.attrStart + ai];
@@ -729,7 +854,8 @@ pub findIntrinsicAttrInDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): (found: Bo
             }
         }
     }
-    if d.kind == .Property and d.fieldCount > 0 and d.fieldStart >= 0 and d.fieldStart < m.fields.length {
+    if d.kind == .Property and d.fieldCount > 0 and d.fieldStart >= 0 and
+        d.fieldStart < m.fields.length {
         pf := m.fields[d.fieldStart];
         if pf.getExprId >= 0 and pf.getExprId < m.exprs.length {
             ge := m.exprs[pf.getExprId];
@@ -747,7 +873,10 @@ pub findIntrinsicAttrInDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): (found: Bo
 };
 
 /** Finds the `#intrinsic` attribute on interface/record field `fld` (or on its `FnLit` default). */
-pub findIntrinsicAttrInField := fn(m: ast.ModuleAst, fld: ast.FieldNode): (found: Bool, attr: ast.AttrNode) {
+pub findIntrinsicAttrInField := fn(m: ast.ModuleAst, fld: ast.FieldNode): (
+    found: Bool,
+    attr: ast.AttrNode
+) {
     var ai := 0;
     loop ai < fld.attrCount {
         a := m.attrs[fld.attrStart + ai];

@@ -120,7 +120,7 @@ propagatePreloadFnAndGlobals := fn(ctx: mut lowerTypes.LowerCtx, sess: check.Che
     if preP == "" or not sess.moduleIdxByPath.has(preP) { return; }
     pm := check.getModule(sess, preP);
     loop sess.modulePaths as mp {
-        if mp == preP or check.isExternalStdlibPath(sess, mp) { continue; }
+        if mp == preP or check.isStdlibPackagePath(sess, mp) { continue; }
         m := check.getModule(sess, mp);
         mut ownNames: Set<String> = [];
         loop m.topDecls as dId {
@@ -1715,6 +1715,7 @@ lowerFnDecl := fn(
 
     isExportFn := expAttr.found;
     exportFnNm := if expAttr.argStr1 =!= "" { expAttr.argStr1 } else { fnName };
+    declIsNoPanic := lowerTypes.getDeclAttr(sess, modPath, m, d, .NoPanic).found;
     declIsPure := lowerTypes.isPureDecl(sess, modPath, m, d);
     declEffect := if declIsPure {
         lmir.LmirEffect.Pure
@@ -1724,7 +1725,8 @@ lowerFnDecl := fn(
         lmir.LmirFn {
             name = fnName, retTypeId = retTy, retIsMut = fnRetIsMut, paramStart = pSpan.start,
             paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlkId,
-            noPanic = (not ctx.fnMayPanic and not isIntr and retTy =!= 5) or (extAttr.found and declIsPure),
+            noPanic = (not ctx.fnMayPanic and not isIntr and retTy =!= 5) or
+                (extAttr.found and (declIsPure or declIsNoPanic)),
             inlinePolicy = lowerTypes.inlinePolicyOfDecl(sess, modPath, m, d), effect = declEffect,
             isExport = isExportFn, exportName = exportFnNm, isExtern = extAttr.found,
             externMod = if extAttr.argStr2 =!= "" { extAttr.argStr1 } else { "env" },
@@ -1734,7 +1736,8 @@ lowerFnDecl := fn(
             isIntrinsic = isIntr,
             intrinsicName = if isIntr {
                 sess.declIntrinsicKeyByKey.getOr(modPath + "#" + declId.toText(), fnName)
-            } else { "" }
+            } else { "" },
+            hasNoPanicAttr = declIsNoPanic
         }
     );
     ctx.curSelfTypeName = "";
@@ -6972,7 +6975,7 @@ propagatePreloadAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSes
     if preP == "" or not sess.moduleIdxByPath.has(preP) { return; }
     pm := check.getModule(sess, preP);
     loop sess.modulePaths as mp {
-        if mp == preP or check.isExternalStdlibPath(sess, mp) { continue; }
+        if mp == preP or check.isStdlibPackagePath(sess, mp) { continue; }
         m := check.getModule(sess, mp);
         mut ownNames: Set<String> = [];
         loop m.topDecls as dId {
@@ -8790,7 +8793,8 @@ lowerEntryMainPass2b := fn(
             mut mod,
             lmir.LmirFn {
                 name = lmir.ENTRY_MAIN, localStart = topLocSpan.start, localCount = topLocSpan.count,
-                bodyBlockId = entryBlk, noPanic = not ctx.fnMayPanic, effect = .Mutating
+                bodyBlockId = entryBlk, noPanic = not ctx.fnMayPanic, effect = .Mutating,
+                isEntry = true, isSynthetic = true
             }
         );
     }
@@ -9025,6 +9029,123 @@ lowerModIfaceDefaults := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerC
     }
 };
 
+/** True when `tyId` is deeply POD-immutable (scalar/fixed aggregate with no Drop, Copy, RawPtr, String, HeapEnv, CoroFrame, or NoEscape). */
+isLmirTypePodImmutableRec := fn(mod: lmir.LmirModule, tyId: Int, depth: Int): Bool {
+    if tyId < 0 or tyId >= mod.types.length or depth > 12 { return false; }
+    td := mod.types[tyId];
+    if td.hasDrop or td.hasCopy or td.isHeapEnv or td.isCoroFrame or td.isNoEscape { return false; }
+    match td.kind {
+        .Unit or .Bool or .SignedBits or .UnsignedBits or .FloatBits or .SimdBus or .Simd or .Never { true }
+        .RawPtr or .Slice or .Fn or .Dyn or .Any or .String { false }
+        .Enum or .Record or .Tuple {
+            var fi := 0;
+            loop fi < td.fieldCount {
+                fTy := mod.fields[td.fieldStart + fi].typeId;
+                if fTy >= 0 and not isLmirTypePodImmutableRec(mod, fTy, depth + 1) { return false; }
+                fi += 1;
+            }
+            true
+        }
+        .Array { isLmirTypePodImmutableRec(mod, td.elemTypeId, depth + 1) }
+        .Union {
+            var pi := 0;
+            loop pi < td.paramCount {
+                mTy := mod.childIds[td.paramStart + pi];
+                if not isLmirTypePodImmutableRec(mod, mTy, depth + 1) { return false; }
+                pi += 1;
+            }
+            true
+        }
+    }
+};
+
+/** Populates structural LMIR flags (`isHeapEnv`, `isCoroFrame`, `isNoEscape`, `isPodImmutable`, `isCoroResume`, `isAddressTaken`, `isEntry`, `isSynthetic`, `isAliveGuard`). */
+finalizeStructuralLmirFlags := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.LowerCtx, sess: check.CheckSession): Unit {
+    mut addrTakenFns: Set<String> = [];
+    loop mod.exprs as ex {
+        if ex.kind == .AddrOf and ex.strVal =!= "" {
+            mut addrTakenFns.add(ex.strVal);
+        }
+    }
+    mut coroResumeFns: Set<String> = [];
+    mut coroDropFns: Set<String> = [];
+    loop ctx.coroFrameMetaList as cm {
+        if cm.resumeFnName =!= "" { mut coroResumeFns.add(cm.resumeFnName); }
+        if cm.dropFnName =!= "" { mut coroDropFns.add(cm.dropFnName); }
+    }
+    var ti := 0;
+    loop ti < mod.types.length {
+        var td := mod.types[ti];
+        tk := ti.toText();
+        if ctx.coroFrameMetaByTypeId.has(tk) { td.isCoroFrame = true; }
+        if td.name.startsWith("$Env_") { td.isHeapEnv = true; }
+        if td.kind == .Slice {
+            td.isNoEscape = true;
+        } else if ctx.recDeclModByTyKey.has(tk) and ctx.recDeclIdByTyKey.has(tk) {
+            rm := ctx.recDeclModByTyKey[tk];
+            rd := ctx.recDeclIdByTyKey[tk];
+            if sess.moduleIdxByPath.has(rm) {
+                rmAst := check.getModule(sess, rm);
+                if rd >= 0 and rd < rmAst.decls.length and
+                    lowerTypes.getDeclAttr(sess, rm, rmAst, rmAst.decls[rd], .NoEscape).found {
+                    td.isNoEscape = true;
+                }
+            }
+        } else if ctx.genInstBaseByTyKey.has(tk) {
+            gb := ctx.genInstBaseByTyKey[tk];
+            if ctx.genRecDeclByKey.has(gb) {
+                hashIdx := gb.indexOf("#", 0);
+                if hashIdx > 0 {
+                    gmP := gb.slice(0, hashIdx);
+                    gdId := ctx.genRecDeclByKey[gb];
+                    if sess.moduleIdxByPath.has(gmP) {
+                        gmAst := check.getModule(sess, gmP);
+                        if gdId >= 0 and gdId < gmAst.decls.length and
+                            lowerTypes.getDeclAttr(sess, gmP, gmAst, gmAst.decls[gdId], .NoEscape).found {
+                            td.isNoEscape = true;
+                        }
+                    }
+                }
+            }
+        }
+        mut mod.types.setAt(ti, td);
+        ti += 1;
+    }
+    ti = 0;
+    loop ti < mod.types.length {
+        var td := mod.types[ti];
+        td.isPodImmutable = isLmirTypePodImmutableRec(mod, ti, 0);
+        mut mod.types.setAt(ti, td);
+        ti += 1;
+    }
+    var li := 0;
+    loop li < mod.locals.length {
+        var loc := mod.locals[li];
+        if not loc.isAliveGuard and loc.name.startsWith("$alive_") {
+            loc.isAliveGuard = true;
+            mut mod.locals.setAt(li, loc);
+        }
+        li += 1;
+    }
+    var fi := 0;
+    loop fi < mod.fns.length {
+        var f := mod.fns[fi];
+        if f.name == lmir.ENTRY_MAIN {
+            f.isEntry = true;
+            f.isSynthetic = true;
+        }
+        if coroResumeFns.has(f.name) {
+            f.isCoroResume = true;
+            f.isSynthetic = true;
+        }
+        if coroDropFns.has(f.name) { f.isSynthetic = true; }
+        if addrTakenFns.has(f.name) { f.isAddressTaken = true; }
+        if f.name.startsWith("$") { f.isSynthetic = true; }
+        mut mod.fns.setAt(fi, f);
+        fi += 1;
+    }
+};
+
 /** Checks, lowers, and optionally optimizes `entryPath` governed by `cfg` (`-Odev`, `-O0`..`-Oz`, composable knobs). */
 pub lowerProjectWithConfig := fn(
     sess: mut check.CheckSession, entryPath: String, target: TargetProfile, runOpts: Bool, cfg: optCfg.OptConfig
@@ -9078,6 +9199,7 @@ pub lowerProjectWithConfig := fn(
     lowerEntryMainPass2b(mut mod, mut ctx, sess, entryPath, entryPrep);
     drainPendingGenImpls(mut mod, mut ctx, sess);
     recomputeAggregateTypeLayouts(mut mod);
+    finalizeStructuralLmirFlags(mut mod, ctx, sess);
     sess.modulePaths = savedModPaths;
 
     cycErr := opt.checkAlwaysInlineCycles(mod);

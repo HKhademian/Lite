@@ -70,6 +70,10 @@ pub LmirType := record {
     pub nicheTagBits: Int = 0;
     pub hasDrop: Bool = false;
     pub hasCopy: Bool = false;
+    pub isHeapEnv: Bool = false;
+    pub isCoroFrame: Bool = false;
+    pub isNoEscape: Bool = false;
+    pub isPodImmutable: Bool = false;
     pub elemTypeId: LmirTypeId = -1;
     pub keyTypeId: LmirTypeId = -1;
     pub retTypeId: LmirTypeId = -1;
@@ -228,6 +232,13 @@ pub intrinsicOpFromName := fn(name: String): LmirIntrinsicOp {
     Type<LmirIntrinsicOp>.from(name).unwrapOr(.None)
 };
 
+/** Maps a canonical `IntrinsicId.Op.*` key string to its `LmirIntrinsicOp` (`.None` if not an op intrinsic). */
+pub intrinsicOpFromKey := fn(key: String): LmirIntrinsicOp {
+    nm := intrinsics.keyToOpName(key);
+    if nm == "" { return .None; }
+    Type<LmirIntrinsicOp>.from(nm).unwrapOr(.None)
+};
+
 /** Canonical 128-bit SIMD lane element interpretation stored in `LmirExpr.intVal` on SIMD `.IntrinsicCall` nodes. */
 pub LmirSimdLane := enum : Int {
     LaneI32 = 1;
@@ -303,11 +314,13 @@ pub simdLaneFromLmirType := fn(mod: LmirModule, typeId: Int): LmirSimdLane {
 };
 
 pub simdLaneForExpr := fn(mod: LmirModule, e: LmirExpr): LmirSimdLane {
-    if e.intrinsicOp == .SimdSplatF32 or e.intrinsicOp == .SimdMakeF32x4 or e.intrinsicOp == .SimdFmaF32x4 or
+    if e.intrinsicOp == .SimdSplatF32 or e.intrinsicOp == .SimdMakeF32x4 or
+        e.intrinsicOp == .SimdFmaF32x4 or
         e.intrinsicOp == .SimdExtractF32 {
         return .LaneF32;
     }
-    if e.intrinsicOp == .SimdSplatI32 or e.intrinsicOp == .SimdMakeI32x4 or e.intrinsicOp == .SimdMulI32 or
+    if e.intrinsicOp == .SimdSplatI32 or e.intrinsicOp == .SimdMakeI32x4 or
+        e.intrinsicOp == .SimdMulI32 or
         e.intrinsicOp == .SimdAddI32 or e.intrinsicOp == .SimdExtractI32 {
         return .LaneI32;
     }
@@ -452,6 +465,7 @@ pub LmirLocal := record {
     pub needsZeroInit: Bool;
     pub needsDrop: Bool;
     pub defInitProven: Bool;
+    pub isAliveGuard: Bool = false;
 };
 
 /** Compile-time function inlining policy (`#inline`, `#inline(.Hint)`, `#inline(.Always)`, `#inline(.Never)`). */
@@ -494,6 +508,11 @@ pub LmirFn := record {
     pub externName: String = "";
     pub isIntrinsic: Bool = false;
     pub intrinsicName: String = "";
+    pub isCoroResume: Bool = false;
+    pub isAddressTaken: Bool = false;
+    pub isEntry: Bool = false;
+    pub isSynthetic: Bool = false;
+    pub hasNoPanicAttr: Bool = false;
 };
 
 /** Lowered module-level constant or static variable. */
@@ -575,7 +594,12 @@ pub pushTypeDesc := fn(m: mut LmirModule, td: LmirTypeDesc): Int {
 };
 
 /** Appends a static `.rodata` interface vtable and its method names, returning its `vtables` index. */
-pub pushVtable := fn(m: mut LmirModule, typeId: LmirTypeId, ifaceName: String, methods: List<String>): Int {
+pub pushVtable := fn(
+    m: mut LmirModule,
+    typeId: LmirTypeId,
+    ifaceName: String,
+    methods: List<String>
+): Int {
     mStart := m.vtableMethods.length;
     loop methods as mn { mut m.vtableMethods.pushBack(mn); }
     idx := m.vtables.length;
@@ -639,7 +663,11 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
 
     /* Pre-register canonical core primitive TypeIds matching standard layout indices:
        0=Unit, 1=Bool, 2=Int64, 3=Float64, 4=String, 5=Never, 6=Any */
-    _t0 := pushType(mut m, LmirType { kind = .Unit, name = "Unit", bitSize = 0, byteSize = 0, byteAlign = 1 }, "Unit");
+    _t0 := pushType(
+        mut m,
+        LmirType { kind = .Unit, name = "Unit", bitSize = 0, byteSize = 0, byteAlign = 1 },
+        "Unit"
+    );
     _t1 := pushType(
         mut m,
         LmirType {
@@ -673,7 +701,9 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
     );
     _t6 := pushType(
         mut m,
-        LmirType { kind = .Any, name = "Any", bitSize = ptrBits, byteSize = ptrBytes, byteAlign = ptrBytes },
+        LmirType {
+            kind = .Any, name = "Any", bitSize = ptrBits, byteSize = ptrBytes, byteAlign = ptrBytes
+        },
         "Any"
     );
     m
@@ -742,7 +772,12 @@ pub pushExpr := fn(m: mut LmirModule, e: LmirExpr): LmirExprId {
 };
 
 /** Pushes `argIds`, constructs an `.IntrinsicCall` with typed `op`, and returns its `LmirExprId`. */
-pub makeIntrinsicCall := fn(m: mut LmirModule, op: LmirIntrinsicOp, typeId: LmirTypeId, argIds: List<LmirExprId>): LmirExprId {
+pub makeIntrinsicCall := fn(
+    m: mut LmirModule,
+    op: LmirIntrinsicOp,
+    typeId: LmirTypeId,
+    argIds: List<LmirExprId>
+): LmirExprId {
     span := pushChildren(mut m, argIds);
     mut ic := makeExpr(.IntrinsicCall, typeId);
     ic.intrinsicOp = op;
@@ -765,7 +800,12 @@ pub makeBinaryExpr := fn(
 };
 
 /** Constructs a typed `.Unary` LMIR expression with canonical `op` and pushes it into `m.exprs`. */
-pub makeUnaryExpr := fn(m: mut LmirModule, op: LmirUnaryOp, typeId: LmirTypeId, rhsId: LmirExprId): LmirExprId {
+pub makeUnaryExpr := fn(
+    m: mut LmirModule,
+    op: LmirUnaryOp,
+    typeId: LmirTypeId,
+    rhsId: LmirExprId
+): LmirExprId {
     mut ue := makeExpr(.Unary, typeId);
     ue.unaryOp = op;
     ue.op = op.symbol();
@@ -774,7 +814,10 @@ pub makeUnaryExpr := fn(m: mut LmirModule, op: LmirUnaryOp, typeId: LmirTypeId, 
 };
 
 /** Appends switch-case span into `m.switchCases` and returns `(start, count)`. */
-pub pushSwitchCases := fn(m: mut LmirModule, cases: List<LmirSwitchCase>): (start: Int, count: Int) {
+pub pushSwitchCases := fn(m: mut LmirModule, cases: List<LmirSwitchCase>): (
+    start: Int,
+    count: Int
+) {
     start := m.switchCases.length;
     loop cases as c { mut m.switchCases.pushBack(c); }
     (start = start, count = cases.length)
@@ -785,7 +828,9 @@ pub pushBlock := fn(m: mut LmirModule, stmts: List<LmirStmt>, resultExprId: Lmir
     start := m.stmts.length;
     loop stmts as s { mut m.stmts.pushBack(s); }
     id := m.blocks.length;
-    mut m.blocks.pushBack(LmirBlock { stmtStart = start, stmtCount = stmts.length, resultExprId = resultExprId });
+    mut m.blocks.pushBack(
+        LmirBlock { stmtStart = start, stmtCount = stmts.length, resultExprId = resultExprId }
+    );
     id
 };
 
@@ -819,9 +864,15 @@ pub exprAt := fn(m: LmirModule, id: LmirExprId): LmirExpr { m.exprs[id] };
 pub stmtAt := fn(m: LmirModule, id: LmirStmtId): LmirStmt { m.stmts[id] };
 pub blockAt := fn(m: LmirModule, id: LmirBlockId): LmirBlock { m.blocks[id] };
 pub fnAt := fn(m: LmirModule, id: LmirFnId): LmirFn { m.fns[id] };
-pub exprArgId := fn(m: LmirModule, e: LmirExpr, index: Int): LmirExprId { m.childIds[e.argStart + index] };
-pub fnParamTypeId := fn(m: LmirModule, f: LmirFn, index: Int): LmirTypeId { m.childIds[f.paramStart + index] };
-pub typeParamId := fn(m: LmirModule, td: LmirType, index: Int): LmirTypeId { m.childIds[td.paramStart + index] };
+pub exprArgId := fn(m: LmirModule, e: LmirExpr, index: Int): LmirExprId {
+    m.childIds[e.argStart + index]
+};
+pub fnParamTypeId := fn(m: LmirModule, f: LmirFn, index: Int): LmirTypeId {
+    m.childIds[f.paramStart + index]
+};
+pub typeParamId := fn(m: LmirModule, td: LmirType, index: Int): LmirTypeId {
+    m.childIds[td.paramStart + index]
+};
 
 /** Formats one LMIR expression cleanly for `--dump-lmir`. */
 formatExpr := fn(m: LmirModule, exprId: Int): String {
@@ -836,7 +887,8 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
         .LocalGet { "%" + e.strVal }
         .GlobalGet { "@" + e.strVal }
         .Unary {
-            (if e.unaryOp =!= LmirUnaryOp.None { e.unaryOp.symbol() } else { e.op }) + " " + formatExpr(m, e.rhsId)
+            (if e.unaryOp =!= LmirUnaryOp.None { e.unaryOp.symbol() } else { e.op }) + " " +
+                formatExpr(m, e.rhsId)
         }
         .Binary {
             "(" + formatExpr(m, e.lhsId) + " " +
@@ -850,7 +902,9 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
                 mut args.pushBack(formatExpr(m, m.childIds[e.argStart + i]));
                 i = i + 1;
             }
-            tag := if e.kind == .IntrinsicCall { "#intrinsic." } else if e.kind == .DynCall { "dyn." } else { "call " };
+            tag := if e.kind == .IntrinsicCall {
+                "#intrinsic."
+            } else if e.kind == .DynCall { "dyn." } else { "call " };
             fnNm := if e.kind == .IntrinsicCall and e.intrinsicOp =!= LmirIntrinsicOp.None {
                 e.intrinsicOp.canonicalName()
             } else { e.strVal };
@@ -1232,7 +1286,7 @@ pub LMIR_MAGIC_0 := 76;  /* 'L' */
 pub LMIR_MAGIC_1 := 77;  /* 'M' */
 pub LMIR_MAGIC_2 := 73;  /* 'I' */
 pub LMIR_MAGIC_3 := 82;  /* 'R' */
-pub LMIR_VERSION := 4;
+pub LMIR_VERSION := 5;
 
 emptyBadLmirModule := fn(err: String): LmirModule {
     LmirModule {
@@ -1329,7 +1383,11 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         if td.hasDrop { tf = tf.bitOr(8); }
         if td.hasCopy { tf = tf.bitOr(16); }
         if td.isOverlap { tf = tf.bitOr(32); }
-        bin.writeByte(mut w, tf);
+        if td.isHeapEnv { tf = tf.bitOr(64); }
+        if td.isCoroFrame { tf = tf.bitOr(128); }
+        if td.isNoEscape { tf = tf.bitOr(256); }
+        if td.isPodImmutable { tf = tf.bitOr(512); }
+        bin.writeUvarint(mut w, tf);
         bin.writeSvarint(mut w, td.explicitAlign);
         bin.writeSvarint(mut w, td.nicheTagBits);
         bin.writeSvarint(mut w, td.elemTypeId);
@@ -1422,6 +1480,7 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         if loc.needsZeroInit { lf = lf.bitOr(4); }
         if loc.needsDrop { lf = lf.bitOr(8); }
         if loc.defInitProven { lf = lf.bitOr(16); }
+        if loc.isAliveGuard { lf = lf.bitOr(32); }
         bin.writeByte(mut w, lf);
     }
 
@@ -1444,7 +1503,12 @@ pub encodeLmirBinary := fn(m: LmirModule): List<Int> {
         if f.isIntrinsic { ff = ff.bitOr(8); }
         if f.noSuspend { ff = ff.bitOr(16); }
         if f.retIsMut { ff = ff.bitOr(32); }
-        bin.writeByte(mut w, ff);
+        if f.isCoroResume { ff = ff.bitOr(64); }
+        if f.isAddressTaken { ff = ff.bitOr(128); }
+        if f.isEntry { ff = ff.bitOr(256); }
+        if f.isSynthetic { ff = ff.bitOr(512); }
+        if f.hasNoPanicAttr { ff = ff.bitOr(1024); }
+        bin.writeUvarint(mut w, ff);
         bin.writeByte(mut w, f.inlinePolicy.value);
         bin.writeByte(mut w, f.effect.value);
         bin.writeUvarint(mut w, bin.internString(mut sp, f.exportName));
@@ -1555,7 +1619,9 @@ decodeLmirMetaTables := fn(r: mut bin.BinReader, strPool: List<String>, maxItems
                 vtableMethods = vtableMethods
             );
         }
-        mut vtables.pushBack(LmirVtable { typeId = vTy, ifaceName = vIf, methodStart = vSt, methodCount = vCn });
+        mut vtables.pushBack(
+            LmirVtable { typeId = vTy, ifaceName = vIf, methodStart = vSt, methodCount = vCn }
+        );
         vi += 1;
     }
     vmCount := bin.readCheckedCount(mut r, "vtableMethods count", maxItems);
@@ -1594,13 +1660,17 @@ decodeLmirTypes := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int
         kTag := bin.readByte(mut r);
         kOpt := Type<LmirTypeKind>.from(kTag);
         if not bin.readerOk(r) or kOpt.isNone() {
-            return (ok = false, error = "lmir: invalid type kind tag " + kTag.toText(), types = types);
+            return (
+                ok = false,
+                error = "lmir: invalid type kind tag " + kTag.toText(),
+                types = types
+            );
         }
         tName := bin.readPoolString(mut r, strPool);
         bitSize := bin.readSvarint(mut r);
         byteSize := bin.readSvarint(mut r);
         byteAlign := bin.readSvarint(mut r);
-        tf := bin.readByte(mut r);
+        tf := bin.readUvarint(mut r);
         explicitAlign := bin.readSvarint(mut r);
         nicheTagBits := bin.readSvarint(mut r);
         elemTypeId := bin.readSvarint(mut r);
@@ -1618,6 +1688,8 @@ decodeLmirTypes := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int
                 0, explicitAlign = explicitAlign, noNiche = tf.bitAnd(2) =!= 0,
             hasNiche = tf.bitAnd(4) =!= 0, nicheTagBits = nicheTagBits,
             hasDrop = tf.bitAnd(8) =!= 0, hasCopy = tf.bitAnd(16) =!= 0,
+            isHeapEnv = tf.bitAnd(64) =!= 0, isCoroFrame = tf.bitAnd(128) =!= 0,
+            isNoEscape = tf.bitAnd(256) =!= 0, isPodImmutable = tf.bitAnd(512) =!= 0,
             elemTypeId = elemTypeId, keyTypeId = keyTypeId, retTypeId = retTypeId,
             arrayLen = arrayLen, fieldStart = fieldStart, fieldCount = fieldCount,
             paramStart = paramStart, paramCount = paramCount
@@ -1641,7 +1713,11 @@ decodeLmirExprs := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int
         ekTag := bin.readByte(mut r);
         ekOpt := Type<LmirExprKind>.from(ekTag);
         if not bin.readerOk(r) or ekOpt.isNone() {
-            return (ok = false, error = "lmir: invalid expr kind tag " + ekTag.toText(), exprs = exprs);
+            return (
+                ok = false,
+                error = "lmir: invalid expr kind tag " + ekTag.toText(),
+                exprs = exprs
+            );
         }
         intrName := bin.readPoolString(mut r, strPool);
         if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, exprs = exprs); }
@@ -1649,18 +1725,30 @@ decodeLmirExprs := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int
         if intrName =!= "" {
             intrOp = intrinsicOpFromName(intrName);
             if intrOp == .None {
-                return (ok = false, error = "lmir: unknown intrinsic op '" + intrName + "'", exprs = exprs);
+                return (
+                    ok = false,
+                    error = "lmir: unknown intrinsic op '" + intrName + "'",
+                    exprs = exprs
+                );
             }
         }
         bTag := bin.readByte(mut r);
         bOpt := Type<LmirBinaryOp>.from(bTag);
         if not bin.readerOk(r) or bOpt.isNone() {
-            return (ok = false, error = "lmir: invalid binary op tag " + bTag.toText(), exprs = exprs);
+            return (
+                ok = false,
+                error = "lmir: invalid binary op tag " + bTag.toText(),
+                exprs = exprs
+            );
         }
         uTag := bin.readByte(mut r);
         uOpt := Type<LmirUnaryOp>.from(uTag);
         if not bin.readerOk(r) or uOpt.isNone() {
-            return (ok = false, error = "lmir: invalid unary op tag " + uTag.toText(), exprs = exprs);
+            return (
+                ok = false,
+                error = "lmir: invalid unary op tag " + uTag.toText(),
+                exprs = exprs
+            );
         }
         eTypeId := bin.readSvarint(mut r);
         eOp := bin.readPoolString(mut r, strPool);
@@ -1699,7 +1787,11 @@ decodeLmirStmts := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int
         skTag := bin.readByte(mut r);
         skOpt := Type<LmirStmtKind>.from(skTag);
         if not bin.readerOk(r) or skOpt.isNone() {
-            return (ok = false, error = "lmir: invalid stmt kind tag " + skTag.toText(), stmts = stmts);
+            return (
+                ok = false,
+                error = "lmir: invalid stmt kind tag " + skTag.toText(),
+                stmts = stmts
+            );
         }
         sLabel := bin.readPoolString(mut r, strPool);
         sTarget := bin.readSvarint(mut r);
@@ -1731,7 +1823,9 @@ decodeLmirFns := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int):
     mut fns: List<LmirFn> = [];
     mut fnIdxByName: Map<String, LmirFnId> = [];
     fnCount := bin.readCheckedCount(mut r, "fns count", maxItems);
-    if not bin.readerOk(r) { return (ok = false, error = "lmir: " + r.error, fns = fns, fnIdxByName = fnIdxByName); }
+    if not bin.readerOk(r) {
+        return (ok = false, error = "lmir: " + r.error, fns = fns, fnIdxByName = fnIdxByName);
+    }
     var fni := 0;
     loop fni < fnCount {
         fnName := bin.readPoolString(mut r, strPool);
@@ -1743,7 +1837,7 @@ decodeLmirFns := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int):
         lCount := bin.readUvarint(mut r);
         bodyBlk := bin.readSvarint(mut r);
         cleanBlk := bin.readSvarint(mut r);
-        ff := bin.readByte(mut r);
+        ff := bin.readUvarint(mut r);
         ipTag := bin.readByte(mut r);
         ipOpt := Type<InlinePolicy>.from(ipTag);
         if not bin.readerOk(r) or ipOpt.isNone() {
@@ -1773,14 +1867,19 @@ decodeLmirFns := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int):
         }
         mut fnIdxByName.set(fnName, fni);
         mut fns.pushBack(LmirFn {
-            name = fnName, fnTypeId = fnTypeId, retTypeId = retTypeId, retIsMut = ff.bitAnd(32) =!= 0,
+            name = fnName, fnTypeId = fnTypeId, retTypeId = retTypeId, retIsMut = ff.bitAnd(32) =!=
+                0,
             paramStart = pStart, paramCount = pCount, localStart = lStart, localCount = lCount,
             bodyBlockId = bodyBlk, cleanupBlockId = cleanBlk,
-            noPanic = ff.bitAnd(1) =!= 0, noSuspend = ff.bitAnd(16) =!= 0, inlinePolicy = ipOpt.unwrapOr(.Default),
+            noPanic = ff.bitAnd(1) =!= 0, noSuspend = ff.bitAnd(16) =!=
+                0, inlinePolicy = ipOpt.unwrapOr(.Default),
             effect = efOpt.unwrapOr(.HostIo),
             isExport = ff.bitAnd(2) =!= 0, exportName = expName,
             isExtern = ff.bitAnd(4) =!= 0, externMod = extMod, externName = extName,
-            isIntrinsic = ff.bitAnd(8) =!= 0, intrinsicName = intrName
+            isIntrinsic = ff.bitAnd(8) =!= 0, intrinsicName = intrName,
+            isCoroResume = ff.bitAnd(64) =!= 0, isAddressTaken = ff.bitAnd(128) =!= 0,
+            isEntry = ff.bitAnd(256) =!= 0, isSynthetic = ff.bitAnd(512) =!= 0,
+            hasNoPanicAttr = ff.bitAnd(1024) =!= 0
         });
         fni += 1;
     }
@@ -1789,7 +1888,9 @@ decodeLmirFns := fn(r: mut bin.BinReader, strPool: List<String>, maxItems: Int):
 
 /** Decodes and bounds-validates a binary `LMIR` v2 byte stream into an `LmirModule`. */
 pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
-    hdr := bin.unwrapFrame(bytes, LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, "lmir");
+    hdr := bin.unwrapFrame(
+        bytes, LMIR_MAGIC_0, LMIR_MAGIC_1, LMIR_MAGIC_2, LMIR_MAGIC_3, LMIR_VERSION, "lmir"
+    );
     if not hdr.ok { return emptyBadLmirModule(hdr.error); }
     var mut r := hdr.reader;
     maxItems := bytes.length;
@@ -1837,7 +1938,9 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         fByteOff := bin.readSvarint(mut r);
         fBitOff := bin.readSvarint(mut r);
         if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-        mut fields.pushBack(LmirField { name = fName, typeId = fTypeId, byteOffset = fByteOff, bitOffset = fBitOff });
+        mut fields.pushBack(
+            LmirField { name = fName, typeId = fTypeId, byteOffset = fByteOff, bitOffset = fBitOff }
+        );
         fi += 1;
     }
 
@@ -1867,7 +1970,9 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
         bCount := bin.readUvarint(mut r);
         bResExpr := bin.readSvarint(mut r);
         if not bin.readerOk(r) { return emptyBadLmirModule("lmir: " + r.error); }
-        mut blocks.pushBack(LmirBlock { stmtStart = bStart, stmtCount = bCount, resultExprId = bResExpr });
+        mut blocks.pushBack(
+            LmirBlock { stmtStart = bStart, stmtCount = bCount, resultExprId = bResExpr }
+        );
         bi += 1;
     }
 
@@ -1884,7 +1989,7 @@ pub decodeLmirBinary := fn(bytes: List<Int>): LmirModule {
             name = lName, typeId = lType,
             isMut = lf.bitAnd(1) =!= 0, hasInitGuard = lf.bitAnd(2) =!= 0,
             needsZeroInit = lf.bitAnd(4) =!= 0, needsDrop = lf.bitAnd(8) =!= 0,
-            defInitProven = lf.bitAnd(16) =!= 0
+            defInitProven = lf.bitAnd(16) =!= 0, isAliveGuard = lf.bitAnd(32) =!= 0
         });
         li += 1;
     }
@@ -2225,3 +2330,4 @@ bin := import "lite/vm/bin-codec";
 { String } := import "type/string";
 { UnsignedInt64 } := import "type/uint";
 { Unit } := import "type/unit";
+intrinsics := import "./intrinsics";

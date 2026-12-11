@@ -3624,7 +3624,7 @@ buildClosureEnvRecord := fn(
         mut mod,
         lmir.LmirType {
             kind = .Record, name = envName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAln,
-            fieldStart = efSpan.start, fieldCount = efSpan.count
+            isHeapEnv = true, fieldStart = efSpan.start, fieldCount = efSpan.count
         },
         envName
     );

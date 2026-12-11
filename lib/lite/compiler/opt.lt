@@ -5035,12 +5035,6 @@ isIdxPlusOneExpr := fn(m: lmir.LmirModule, exprId: Int, idxVar: String): Bool {
         return a0 >= 0 and a1 >= 0 and m.exprs[a0].kind == .LocalGet and m.exprs[a0].strVal == idxVar and
             m.exprs[a1].kind == .IntConst and m.exprs[a1].intVal == 1;
     }
-    if e.kind == .DirectCall and e.argCount == 2 and e.strVal.contains("signedAdd") {
-        a0 := unwrapOptCast(m, m.childIds[e.argStart]);
-        a1 := unwrapOptCast(m, m.childIds[e.argStart + 1]);
-        return a0 >= 0 and a1 >= 0 and m.exprs[a0].kind == .LocalGet and m.exprs[a0].strVal == idxVar and
-            m.exprs[a1].kind == .IntConst and m.exprs[a1].intVal == 1;
-    }
     false
 };
 
@@ -5104,8 +5098,6 @@ checkEmptyCounterLoopStmts := fn(
             } else if s.exprId >= 0 and not isPureLoopBodyExpr(m, s.exprId, 0) {
                 return false;
             }
-        } else if s.kind == .UnwindCheck and s.strVal.contains("signedAdd") {
-            /* Safe: loop guard `idxVar < bound` proves `idxVar + 1` cannot overflow. */
         } else if s.kind == .LocalSet and s.strVal == idxVar and s.exprId >= 0 {
             uRhs := unwrapOptCast(m, s.exprId);
             isInc := isIdxPlusOneExpr(m, s.exprId, idxVar) or

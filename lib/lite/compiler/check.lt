@@ -3711,13 +3711,13 @@ pub ensureModuleLoaded := fn(sess: mut CheckSession, rawPath: String): (ok: Bool
     (ok = true, modPath = norm)
 };
 
-/** True when `modPath` belongs to the external stdlib package (policy-backed, never misclassifying a user project's own `/lib/` folder). */
-pub isExternalStdlibPath := fn(sess: CheckSession, modPath: String): Bool {
+/** True when `modPath` belongs to the stdlib package (strictly policy/stdlibRoot-backed; zero real-FS `lib/` prefix heuristic). */
+pub isStdlibPackagePath := fn(sess: CheckSession, modPath: String): Bool {
     if sess.activeModules.has(modPath) { return false; }
     effMod := sess.virtualModOriginPath.getOr(modPath, modPath);
     if access.isStdlibPackageModule(sess.accessPolicies, effMod) { return true; }
-    if sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, sess.stdlibRoot) { return true; }
-    modPath.startsWith("lib/")
+    if sess.stdlibRoot =!= "" and isPathUnderRoot(effMod, sess.stdlibRoot) { return true; }
+    sess.hasVirtualOnly and effMod.startsWith("lib/")
 };
 
 /** True when `modPath` is granted `Capability.IntrinsicDecl` by its owning package manifest. */
@@ -4275,18 +4275,16 @@ preResolveDefaultBindings := fn(sess: mut CheckSession, normEntry: String): Bool
         spm := getModule(sess, sess.stdlibPreloadPath);
         loop spm.topDecls as dId {
             if spm.decls[dId].kind == ast.DeclKind.Default {
-                if not registerDefaultDecl(mut sess, sess.stdlibPreloadPath, dId, false) { return false; }
+                if not registerDefaultDecl(mut sess, sess.stdlibPreloadPath, dId, true) { return false; }
             }
         }
     }
     loop sess.modulePaths as mp {
         if mp == sess.preloadPath or mp == sess.stdlibPreloadPath or not sess.moduleIdxByPath.has(mp) { continue; }
-        strictM := mp == normEntry or
-            (sess.projectRoot =!= "" and not isExternalStdlibPath(sess, mp) and isPathUnderRoot(mp, sess.projectRoot));
         mm := getModule(sess, mp);
         loop mm.topDecls as dId {
             if mm.decls[dId].kind == ast.DeclKind.Default {
-                if not registerDefaultDecl(mut sess, mp, dId, strictM) { return false; }
+                if not registerDefaultDecl(mut sess, mp, dId, true) { return false; }
             }
         }
     }
@@ -4299,7 +4297,7 @@ pub lookupActiveDefaultBinding := fn(sess: CheckSession, modPath: String, kindNa
     if sess.defaultBindingIdxByKey.has(localKey) {
         return sess.defaultBindingIdxByKey[localKey];
     }
-    pkgPre := if isExternalStdlibPath(sess, modPath) { sess.stdlibPreloadPath } else { sess.preloadPath };
+    pkgPre := if isStdlibPackagePath(sess, modPath) { sess.stdlibPreloadPath } else { sess.preloadPath };
     if pkgPre =!= "" and modPath =!= pkgPre {
         preKey := pkgPre + "|" + kindName;
         if sess.defaultBindingIdxByKey.has(preKey) {
@@ -5423,9 +5421,8 @@ checkAttrExprType := fn(
     locals: mut List<LocalBinding>,
     depth: Int,
 ): Int {
-    /* Transitional Stage A1a: allow Layer 0 & stdlib/repo-root modules without explicit `type/attrs` import to resolve built-ins from `attrs.lt` */
-    allowBoot := isInternalModulePath(sess, modPath) or isExternalStdlibPath(sess, modPath) or
-        isRepoWorkspacePreload(sess);
+    /* Layer-0 bootstrap resolution strictly restricted to internal `lib/lite/intrinsic/` modules. */
+    allowBoot := isInternalModulePath(sess, modPath);
     if allowBoot and exprId >= 0 and exprId < m.exprs.length {
         var headId := exprId;
         var guard := 0;
@@ -12232,13 +12229,14 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
             }
         }
     }
-    if sess.preloadPath =!= "" and modPath =!= sess.preloadPath and not isExternalStdlibPath(sess, modPath) and
-        sess.moduleIdxByPath.has(sess.preloadPath) {
+    pkgPreSym := if isStdlibPackagePath(sess, modPath) { sess.stdlibPreloadPath } else { sess.preloadPath };
+    if pkgPreSym =!= "" and modPath =!= pkgPreSym and not isInternalModulePath(sess, modPath) and
+        sess.moduleIdxByPath.has(pkgPreSym) {
         pkPre := "preload#" + modPath + "#" + symName;
         if not vis.has(pkPre) {
             mut vis.add(pkPre);
             mut preEVis: Set<String> = [];
-            preExp := lookupExportedDecl(mut sess, sess.preloadPath, symName, mut preEVis);
+            preExp := lookupExportedDecl(mut sess, pkgPreSym, symName, mut preEVis);
             _rmPre := mut vis.remove(pkPre);
             if preExp.found {
                 mPre := resolveDeclAsModule(mut sess, preExp.ownerMod, preExp.declId, mut vis);
@@ -14558,9 +14556,7 @@ astAttrSpanHasBuiltinKind := fn(
                 if sym.found and sym.kind == .Decl {
                     dm = sym.targetMod;
                     di = sym.targetDeclId;
-                } else if wantKind == .Export and
-                    (isInternalModulePath(sess, modPath) or isExternalStdlibPath(sess, modPath) or
-                        isRepoWorkspacePreload(sess)) {
+                } else if wantKind == .Export and isInternalModulePath(sess, modPath) {
                     attrsMod := resolveCanonicalAttrsMod(mut sess);
                     if attrsMod =!= "" and hasModule(sess, attrsMod) {
                         am := getModule(sess, attrsMod);
@@ -14765,15 +14761,12 @@ resolveAstTypeIn := fn(
             if bIdxSlV >= 0 {
                 return instantiateDefaultBindingTy(mut sess, bIdxSlV, [elem]);
             }
-            if not isExternalStdlibPath(sess, modPath) {
-                sLoc := tokLoc(m, tn.tokenId);
-                setError(
-                    mut sess, modPath, sLoc.line, sLoc.column,
-                    "slice type sugar '[T]' requires a 'default ... as SliceViewSugar<T>' binding"
-                );
-                return TY_ERROR;
-            }
-            return instantiateStdSliceTy(mut sess, modPath, elem, tokLoc(m, tn.tokenId));
+            sLoc := tokLoc(m, tn.tokenId);
+            setError(
+                mut sess, modPath, sLoc.line, sLoc.column,
+                "slice type sugar '[T]' requires a 'default ... as SliceViewSugar<T>' binding"
+            );
+            return TY_ERROR;
         }
         .SliceMut {
             prevPSm := sess.inParamTypeContext;
@@ -14784,15 +14777,12 @@ resolveAstTypeIn := fn(
             if bIdxSlM >= 0 {
                 return instantiateDefaultBindingTy(mut sess, bIdxSlM, [elemM]);
             }
-            if not isExternalStdlibPath(sess, modPath) {
-                sLocM := tokLoc(m, tn.tokenId);
-                setError(
-                    mut sess, modPath, sLocM.line, sLocM.column,
-                    "mutable slice type sugar '[mut T]' requires a 'default ... as SliceMutSugar<T>' binding"
-                );
-                return TY_ERROR;
-            }
-            return instantiateStdSliceTy(mut sess, modPath, elemM, tokLoc(m, tn.tokenId));
+            sLocM := tokLoc(m, tn.tokenId);
+            setError(
+                mut sess, modPath, sLocM.line, sLocM.column,
+                "mutable slice type sugar '[mut T]' requires a 'default ... as SliceMutSugar<T>' binding"
+            );
+            return TY_ERROR;
         }
         .Array {
             elem := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
@@ -14804,15 +14794,13 @@ resolveAstTypeIn := fn(
             if bIdxAr >= 0 {
                 nTy := if arrLen >= 0 { makeConstIntTy(mut sess, arrLen) } else { TY_UNKNOWN };
                 return instantiateDefaultBindingTy(mut sess, bIdxAr, [elem, nTy]);
-            } else if not isExternalStdlibPath(sess, modPath) {
-                aLoc := tokLoc(m, tn.tokenId);
-                setError(
-                    mut sess, modPath, aLoc.line, aLoc.column,
-                    "array type sugar '[T; N]' requires a 'default ... as ArraySugar<T, N>' binding"
-                );
-                return TY_ERROR;
             }
-            return pushTy(mut sess, TyDesc { kind = .Array, name = "Array", declId = arrLen, elemTy = elem });
+            aLoc := tokLoc(m, tn.tokenId);
+            setError(
+                mut sess, modPath, aLoc.line, aLoc.column,
+                "array type sugar '[T; N]' requires a 'default ... as ArraySugar<T, N>' binding"
+            );
+            return TY_ERROR;
         }
         .Fallible {
             okTy := resolveAstTypeIn(mut sess, m, modPath, tn.targetId, selfTyId, typeParams);
@@ -14828,13 +14816,6 @@ resolveAstTypeIn := fn(
                         mut sess, getModule(sess, bRs.modPath), bRs.modPath, bRs.paramDefaultTypeIds[1], -1, []
                     );
                 }
-            } else if not isExternalStdlibPath(sess, modPath) {
-                fLoc := tokLoc(m, tn.tokenId);
-                setError(
-                    mut sess, modPath, fLoc.line, fLoc.column,
-                    "fallible type sugar 'T!' requires a 'default ... as ResultSugar<T, E>' binding"
-                );
-                return TY_ERROR;
             }
             if bIdxRs >= 0 {
                 return instantiateDefaultBindingTy(mut sess, bIdxRs, [okTy, errTy]);
@@ -19691,8 +19672,7 @@ resolveFnOrTypeMemberDeclInner := fn(
     if not rejectModuleInValueType(mut sess, modPath, loc, retTy, "as return type of '" + d.name + "'", 0) {
         return TY_ERROR;
     }
-    allowBorrowedSliceReturn := modHasIntrinsicImportCap(sess, modPath);
-    if not allowBorrowedSliceReturn and containsBorrowedSliceType(mut sess, retTy, 0) {
+    if (d.ownerType == "" or pTys.length == 0) and containsBorrowedSliceType(mut sess, retTy, 0) {
         setError(mut sess, modPath, loc.line, loc.column, "borrowed Slice<T> cannot escape via function return type");
         return TY_ERROR;
     }
@@ -34009,7 +33989,7 @@ runSessionLint := fn(sess: CheckSession, normEntry: String): List<lint.Diagnosti
     loop sess.modulePaths as mp {
         if mp =!= normEntry {
             if normPre =!= "" and mp == normPre { continue; }
-            if mp.startsWith("lib/") or (normStd =!= "" and (mp == normStd or mp.startsWith(normStd + "/"))) {
+            if isStdlibPackagePath(sess, mp) {
                 continue;
             }
         }
@@ -34160,7 +34140,7 @@ verifyExhaustiveComptimeDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, mod
         collectModMemberUsagesInAst(m, d.name, mut usedMems);
     }
     loop brMods as bmPath {
-        if hasModule(sess, bmPath) and not isExternalStdlibPath(sess, bmPath) {
+        if hasModule(sess, bmPath) and not isStdlibPackagePath(sess, bmPath) {
             bm := getModule(sess, bmPath);
             if not sess.checkedModulesSet.has(bmPath) {
                 mut sess.checkedModulesSet.add(bmPath);
@@ -34197,7 +34177,7 @@ verifyExhaustiveComptimeDecl := fn(sess: mut CheckSession, m: ast.ModuleAst, mod
 runExhaustiveComptimeCheck := fn(sess: mut CheckSession): Bool {
     mut scanMods: List<String> = [];
     loop sess.modulePaths as mp {
-        if not isExternalStdlibPath(sess, mp) and not sess.exhaustiveOnlyModules.has(mp) {
+        if not isStdlibPackagePath(sess, mp) and not sess.exhaustiveOnlyModules.has(mp) {
             mut scanMods.pushBack(mp);
         }
     }
@@ -34220,7 +34200,7 @@ checkActiveDepModules := fn(sess: mut CheckSession, normEntry: String, depHashes
     if sess.hasError or sess.projectRoot == "" { return; }
     loop depHashes.keys() as depMod {
         if depMod == normEntry or not hasModule(sess, depMod) { continue; }
-        if not isExternalStdlibPath(sess, depMod) and isPathUnderRoot(depMod, sess.projectRoot) {
+        if not isStdlibPackagePath(sess, depMod) and isPathUnderRoot(depMod, sess.projectRoot) {
             mut sess.activeModules.add(depMod);
             depAst := getModule(sess, depMod);
             loop depAst.topDecls as ddId {
@@ -34235,7 +34215,7 @@ checkActiveDepModules := fn(sess: mut CheckSession, normEntry: String, depHashes
         loop sess.lazyLoadedDepHashes.keys() as lMod {
             if lazyChecked.has(lMod) or lMod == normEntry or not hasModule(sess, lMod) { continue; }
             mut lazyChecked.add(lMod);
-            if not isExternalStdlibPath(sess, lMod) and isPathUnderRoot(lMod, sess.projectRoot) {
+            if not isStdlibPackagePath(sess, lMod) and isPathUnderRoot(lMod, sess.projectRoot) {
                 didAny = true;
                 mut sess.activeModules.add(lMod);
                 lAst := getModule(sess, lMod);

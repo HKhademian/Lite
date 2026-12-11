@@ -179,6 +179,8 @@ pub IntrinsicId.Op.SimdLaneFma: IntrinsicId := "lite.op.simd_lane_fma";
 pub IntrinsicId.Op.Trap: IntrinsicId := "lite.op.trap";
 /** Compile-time diagnostic failure intrinsic (`compileError`). */
 pub IntrinsicId.Op.CompileError: IntrinsicId := "lite.op.compile_error";
+/** Explicit value conversion intrinsic (`cast<To, From>`). */
+pub IntrinsicId.Op.Cast: IntrinsicId := "lite.op.cast";
 /** Constructs a null raw pointer (`ptrNull<T>`). */
 pub IntrinsicId.Op.PtrNull: IntrinsicId := "lite.op.ptr_null";
 /** Pointer element offset arithmetic (`ptrAdd<T>`). */
@@ -355,6 +357,12 @@ pub IntrinsicId.Meta.Impl: IntrinsicId := "lite.meta.impl";
 pub IntrinsicId.Meta.Block: IntrinsicId := "lite.meta.block";
 /** Attribute target marker representing a control-flow statement/expression (`Control`). */
 pub IntrinsicId.Meta.Control: IntrinsicId := "lite.meta.control";
+/** Compile-time single-attribute lookup reflection intrinsic (`Type<T>.getAttr<A>`). */
+pub IntrinsicId.Meta.GetAttr: IntrinsicId := "lite.meta.get_attr";
+/** Compile-time typed attribute list reflection intrinsic (`Type<T>.listAttrOf<A>`). */
+pub IntrinsicId.Meta.ListAttrOf: IntrinsicId := "lite.meta.list_attr_of";
+/** Compile-time raw attribute descriptor list reflection intrinsic (`Type<T>.attrs`). */
+pub IntrinsicId.Meta.Attrs: IntrinsicId := "lite.meta.attrs";
 
 /* --- 7. Attribute protocol & built-in compiler attributes --- */
 /** Namespace for the attribute protocol contracts and built-in compiler attributes. */
@@ -391,6 +399,8 @@ pub IntrinsicId.Attr.NoEscape: IntrinsicId := "lite.attr.noescape";
 pub IntrinsicId.Attr.Escaping: IntrinsicId := "lite.attr.escaping";
 /** Single-step contextual enum/variant auto-wrapping attribute (`#AutoWrap`). */
 pub IntrinsicId.Attr.AutoWrap: IntrinsicId := "lite.attr.autowrap";
+/** Compile-time verified non-panicking function contract attribute (`#NoPanic`). */
+pub IntrinsicId.Attr.NoPanic: IntrinsicId := "lite.attr.nopanic";
 
 /* --- 8. Syntax-sugar contracts (value & type position) --- */
 /** Namespace for syntax-sugar operator, indexing, iteration, coroutine, and type-syntax contracts. */
@@ -421,10 +431,20 @@ pub IntrinsicId.Sugar.Comparable: IntrinsicId := "lite.sugar.comparable";
 pub IntrinsicId.Sugar.RawComparable: IntrinsicId := "lite.sugar.raw_comparable";
 /** Read indexing operator contract (`x[k]`, `IndexGet`). */
 pub IntrinsicId.Sugar.IndexGet: IntrinsicId := "lite.sugar.index_get";
+/** Mutable-view indexing operator contract (`mut x[a..b]`, `IndexGetMut`). */
+pub IntrinsicId.Sugar.IndexGetMut: IntrinsicId := "lite.sugar.index_get_mut";
 /** Write indexing operator contract (`x[k] = v`, `IndexSet`). */
 pub IntrinsicId.Sugar.IndexSet: IntrinsicId := "lite.sugar.index_set";
 /** In-place compound indexing operator contract (`x[k] += v`, `IndexModify`). */
 pub IntrinsicId.Sugar.IndexModify: IntrinsicId := "lite.sugar.index_modify";
+/** Single-step non-escaping read-only view coercion contract (`AsView<V>`). */
+pub IntrinsicId.Sugar.AsView: IntrinsicId := "lite.sugar.as_view";
+/** Single-step non-escaping mutable view coercion contract (`AsMutView<V>`). */
+pub IntrinsicId.Sugar.AsMutView: IntrinsicId := "lite.sugar.as_mut_view";
+/** Loop-comprehension `.collected` container builder contract (`CollectBuilder<T>`). */
+pub IntrinsicId.Sugar.CollectBuilder: IntrinsicId := "lite.sugar.collect_builder";
+/** Indexed sequence length protocol contract (`HasLength`). */
+pub IntrinsicId.Sugar.HasLength: IntrinsicId := "lite.sugar.has_length";
 /** Stateful pull-based iterator contract (`Iterator`). */
 pub IntrinsicId.Sugar.Iterator: IntrinsicId := "lite.sugar.iterator";
 /** Low-level raw iterator contract (`RawIterator`). */

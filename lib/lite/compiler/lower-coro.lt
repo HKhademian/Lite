@@ -3609,7 +3609,10 @@ pub preRegisterResumableFnExpr := fn(
     frameKey := "CoroFrame#" + fnName;
     frameTyId := lmir.pushType(
         mut mod,
-        lmir.LmirType { kind = .Record, name = frameName, bitSize = 64, byteSize = 8, byteAlign = 8, hasDrop = true },
+        lmir.LmirType {
+            kind = .Record, name = frameName, bitSize = 64, byteSize = 8, byteAlign = 8,
+            hasDrop = true, isCoroFrame = true
+        },
         frameKey
     );
     stepTyId := ensureRawStepTupleType(mut mod, sig.yTy, sig.rTy);
@@ -4106,7 +4109,10 @@ pub lowerResumableBlockExpr := fn(
 
     frameTyId := lmir.pushType(
         mut mod,
-        lmir.LmirType { kind = .Record, name = frameName, bitSize = 64, byteSize = 8, byteAlign = 8, hasDrop = true },
+        lmir.LmirType {
+            kind = .Record, name = frameName, bitSize = 64, byteSize = 8, byteAlign = 8,
+            hasDrop = true, isCoroFrame = true
+        },
         frameKey
     );
     stepTyId := ensureRawStepTupleType(mut mod, if yTy >= 0 { yTy } else { 0 }, if rTy >= 0 { rTy } else { 0 });
@@ -4269,7 +4275,10 @@ pub lowerResumableClosureFn := fn(
     frameKey := "CoroFrame#" + clsFnName;
     frameTyId := lmir.pushType(
         mut mod,
-        lmir.LmirType { kind = .Record, name = frameName, bitSize = 64, byteSize = 8, byteAlign = 8, hasDrop = true },
+        lmir.LmirType {
+            kind = .Record, name = frameName, bitSize = 64, byteSize = 8, byteAlign = 8,
+            hasDrop = true, isCoroFrame = true
+        },
         frameKey
     );
     stepTyId := ensureRawStepTupleType(mut mod, if yTy >= 0 { yTy } else { 0 }, if rTy >= 0 { rTy } else { 0 });
