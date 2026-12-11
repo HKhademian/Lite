@@ -2,28 +2,29 @@
 
 Lite keeps optionality, alternative value shapes, and recoverable errors explicit and statically checked—with zero null references and deterministic cleanup on every error return.
 
-## Plain Unions (`A | B`) & Flow Narrowing
+## Plain Unions (`A | B`), Uniform `is Type` & Inhabited Exhaustiveness
 
-Combine arbitrary types with `A | B` (and optional leading `|` formatting). Union types normalize automatically across member order, flattening, and duplicates. Narrow a union via `if x: Member`, early-exit guards, or exhaustive `match`:
+Combine arbitrary types with `A | B` (and optional leading `|` formatting). Union types normalize automatically across member order, flattening, and duplicates. Narrow a union via `if x is Member` / `if x: Member`, early-exit guards, or exhaustive `match` using either explicit bindings (`n: Int`) or uniform binding-free `is Type` arms (`is Int`, `is String`) across Native C11, Direct `.wasm`, and LiteVM:
 
 ```lite
-io := import "core/io";
-
 Value := alias Int | String | Bool;
 
 describe := fn(v: Value): String {
     match v {
         n: Int { "int:" + (n + 1).toText() }
-        s: String { "str:" + s }
-        b: Bool { if b { "bool:true" } else { "bool:false" } }
+        is String { "str:" + v }
+        is Bool { if v { "bool:true" } else { "bool:false" } }
     }
 };
 
 io.outputLine(describe(41), describe("lite"), describe(false));
+
+io := import "core/io";
 ```
 
-> [!NOTE]
-> On the current C11 backend, match the full union value directly (as shown above) rather than passing a residual flow-narrowed union binding (for example, after `if v: Int { return ... }`) into `match v { ... }`, which is a tracked C11 typedef-emission limitation in [compiler gaps](lite://doc/compiler/gaps).
+Notice two Maranget exhaustiveness guarantees:
+- **Uniform `is Type`:** `is String` and `is Bool` narrow the stable local `v` directly without introducing a fresh variable name. Reassigning a `var` invalidates narrowing inside that block, module globals and mutable fields must be copied into a local before narrowing, and testing disjoint concrete types (like `n is String` on `n: Int`) emits a `disjoint-is-check` warning.
+- **Inhabited checking (`Never`):** Uninhabited variants are excluded from required arms — for example, `match r { .ok(n) { n } }` on `r: Result<Int, Never>` type-checks cleanly without an `.err` arm because `Never` has no values.
 
 ## Optional Values (`Option<T>`)
 

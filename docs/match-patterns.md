@@ -1,6 +1,6 @@
 # Match pattern capabilities
 
-Status: **equality, plain enums, payload enums, destructuring, and type matching required; selected production surface outlined in the grammar sketch, while constructor schemas, evaluation, ownership, and coverage contracts remain open**.
+Status: **implemented across Native C11, Direct `.wasm`, and Portable LiteVM (`Wave 17A Stage 17A.3` / `Topic 008`) — equality/comparison & open-ended range patterns, plain and payload enums, recursive destructuring, typed/type-only/`: Type`/uniform `is Type` matching, and Maranget exhaustiveness with `empty-match-range`/`unreachable-match-arm` warnings**.
 
 ## Purpose and template
 
@@ -32,7 +32,9 @@ match answer {
 
 Require compatible operand types and a defined equality contract; do not add implicit truthiness or unrelated coercions. Match an existing runtime value with `== expected { ... }`. The explicit value-match marker prevents silently creating a binding named expected. A literal such as 42 can be written directly as a concise value-match pattern.
 
-The selected base operations are bind (`name`), type match (`: Type`), and value match (`== expected`). Typed binding `name: Type` composes the first two. The [binding-versus-testing reference review](lite://doc/pattern-bindings-and-tests) explains their distinctions and remaining semantic contracts. Bare identifiers and `.None` keep their selected roles; no prelude constant or type name silently changes a bare binding into a test.
+The selected base operations are bind (`name`), type match (`: Type` and uniform binding-free `is Type`), and value match (`== expected`). Typed binding `name: Type` composes binding with type matching. The [binding-versus-testing reference review](lite://doc/pattern-bindings-and-tests) explains their distinctions and remaining semantic contracts. Bare identifiers and `.None` keep their selected roles; no prelude constant or type name silently changes a bare binding into a test.
+
+**Range patterns (including open-ended ranges):** Subject-based `match` supports bounded exclusive (`a..b`), bounded inclusive (`a..=b`), upper-bounded (`..b`, `..=b`), lower-bounded (`a..`), and unbounded (`..`) range patterns uniformly across C11, Direct `.wasm`, and LiteVM. Constant empty ranges such as `10..5` emit an `empty-match-range` warning.
 
 A computed comparison RHS evaluates once when its test is reached; skipped tests do not evaluate it. Prefixes use ordinary comparison meanings and preserve failures rather than converting them into mismatch. Complete generic/custom comparison applicability, extraction effects, and ownership commitment remain open. Custom equality must not silently swallow recoverable errors or force every structural pattern to call user-defined equality.
 
@@ -78,7 +80,7 @@ match point {
 
 Assume point has a compatible two-element tuple type. This pattern receives the whole point and destructures that same value. It does not switch to unrelated metadata because a tuple pattern was written.
 
-Tuple, record/field (including `= field`, bare `field`, `field: Type`, and comparison subpatterns like `>= 10 = field`), and nested patterns belong to this capability. Positional tuples and named tuple/record patterns have selected forms. The selected recursive grammar is outlined in the [grammar sketch](lite://doc/grammar-sketch#match); sequence/rest extensions remain open. Ordinary record destructuring uses names, not tuple positions; see [records and labeled tuples](lite://doc/records#records-and-labeled-tuples). Literal or type constraints should compose with extraction, subject to the incomplete expression operand grammar. This does not imply heap allocation or automatic calls to arbitrary user getters.
+Tuple, record/field (including `field as pat`, bare `field`, `field: Type`, and comparison subpatterns like `field as >= 10`), and nested patterns belong to this capability. Positional tuples and named tuple/record patterns have selected forms. The selected recursive grammar is outlined in the [grammar sketch](lite://doc/grammar-sketch#match); sequence/rest extensions remain open. Ordinary record destructuring uses names, not tuple positions; see [records and labeled tuples](lite://doc/records#records-and-labeled-tuples). Literal or type constraints compose with extraction. This does not imply heap allocation or automatic calls to arbitrary user getters.
 
 Newly bound component names are branch-local and may shadow outer names. A name in a binding position inside a constructor pattern, such as `Event.Key(key)`, binds its payload; an outer variable with the same spelling must not silently change it into an equality test. Repeated binding names within a pattern shadow in recursive written order, without asserting equality. `_` follows the same rule as every other binding name and explicitly permits nonuse. Typed underscore bindings can constrain components and remain readable; see [pattern shadowing](lite://doc/pattern-shadowing) and [underscore bindings and skips](lite://doc/wildcards-and-skips).
 
@@ -93,7 +95,9 @@ match person {
 }
 ```
 
-Assume person has type `User | Guest`. These explicit typed-binding arms are selected. Type-only patterns use `: User` without introducing a name, including in nested structures. They narrow a stable existing subject where its identity remains valid. Bare `User` is an ordinary binding under the selected bare-name rule, not a type-test alternative. See [type tests and narrowing](lite://doc/type-tests-and-narrowing).
+Assume `person` has type `User | Guest`. Both explicit typed-binding arms (`user: User`) and binding-free type-only arms — written with either uniform `is Type` (`match person { is User { ... } is Guest { ... } }`) or `: Type` (`: User { ... }`) — are implemented across Native C11, Direct `.wasm`, and Portable LiteVM. Binding-free type patterns narrow a stable local subject without introducing a new name, while bare `User` remains an ordinary variable binding under the bare-name rule. See [type tests and narrowing](lite://doc/type-tests-and-narrowing).
+
+**Narrowing hygiene (`Wave 17A`):** Narrowing invalidates automatically when a `var` binding is reassigned inside a narrowed block, module globals and mutable fields must be bound to a local before narrowing, and testing a concrete value against a disjoint concrete type (for example `n is String` when `n: Int`) emits a `disjoint-is-check` warning and narrows the impossible branch to `Never`.
 
 A type test is different from an enum-case test. `Event.Click` and `Event.Key` can share the same declared type Event; `event: Event` cannot distinguish them. Similarly, testing a payload type cannot distinguish an intact Result's success from failure when the two payload types overlap.
 
@@ -153,7 +157,7 @@ Selected 2026-10-24: complete initial arm-pattern lists and supported nested con
 ## Common contracts still to settle
 
 - Complete expression operand boundaries for the selected binding, type-match, and value-match primitives, together with constructor and enum-case selection schemas. The recursive pattern productions are in the grammar sketch. No interpretation may rely on capitalization or whitespace.
-- Every match must now be exhaustive, including actions; `_ {}` handles remaining values with an empty Unit body, and `_` binds the subject as an ordinary readable name. Specify overlap, unreachable arms, optional else fallback syntax, and the coverage algorithm.
+- Every match must be exhaustive, including `Unit` actions and loop tails (`_ {}` handles remaining values with an empty `Unit` body, and `_` binds the subject as an ordinary readable name). Maranget pattern-matrix exhaustiveness, concrete missing-case witnesses, inhabited checking (`Never`), and `unreachable-match-arm`/`empty-match-range` warnings are shipped (`Wave 17A Stage 17A.3`); non-exhaustive public/open variant evolution remains open.
 - Define borrow/copy/move behavior and field access permissions, especially after a nested match fails.
 - Formalize custom comparison applicability/effects, extraction, and ownership without sacrificing the selected once-evaluated subject and RHS-once-when-reached contracts.
 - Share the applicable patterns with conditional matching; do not create an unrelated `if` pattern language.

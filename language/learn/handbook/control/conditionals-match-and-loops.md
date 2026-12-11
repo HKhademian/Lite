@@ -38,13 +38,11 @@ grade := match {
 io.outputLine(grade);
 ```
 
-## Subject-Based `match` & Patterns
+## Subject-Based `match`, Ranges & Exhaustiveness
 
-Supply a subject (`match value { ... }`) to evaluate it once and match arms with literals, all ten comparison patterns (`==`, `=!=`, `<`, `<=`, `>`, `>=`, `<!`, `<!=`, `>!`, `>!=`), `or` alternatives, `if` guards, and recursive record/tuple/fixed-array patterns:
+Supply a subject (`match value { ... }`) to evaluate it once and match arms with literals, all ten comparison patterns (`==`, `=!=`, `<`, `<=`, `>`, `>=`, `<!`, `<!=`, `>!`, `>!=`), bounded and open-ended range patterns (`0..=9`, `..0`, `10..`, `..`), enum/variant patterns, uniform `is Type` / `x: Type` union tests, `or` alternatives, `if` guards, and recursive record/tuple/fixed-array patterns:
 
 ```lite
-io := import "core/io";
-
 User := record { name: String; age: Int = 18; };
 
 classify := fn(u: User): String {
@@ -55,8 +53,31 @@ classify := fn(u: User): String {
     }
 };
 
-io.outputLine(classify(User { name = "Ada", age = 30 }), classify(User { name = "Bob", age = 70 }));
+bucket := fn(n: Int): String {
+    match n {
+        ..0 { "neg" }
+        0..=9 { "small" }
+        10.. { "big" }
+        _ { "other" }
+    }
+};
+
+io.outputLine(
+    classify(User { name = "Ada", age = 30 }),
+    classify(User { name = "Bob", age = 70 }),
+    bucket(-3),
+    bucket(5),
+    bucket(12)
+);
+
+io := import "core/io";
 ```
+
+Every `match` — including `Unit` action statements and loop tails — is checked across Native C11, Direct `.wasm`, and LiteVM by a **Maranget pattern-matrix exhaustiveness checker** that reports concrete missing-case witnesses (such as `missing .None`, `missing false`, or `User { active = false, ... }`):
+
+- **Finite domains (`Bool`, closed enums, closed unions):** exhaustive once every inhabited case is handled without needing `_`. Uninhabited variants like `Result<Int, Never>` require only `.ok(v)`.
+- **Infinite domains (`Int`, `String`, open ranges, guarded arms):** require a catch-all `_` (or `_ {}` for a no-op `Unit` fallback).
+- **Diagnostics & `comptime match`:** Constant empty ranges (like `10..5`) emit `empty-match-range`, shadowed arms emit `unreachable-match-arm`, `comptime match` errors at compile time when no arm matches, and `lite check --exhaustive-comptime` enforces full Maranget exhaustiveness over every `comptime match`.
 
 ## Loops, Sequence Traversal & Completion (`then`)
 
@@ -72,7 +93,7 @@ Inside sequence and conditional loops, dot-prefixed metadata tracks state withou
 - `.index` — zero-based iteration index (also readable inside `if`/`match` conditionals).
 - `.count` — entered iteration count (readable in header, body, `if`/`match`, `then`, or as a `.count` suffix).
 - `.value` — last committed body result (tail expression, `continue expr;`, or `break expr;`).
-- `.collected` — ordered `List<T>` of every committed body contribution, readable in `then` or directly as a `.collected` suffix (zero-cost when unused). Partial `if` and `match` loop tails commit only when a branch matches:
+- `.collected` — ordered `List<T>` of every committed body contribution, readable in `then` or directly as a `.collected` suffix (zero-cost when unused). Partial `if` loop tails commit only when their branch matches:
 
 ```lite
 io := import "core/io";

@@ -1,22 +1,35 @@
 # Match and exhaustive selection
 
-Status: **subject-based pattern matching and subjectless Boolean selection selected; subjectless form selected on 2026-10-23; optional leading or on initial/nested pattern alternatives selected 2026-10-24; if-introduced pattern-arm guards and exhaustive actions/values selected; selected pattern surface outlined in the grammar sketch, while constructor/enum schemas, coverage algorithm, and ownership rules open**.
+Status: **implemented across Native C11, Direct `.wasm`, and Portable LiteVM (`Wave 17A Stage 17A.3` / `Topic 008`) — subject-based pattern matching, subjectless Boolean selection, Maranget pattern-matrix exhaustiveness with concrete missing-case witnesses, open-ended range patterns, uniform binding-free `is Type`, `empty-match-range`/`unreachable-match-arm` warnings, and `comptime match` + `--exhaustive-comptime`**.
 
-Branch-result union inference is selected 2026-10-21; explicit/expected result contracts remain constraints.
+Branch-result union inference is selected; explicit/expected result contracts remain constraints.
 
-Implementation checkpoint: both subjectless Boolean `match { ... }` and
-subject-based `match subject { ... }` are implemented on the TS backend (value
-expressions, action/tail statements, `@tag`, `then`, and `finally`), while the C
-backend supports action/tail subjectless `match` and rejects subject-based
-`match`. Subject-based arms evaluate the subject once, support literal equality,
-all ten comparison patterns (`==`, `=!=`, `<`, `<=`, `>`, `>=`, `<!`, `<!=`,
-`>!`, `>!=`), typed bindings (`name: Type`, `: Type`), `or` alternatives
-(including optional leading `or` and nested tuple/array/record alternatives),
-`if` guards with fallthrough, and recursive record/tuple/fixed-array
-destructuring patterns. Enum/variant patterns, differently named `or` bindings
-requiring unions, and branch-result unions remain deferred. Value `match` arms
-must share one result kind (allowing `Never` arms such as `io.exit` to unify
-with the peer result kind).
+Implementation checkpoint (`Wave 17A Stage 17A.3`): both subjectless Boolean
+`match { ... }` and subject-based `match subject { ... }` are implemented across
+**Native C11, Direct `.wasm`, and Portable LiteVM** (value expressions, `Unit`
+action/tail statements, loop-tail statements, `@tag`, `then`, and `finally`).
+Subject-based arms evaluate the subject once and support:
+
+- literals, all ten comparison patterns (`==`, `=!=`, `<`, `<=`, `>`, `>=`,
+  `<!`, `<!=`, `>!`, `>!=`), and inclusive/exclusive/open-ended range patterns
+  (`0..=9`, `..0`, `..=10`, `10..`, `..`);
+- plain and payload-bearing enum/variant patterns (including contextual `.Case`
+  and tag-only `.Some` / `.err` forms);
+- typed bindings (`name: Type`), type-only patterns (`: Type`), and uniform
+  binding-free `is Type` (`match v { is Int { ... } is String { ... } }`);
+- `or` alternatives (including optional leading `or` and nested tuple/array/record
+  alternatives), `Bool`-typed `if` guards with fallthrough (non-covering for
+  exhaustiveness), and recursive record/tuple/fixed-array destructuring patterns;
+- **lazy-`or` Maranget pattern-matrix exhaustiveness** (`8192`-step dampening)
+  with concrete missing-case witnesses (for example `missing .None`,
+  `missing .Some(_)`, `missing false`, `User { active = false, ... }`) enforced
+  on every `match` including `Unit` statements and loop tails (with LSP
+  quick-fix support), **inhabited checking** (uninhabited variants such as
+  `Result<Int, Never>` need only `.ok(v)`), and `empty-match-range` /
+  `unreachable-match-arm` `lint.Diagnostic` warnings;
+- **`comptime match`**: fails with a hard compile error if no arm matches during
+  evaluation, and `lite check --exhaustive-comptime` runs full Maranget
+  exhaustiveness across all arms of `comptime match`.
 
 ## Purpose and template
 
@@ -57,7 +70,7 @@ A complete Boolean header may start with one optional and/or under the [leading-
 
 A header consisting solely of `_` is the unconditional fallback in this subjectless form. It introduces no binding because there is no supplied subject. `_` inside another expression retains ordinary identifier lookup. In subject-based matching, `match value { _ { ... } }` still binds the whole subject to readable unused-allowed `_`; its selected pattern meaning is unchanged. Put a subjectless fallback last: if it appears earlier, it selects when reached and makes later arms unreachable.
 
-Exhaustiveness remains required for actions and values. Provide a fallback when completeness of the Boolean conditions cannot be established; `_ {}` explicitly handles the all-false path with Unit. No missing-arm zero, Unit, None, or panic is synthesized. The coverage proof algorithm remains open.
+Exhaustiveness remains required for actions and values. Subjectless `match` requires a catch-all `_` (or unconditional `true` arm) when completeness of the Boolean conditions is not established; `_ {}` explicitly handles the all-false path with Unit. No missing-arm zero, Unit, None, or panic is synthesized, and arms after `_`/`true` or with constant `false` emit an `unreachable-match-arm` warning.
 
 A subjectless match can produce a value under the same branch-result rules:
 
@@ -265,20 +278,20 @@ The selected [branch-result inference rule](lite://doc/branch-result-inference) 
 
 ## Type-only arms and remaining coverage proposals
 
-Type-only arms and the three base pattern operations are selected. Every match must now be exhaustive. The separate else fallback spelling remains a recommendation; detailed coverage proofs/diagnostics remain open. See [pattern primitives](lite://doc/pattern-bindings-and-tests) and the [reference comparison](lite://doc/pattern-syntax-comparison#match-specific-comparison-and-recommendations).
+Type-only arms (`: Type` and uniform binding-free `is Type`) and the three base pattern operations are implemented. Every match must be exhaustive under Maranget pattern-matrix checking with concrete missing-case witnesses; the separate `else` fallback spelling remains a non-adopted proposal. See [pattern primitives](lite://doc/pattern-bindings-and-tests) and the [reference comparison](lite://doc/pattern-syntax-comparison#match-specific-comparison-and-recommendations).
 
 ### Type-only arms without redeclaration
 
-The selected `: Type` arm refines an existing stable subject, analogous to `if person: User`:
+Both `: Type` and uniform binding-free `is Type` refine an existing stable local subject without introducing a new binding name, analogous to `if person is User` / `if person: User`:
 
 ```text
 label := match person {
-    : User { person.display_name() }
-    : Guest { person.display_name() }
+    is User { person.display_name() }
+    is Guest { person.display_name() }
 }
 ```
 
-This example assumes a stable `person: User | Guest` and String-producing methods. Explicit `user: User` bindings would remain available for renaming or matching a producer with no existing subject name. No implicit `it` or other receiver name would be introduced.
+Equivalently, `: User { ... }` and `: Guest { ... }` test the same union alternatives without binding a name. Explicit `user: User` bindings remain available for renaming or matching a producer expression with no existing subject name. No implicit `it` or other receiver name is introduced.
 
 The earlier bare `User` type-arm candidate is ruled out by the selected bare-name binding rule: it binds a name rather than testing a type. Capitalization and type-name lookup do not change that meaning. The selected `: User { ... }` marks a type-only pattern explicitly and parallels the colon in existing-name tests. It introduces no name; explicit `user: User` combines the same type match with a binding.
 
@@ -288,7 +301,7 @@ Automatic refinement applies only while the original subject name still denotes 
 
 ### One evaluated subject, one selected body
 
-Source-order selection of the first fully successful arm is selected, with no implicit fallthrough. Finishing an arm finishes selection; it does not require break. Its if guard runs after structural success; a failed complete guard permits later arms, after trying any or alternatives within that guard. Explicit fallthrough syntax is not selected. Unreachable-arm diagnostics remain to specify.
+Source-order selection of the first fully successful arm is selected, with no implicit fallthrough. Finishing an arm finishes selection; it does not require break. Its if guard runs after structural success; a failed complete guard permits later arms, after trying any or alternatives within that guard. Explicit fallthrough syntax is not selected. Shadowed/redundant arms emit `unreachable-match-arm`, and empty constant ranges (such as `10..5`) emit `empty-match-range`.
 
 The required pattern categories include equality values, plain enum cases, payload cases, destructuring, and type alternatives. Complete constant resolution and equality semantics remain open; the selected surface grammar is in the [grammar sketch](lite://doc/grammar-sketch#match). Range patterns, alternatives in one arm, and custom matching hooks can be designed separately. Record destructuring is in scope for the destructuring requirement, with its selected named-pattern surface in the grammar sketch and schema rules still open. No additional `switch` keyword is proposed.
 
@@ -318,7 +331,7 @@ All normally completing arms must satisfy an expected result contract when prese
 
 ## Notes and open questions
 
-Common fallback patterns, overlap, exact type versus subtype matching, borrowing/copying/moving, coverage algorithms, and non-exhaustive public variants remain open. `_` is an ordinary readable binding and supplies an unconstrained catch-all arm; repeated names shadow in nested patterns too. Stored Results use selected lowercase .ok(value)/.err(error) patterns; typed receiver-dispatch chains remain open.
+Maranget pattern-matrix exhaustiveness, concrete missing-case witnesses, inhabited checking, open-ended range patterns, uniform `is Type`, and `unreachable-match-arm` / `empty-match-range` warnings are shipped (`Wave 17A Stage 17A.3`). Non-exhaustive public/open variants and future custom-matcher hooks remain open. `_` is an ordinary readable binding and supplies an unconstrained catch-all arm; repeated names shadow in nested patterns too. Stored Results use selected lowercase `.ok(value)`/`.err(error)` patterns; uninhabited `Result<Int, Never>` requires only `.ok(v)`.
 
 A body-opening brace must be distinguishable from any future record-pattern syntax without using line breaks. A fully specified type system is needed before claiming coverage checks are sound. Examples are design illustrations, not executable tests.
 
