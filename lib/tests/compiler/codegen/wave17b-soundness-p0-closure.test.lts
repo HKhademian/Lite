@@ -1,0 +1,268 @@
+/** Wave 17C Stage 17C.0a soundness closure (`P0-W17B-1..6`):
+    - P0-W17B-1: Owned-temp union-field read (`makeUnion().items`) routes through `ownExprForTemp` (no ASan UAF / GCC SIGSEGV)
+    - P0-W17B-2: Move-only temp drop on field/index/borrowed-method projection (`makeWrap(i).flag`, `makeWrap(i)[0]`, `makeWrap(i).getFlag()`)
+    - P0-W17B-3: LiteVM global inline-array base allocation (`utf8Cache: [Utf8CacheEntry; 64]`, strings >= 64 B, `String.length`, `String.at`)
+    - P0-W17B-4: 3-way (and 4-way) union `if x is List<Int> ... else if x is Int ... else { x.length }` narrowing unpacks residual member cleanly
+    - P0-W17B-5: Array literal `[7, 8, 9]` passed to `List<Int> | Int` param (direct + indirect + generic), nested `[List<Int>; 2]`, and record-of-tuple `Box { p = ([10, 20], 3) }`
+    - P0-W17B-6: Wrapping local `List<Int>` into union temp arg `f(xs)`, `var u = xs`, `u = xs`, and union widening retains cleanly (no ASan UAF / double-free) */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+gcc16Bin := "/opt/homebrew/bin/gcc-16";
+hasGcc16 := fs.kind(gcc16Bin) == fs.FILE_KIND_FILE;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17b-p0-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+runAll3WithCfg := fn(label: String, src: String, expOut: String, cfg: optCfg.OptConfig, checkGcc: Bool): Unit {
+    virt := path.join(root, "__w17b_p0_" + label + ".lts");
+
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProjectWithConfig(mut sessC, virt, lower.native64Profile(), true, cfg);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccRes := proc.run(
+        ccBin,
+        [
+            "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+            "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"
+        ],
+        wsDir,
+        emptyEnv,
+        true,
+        ""
+    );
+    test.checkInt(label + " C Clang ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    if ccRes.status == 0 {
+        cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt(label + " C Clang run ok: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " C Clang stdout", expOut, cRun.stdout);
+    }
+    if checkGcc and hasGcc16 {
+        gccBinOut := path.join(wsDir, label + "_gcc16.bin");
+        gRes := proc.run(
+            gcc16Bin,
+            ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", gccBinOut, "-lm"],
+            wsDir,
+            emptyEnv,
+            true,
+            ""
+        );
+        test.checkInt(label + " C GCC-16 -O2 -Werror build: " + gRes.stderr, 0, gRes.status);
+        if gRes.status == 0 {
+            gRun := proc.run(gccBinOut, [], wsDir, emptyEnv, true, "");
+            test.checkInt(label + " C GCC-16 run ok: " + gRun.stderr, 0, gRun.status);
+            test.checkText(label + " C GCC-16 stdout", expOut, gRun.stdout);
+        }
+    }
+
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProjectWithConfig(mut sessW, virt, lower.wasm32Profile(), true, cfg);
+    test.check(label + " Wasm lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const bytes = new Uint8Array(readFileSync(\"" +
+        wPath +
+        "\")); new WebAssembly.Module(bytes); const r = await runLiteWasm(bytes); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(label + " Wasm validate+run ok: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " Wasm stdout", expOut, wRun.stdout);
+
+    progV := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LiteVM compile ok: " + progV.error, progV.ok);
+    vmRun := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 5000000, []);
+    test.check(label + " LiteVM run ok: " + vmRun.error, vmRun.ok);
+    test.checkText(label + " LiteVM stdout", expOut, vmRun.stdout);
+};
+
+closureSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Drop } := import \"type/ops\";",
+    "",
+    "/* P0-W17B-1: owned-temp union-field read (must retain/copy before union temp drops) */",
+    "BagA := record { pub items: List<Int>; pub tag: Int; };",
+    "BagB := record { pub items: List<Int>; pub extra: String; };",
+    "makeBag := fn(k: Int): BagA | BagB {",
+    "    if k == 0 { BagA { items = [10, 20, 30], tag = 1 } }",
+    "    else { BagB { items = [40, 50, 60, 70], extra = \"ok\" } }",
+    "};",
+    "testP1 := fn(): Int {",
+    "    a := makeBag(0).items;",
+    "    b := makeBag(1).items;",
+    "    a[0] + a[2] + b[0] + b[3]",
+    "};",
+    "",
+    "/* P0-W17B-2: move-only temp drop on field/borrowed-method projection */",
+    "var dropCount := 0;",
+    "Wrap := record { pub flag: Int; };",
+    "impl Wrap as Drop {",
+    "    drop := fn(self: mut Self): Unit { dropCount += self.flag; };",
+    "};",
+    "Wrap.getFlag := fn(self: Self): Int { self.flag * 10 };",
+    "makeWrap := fn(v: Int): Wrap { Wrap { flag = v } };",
+    "testP2 := fn(): String {",
+    "    dropCount = 0;",
+    "    var acc := 0;",
+    "    loop 1..4 as i {",
+    "        acc += makeWrap(i).flag;",
+    "        acc += makeWrap(i).getFlag();",
+    "    }",
+    "    acc.toText() + \",\" + dropCount.toText()",
+    "};",
+    "",
+    "/* P0-W17B-3: LiteVM global utf8Cache array on >= 64 B strings */",
+    "testP3 := fn(): String {",
+    "    s := \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefXYZ!\";",
+    "    s2 := \"hello-world-utf8-cache-test-0123456789-abcdefghijklmnopqrstuvwxyz-end!\";",
+    "    s.length.toText() + \",\" + s.at(64) + \",\" + s2.length.toText() + \",\" + s2.at(69)",
+    "};",
+    "",
+    "/* P0-W17B-4: 3-way and 4-way union else-chain narrowing */",
+    "describe3 := fn(x: List<Int> | Int | String): Int {",
+    "    if x is List<Int> { x.length * 100 }",
+    "    else if x is Int { x * 10 }",
+    "    else { x.length }",
+    "};",
+    "describe4 := fn(x: List<Int> | Int | String | Bool): Int {",
+    "    if x is List<Int> | Int {",
+    "        if x is List<Int> { x.length * 100 } else { x * 10 }",
+    "    } else if x is Bool {",
+    "        if x { 777 } else { 888 }",
+    "    } else {",
+    "        x.length",
+    "    }",
+    "};",
+    "testP4 := fn(): String {",
+    "    a := describe3([1, 2, 3]);",
+    "    b := describe3(5);",
+    "    c := describe3(\"hello!\");",
+    "    d := describe4(\"abcdefg\");",
+    "    e := describe4(true);",
+    "    a.toText() + \",\" + b.toText() + \",\" + c.toText() + \",\" + d.toText() + \",\" + e.toText()",
+    "};",
+    "",
+    "/* P0-W17B-5: array literal -> union param (direct + indirect), [List<Int>; 2], record-of-tuple */",
+    "takeU := fn(u: List<Int> | Int): Int {",
+    "    if u is List<Int> { u.length * 10 + u[2] } else { u }",
+    "};",
+    "callCb := fn(cb: fn(List<Int> | Int): Int): Int { cb([7, 8, 9]) };",
+    "Box := record { pub p: (List<Int>, Int); };",
+    "gArr: [List<Int>; 2] = [[1, 2], [3, 4, 5]];",
+    "gBox := Box { p = ([10, 20], 3) };",
+    "testP5 := fn(): String {",
+    "    lArr: [List<Int>; 2] = [[11, 22, 33], [44]];",
+    "    lBox := Box { p = ([5, 6, 7, 8], 9) };",
+    "    r1 := takeU([7, 8, 9]);",
+    "    r2 := callCb(takeU);",
+    "    r3 := gArr[0].length + gArr[1].length + lArr[0].length + lArr[1].length;",
+    "    r4 := gBox.p.0.length + gBox.p.1 + lBox.p.0.length + lBox.p.1;",
+    "    r1.toText() + \",\" + r2.toText() + \",\" + r3.toText() + \",\" + r4.toText()",
+    "};",
+    "",
+    "/* P0-W17B-6: wrapping local List<Int> into union temp arg / local / widening (must retain cleanly) */",
+    "testP6 := fn(): String {",
+    "    xs := [100, 200, 300];",
+    "    r1 := takeU(xs);",
+    "    r2 := takeU(xs);",
+    "    var u: List<Int> | Int = xs;",
+    "    r3 := takeU(u);",
+    "    u = xs;",
+    "    w: List<Int> | Int | String = u;",
+    "    r4 := describe3(w);",
+    "    r1.toText() + \",\" + r2.toText() + \",\" + r3.toText() + \",\" + r4.toText() + \",\" + xs[1].toText()",
+    "};",
+    "",
+    "io.outputLine(\"P1:\" + testP1().toText());",
+    "io.outputLine(\"P2:\" + testP2());",
+    "io.outputLine(\"P3:\" + testP3());",
+    "io.outputLine(\"P4:\" + testP4());",
+    "io.outputLine(\"P5:\" + testP5());",
+    "io.outputLine(\"P6:\" + testP6());"
+].join("\n") + "\n";
+
+expClosure := [
+    "P1:150",
+    "P2:66,12",
+    "P3:68,X,70,!",
+    "P4:300,50,6,7,777",
+    "P5:39,39,9,18",
+    "P6:330,330,330,300,200"
+].join("\n") + "\n";
+
+runAll3WithCfg("closure_O0", closureSrc, expClosure, optCfg.OptConfig.O0, true);
+runAll3WithCfg("closure_Oz", closureSrc, expClosure, optCfg.OptConfig.Oz, true);
+
+/* Generic strategy matrix (all 4 --generics strategies) for P0-W17B-5 & P0-W17B-6 */
+genSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "",
+    "idLen := fn<T: Type>(tag: T, u: List<Int> | Int): Int {",
+    "    _ := tag;",
+    "    if u is List<Int> { u.length * 10 + u[0] } else { u }",
+    "};",
+    "xs := [4, 5, 6];",
+    "a := idLen<Int>(1, [7, 8, 9]);",
+    "b := idLen<Int>(2, xs);",
+    "io.outputLine(a.toText() + \",\" + b.toText() + \",\" + xs[2].toText());"
+].join("\n") + "\n";
+
+expGen := "37,34,6\n";
+
+stratList := [
+    (name = "mono", s = optCfg.GenericStrategy.Mono),
+    (name = "abi", s = optCfg.GenericStrategy.AbiShare),
+    (name = "stack", s = optCfg.GenericStrategy.StackErased),
+    (name = "boxed", s = optCfg.GenericStrategy.BoxedErased)
+];
+loop stratList as st {
+    var mut cfgO0 := optCfg.OptConfig.O0;
+    cfgO0.generics = st.s;
+    runAll3WithCfg("gen_" + st.name + "_O0", genSrc, expGen, cfgO0, true);
+    var mut cfgOz := optCfg.OptConfig.Oz;
+    cfgOz.generics = st.s;
+    runAll3WithCfg("gen_" + st.name + "_Oz", genSrc, expGen, cfgOz, false);
+}
+
+_rm := fs.remove(wsDir);
+test.done("wave17b-soundness-p0-closure");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

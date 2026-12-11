@@ -113,6 +113,17 @@ pub emitIndirectCallExpr := fn(
                 optRawP := lowerDecl.ensureOptionRawForType(mut mod, mut ctx, sess, expPTy);
                 if optRawP.found and optRawP.rawSomeFn =!= "" {
                     argE = lowerDecl.emitOptionRawSome(mut mod, mut ctx, optRawP, expPTy, argE, mut outStmts, depth);
+                } else if lowerTypes.isUnionType(mod, expPTy) or ctx.autoWrapStartByTypeId.has(expPTy) {
+                    uArgIc := lowerStmt.coerceArrayForUnion(
+                        mut mod, mut ctx, sess, mod.entryPath, expPTy, argE, mut outStmts, depth
+                    );
+                    argE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, uArgIc, mut outStmts, depth);
+                } else if mod.types[expPTy].kind == .Record {
+                    argE = lowerStmt.coerceArrayExprToList(
+                        mut mod, mut ctx, sess, mod.entryPath, expPTy, argE, mut outStmts, depth
+                    );
+                } else if mod.types[expPTy].kind == .Array {
+                    argE = lowerStmt.coerceArrayInitElems(mut mod, mut ctx, sess, expPTy, argE, mut outStmts, depth);
                 } else if mod.types[expPTy].kind == .Dyn or
                     (mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name)) {
                     lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, gotTy, mod.types[expPTy].name);
@@ -2098,6 +2109,115 @@ tryLowerStringArrayOptionDynMethod := fn(
     (handled = false, exprId = -1, calleeName = calleeName)
 };
 
+coerceCallArgsToParamTypes := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
+    modPath: String, calleeName: String,
+    argIds: mut List<Int>, argMutFlags: List<Bool>,
+    outStmts: mut List<lmir.LmirStmt>, depth: Int
+): Unit {
+    if not ctx.fnParamTypeStartByName.has(calleeName) { return; }
+    ptStart := ctx.fnParamTypeStartByName[calleeName];
+    ptCnt := ctx.fnParamTypeCountByName[calleeName];
+    var pai := 0;
+    loop pai < argIds.length and pai < ptCnt {
+        expPTy := ctx.fnParamTypesPool[ptStart + pai];
+        gotATy := mod.exprs[argIds[pai]].typeId;
+        if expPTy >= 0 and expPTy < mod.types.length and gotATy >= 0 and gotATy < mod.types.length and
+            expPTy =!= gotATy {
+            if lowerTypes.isBorrowedSliceLmirTy(mod, ctx, expPTy) and
+                lowerTypes.isOwnedListLmirTy(mod, ctx, gotATy) {
+                lenFnSl := lowerStmt.resolveOrInstantiateRecordMethod(
+                    mut mod, mut ctx, sess, modPath, gotATy, "length"
+                );
+                isSlArgPl := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and
+                    (mod.exprs[argIds[pai]].kind == .LocalGet or mod.exprs[argIds[pai]].kind == .GlobalGet or mod.exprs[argIds[pai]].kind == .FieldGet);
+                slArgIsMut := (pai < argMutFlags.length and argMutFlags[pai] and isSlArgPl) or
+                    mod.types[expPTy].hasDrop;
+                fromFnSl := lowerStmt.resolveOrInstantiateRecordMethod(
+                    mut mod, mut ctx, sess, modPath, expPTy,
+                    if slArgIsMut { "fromMutListRange" } else { "fromListRange" }
+                );
+                useSlList := if isSlArgPl {
+                    argIds[pai]
+                } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, argIds[pai], mut outStmts, depth) };
+                lSpSl := lmir.pushChildren(mut mod, [useSlList]);
+                mut dcLenSl := lmir.makeExpr(.DirectCall, 2); dcLenSl.strVal = lenFnSl; dcLenSl.argStart = lSpSl.start; dcLenSl.argCount = lSpSl.count;
+                mut zSl := lmir.makeExpr(.IntConst, 2); zSl.intVal = 0;
+                fSpSl := lmir.pushChildren(
+                    mut mod,
+                    [useSlList, lmir.pushExpr(mut mod, zSl), lmir.pushExpr(mut mod, dcLenSl)]
+                );
+                mut dcFrSl := lmir.makeExpr(.DirectCall, expPTy); dcFrSl.strVal = fromFnSl; dcFrSl.argStart = fSpSl.start; dcFrSl.argCount = fSpSl.count;
+                mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcFrSl));
+            } else if lowerTypes.isBorrowedSliceLmirTy(mod, ctx, expPTy) and mod.types[gotATy].kind == .Array {
+                arrElSl := if mod.types[gotATy].elemTypeId >= 0 {
+                    mod.types[gotATy].elemTypeId
+                } else { mod.types[expPTy].elemTypeId };
+                isArrSlPl := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and
+                    (mod.exprs[argIds[pai]].kind == .LocalGet or mod.exprs[argIds[pai]].kind == .GlobalGet or mod.exprs[argIds[pai]].kind == .FieldGet);
+                arrSlPl := if isArrSlPl {
+                    argIds[pai]
+                } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, argIds[pai], mut outStmts, depth) };
+                rawPtrSl := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, arrElSl);
+                addrArrSl := lmir.makeIntrinsicCall(mut mod, .AddrOf, rawPtrSl, [arrSlPl]);
+                mut arrLenSl := lmir.makeExpr(.IntConst, 2); arrLenSl.intVal = mod.types[gotATy].arrayLen;
+                fromRawSl := lowerStmt.resolveOrInstantiateRecordMethod(
+                    mut mod, mut ctx, sess, modPath, expPTy, "fromRaw"
+                );
+                frSpSl := lmir.pushChildren(mut mod, [addrArrSl, lmir.pushExpr(mut mod, arrLenSl)]);
+                mut dcFrArr := lmir.makeExpr(.DirectCall, expPTy); dcFrArr.strVal = fromRawSl; dcFrArr.argStart = frSpSl.start; dcFrArr.argCount = frSpSl.count;
+                mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcFrArr));
+            } else if lowerTypes.isUnionType(mod, expPTy) or ctx.autoWrapStartByTypeId.has(expPTy) {
+                uArg := lowerStmt.coerceArrayForUnion(
+                    mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth
+                );
+                mut argIds.setAt(
+                    pai,
+                    lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, uArg, mut outStmts, depth)
+                );
+            } else if mod.types[expPTy].kind == .Record and
+                (mod.types[gotATy].kind == .Array or mod.exprs[argIds[pai]].kind == .ArrayInit) {
+                mut argIds.setAt(
+                    pai,
+                    lowerStmt.coerceArrayExprToList(
+                        mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth
+                    )
+                );
+            } else if mod.types[expPTy].kind == .Array and
+                (mod.types[gotATy].kind == .Array or mod.exprs[argIds[pai]].kind == .ArrayInit) {
+                mut argIds.setAt(
+                    pai,
+                    lowerStmt.coerceArrayInitElems(
+                        mut mod, mut ctx, sess, expPTy, argIds[pai], mut outStmts, depth
+                    )
+                );
+            } else if ctx.dynCoroTypeIds.has(expPTy) {
+                mut argIds.setAt(
+                    pai,
+                    lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth)
+                );
+            } else if mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name) {
+                lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, gotATy, mod.types[expPTy].name);
+                isMutParam := isCalleeParamMutAt(mod, ctx, calleeName, pai);
+                mut argIds.setAt(
+                    pai,
+                    if isMutParam {
+                        lowerTypes.boxMutValueToInterface(
+                            mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth
+                        )
+                    } else {
+                        lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth)
+                    }
+                );
+            } else if lowerTypes.isScalarValueType(mod, expPTy) and lowerTypes.isScalarValueType(mod, gotATy) {
+                mut cSc := lmir.makeExpr(.Cast, expPTy); cSc.lhsId = argIds[pai];
+                mut argIds.setAt(pai, lmir.pushExpr(mut mod, cSc));
+            }
+        }
+        pai += 1;
+    }
+};
+
 /** Resolves generic static/fn calls, overloads, variadic rest packing, and parameter coercions. */
 resolveCalleeOverloadAndCoerceArgs := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
@@ -2250,100 +2370,7 @@ resolveCalleeOverloadAndCoerceArgs := fn(
         mut lgResV := lmir.makeExpr(.LocalGet, listTyV); lgResV.strVal = varNm;
         mut argIds.pushBack(lmir.pushExpr(mut mod, lgResV));
     }
-    if ctx.fnParamTypeStartByName.has(calleeName) {
-        ptStart := ctx.fnParamTypeStartByName[calleeName];
-        ptCnt := ctx.fnParamTypeCountByName[calleeName];
-        var pai := 0;
-        loop pai < argIds.length and pai < ptCnt {
-            expPTy := ctx.fnParamTypesPool[ptStart + pai];
-            gotATy := mod.exprs[argIds[pai]].typeId;
-            if expPTy >= 0 and expPTy < mod.types.length and gotATy >= 0 and gotATy < mod.types.length and
-                expPTy =!= gotATy {
-                if lowerTypes.isBorrowedSliceLmirTy(mod, ctx, expPTy) and
-                    lowerTypes.isOwnedListLmirTy(mod, ctx, gotATy) {
-                    lenFnSl := lowerStmt.resolveOrInstantiateRecordMethod(
-                        mut mod, mut ctx, sess, modPath, gotATy, "length"
-                    );
-                    isSlArgPl := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and
-                        (mod.exprs[argIds[pai]].kind == .LocalGet or mod.exprs[argIds[pai]].kind == .GlobalGet or mod.exprs[argIds[pai]].kind == .FieldGet);
-                    slArgIsMut := (pai < argMutFlags.length and argMutFlags[pai] and isSlArgPl) or
-                        mod.types[expPTy].hasDrop;
-                    fromFnSl := lowerStmt.resolveOrInstantiateRecordMethod(
-                        mut mod, mut ctx, sess, modPath, expPTy,
-                        if slArgIsMut { "fromMutListRange" } else { "fromListRange" }
-                    );
-                    useSlList := if isSlArgPl {
-                        argIds[pai]
-                    } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, argIds[pai], mut outStmts, depth) };
-                    lSpSl := lmir.pushChildren(mut mod, [useSlList]);
-                    mut dcLenSl := lmir.makeExpr(.DirectCall, 2); dcLenSl.strVal = lenFnSl; dcLenSl.argStart = lSpSl.start; dcLenSl.argCount = lSpSl.count;
-                    mut zSl := lmir.makeExpr(.IntConst, 2); zSl.intVal = 0;
-                    fSpSl := lmir.pushChildren(
-                        mut mod,
-                        [useSlList, lmir.pushExpr(mut mod, zSl), lmir.pushExpr(mut mod, dcLenSl)]
-                    );
-                    mut dcFrSl := lmir.makeExpr(.DirectCall, expPTy); dcFrSl.strVal = fromFnSl; dcFrSl.argStart = fSpSl.start; dcFrSl.argCount = fSpSl.count;
-                    mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcFrSl));
-                } else if lowerTypes.isBorrowedSliceLmirTy(mod, ctx, expPTy) and mod.types[gotATy].kind == .Array {
-                    arrElSl := if mod.types[gotATy].elemTypeId >= 0 {
-                        mod.types[gotATy].elemTypeId
-                    } else { mod.types[expPTy].elemTypeId };
-                    isArrSlPl := argIds[pai] >= 0 and argIds[pai] < mod.exprs.length and
-                        (mod.exprs[argIds[pai]].kind == .LocalGet or mod.exprs[argIds[pai]].kind == .GlobalGet or mod.exprs[argIds[pai]].kind == .FieldGet);
-                    arrSlPl := if isArrSlPl {
-                        argIds[pai]
-                    } else { lowerTypes.hoistAnfTemp(mut mod, mut ctx, argIds[pai], mut outStmts, depth) };
-                    rawPtrSl := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, arrElSl);
-                    addrArrSl := lmir.makeIntrinsicCall(mut mod, .AddrOf, rawPtrSl, [arrSlPl]);
-                    mut arrLenSl := lmir.makeExpr(.IntConst, 2); arrLenSl.intVal = mod.types[gotATy].arrayLen;
-                    fromRawSl := lowerStmt.resolveOrInstantiateRecordMethod(
-                        mut mod, mut ctx, sess, modPath, expPTy, "fromRaw"
-                    );
-                    frSpSl := lmir.pushChildren(mut mod, [addrArrSl, lmir.pushExpr(mut mod, arrLenSl)]);
-                    mut dcFrArr := lmir.makeExpr(.DirectCall, expPTy); dcFrArr.strVal = fromRawSl; dcFrArr.argStart = frSpSl.start; dcFrArr.argCount = frSpSl.count;
-                    mut argIds.setAt(pai, lmir.pushExpr(mut mod, dcFrArr));
-                } else if mod.types[expPTy].kind == .Record and
-                    (mod.types[gotATy].kind == .Array or mod.exprs[argIds[pai]].kind == .ArrayInit) {
-                    mut argIds.setAt(
-                        pai,
-                        lowerStmt.coerceArrayExprToList(
-                            mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth
-                        )
-                    );
-                } else if ctx.dynCoroTypeIds.has(expPTy) {
-                    mut argIds.setAt(
-                        pai,
-                        lowerTypes.boxCoroFrameToDynCoro(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth)
-                    );
-                } else if mod.types[expPTy].kind =!= .Tuple and ctx.ifaceDeclIdByName.has(mod.types[expPTy].name) {
-                    lowerDecl.ensureBlanketImplForIface(mut mod, mut ctx, sess, gotATy, mod.types[expPTy].name);
-                    isMutParam := isCalleeParamMutAt(mod, ctx, calleeName, pai);
-                    mut argIds.setAt(
-                        pai,
-                        if isMutParam {
-                            lowerTypes.boxMutValueToInterface(
-                                mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth
-                            )
-                        } else {
-                            lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth)
-                        }
-                    );
-                } else if lowerTypes.isUnionType(mod, expPTy) or ctx.autoWrapStartByTypeId.has(expPTy) {
-                    uArg := lowerStmt.coerceArrayForUnion(
-                        mut mod, mut ctx, sess, modPath, expPTy, argIds[pai], mut outStmts, depth
-                    );
-                    mut argIds.setAt(
-                        pai,
-                        lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, uArg, mut outStmts, depth)
-                    );
-                } else if lowerTypes.isScalarValueType(mod, expPTy) and lowerTypes.isScalarValueType(mod, gotATy) {
-                    mut cSc := lmir.makeExpr(.Cast, expPTy); cSc.lhsId = argIds[pai];
-                    mut argIds.setAt(pai, lmir.pushExpr(mut mod, cSc));
-                }
-            }
-            pai += 1;
-        }
-    }
+    coerceCallArgsToParamTypes(mut mod, mut ctx, sess, modPath, calleeName, mut argIds, argMutFlags, mut outStmts, depth);
     calleeName
 };
 
@@ -3286,9 +3313,14 @@ finalizeCallOwnershipAndTempDrops := fn(
             }
             else if calleeFnIdxTd < 0 { pIsMutTd = true; }
             if not pIsMutTd {
+                isBorrowedRecvTd := tdi == 0 and (recvArg >= 0 or ctx.fnFirstParamIsBorrowedRecv.has(calleeName));
                 mut argIds.setAt(
                     tdi,
-                    lowerTypes.registerStmtTempDrop(mut mod, mut ctx, argIds[tdi], mut outStmts, depth)
+                    if isBorrowedRecvTd {
+                        lowerTypes.registerDiscardedStmtTempDrop(mut mod, mut ctx, argIds[tdi], mut outStmts, depth)
+                    } else {
+                        lowerTypes.registerStmtTempDrop(mut mod, mut ctx, argIds[tdi], mut outStmts, depth)
+                    }
                 );
             }
             tdi += 1;
@@ -3679,13 +3711,25 @@ emitPendingErasedCall := fn(
     var eci := 0;
     loop eci < argIds.length and eci < pecCall.concParamTys.length {
         cPTy := pecCall.concParamTys[eci];
-        if cPTy >= 0 and cPTy < mod.types.length and mod.types[cPTy].kind == .Record {
-            mut argIds.setAt(
-                eci,
-                lowerStmt.coerceArrayExprToList(
+        if cPTy >= 0 and cPTy < mod.types.length {
+            if lowerTypes.isUnionType(mod, cPTy) or ctx.autoWrapStartByTypeId.has(cPTy) {
+                uEr := lowerStmt.coerceArrayForUnion(
                     mut mod, mut ctx, sess, modPath, cPTy, argIds[eci], mut outStmts, depth
-                )
-            );
+                );
+                mut argIds.setAt(eci, lowerTypes.coerceUnionExpr(mut mod, mut ctx, cPTy, uEr, mut outStmts, depth));
+            } else if mod.types[cPTy].kind == .Record {
+                mut argIds.setAt(
+                    eci,
+                    lowerStmt.coerceArrayExprToList(
+                        mut mod, mut ctx, sess, modPath, cPTy, argIds[eci], mut outStmts, depth
+                    )
+                );
+            } else if mod.types[cPTy].kind == .Array {
+                mut argIds.setAt(
+                    eci,
+                    lowerStmt.coerceArrayInitElems(mut mod, mut ctx, sess, cPTy, argIds[eci], mut outStmts, depth)
+                );
+            }
         }
         eci += 1;
     }

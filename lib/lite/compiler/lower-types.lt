@@ -264,6 +264,7 @@ pub LowerCtx := record {
     pub listLitTypeIds: Set<Int> = [];
     pub curExpectedEnumTy: Int = -1;
     pub curExpectedRecordTy: Int = -1;
+    pub unionEliminatedMaskByVar: Map<String, Int> = [];
     pub curExpectedResumableAstTy: Int = -1;
     pub curExpectedResumableModPath: String = "";
     pub loopCollectDidMatchNm: String = "";
@@ -6579,6 +6580,7 @@ isBorrowedSynthLocalName := fn(nm: String): Bool {
     nm.startsWith("$anfp_") or nm.startsWith("$tdrop_") or nm.startsWith("$nar_") or nm.startsWith("$is_") or
         nm.startsWith("$scr_") or nm.startsWith("$mscr_") or nm.startsWith("$spr_") or nm.startsWith("$coro_") or
         nm.startsWith("$iter_") or nm.startsWith("$lcol_") or nm.startsWith("$lbuf_") or nm.startsWith("$pat_") or
+        nm.startsWith("$ufr_") or
         nm == "$self" or nm == "$recv" or nm == "$env" or nm == "$input"
 };
 
@@ -7546,7 +7548,17 @@ pub coerceUnionExpr := fn(
     }
     if not isUnionType(mod, dstUnionTy) { return valExpr; }
     if not isUnionType(mod, valTy) {
-        return wrapInUnionExpr(mut mod, dstUnionTy, valExpr);
+        var useVal := valExpr;
+        if isLmirTypeMoveOnly(mod, ctx, valTy, 0) {
+            markLocalMovedIfGuarded(mut mod, ctx, useVal, mut outStmts);
+        } else if not isOwnedTempExpr(mod, ctx, useVal) and typeHasCustomCopy(mod, ctx, valTy, 0) {
+            useVal = emitRecordCopy(mut mod, mut ctx, valTy, useVal, mut outStmts, depth);
+        }
+        return wrapInUnionExpr(mut mod, dstUnionTy, useVal);
+    }
+    srcOwned := isOwnedTempExpr(mod, ctx, valExpr);
+    if isLmirTypeMoveOnly(mod, ctx, valTy, 0) {
+        markLocalMovedIfGuarded(mut mod, ctx, valExpr, mut outStmts);
     }
     srcTd := mod.types[valTy];
     dstTd := mod.types[dstUnionTy];
@@ -7582,9 +7594,16 @@ pub coerceUnionExpr := fn(
         }
         if inDst {
             mut fgV := lmir.makeExpr(.FieldGet, sMemTy); fgV.lhsId = srcRef; fgV.strVal = "__v" + si.toText();
-            wrapped := wrapInUnionExpr(mut mod, dstUnionTy, lmir.pushExpr(mut mod, fgV));
+            var memV := lmir.pushExpr(mut mod, fgV);
+            mut armStmts: List<lmir.LmirStmt> = [];
+            if not srcOwned and not isLmirTypeMoveOnly(mod, ctx, sMemTy, 0) and
+                typeHasCustomCopy(mod, ctx, sMemTy, 0) {
+                memV = emitRecordCopy(mut mod, mut ctx, sMemTy, memV, mut armStmts, depth);
+            }
+            wrapped := wrapInUnionExpr(mut mod, dstUnionTy, memV);
             mut setD := lmir.makeStmt(.LocalSet); setD.strVal = dstNm; setD.exprId = wrapped;
-            thBlk := lmir.pushBlock(mut mod, [setD], -1);
+            mut armStmts.pushBack(setD);
+            thBlk := lmir.pushBlock(mut mod, armStmts, -1);
             mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = si + 1;
             cnd := emitPrimitiveCompare(mut mod, tagRef, "==", lmir.pushExpr(mut mod, ic));
             mut ifS := lmir.makeStmt(.If); ifS.condId = cnd; ifS.thenBlockId = thBlk; ifS.elseBlockId = curElse;

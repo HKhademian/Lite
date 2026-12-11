@@ -111,6 +111,11 @@ lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: 
         }
         .Record or .Array or .Tuple or .Union {
             var sz := if td.byteSize > 0 { td.byteSize } else { 8 };
+            if td.kind == .Array and td.byteSize <= 0 and td.arrayLen > 0 and td.elemTypeId >= 0 and
+                td.elemTypeId < m.types.length {
+                elSzA := lvmMemLayoutForType(m, td.elemTypeId).byteSize;
+                if elSzA > 0 { sz = td.arrayLen * elSzA; }
+            }
             if td.kind == .Record or td.kind == .Tuple {
                 var fiS := 0;
                 loop fiS < td.fieldCount {
@@ -1812,16 +1817,17 @@ initLvmGlobalSlotMemory := fn(
     m: lmir.LmirModule, gMap: Map<String, Int>, slotMemGlobals: Set<String>,
     inlineBytesTypes: List<Bool>, ops: mut List<LvmOp>
 ): Unit {
-    if slotMemGlobals.size == 0 { return; }
     loop m.globals as g {
-        if g.isIntrinsic or not slotMemGlobals.has(g.name) or not gMap.has(g.name) { continue; }
-        gIdx := gMap[g.name];
+        if g.isIntrinsic or not gMap.has(g.name) { continue; }
         mlG := lvmMemLayoutForType(m, g.typeId);
+        isInlCompG := mlG.isComposite and g.typeId >= 0 and g.typeId < inlineBytesTypes.length and
+            inlineBytesTypes[g.typeId];
+        if not slotMemGlobals.has(g.name) and not isInlCompG { continue; }
+        gIdx := gMap[g.name];
         allocSz := if mlG.byteSize > 8 { mlG.byteSize } else { 8 };
         mut maG := makeOp(.MemAlloc); maG.intArg = allocSz; mut ops.pushBack(maG);
         mut sgG := makeOp(.StoreGlobal); sgG.intArg = gIdx; sgG.strArg = g.name; mut ops.pushBack(sgG);
-        if g.initExprId >= 0 and g.initExprId < m.exprs.length and
-            not (mlG.isComposite and g.typeId >= 0 and g.typeId < inlineBytesTypes.length and inlineBytesTypes[g.typeId]) {
+        if g.initExprId >= 0 and g.initExprId < m.exprs.length and not isInlCompG {
             ie := m.exprs[g.initExprId];
             var hasConst := false;
             var mut cOp := makeOp(.PushUnit);
@@ -1869,8 +1875,9 @@ propagateInlineBytesComposites := fn(m: lmir.LmirModule, inlineBytesTypes: mut L
         if inlineBytesTypes[tiI] {
             if tdI.kind == .Array and tdI.elemTypeId >= 0 and tdI.elemTypeId < m.types.length and
                 not inlineBytesTypes[tdI.elemTypeId] and lvmTypeIsPod(m, tdI.elemTypeId, 0) {
-                ekA := m.types[tdI.elemTypeId].kind;
-                if ekA == .Record or ekA == .Array or ekA == .Tuple {
+                elTdA := m.types[tdI.elemTypeId];
+                ekA := elTdA.kind;
+                if (ekA == .Record or ekA == .Array or ekA == .Tuple) and not elTdA.hasDrop and not elTdA.hasCopy {
                     mut inlineBytesTypes.setAt(tdI.elemTypeId, true);
                     changed = true;
                 }
@@ -2090,7 +2097,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         mut slotMap: Map<String, Int> = [];
         mut slotMemSet: Set<String> = [];
         mut slotMemTys: Map<String, Int> = [];
-        if f.name == lmir.ENTRY_MAIN {
+        if f.name == lmir.ENTRY_MAIN or f.name.startsWith("$comptime") {
             initLvmGlobalSlotMemory(m, gMap, globAddrInfo.names, inlineBytesTypes, mut ops);
         }
         initLvmFnSlotMemory(m, f, inlineBytesTypes, mut slotMap, mut slotMemSet, mut slotMemTys, mut ops);

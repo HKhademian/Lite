@@ -280,6 +280,17 @@ pub coerceArrayInitElems := fn(
                 mut castEls.pushBack(
                     lowerTypes.boxValueToInterface(mut mod, mut ctx, arrElTy, elIdA, mut outStmts, depth)
                 );
+            } else if lowerTypes.isUnionType(mod, arrElTy) or ctx.autoWrapStartByTypeId.has(arrElTy) {
+                uElA := coerceArrayForUnion(mut mod, mut ctx, sess, mod.entryPath, arrElTy, elIdA, mut outStmts, depth);
+                mut castEls.pushBack(lowerTypes.coerceUnionExpr(mut mod, mut ctx, arrElTy, uElA, mut outStmts, depth));
+            } else if arrElTy >= 0 and arrElTy < mod.types.length and mod.types[arrElTy].kind == .Record {
+                mut castEls.pushBack(
+                    coerceArrayExprToList(mut mod, mut ctx, sess, mod.entryPath, arrElTy, elIdA, mut outStmts, depth)
+                );
+            } else if arrElTy >= 0 and arrElTy < mod.types.length and mod.types[arrElTy].kind == .Array {
+                mut castEls.pushBack(coerceArrayInitElems(mut mod, mut ctx, sess, arrElTy, elIdA, mut outStmts, depth));
+            } else if arrElTy >= 0 and arrElTy < mod.types.length and mod.types[arrElTy].kind == .Tuple {
+                mut castEls.pushBack(lowerTypes.coerceTupleExpr(mut mod, mut ctx, arrElTy, elIdA, mut outStmts, depth));
             } else {
                 mut cEl := lmir.makeExpr(.Cast, arrElTy);
                 cEl.lhsId = elIdA;

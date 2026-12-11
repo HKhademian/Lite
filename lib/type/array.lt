@@ -13,7 +13,7 @@ pub Array<T, N>.length := property: Int #inline(.Hint) {
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
 pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #inline(.Hint) {
-    c.arrayUncheckedGet<T, N>(cast<c.RawArray<T, N>>(values), cast<c.RawInt>(index))
+    mem.copyValue<T>(c.arrayUncheckedGet<T, N>(cast<c.RawArray<T, N>>(values), cast<c.RawInt>(index)))
 };
 
 /** Replaces the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
