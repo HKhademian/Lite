@@ -467,11 +467,11 @@ test.check("zero namePool ' as ' splitting in docgen.lt", not docgenTxt.contains
 
 /* ============================================================================
  * 17. Topic 031 Pillar 2 — Executable Public Surface Snapshot CI Gate &
- *     Documented `IntrinsicId` Ratchet (Wave 16.6):
+ *     Documented `IntrinsicId` Ratchet (Wave 17A):
  *     (a) Exact golden `lib/$preload.lt` `pub default` & transitive `pub` surface
  *     (b) Exact golden reserved keywords (`lexer.lt`), contextual keywords (`parser.lt`),
  *         and built-in attributes (`lib/lite/intrinsic/attrs.lt`)
- *     (c) 100% documented `pub IntrinsicId.*` + exact equality ratchet (`251` leaf / `260` total)
+ *     (c) 100% documented `pub IntrinsicId.*` + exact equality ratchet (`255` leaf / `264` total)
  *     (d) Zero ghost hardcoded type names across `check.lt`, `lower-types.lt`, `lower.lt`, `lsp.lt`.
  * ============================================================================ */
 checkExactStringSet := fn(label: String, actual: Set<String>, expectedList: List<String>): Unit {
@@ -595,7 +595,8 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         "pub default RangeToInclusive as RangeToInclusiveLiteral<Int>;",
         "pub default RangeFull as RangeFullLiteral;",
         "pub default Array<T, N> as ArraySugar<T, N>;",
-        "pub default Slice<T> as SliceSugar<T>;",
+        "pub default SliceView<T> as SliceViewSugar<T>;",
+        "pub default SliceMut<T> as SliceMutSugar<T>;",
         "pub default Option<T> as OptionSugar<T>;",
         "pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;",
         "pub default Panic as PanicSugar<String>;",
@@ -610,9 +611,9 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     walkPreloadPublicSurface(libRoot, preloadPath, mut visMods, mut actualPreloadSyms);
     goldenPreloadSyms: List<String> = [
         "Alias", "Align", "AnyTarget", "Array", "ArrayIter", "ArrayLiteral", "ArraySugar",
-        "Attribute", "AwaitCarrier", "AwaitOutput", "Awaitable", "Binding", "Block", "Bool",
+        "Attribute", "AutoWrap", "AwaitCarrier", "AwaitOutput", "Awaitable", "Binding", "Block", "Bool",
         "BoolLiteral", "Byte", "Control", "Copy", "Coro", "Debug", "Distinct", "Drop", "Enum",
-        "EnumValue", "Error", "Export", "Extern", "Field", "FieldOf", "FieldType", "Float",
+        "EnumValue", "Error", "Escaping", "Export", "Extern", "Field", "FieldOf", "FieldType", "Float",
         "Float16", "Float32", "Float64", "Float8", "Floating", "FloatingLiteral", "Flow",
         "FlowStep", "FlowSugar", "Formattable", "FromArrayLiteral", "FromBoolLiteral",
         "FromFloatingLiteral", "FromInclusiveRangeLiteral", "FromIntegerLiteral",
@@ -624,14 +625,14 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         "Int4", "Int64", "Int8", "IntComparator", "Integer", "IntegerLiteral", "Interface",
         "Intrinsic", "Iterable", "Iterator", "List", "ListIter", "ListLiteral", "Map",
         "MapEntry", "MapFields", "MapIter", "MapLiteral", "Module", "Move", "Never", "Nibble",
-        "NoNiche", "Number", "Option", "OptionSugar", "Overlap", "Packed", "Panic",
+        "NoEscape", "NoNiche", "Number", "Option", "OptionSugar", "Overlap", "Packed", "Panic",
         "PanicSugar", "Pure", "Range", "RangeFrom", "RangeFromLiteral", "RangeFull",
         "RangeFullLiteral", "RangeIter", "RangeLiteral", "RangeTo", "RangeToInclusive",
         "RangeToInclusiveLiteral", "RangeToLiteral", "RawIterator", "Record",
         "RepeatableAttribute", "Result", "ResultSugar", "Resumable", "Scalar", "Sealed", "Set",
         "SetIter", "SignedInt", "SignedInt1", "SignedInt16", "SignedInt2", "SignedInt32",
         "SignedInt4", "SignedInt64", "SignedInt8", "SignedIntPtrSize", "SignedInteger",
-        "SignedNumber", "Slice", "SliceIter", "SliceSugar", "Step", "String", "StringLiteral",
+        "SignedNumber", "SliceIter", "SliceMut", "SliceMutSugar", "SliceView", "SliceViewSugar", "Step", "String", "StringLiteral",
         "Syncable", "Task", "TaskSugar", "TaskWait", "ToError", "Tuple", "Type",
         "UNICODE_MAX_SCALAR", "UNICODE_REPLACEMENT_CHAR", "Union", "Unit", "UnsignedInt",
         "UnsignedInt1", "UnsignedInt16", "UnsignedInt2", "UnsignedInt32", "UnsignedInt4",
@@ -679,7 +680,7 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     }
     goldenContextual: List<String> = [
         "Self", "alias", "as", "async", "await", "collected", "comptime", "context", "count",
-        "default", "defer", "distinct", "dyn", "flow", "gen", "get", "impl", "interface",
+        "default", "defer", "distinct", "dyn", "flow", "gen", "get", "impl", "interface", "is",
         "modify", "module", "property", "result", "set", "sync", "task", "try", "type",
         "value", "via", "yield", "yieldAll"
     ];
@@ -692,10 +693,11 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         if nm =!= "" { mut actualAttrs.add(nm); }
     }
     goldenAttrs: List<String> = [
-        "Alias", "Align", "AnyTarget", "Attribute", "Binding", "Block", "Control", "Export",
-        "Extern", "Field", "Impl", "Inline", "Intrinsic", "NoNiche", "Overlap", "Packed",
-        "Pure", "RepeatableAttribute", "Sealed", "align", "export", "extern", "inline",
-        "intrinsic", "no_niche", "overlap", "packed", "pure", "sealed"
+        "Alias", "Align", "AnyTarget", "Attribute", "AutoWrap", "Binding", "Block", "Control",
+        "Escaping", "Export", "Extern", "Field", "Impl", "Inline", "Intrinsic", "NoEscape",
+        "NoNiche", "Overlap", "Packed", "Pure", "RepeatableAttribute", "Sealed", "align",
+        "export", "extern", "inline", "intrinsic", "no_niche", "overlap", "packed", "pure",
+        "sealed"
     ];
     checkExactStringSet("builtin attributes surface", actualAttrs, goldenAttrs);
 }
@@ -720,11 +722,11 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         }
         ii += 1;
     }
-    INTRINSIC_ID_RATCHET_LEAF := 251;
-    INTRINSIC_ID_RATCHET_TOTAL := 260;
+    INTRINSIC_ID_RATCHET_LEAF := 255;
+    INTRINSIC_ID_RATCHET_TOTAL := 264;
     test.check("100% of pub IntrinsicId.* entries documented: missing=" + undocIds.join("; "), undocIds.length == 0);
-    test.checkInt("IntrinsicId leaf count exact ratchet == 251", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
-    test.checkInt("IntrinsicId total pub count exact ratchet == 260", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
+    test.checkInt("IntrinsicId leaf count exact ratchet == 255", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
+    test.checkInt("IntrinsicId total pub count exact ratchet == 264", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
 }
 
 /* 17d. Zero ghost hardcoded built-in type names across compiler front/middle-end & LSP. */
