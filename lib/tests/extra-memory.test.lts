@@ -18,7 +18,7 @@ functionalSrc :=
     "lru := import \"ds/lru\";\n" +
     "\n" +
     "/* 1. ds/arena: byte arena + alignment + int32 + mark/rewind + reset + TypedArena<T> */\n" +
-    "mut a := arena.Arena.create(64);\n" +
+    "mut a := arena.ByteArena.create(64);\n" +
     "s1Opt := mut a.alloc(5);\n" +
     "s2Opt := mut a.allocAligned(8, 8);\n" +
     "s2 := s2Opt.expect(\"arena alloc\");\n" +
@@ -40,7 +40,7 @@ functionalSrc :=
     "mut a.destroy();\n" +
     "allocDead := mut a.alloc(4);\n" +
     "io.outputLine(\"arenaDead\", a.isValid, allocDead.isSome());\n" +
-    "mut a2 := arena.Arena.create(32);\n" +
+    "mut a2 := arena.ByteArena.create(32);\n" +
     "io.outputLine(\"arenaReuse\", a2.isValid, a2.capacityBytes);\n" +
     "mut a2.destroy();\n" +
     "\n" +
@@ -86,7 +86,7 @@ functionalSrc :=
     "ig2 := ip.get(ih);\n" +
     "io.outputLine(\"intPool\", ig1.isSome(), ig1.unwrapOr(-1), ig2.isSome(), ip.count, ih2.isSome());\n" +
     "\n" +
-    "mut tp: pool.StringPool = pool.Pool<String>.create(4);\n" +
+    "mut tp: pool.StringPool = pool.HandlePool<String>.create(4);\n" +
     "th := mut tp.acquire(\"alpha\");\n" +
     "_ts := mut tp.set(th, \"beta\");\n" +
     "tg1 := tp.get(th);\n" +
@@ -183,7 +183,7 @@ if ccInfo.available {
         "intern := import \"ds/intern\";\n" +
         "lru := import \"ds/lru\";\n" +
         "\n" +
-        "mut a := arena.Arena.create(256);\n" +
+        "mut a := arena.ByteArena.create(256);\n" +
         "loop 0..5000 as f {\n" +
         "    s := (mut a.allocAligned(64, 8)).expect(\"arena alloc\");\n" +
         "    _w := mut a.writeInt32(s.offset, f);\n" +
@@ -220,8 +220,8 @@ if ccInfo.available {
 }
 
 /* Nominal type safety: unrelated ds records and distinct IDs cannot cross boundaries. */
-nomBad1 := host.compileStdin(root, selC.path, "arena := import \"ds/arena\"; bad := fn(x: arena.TypedArena<Int>): Int { x.used() }; mut a := arena.Arena.create(16); bad(a);\n", "");
-test.check("reject Arena passed as TypedArena<Int>", nomBad1.status =!= 0);
+nomBad1 := host.compileStdin(root, selC.path, "arena := import \"ds/arena\"; bad := fn(x: arena.TypedArena<Int>): Int { x.used() }; mut a := arena.ByteArena.create(16); bad(a);\n", "");
+test.check("reject ByteArena passed as TypedArena<Int>", nomBad1.status =!= 0);
 nomBad2 := host.compileStdin(root, selC.path, "intern := import \"ds/intern\"; mut t := intern.Interner.create(); id := mut t.intern(\"a\"); n: Int = id;\n", "");
 test.check("reject distinct SymbolId assigned to Int", nomBad2.status =!= 0);
 

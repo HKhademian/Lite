@@ -1,12 +1,12 @@
-/* Bounded bump arenas (packed byte Arena, VM-backed VmArena, and generic TypedArena<T>). */
+/* Bounded bump arenas (packed byte ByteArena, VM-backed VmArena, and generic TypedArena<T>). */
 
 BYTE_MASK := cast<Int>(Byte.MAX);
 INT32_MIN := cast<Int>(Int32.MIN);
 INT32_MAX := cast<Int>(Int32.MAX);
 UINT32_MOD := cast<Int>(UnsignedInt32.MAX) + 1;
 
-/** A byte allocation span returned by `Arena` or `VmArena`. */
-pub ArenaSlice := record {
+/** A byte allocation span returned by `ByteArena` or `VmArena`. */
+pub ByteSpan := record {
     pub offset: Int;
     pub length: Int;
 };
@@ -18,12 +18,12 @@ pub Mark := record {
 };
 
 /** A contiguous slot range inside a `TypedArena<T>`. */
-pub Span := record {
+pub TypedSpan := record {
     pub offset: Int;
     pub length: Int;
 };
 
-/** High-water and occupancy summary returned by `Arena.stats` and `VmArena.stats`. */
+/** High-water and occupancy summary returned by `ByteArena.stats` and `VmArena.stats`. */
 pub ArenaStats := record {
     pub usedBytes: Int;
     pub capacityBytes: Int;
@@ -33,7 +33,7 @@ pub ArenaStats := record {
 };
 
 /** Pre-allocated packed-byte bump arena with O(1) rewind marks and full reset. */
-pub Arena := record {
+pub ByteArena := record {
     data: List<Byte>;
     used: Int;
     cap: Int;
@@ -79,21 +79,21 @@ alignUp := fn(value: Int, align: Int): Int {
 };
 
 /** Creates a packed byte bump arena storing `capacityBytes` bytes (invalid empty arena when `<= 0`). */
-pub Arena.create := fn(capacityBytes: Int): Self {
+pub ByteArena.create := fn(capacityBytes: Int): Self {
     if capacityBytes <= 0 {
         emptyData: List<Byte> = [];
-        return Arena { data = emptyData, used = 0, cap = 0, peak = 0, resets = 0, gen = 1 };
+        return ByteArena { data = emptyData, used = 0, cap = 0, peak = 0, resets = 0, gen = 1 };
     }
-    Arena { data = List<Byte>.zeroed(capacityBytes), used = 0, cap = capacityBytes, peak = 0, resets = 0, gen = 1 }
+    ByteArena { data = List<Byte>.zeroed(capacityBytes), used = 0, cap = capacityBytes, peak = 0, resets = 0, gen = 1 }
 };
 
 /** True when `a` has a positive backing capacity. */
-pub Arena.isValid := property: Bool {
+pub ByteArena.isValid := property: Bool {
     get := (self) { self.cap > 0 and self.data.length >= self.cap };
 };
 
 /** Allocates `size` bytes aligned up to power-of-two `align`. */
-pub Arena.allocAligned := fn(a: mut Self, size: Int, align: Int): Option<ArenaSlice> {
+pub ByteArena.allocAligned := fn(a: mut Self, size: Int, align: Int): Option<ByteSpan> {
     if a.cap <= 0 or size < 0 or not isPowerOfTwo(align) {
         return .None;
     }
@@ -107,16 +107,16 @@ pub Arena.allocAligned := fn(a: mut Self, size: Int, align: Int): Option<ArenaSl
     }
     a.used = nextUsed;
     if nextUsed > a.peak { a.peak = nextUsed; }
-    .Some(ArenaSlice { offset = start, length = size })
+    .Some(ByteSpan { offset = start, length = size })
 };
 
 /** Allocates `size` 1-byte-aligned bytes. */
-pub Arena.alloc := fn(a: mut Self, size: Int): Option<ArenaSlice> {
+pub ByteArena.alloc := fn(a: mut Self, size: Int): Option<ByteSpan> {
     mut a.allocAligned(size, 1)
 };
 
 /** Writes a single byte `value` (`0..255`) at `offset`. */
-pub Arena.writeByte := fn(a: mut Self, offset: Int, value: Int): Bool {
+pub ByteArena.writeByte := fn(a: mut Self, offset: Int, value: Int): Bool {
     if offset < 0 or offset >= a.cap or value < 0 or value > BYTE_MASK {
         return false;
     }
@@ -125,13 +125,13 @@ pub Arena.writeByte := fn(a: mut Self, offset: Int, value: Int): Bool {
 };
 
 /** Reads the unsigned byte at `offset`, or `-1` when out of bounds. */
-pub Arena.readByte := fn(a: Self, offset: Int): Int {
+pub ByteArena.readByte := fn(a: Self, offset: Int): Int {
     if offset < 0 or offset >= a.cap { return -1; }
     cast<Int>(a.data[offset])
 };
 
 /** Writes a signed 32-bit integer in little-endian byte order at `offset`. */
-pub Arena.writeInt32 := fn(a: mut Self, offset: Int, value: Int): Bool {
+pub ByteArena.writeInt32 := fn(a: mut Self, offset: Int, value: Int): Bool {
     if offset < 0 or offset + 4 > a.cap { return false; }
     if value < INT32_MIN or value > INT32_MAX { return false; }
     mut a.data.setAt(offset, cast<Byte>(value.bitAnd(BYTE_MASK)));
@@ -142,7 +142,7 @@ pub Arena.writeInt32 := fn(a: mut Self, offset: Int, value: Int): Bool {
 };
 
 /** Reads a signed 32-bit little-endian integer at `offset`, or `0` when out of bounds. */
-pub Arena.readInt32 := fn(a: Self, offset: Int): Int {
+pub ByteArena.readInt32 := fn(a: Self, offset: Int): Int {
     if offset < 0 or offset + 4 > a.cap { return 0; }
     b0 := cast<Int>(a.data[offset]);
     b1 := cast<Int>(a.data[offset + 1]);
@@ -153,51 +153,51 @@ pub Arena.readInt32 := fn(a: Self, offset: Int): Int {
 };
 
 /** Captures the current byte cursor and generation as a `Mark`. */
-pub Arena.mark := fn(a: Self): Mark {
+pub ByteArena.mark := fn(a: Self): Mark {
     Mark { offset = a.used, gen = a.gen }
 };
 
 /** Rewinds `a` back to `m` if `m` matches the current generation and cursor. */
-pub Arena.rewind := fn(a: mut Self, m: Mark): Bool {
+pub ByteArena.rewind := fn(a: mut Self, m: Mark): Bool {
     if m.gen =!= a.gen or m.offset < 0 or m.offset > a.used { return false; }
     a.used = m.offset;
     true
 };
 
 /** Resets `a` to empty (`usedBytes() == 0`) while incrementing reset/generation counters. */
-pub Arena.reset := fn(a: mut Self): Unit {
+pub ByteArena.reset := fn(a: mut Self): Unit {
     a.used = 0;
     a.resets = a.resets + 1;
     a.gen = a.gen + 1;
 };
 
 /** Returns bytes currently allocated from `a`. */
-pub Arena.usedBytes := property: Int {
+pub ByteArena.usedBytes := property: Int {
     get := (self) { self.used };
 };
 
 /** Returns total capacity of `a` in bytes. */
-pub Arena.capacityBytes := property: Int {
+pub ByteArena.capacityBytes := property: Int {
     get := (self) { self.cap };
 };
 
 /** Returns remaining allocatable bytes in `a`. */
-pub Arena.remainingBytes := property: Int {
+pub ByteArena.remainingBytes := property: Int {
     get := (self) { self.cap - self.used };
 };
 
 /** Returns peak allocated byte count observed across resets. */
-pub Arena.peakBytes := property: Int {
+pub ByteArena.peakBytes := property: Int {
     get := (self) { self.peak };
 };
 
 /** Returns total number of full resets performed on `a`. */
-pub Arena.resetCount := fn(a: Self): Int {
+pub ByteArena.resetCount := fn(a: Self): Int {
     a.resets
 };
 
 /** Returns an `ArenaStats` snapshot for `a`. */
-pub Arena.stats := fn(a: Self): ArenaStats {
+pub ByteArena.stats := fn(a: Self): ArenaStats {
     ArenaStats {
         usedBytes = a.used,
         capacityBytes = a.cap,
@@ -208,7 +208,7 @@ pub Arena.stats := fn(a: Self): ArenaStats {
 };
 
 /** Releases the backing buffer of `a` and invalidates active marks. */
-pub Arena.destroy := fn(a: mut Self): Unit {
+pub ByteArena.destroy := fn(a: mut Self): Unit {
     emptyData: List<Byte> = [];
     a.data = emptyData;
     a.used = 0;
@@ -235,7 +235,7 @@ pub VmArena.isValid := property: Bool {
 };
 
 /** Allocates `size` bytes aligned up to power-of-two `align` from `a`. */
-pub VmArena.allocAligned := fn(a: mut Self, size: Int, align: Int): Option<ArenaSlice> {
+pub VmArena.allocAligned := fn(a: mut Self, size: Int, align: Int): Option<ByteSpan> {
     if a.cap <= 0 or size < 0 or not isPowerOfTwo(align) {
         return .None;
     }
@@ -250,11 +250,11 @@ pub VmArena.allocAligned := fn(a: mut Self, size: Int, align: Int): Option<Arena
     a.used = nextUsed;
     if nextUsed > a.peak { a.peak = nextUsed; }
     if nextUsed > a.dirtyEnd { a.dirtyEnd = nextUsed; }
-    .Some(ArenaSlice { offset = start, length = size })
+    .Some(ByteSpan { offset = start, length = size })
 };
 
 /** Allocates `size` bytes from `a`. */
-pub VmArena.alloc := fn(a: mut Self, size: Int): Option<ArenaSlice> {
+pub VmArena.alloc := fn(a: mut Self, size: Int): Option<ByteSpan> {
     mut a.allocAligned(size, 1)
 };
 
@@ -400,7 +400,7 @@ pub TypedArena<T>.alloc := fn(a: mut Self, value: T): Int {
 };
 
 /** Allocates a contiguous `count`-slot span initialized with `fill`. */
-pub TypedArena<T>.allocSpan := fn(a: mut Self, count: Int, fill: T): Option<Span> {
+pub TypedArena<T>.allocSpan := fn(a: mut Self, count: Int, fill: T): Option<TypedSpan> {
     if a.cap <= 0 or count < 0 or a.len + count > a.cap {
         return .None;
     }
@@ -415,7 +415,7 @@ pub TypedArena<T>.allocSpan := fn(a: mut Self, count: Int, fill: T): Option<Span
     }
     a.len = start + count;
     if a.len > a.peak { a.peak = a.len; }
-    .Some(Span { offset = start, length = count })
+    .Some(TypedSpan { offset = start, length = count })
 };
 
 /** Reads the value stored at `offset`, faulting when out of bounds. */

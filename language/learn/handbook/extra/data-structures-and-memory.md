@@ -4,14 +4,14 @@ Alongside built-in `[T; N]`, `List<T>`, `Map<K, V>`, and `Set<T>`, Lite ships ge
 
 ## Bump Arenas & Generational Slot Pools (`ds/arena`, `ds/pool`)
 
-- [ds/arena](lite://module/ds/arena) provides O(1) scratch/frame bump allocators: byte-addressed `Arena` (`alloc` / `allocAligned` returning `Option<ArenaSlice>`, `mark`/`rewind`, bulk `reset`, `ArenaStats`) and generic `TypedArena<T>` (`IntArena`, `FloatArena`, indexed access `arena[i]`).
-- [ds/pool](lite://module/ds/pool) provides fixed-capacity generational handle pools (`SlotPool` and generic `Pool<T>`, with `IntPool` and `StringPool` aliases) where every `Handle` pairs `(index, generation)` (`Handle.INVALID` sentinel) so stale handles after `release` are safely detected (`isAlive`, `get`) without use-after-free bugs:
+- [ds/arena](lite://module/ds/arena) provides O(1) scratch/frame bump allocators: byte-addressed `ByteArena` (`alloc` / `allocAligned` returning `Option<ByteSpan>`, `mark`/`rewind`, bulk `reset`, `ArenaStats`) and generic `TypedArena<T>` (`IntArena`, `FloatArena`, `allocSpan` returning `Option<TypedSpan>`, indexed access `arena[i]`).
+- [ds/pool](lite://module/ds/pool) provides fixed-capacity generational handle pools (`SlotPool` and generic `HandlePool<T>`, with `IntPool` and `StringPool` aliases) where every `Handle` pairs `(index, generation)` (`Handle.INVALID` sentinel) so stale handles after `release` are safely detected (`isAlive`, `get`) without use-after-free bugs:
 
 ```lite
 io := import "core/io";
 pool := import "ds/pool";
 
-mut p := pool.Pool<Int>.create(8);
+mut p := pool.HandlePool<Int>.create(8);
 h1 := mut p.acquire(100);
 h2 := mut p.acquire(200);
 _rel := mut p.release(h1);

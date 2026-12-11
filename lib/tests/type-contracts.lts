@@ -45,7 +45,7 @@ test.checkInt("Grid.createDefault retries", 3, g[(x = 1, y = 1)].retries);
 mut g.fillCloned(Config { name = "tile", retries = 1 });
 test.checkText("Grid.fillCloned name", "tile", g[(x = 0, y = 0)].name);
 
-mut p := pool.Pool<Config>.create(4);
+mut p := pool.HandlePool<Config>.create(4);
 h1 := mut p.acquireDefault();
 h2 := mut p.acquireCloned(Config { name = "worker", retries = 7 });
 test.checkText("Pool.acquireDefault", "default", p.get(h1).unwrapOr(Config { name = "", retries = 0 }).name);
