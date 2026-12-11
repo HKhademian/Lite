@@ -1134,10 +1134,12 @@ lowerPropertyAccessors := fn(
             savedPeG := ctx.curExpectedPayloadEnumTy;
             savedEnG := ctx.curExpectedEnumTy;
             savedRecG := ctx.curExpectedRecordTy;
+            savedLitG := ctx.curExpectedLitTargetTy;
             savedUnG := ctx.curExpectedUnionTy;
             if pTy >= 0 and pTy < mod.types.length {
                 if ctx.payloadEnumNamesCount.has(pTy.toText()) { ctx.curExpectedPayloadEnumTy = pTy; }
-                if mod.types[pTy].kind == .Record { ctx.curExpectedRecordTy = pTy; }
+                if mod.types[pTy].kind == .Record or mod.types[pTy].kind == .Tuple { ctx.curExpectedRecordTy = pTy; }
+                if pTy =!= 6 { ctx.curExpectedLitTargetTy = pTy; }
                 if lowerTypes.isUnionType(mod, pTy) { ctx.curExpectedUnionTy = pTy; }
             }
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, pTy);
@@ -1145,11 +1147,19 @@ lowerPropertyAccessors := fn(
             ctx.curExpectedPayloadEnumTy = savedPeG;
             ctx.curExpectedEnumTy = savedEnG;
             ctx.curExpectedRecordTy = savedRecG;
+            ctx.curExpectedLitTargetTy = savedLitG;
             ctx.curExpectedUnionTy = savedUnG;
             lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut getStmts, 0, 1, false);
             var hasTerm := getStmts.length > 0 and
                 (getStmts[getStmts.length - 1].kind == .Return or getStmts[getStmts.length - 1].kind == .PanicTrap);
             if not hasTerm and pTy =!= 0 {
+                if resE >= 0 and pTy >= 0 and pTy < mod.types.length and mod.types[pTy].kind == .Record {
+                    resE = lowerStmt.coerceArrayExprToList(
+                        mut mod, mut ctx, sess, modPath, pTy, resE, mut getStmts, 1
+                    );
+                } else if resE >= 0 and pTy >= 0 and pTy < mod.types.length and mod.types[pTy].kind == .Array {
+                    resE = lowerStmt.coerceArrayInitElems(mut mod, mut ctx, sess, pTy, resE, mut getStmts, 1);
+                }
                 if resE >= 0 and lowerTypes.isUnionType(mod, pTy) and mod.exprs[resE].typeId =!= pTy {
                     resE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, pTy, resE, mut getStmts, 1);
                 } else if resE >= 0 and mod.exprs[resE].typeId =!= pTy {
@@ -1636,11 +1646,16 @@ lowerFnDecl := fn(
             savedPeFn := ctx.curExpectedPayloadEnumTy;
             savedResAstFn := ctx.curExpectedResumableAstTy;
             savedRecFn := ctx.curExpectedRecordTy;
+            savedLitFn := ctx.curExpectedLitTargetTy;
             savedResModFn := ctx.curExpectedResumableModPath;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
             if retTy >= 0 and ctx.payloadEnumNamesCount.has(retTy.toText()) { ctx.curExpectedPayloadEnumTy = retTy; }
-            if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
+            if retTy >= 0 and retTy < mod.types.length and
+                (mod.types[retTy].kind == .Record or mod.types[retTy].kind == .Tuple) {
                 ctx.curExpectedRecordTy = retTy;
+            }
+            if retTy >= 0 and retTy < mod.types.length and retTy =!= 6 and not fnRetIsMut {
+                ctx.curExpectedLitTargetTy = retTy;
             }
             if returnsResBlock and coroRetAst >= 0 {
                 ctx.curExpectedResumableAstTy = coroRetAst;
@@ -1650,6 +1665,7 @@ lowerFnDecl := fn(
             ctx.curExpectedEnumTy = savedEnFn;
             ctx.curExpectedPayloadEnumTy = savedPeFn;
             ctx.curExpectedRecordTy = savedRecFn;
+            ctx.curExpectedLitTargetTy = savedLitFn;
             ctx.curExpectedResumableAstTy = savedResAstFn;
             ctx.curExpectedResumableModPath = savedResModFn;
             if returnsResBlock and resE >= 0 and resE < mod.exprs.length and mod.exprs[resE].typeId > 0 and
@@ -1666,36 +1682,11 @@ lowerFnDecl := fn(
                 if lastK == .Return or lastK == .PanicTrap { hasTerm = true; }
             }
             if not hasTerm and retTy =!= 0 {
-                var finRes := resE;
-                if fnRetIsMut {
-                    finRes = lowerTypes.wrapMutReturnExpr(mut mod, ctx, finRes, retTy);
+                finRes := if fnRetIsMut {
+                    lowerTypes.wrapMutReturnExpr(mut mod, ctx, resE, retTy)
                 } else {
-                    needResWrap := finRes < 0 or mod.exprs[finRes].typeId =!= retTy;
-                    retRf := if needResWrap {
-                        ensureResultRawForType(mut mod, mut ctx, sess, retTy)
-                    } else { lowerTypes.ResultRawFns {} };
-                    if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
-                        if retRf.found and retRf.okTy == 0 {
-                            finRes = emitResultRawOk(mut mod, mut ctx, retRf, retTy, finRes, mut bodyStmts, 1);
-                        } else {
-                            finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
-                        }
-                    }
-                    if finRes >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
-                        finRes = lowerStmt.coerceArrayExprToList(
-                            mut mod, mut ctx, sess, modPath, retTy, finRes, mut bodyStmts, 1
-                        );
-                    }
-                    if finRes >= 0 and retRf.found and mod.exprs[finRes].typeId =!= retTy {
-                        finRes = emitResultRawOk(mut mod, mut ctx, retRf, retTy, finRes, mut bodyStmts, 1);
-                    } else if finRes >= 0 and mod.exprs[finRes].typeId =!= retTy {
-                        finRes = lowerTypes.coerceTupleExpr(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
-                    }
-                    if finRes >= 0 and not lowerTypes.isLmirTypeMoveOnly(mod, ctx, retTy, 0) and
-                        lowerTypes.typeHasCustomCopy(mod, ctx, retTy, 0) {
-                        finRes = lowerTypes.emitRecordCopy(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
-                    }
-                }
+                    wrapTailReturnExpr(mut mod, mut ctx, sess, modPath, retTy, resE, mut bodyStmts)
+                };
                 mut retS := lmir.makeStmt(.Return);
                 retS.exprId = finRes;
                 mut bodyStmts.pushBack(retS);
@@ -2353,17 +2344,23 @@ lowerImplMethodBody := fn(
         savedPeImpl := ctx.curExpectedPayloadEnumTy;
         savedEnImpl := ctx.curExpectedEnumTy;
         savedRecImpl := ctx.curExpectedRecordTy;
+        savedLitImpl := ctx.curExpectedLitTargetTy;
         ctx.curExpectedPayloadEnumTy = if mRetTy >= 0 and ctx.payloadEnumNamesCount.has(mRetTy.toText()) {
             mRetTy
         } else { -1 };
         ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, mRetTy);
-        ctx.curExpectedRecordTy = if mRetTy >= 0 and mRetTy < mod.types.length and mod.types[mRetTy].kind == .Record {
+        ctx.curExpectedRecordTy = if mRetTy >= 0 and mRetTy < mod.types.length and
+            (mod.types[mRetTy].kind == .Record or mod.types[mRetTy].kind == .Tuple) {
+            mRetTy
+        } else { -1 };
+        ctx.curExpectedLitTargetTy = if mRetTy >= 0 and mRetTy < mod.types.length and mRetTy =!= 6 and not implRetIsMut {
             mRetTy
         } else { -1 };
         resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.rhsId, mut bodyStmts, 1);
         ctx.curExpectedPayloadEnumTy = savedPeImpl;
         ctx.curExpectedEnumTy = savedEnImpl;
         ctx.curExpectedRecordTy = savedRecImpl;
+        ctx.curExpectedLitTargetTy = savedLitImpl;
         lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, srcMod, srcModPath, mut bodyStmts, 0, 1, false);
         var hasTerm := false;
         if bodyStmts.length > 0 {
@@ -2389,6 +2386,11 @@ lowerImplMethodBody := fn(
                 if finImpl >= 0 and mRetTy >= 0 and mRetTy < mod.types.length and mod.types[mRetTy].kind == .Record {
                     finImpl = lowerStmt.coerceArrayExprToList(
                         mut mod, mut ctx, sess, srcModPath, mRetTy, finImpl, mut bodyStmts, 1
+                    );
+                } else if finImpl >= 0 and mRetTy >= 0 and mRetTy < mod.types.length and
+                    mod.types[mRetTy].kind == .Array {
+                    finImpl = lowerStmt.coerceArrayInitElems(
+                        mut mod, mut ctx, sess, mRetTy, finImpl, mut bodyStmts, 1
                     );
                 }
                 if finImpl >= 0 and implRf.found and mod.exprs[finImpl].typeId =!= mRetTy {
@@ -3535,6 +3537,8 @@ wrapTailReturnExpr := fn(
     }
     if fin >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
         fin = lowerStmt.coerceArrayExprToList(mut mod, mut ctx, sess, modPath, retTy, fin, mut bodyStmts, 1);
+    } else if fin >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Array {
+        fin = lowerStmt.coerceArrayInitElems(mut mod, mut ctx, sess, retTy, fin, mut bodyStmts, 1);
     }
     if fin >= 0 and retRf.found and mod.exprs[fin].typeId =!= retTy {
         fin = emitResultRawOk(mut mod, mut ctx, retRf, retTy, fin, mut bodyStmts, 1);
@@ -3989,7 +3993,18 @@ pub instantiateGenericFnCall := fn(
     }
     var gBodyBlkId := -1;
     if fnE.rhsId >= 0 {
+        savedRecG := ctx.curExpectedRecordTy;
+        savedLitG := ctx.curExpectedLitTargetTy;
+        if gRetTy >= 0 and gRetTy < mod.types.length and
+            (mod.types[gRetTy].kind == .Record or mod.types[gRetTy].kind == .Tuple) {
+            ctx.curExpectedRecordTy = gRetTy;
+        }
+        if gRetTy >= 0 and gRetTy < mod.types.length and gRetTy =!= 6 and not gRetIsMut {
+            ctx.curExpectedLitTargetTy = gRetTy;
+        }
         var resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, gm, rawGfMod, fnE.rhsId, mut gBodyStmts, 1);
+        ctx.curExpectedRecordTy = savedRecG;
+        ctx.curExpectedLitTargetTy = savedLitG;
         tailRetBoxG := if erF.useErased and erF.retErasedTp =!= "" {
             lowerErased.emitErasedTailReturnBeforeCleanup(mut mod, mut ctx, resE, mut gBodyStmts)
         } else {
@@ -4680,13 +4695,19 @@ lowerGenericMemberBodyBlock := fn(
     savedEnFn := ctx.curExpectedEnumTy;
     savedPeFn2 := ctx.curExpectedPayloadEnumTy;
     savedRecFn2 := ctx.curExpectedRecordTy;
+    savedLitFn2 := ctx.curExpectedLitTargetTy;
     ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
     if retTy >= 0 and ctx.payloadEnumNamesCount.has(retTy.toText()) { ctx.curExpectedPayloadEnumTy = retTy; }
-    if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
+    if retTy >= 0 and retTy < mod.types.length and
+        (mod.types[retTy].kind == .Record or mod.types[retTy].kind == .Tuple) {
         ctx.curExpectedRecordTy = retTy;
+    }
+    if retTy >= 0 and retTy < mod.types.length and retTy =!= 6 and not mRetIsMut {
+        ctx.curExpectedLitTargetTy = retTy;
     }
     resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, curOm, curOwnerModPath, bodyExprId, mut bodyStmts, 1);
     ctx.curExpectedEnumTy = savedEnFn; ctx.curExpectedPayloadEnumTy = savedPeFn2; ctx.curExpectedRecordTy = savedRecFn2;
+    ctx.curExpectedLitTargetTy = savedLitFn2;
     ctx.curFnComptimeParams = prevCtParamsG;
     tailRetBoxM := if useErased and retErasedTp =!= "" {
         lowerErased.emitErasedTailReturnBeforeCleanup(mut mod, mut ctx, resE, mut bodyStmts)
@@ -5975,17 +5996,23 @@ pub instantiateInterfaceTypeMember := fn(
             savedEn := ctx.curExpectedEnumTy;
             savedPe := ctx.curExpectedPayloadEnumTy;
             savedRec := ctx.curExpectedRecordTy;
+            savedLit := ctx.curExpectedLitTargetTy;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, retTy);
             ctx.curExpectedPayloadEnumTy = if retTy >= 0 and ctx.payloadEnumNamesCount.has(retTy.toText()) {
                 retTy
             } else { -1 };
-            ctx.curExpectedRecordTy = if retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
+            ctx.curExpectedRecordTy = if retTy >= 0 and retTy < mod.types.length and
+                (mod.types[retTy].kind == .Record or mod.types[retTy].kind == .Tuple) {
+                retTy
+            } else { -1 };
+            ctx.curExpectedLitTargetTy = if retTy >= 0 and retTy < mod.types.length and retTy =!= 6 {
                 retTy
             } else { -1 };
             resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, im, hit.ifaceMod, fnE.rhsId, mut bodyStmts, 1);
             ctx.curExpectedEnumTy = savedEn;
             ctx.curExpectedPayloadEnumTy = savedPe;
             ctx.curExpectedRecordTy = savedRec;
+            ctx.curExpectedLitTargetTy = savedLit;
             lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, im, hit.ifaceMod, mut bodyStmts, 0, 1, false);
             var hasTerm := false;
             if bodyStmts.length > 0 {
@@ -5996,6 +6023,15 @@ pub instantiateInterfaceTypeMember := fn(
                 var finRes := resE;
                 if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
                     finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
+                }
+                if finRes >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Record {
+                    finRes = lowerStmt.coerceArrayExprToList(
+                        mut mod, mut ctx, sess, hit.ifaceMod, retTy, finRes, mut bodyStmts, 1
+                    );
+                } else if finRes >= 0 and retTy >= 0 and retTy < mod.types.length and mod.types[retTy].kind == .Array {
+                    finRes = lowerStmt.coerceArrayInitElems(
+                        mut mod, mut ctx, sess, retTy, finRes, mut bodyStmts, 1
+                    );
                 }
                 if finRes >= 0 and mod.exprs[finRes].typeId =!= retTy {
                     finRes = lowerTypes.coerceTupleExpr(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
@@ -8491,7 +8527,8 @@ lowerDeferredModuleGlobals := fn(
             savedDgRec := ctx.curExpectedRecordTy;
             savedDgLit := ctx.curExpectedLitTargetTy;
             ctx.currentModulePath = dgMp;
-            if dgTy >= 0 and dgTy < mod.types.length and mod.types[dgTy].kind == .Record {
+            if dgTy >= 0 and dgTy < mod.types.length and
+                (mod.types[dgTy].kind == .Record or mod.types[dgTy].kind == .Tuple) {
                 ctx.curExpectedRecordTy = dgTy;
             }
             if dgTy >= 0 and dgTy < mod.types.length and dgTy =!= 6 { ctx.curExpectedLitTargetTy = dgTy; }

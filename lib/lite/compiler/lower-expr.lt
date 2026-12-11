@@ -862,9 +862,21 @@ lowerBlockExpr := fn(
             }
         } else {
             savedEnBlk := ctx.curExpectedEnumTy;
+            savedPeBlk := ctx.curExpectedPayloadEnumTy;
+            savedRecBlk := ctx.curExpectedRecordTy;
+            savedLitBlk := ctx.curExpectedLitTargetTy;
+            savedUnBlk := ctx.curExpectedUnionTy;
             ctx.curExpectedEnumTy = -1;
+            ctx.curExpectedPayloadEnumTy = -1;
+            ctx.curExpectedRecordTy = -1;
+            ctx.curExpectedLitTargetTy = -1;
+            ctx.curExpectedUnionTy = -1;
             _u := lowerStmt.lowerStmt(mut mod, mut ctx, sess, m, modPath, sId, mut blkStmts, depth + 1);
             ctx.curExpectedEnumTy = savedEnBlk;
+            ctx.curExpectedPayloadEnumTy = savedPeBlk;
+            ctx.curExpectedRecordTy = savedRecBlk;
+            ctx.curExpectedLitTargetTy = savedLitBlk;
+            ctx.curExpectedUnionTy = savedUnBlk;
         }
         i = i + 1;
     }
@@ -3862,6 +3874,56 @@ lowerClosureParamList := fn(
     }
 };
 
+lowerClosureBodyBlock := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst,
+    modPath: String, bodyExprId: Int, declRetTy: Int
+): (bodyBlkId: Int, actualRetTy: Int) {
+    mut clsStmts: List<lmir.LmirStmt> = [];
+    var actualRetTy := declRetTy;
+    if bodyExprId < 0 {
+        return (bodyBlkId = -1, actualRetTy = if actualRetTy < 0 { 0 } else { actualRetTy });
+    }
+    savedRecCls := ctx.curExpectedRecordTy;
+    savedLitCls := ctx.curExpectedLitTargetTy;
+    ctx.curExpectedRecordTy = if declRetTy >= 0 and declRetTy < mod.types.length and
+        (mod.types[declRetTy].kind == .Record or mod.types[declRetTy].kind == .Tuple) {
+        declRetTy
+    } else { -1 };
+    ctx.curExpectedLitTargetTy = if declRetTy >= 0 and declRetTy < mod.types.length and declRetTy =!= 6 {
+        declRetTy
+    } else { -1 };
+    var resE := lowerExpr(mut mod, mut ctx, sess, m, modPath, bodyExprId, mut clsStmts, 1);
+    ctx.curExpectedRecordTy = savedRecCls;
+    ctx.curExpectedLitTargetTy = savedLitCls;
+    if actualRetTy < 0 {
+        actualRetTy = if resE >= 0 and resE < mod.exprs.length and mod.exprs[resE].typeId =!= 6 {
+            mod.exprs[resE].typeId
+        } else { 0 };
+    }
+    var hasTerm := false;
+    if clsStmts.length > 0 {
+        lk := clsStmts[clsStmts.length - 1].kind;
+        if lk == .Return or lk == .PanicTrap { hasTerm = true; }
+    }
+    if not hasTerm and actualRetTy > 0 {
+        if resE >= 0 and actualRetTy < mod.types.length {
+            if mod.types[actualRetTy].kind == .Record {
+                resE = lowerStmt.coerceArrayExprToList(
+                    mut mod, mut ctx, sess, modPath, actualRetTy, resE, mut clsStmts, 1
+                );
+            } else if mod.types[actualRetTy].kind == .Array {
+                resE = lowerStmt.coerceArrayInitElems(mut mod, mut ctx, sess, actualRetTy, resE, mut clsStmts, 1);
+            } else if mod.exprs[resE].typeId =!= actualRetTy {
+                resE = lowerTypes.coerceTupleExpr(mut mod, mut ctx, actualRetTy, resE, mut clsStmts, 1);
+            }
+        }
+        mut retS := lmir.makeStmt(.Return);
+        retS.exprId = resE;
+        mut clsStmts.pushBack(retS);
+    }
+    (bodyBlkId = lmir.pushBlock(mut mod, clsStmts, -1), actualRetTy = actualRetTy)
+};
+
 lowerFnLitExpr := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String,
     exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int
@@ -4019,30 +4081,9 @@ lowerFnLitExpr := fn(
     ctx.fnParamTypeStartByName[clsFnName] = clsPtSt;
     ctx.fnParamTypeCountByName[clsFnName] = lmirPIds.length;
     ctx.fnRetTypes[clsFnName] = ctx.curFnRetTy;
-    mut clsStmts: List<lmir.LmirStmt> = [];
-    var bodyBlkId := -1;
-    var actualRetTy := declRetTy;
-    if e.rhsId >= 0 {
-        resE := lowerExpr(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut clsStmts, 1);
-        if actualRetTy < 0 {
-            actualRetTy = if resE >= 0 and resE < mod.exprs.length and mod.exprs[resE].typeId =!= 6 {
-                mod.exprs[resE].typeId
-            } else { 0 };
-        }
-        var hasTerm := false;
-        if clsStmts.length > 0 {
-            lk := clsStmts[clsStmts.length - 1].kind;
-            if lk == .Return or lk == .PanicTrap { hasTerm = true; }
-        }
-        if not hasTerm and actualRetTy > 0 {
-            mut retS := lmir.makeStmt(.Return);
-            retS.exprId = resE;
-            mut clsStmts.pushBack(retS);
-        }
-        bodyBlkId = lmir.pushBlock(mut mod, clsStmts, -1);
-    } else if actualRetTy < 0 {
-        actualRetTy = 0;
-    }
+    clsBody := lowerClosureBodyBlock(mut mod, mut ctx, sess, m, modPath, e.rhsId, declRetTy);
+    bodyBlkId := clsBody.bodyBlkId;
+    actualRetTy := clsBody.actualRetTy;
     ctx.fnRetTypes[clsFnName] = actualRetTy;
     mut lmirClsLocals: List<lmir.LmirLocal> = [];
     loop ctx.curFnLocals as cloc {
@@ -7038,6 +7079,10 @@ lowerTupleLitExpr := fn(
         mod.types[ctx.curExpectedRecordTy].kind == .Tuple and
         mod.types[ctx.curExpectedRecordTy].fieldCount == e.childCount {
         ctx.curExpectedRecordTy
+    } else if ctx.curExpectedLitTargetTy >= 0 and ctx.curExpectedLitTargetTy < mod.types.length and
+        mod.types[ctx.curExpectedLitTargetTy].kind == .Tuple and
+        mod.types[ctx.curExpectedLitTargetTy].fieldCount == e.childCount {
+        ctx.curExpectedLitTargetTy
     } else { -1 };
     var tupKey := "$Tup#";
     var byteOff := 0;

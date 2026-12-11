@@ -519,6 +519,7 @@ pub CheckSession := record {
     pub resolvedLoopCollectElemTyByExpr: Map<String, Int> = [];
     pub resolvedInlineModeByExpr: Map<String, String> = [];
     pub resolvedInstanceMethodCallByExpr: Map<String, Bool> = [];
+    pub callRetIsMutByExpr: Set<String> = [];
     pub typeSingletonCache: Map<Int, Int> = [];
     pub cachedIntrinsicIdTy: Int = -1;
     pub cachedInlineModeTy: Int = -1;
@@ -6623,8 +6624,10 @@ checkIfaceMethodProtectedAccess := fn(
     true
 };
 
-/** True when a `mut`/`var` unary expression produces a fresh value (e.g. `mut xs[a..b]` slice or `mut xs.m()` call) rather than a bare place grant. */
-isValueProducingMutExpr := fn(sess: CheckSession, m: ast.ModuleAst, exprId: Int, exprTy: Int): Bool {
+/** True when a `mut`/`var` unary expression produces a fresh value (e.g. `mut xs[a..b]` slice or `mut xs.m()` call returning by value) rather than a bare place grant or `fn(...): mut T` borrowed place. */
+isValueProducingMutExpr := fn(
+    sess: CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, exprTy: Int
+): Bool {
     if exprId < 0 or exprId >= m.exprs.length { return false; }
     e := m.exprs[exprId];
     if e.kind =!= ast.ExprKind.Unary or (e.op =!= "mut" and e.op =!= "var") { return false; }
@@ -6638,7 +6641,9 @@ isValueProducingMutExpr := fn(sess: CheckSession, m: ast.ModuleAst, exprId: Int,
     var hops := 0;
     loop hops < 32 and cur >= 0 and cur < m.exprs.length {
         ce := m.exprs[cur];
-        if ce.kind == ast.ExprKind.Call { return true; }
+        if ce.kind == ast.ExprKind.Call {
+            return not sess.callRetIsMutByExpr.has(modPath + "#" + cur.toText());
+        }
         if ce.kind == ast.ExprKind.Field or ce.kind == ast.ExprKind.Index {
             cur = ce.lhsId;
             hops += 1;
@@ -6664,7 +6669,7 @@ checkCallArgMutAndMove := fn(
     ve := m.exprs[valId];
     isUnaryMut := ve.kind == ast.ExprKind.Unary and (ve.op == "mut" or ve.op == "var");
     if hasParamFlags and paramSlotFlags.bitAnd(3) == 0 and isUnaryMut and
-        not isValueProducingMutExpr(sess, m, valId, argTy) {
+        not isValueProducingMutExpr(sess, m, modPath, valId, argTy) {
         vLoc := tokLoc(m, ve.tokenId);
         setError(
             mut sess, modPath, vLoc.line, vLoc.column,
@@ -6830,7 +6835,7 @@ consumeMoveOnlyValue := fn(
         return false;
     }
     if e.kind == ast.ExprKind.Unary and (e.op == "mut" or e.op == "var") {
-        if isValueProducingMutExpr(sess, m, exprId, exprTy) { return true; }
+        if isValueProducingMutExpr(sess, m, modPath, exprId, exprTy) { return true; }
         setError(
             mut sess, modPath, loc.line, loc.column,
             "cannot use '" + e.op + "' place grant as a value expression for move-only type " + formatType(sess, exprTy)
@@ -20430,6 +20435,19 @@ resolveValueOrVarDecl := fn(
             );
             return TY_ERROR;
         }
+        if initNode.kind == ast.ExprKind.Unary and (initNode.op == "mut" or initNode.op == "var") and
+            not isValueProducingMutExpr(sess, m, modPath, d.initExprId, initTy) {
+            _remSp := mut sess.resolvingConsts.remove(key);
+            setError(
+                mut sess, modPath, loc.line, loc.column,
+                "cannot use '" + initNode.op + "' place grant as a value initializer"
+            );
+            return TY_ERROR;
+        }
+        if not consumeMoveOnlyValue(mut sess, m, modPath, d.initExprId, initTy, mut emptyLocals) {
+            _remMv := mut sess.resolvingConsts.remove(key);
+            return TY_ERROR;
+        }
         res = if annTy =!= TY_UNKNOWN { annTy } else { initTy };
     }
     if d.isVar and containsBorrowedSliceType(mut sess, res, 0) {
@@ -27300,7 +27318,7 @@ checkDotNameCallExpr := fn(
 
 /** Resolves an overloaded top-level function call by argument types, returning `TY_UNKNOWN` if not an overload match. */
 tryCheckLocalFnOverloadCall := fn(
-    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, e: ast.ExprNode, fnName: String,
+    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, e: ast.ExprNode, fnName: String,
     selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>, depth: Int,
 ): Int {
     mut overloadIds: List<Int> = [];
@@ -27337,7 +27355,10 @@ tryCheckLocalFnOverloadCall := fn(
                     }
                     pi = pi + 1;
                 }
-                if allOk { return cTd.retTy; }
+                if allOk {
+                    if cTd.retIsMut { mut sess.callRetIsMutByExpr.add(modPath + "#" + exprId.toText()); }
+                    return cTd.retTy;
+                }
             }
         }
         oi = oi + 1;
@@ -27746,7 +27767,9 @@ checkCallExpr := fn(
         return checkBuiltinCastCall(mut sess, m, modPath, e, lhsE, loc, selfTyId, tParams, mut locals, depth);
     }
     if lhsE.kind == ast.ExprKind.Name and not lookupLocal(locals, lhsE.text).found {
-        ovTy := tryCheckLocalFnOverloadCall(mut sess, m, modPath, e, lhsE.text, selfTyId, tParams, mut locals, depth);
+        ovTy := tryCheckLocalFnOverloadCall(
+            mut sess, m, modPath, exprId, e, lhsE.text, selfTyId, tParams, mut locals, depth
+        );
         if ovTy =!= TY_UNKNOWN { return ovTy; }
     }
     prePropCnt := sess.desugaredProperties.length;
@@ -27863,6 +27886,9 @@ checkCallExpr := fn(
         }
     }
     if effCalleeTy >= 0 and effCalleeTy < sess.types.length and sess.types[effCalleeTy].kind == .Fn {
+        if sess.types[effCalleeTy].retIsMut {
+            mut sess.callRetIsMutByExpr.add(modPath + "#" + exprId.toText());
+        }
         isInstCallRet := sess.resolvedInstanceMethodCallByExpr.getOr(modPath + "#" + e.lhsId.toText(), false);
         var inferredRet := if callTpNames.length > 0 {
             substTypeParamsInTy(mut sess, sess.types[effCalleeTy].retTy, callTpNames, callTpVals, -1, 0)

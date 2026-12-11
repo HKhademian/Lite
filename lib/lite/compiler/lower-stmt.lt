@@ -1885,7 +1885,7 @@ lowerStmtReturn := fn(
         ctx.curFnRetTy
     } else { -1 };
     ctx.curExpectedRecordTy = if retTargetTy >= 0 and retTargetTy < mod.types.length and
-        mod.types[retTargetTy].kind == .Record {
+        (mod.types[retTargetTy].kind == .Record or mod.types[retTargetTy].kind == .Tuple) {
         retTargetTy
     } else { -1 };
     ctx.curExpectedLitTargetTy = if retTargetTy >= 0 and retTargetTy < mod.types.length and retTargetTy =!= 6 {
@@ -1910,6 +1910,9 @@ lowerStmtReturn := fn(
         mod.types[ctx.curFnRetTy].kind == .Record {
         curRetTyC := ctx.curFnRetTy;
         valE = coerceArrayExprToList(mut mod, mut ctx, sess, modPath, curRetTyC, valE, mut outStmts, depth);
+    } else if valE >= 0 and ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length and
+        mod.types[ctx.curFnRetTy].kind == .Array {
+        valE = coerceArrayInitElems(mut mod, mut ctx, sess, ctx.curFnRetTy, valE, mut outStmts, depth);
     }
     curRetRf := if not ctx.curFnRetIsMut and ctx.curFnRetTy >= 0 and
         (valE < 0 or mod.exprs[valE].typeId =!= ctx.curFnRetTy) {
