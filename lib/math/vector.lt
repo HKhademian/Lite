@@ -39,7 +39,7 @@ pub IVec4 := alias IVec<4>;
 pub FVec4 := alias FVec<4>;
 
 /** Read-only indexed component access (`v[i]`). */
-pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexGet<Int, T> {
+pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexGetView<Int, T> {
     get := fn(self: Self, key: Int): T #inline(.Always) { self.data[key] };
 };
 
@@ -447,7 +447,7 @@ math := import "math/scalar";
 { Array } := import "type/array";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
-{ IndexGet, IndexSet, IndexModify } := import "type/indexable";
+{ IndexGetView, IndexSet, IndexModify } := import "type/indexable";
 { Int } := import "type/int";
 { Number, Floating } := import "type/number";
 { Option } := import "type/option";

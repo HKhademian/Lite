@@ -8,7 +8,7 @@
   "features": [
     "feature.io.reporting.report-values"
   ],
-  "description": "Custom indexing (IndexGet/IndexSet/IndexModify), Iterable/Iterator loops via the blanket RawIterator bridge, From*Literal contracts, and Formattable on user records.",
+  "description": "Custom indexing (IndexGetView/IndexSet/IndexModify), Iterable/Iterator loops via the blanket RawIterator bridge, From*Literal contracts, and Formattable on user records.",
   "cases": [
     {
       "name": "default",

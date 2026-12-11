@@ -1,11 +1,11 @@
-/** Custom indexing (`IndexGet`/`IndexSet`/`IndexModify`), `Iterable`/`Iterator` loops,
+/** Custom indexing (`IndexGetView`/`IndexSet`/`IndexModify`), `Iterable`/`Iterator` loops,
     `From*Literal` contracts, and `Formattable`/`Debug` formatting on user records. */
 
 Pair2 := record {
     pub vals: [Int; 2];
 };
 
-impl Pair2 as IndexGet<Int, Int> {
+impl Pair2 as IndexGetView<Int, Int> {
     get := fn(self: Self, i: Int): Int {
         self.vals[i]
     };
@@ -84,7 +84,7 @@ Span := record {
     pub hi: Int;
 };
 
-impl Span as FromRangeLiteral<Int> {
+impl Span as FromRangeExclusiveLiteral<Int> {
     fromRange := fn(start: Int, end: Int): Self {
         Span { lo = start, hi = end }
     };
@@ -110,8 +110,8 @@ io := import "core/io";
 { Int } := import "type/int";
 { Iterable, Iterator } := import "type/iterable";
 { List } := import "type/list";
-{ FromIntegerLiteral, FromListLiteral, FromRangeLiteral } := import "type/literal";
-{ IndexGet, IndexModify, IndexSet } := import "type/ops";
+{ FromIntegerLiteral, FromListLiteral, FromRangeExclusiveLiteral } := import "type/literal";
+{ IndexGetView, IndexModify, IndexSet } := import "type/ops";
 { Option } := import "type/option";
 { String } := import "type/string";
 { Unit } := import "type/unit";

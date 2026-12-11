@@ -72,7 +72,7 @@ pub decodeStrictPtr := fn(
 
 /** Strictly validates and decodes `List<Byte>` into a `String` without intermediate lists. */
 pub decodeStrictBytes := fn(bytes: List<Byte>): (ok: Bool, text: String, error: String) {
-    decodeStrictPtr(bytes.rawDataPtr(), bytes.length)
+    decodeStrictPtr(bytes.rawDataPtrView(), bytes.length)
 };
 
 /** Strictly validates and decodes `SliceView<Byte>` into a `String` without intermediate lists. */

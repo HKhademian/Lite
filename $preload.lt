@@ -8,10 +8,10 @@ pub default String as StringLiteral;
 pub default Array<T, N> as ArrayLiteral<T, N>;
 pub default List<T> as ListLiteral<T>;
 pub default Map<K, V> as MapLiteral<K, V>;
-pub default Range as RangeLiteral<Int>;
-pub default InclusiveRange as InclusiveRangeLiteral<Int>;
+pub default RangeExclusive as RangeExclusiveLiteral<Int>;
+pub default RangeInclusive as RangeInclusiveLiteral<Int>;
 pub default RangeFrom as RangeFromLiteral<Int>;
-pub default RangeTo as RangeToLiteral<Int>;
+pub default RangeToExclusive as RangeToExclusiveLiteral<Int>;
 pub default RangeToInclusive as RangeToInclusiveLiteral<Int>;
 pub default RangeFull as RangeFullLiteral;
 
@@ -29,7 +29,7 @@ pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;
 { Bool } := import "type/bool";
 { Error, Panic, Result } := import "type/error";
 { Float } := import "type/float";
-{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "type/indexable";
+{ RangeExclusive, RangeFrom, RangeFull, RangeInclusive, RangeToExclusive, RangeToInclusive } := import "type/indexable";
 { Int } := import "type/int";
 _ := import "type/iterable";
 { List } := import "type/list";
@@ -37,15 +37,15 @@ _ := import "type/iterable";
     ArrayLiteral,
     BoolLiteral,
     FloatingLiteral,
-    InclusiveRangeLiteral,
     IntegerLiteral,
     ListLiteral,
     MapLiteral,
+    RangeExclusiveLiteral,
     RangeFromLiteral,
     RangeFullLiteral,
-    RangeLiteral,
+    RangeInclusiveLiteral,
+    RangeToExclusiveLiteral,
     RangeToInclusiveLiteral,
-    RangeToLiteral,
     StringLiteral
 } := import "type/literal";
 { Map } := import "type/map";

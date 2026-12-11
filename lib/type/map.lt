@@ -610,7 +610,7 @@ pub impl<K: Type, V: Type> Map<K, V> as Drop {
 };
 
 /** Keyed read conformance for `Map<K, V>`. */
-pub impl<K: Type, V: Type> Map<K, V> as IndexGet<K, V> {
+pub impl<K: Type, V: Type> Map<K, V> as IndexGetView<K, V> {
     get := fn(self: Self, key: K): V #inline(.Hint) { self.at(key) };
 };
 
@@ -669,7 +669,7 @@ prim := import "lite/intrinsic/primitives";
 { Formattable } := import "./formattable";
 { Int } := import "./int";
 { List } := import "./list";
-{ Copy, Drop, IndexGet, IndexSet, IndexModify, Cloneable, Defaultable } := import "./ops";
+{ Copy, Drop, IndexGetView, IndexSet, IndexModify, Cloneable, Defaultable } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";
 { Byte } := import "./uint";

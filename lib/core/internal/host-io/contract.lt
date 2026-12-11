@@ -128,13 +128,13 @@ pub checkUnit := fn(code: Int, context: String): Unit ! Error {
 /** Decodes `len` UTF-8 bytes from `buf` into a `String` using lossy replacement for invalid sequences. */
 pub bytesToStringLossy := fn(buf: List<Byte>, len: Int): String {
     if len <= 0 { return ""; }
-    utf8.decodeLossyPtr(buf.rawDataPtr(), len)
+    utf8.decodeLossyPtr(buf.rawDataPtrView(), len)
 };
 
 /** Decodes `len` strict UTF-8 bytes from `buf` into a `String`, returning `InvalidInput` on malformed UTF-8. */
 pub bytesToStringStrict := fn(buf: List<Byte>, len: Int): String ! Error {
     if len <= 0 { return ""; }
-    dec := utf8.decodeStrictPtr(buf.rawDataPtr(), len);
+    dec := utf8.decodeStrictPtr(buf.rawDataPtrView(), len);
     if not dec.ok { return .err(stream.ioError(.InvalidInput, dec.error)); }
     dec.text
 };

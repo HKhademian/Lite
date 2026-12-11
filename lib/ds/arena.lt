@@ -478,7 +478,7 @@ pub TypedArena<T>.destroy := fn(a: mut Self): Unit {
 };
 
 /** Read-only indexed access `arena[offset]` across active typed arena slots. */
-pub impl<T: Type> TypedArena<T> as IndexGet<Int, T> {
+pub impl<T: Type> TypedArena<T> as IndexGetView<Int, T> {
     get := fn(self: Self, key: Int): T { self.get(key) };
 };
 
@@ -494,7 +494,7 @@ pub impl<T: Type> TypedArena<T> as IndexSet<Int, T> {
 diag := import "core/diag";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
-{ IndexGet, IndexSet } := import "type/indexable";
+{ IndexGetView, IndexSet } := import "type/indexable";
 { Int } := import "type/int";
 { Int32 } := import "type/int";
 { List } := import "type/list";

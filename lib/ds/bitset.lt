@@ -199,7 +199,7 @@ pub Bitset.length := fn(bs: Self): Int {
 };
 
 /** Read-only indexed bit access `bits[index]`. */
-pub impl Bitset as IndexGet<Int, Bool> {
+pub impl Bitset as IndexGetView<Int, Bool> {
     get := fn(self: Self, key: Int): Bool {
         if key < 0 or key >= self.bitLen {
             diag.fail("BoundPanic", "Bitset index out of bounds");
@@ -224,7 +224,7 @@ pub impl Bitset as IndexSet<Int, Bool> {
 
 diag := import "core/diag";
 { Bool } := import "type/bool";
-{ IndexGet, IndexSet } := import "type/indexable";
+{ IndexGetView, IndexSet } := import "type/indexable";
 { Int, Int32 } := import "type/int";
 { List } := import "type/list";
 { Unit } := import "type/unit";

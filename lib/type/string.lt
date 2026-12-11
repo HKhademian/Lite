@@ -52,7 +52,7 @@ strPtrByte := fn(ptr: prim.RawPtr<c.RawByte>, idx: Int): Int #inline(.Hint) {
 };
 
 strPtrAddr := fn(ptr: prim.RawPtr<c.RawByte>): Int #inline(.Hint) {
-    cast<Int>(mem.ptrDiff<c.RawByte>(ptr, c.arrayDataPtr<c.RawByte>(utf8CacheBase)))
+    cast<Int>(mem.ptrDiff<c.RawByte>(ptr, c.arrayDataPtrView<c.RawByte>(utf8CacheBase)))
 };
 
 countUtf8Range := fn(ptr: prim.RawPtr<c.RawByte>, n: Int): Int {
@@ -1299,27 +1299,27 @@ pub impl String as RawComparable {
     };
 };
 
-pub impl String as IndexGet<Range, String> {
-    get := fn(self: Self, key: Range): String #inline(.Hint) { self.slice(key.start, key.end) };
+pub impl String as IndexGetView<RangeExclusive, String> {
+    get := fn(self: Self, key: RangeExclusive): String #inline(.Hint) { self.slice(key.start, key.end) };
 };
 
-pub impl String as IndexGet<InclusiveRange, String> {
-    get := fn(self: Self, key: InclusiveRange): String #inline(.Hint) { self.slice(key.start, key.end + 1) };
+pub impl String as IndexGetView<RangeInclusive, String> {
+    get := fn(self: Self, key: RangeInclusive): String #inline(.Hint) { self.slice(key.start, key.end + 1) };
 };
 
-pub impl String as IndexGet<RangeFrom, String> {
+pub impl String as IndexGetView<RangeFrom, String> {
     get := fn(self: Self, key: RangeFrom): String #inline(.Hint) { self.slice(key.start, self.length) };
 };
 
-pub impl String as IndexGet<RangeTo, String> {
-    get := fn(self: Self, key: RangeTo): String #inline(.Hint) { self.slice(0, key.end) };
+pub impl String as IndexGetView<RangeToExclusive, String> {
+    get := fn(self: Self, key: RangeToExclusive): String #inline(.Hint) { self.slice(0, key.end) };
 };
 
-pub impl String as IndexGet<RangeToInclusive, String> {
+pub impl String as IndexGetView<RangeToInclusive, String> {
     get := fn(self: Self, key: RangeToInclusive): String #inline(.Hint) { self.slice(0, key.end + 1) };
 };
 
-pub impl String as IndexGet<RangeFull, String> {
+pub impl String as IndexGetView<RangeFull, String> {
     get := fn(self: Self, key: RangeFull): String #inline(.Hint) {
         _ := key;
         self
@@ -1339,10 +1339,10 @@ c := import "lite/intrinsic/containers";
 mem := import "lite/intrinsic/mem";
 prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
-{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
+{ RangeExclusive, RangeFrom, RangeFull, RangeInclusive, RangeToExclusive, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
-{ Plus, IndexGet, Ordering, Equatable, Comparable, RawComparable, Cloneable, Defaultable, Scalar } := import "./ops";
+{ Plus, IndexGetView, Ordering, Equatable, Comparable, RawComparable, Cloneable, Defaultable, Scalar } := import "./ops";
 sliceLib := import "./slice";
 { Byte } := import "./uint";
 { Unit } := import "./unit";

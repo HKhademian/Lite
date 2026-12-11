@@ -36,7 +36,7 @@ rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
 /* 1. Custom Iterable across top-level, function/block, expression (.collected/.index/.count), infinite lazy pull, Range, and heap-owning iterators */
 iterLoopSrc := [
     "io := import \"core/io\";",
-    "{ Range } := import \"type/indexable\";",
+    "{ RangeExclusive } := import \"type/indexable\";",
     "{ Iterator, Iterable } := import \"type/iterable\";",
     "/* Finite Fibonacci iterable */",
     "FibIter := record { a: Int; b: Int; rem: Int; };",
@@ -91,7 +91,7 @@ iterLoopSrc := [
     "}",
     "/* Top-level loop xs (without as) */",
     "var ticks := 0;",
-    "rng := Range { start = 10, end = 14 };",
+    "rng := RangeExclusive { start = 10, end = 14 };",
     "loop rng {",
     "    ticks = ticks + 1;",
     "}",

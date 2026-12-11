@@ -2083,7 +2083,7 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                                     modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm, isPub = d.isPub
                                 }
                             );
-                            if iNm == "IndexGetView" or iNm == "IndexGet" or iNm == "IndexGetMut" or iNm == "IndexSet" or
+                            if iNm == "IndexGetView" or iNm == "IndexGetMut" or iNm == "IndexSet" or
                                 iNm == "IndexModify" {
                                 mut sess.indexImplDecls.pushBack(
                                     IndexImplDeclRef {
@@ -2109,7 +2109,7 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                                 modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm, isPub = d.isPub
                             }
                         );
-                        if iNm == "IndexGetView" or iNm == "IndexGet" or iNm == "IndexGetMut" or iNm == "IndexSet" or
+                        if iNm == "IndexGetView" or iNm == "IndexGetMut" or iNm == "IndexSet" or
                             iNm == "IndexModify" {
                             mut sess.indexImplDecls.pushBack(
                                 IndexImplDeclRef {
@@ -15965,7 +15965,7 @@ validateDeclAttrsAndHeaders := fn(
         setError(
             mut sess, modPath, loc.line, loc.column,
             "legacy hook " + d.name +
-                " has been retired; implement IndexGet, IndexSet, IndexModify, Drop, or Copy instead"
+                " has been retired; implement IndexGetView, IndexSet, IndexModify, Drop, or Copy instead"
         );
         return false;
     }
@@ -21863,7 +21863,7 @@ resolveIndexImpl := fn(
         return (found = false, hasAny = false, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1);
     }
     rTd := sess.types[recvTy];
-    wantCanonIdxKey := if wantKind == "IndexGetView" or wantKind == "IndexGet" {
+    wantCanonIdxKey := if wantKind == "IndexGetView" {
         intrinsics.KEY_SUGAR_INDEX_GET
     } else if wantKind == "IndexGetMut" {
         ""
@@ -21913,9 +21913,7 @@ resolveIndexImpl := fn(
     var ii := 0;
     loop ii < sess.indexImplDecls.length {
         entry := sess.indexImplDecls[ii];
-        ifaceOk := entry.ifaceName == wantKind or
-            ((wantKind == "IndexGetView" or wantKind == "IndexGet") and (entry.ifaceName == "IndexGetView" or entry.ifaceName == "IndexGet"));
-        if entry.targetName == rTargetNm and ifaceOk {
+        if entry.targetName == rTargetNm and entry.ifaceName == wantKind {
             if wantCanonIdxKey =!= "" {
                 eCanonIdx := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
                 if eCanonIdx =!= wantCanonIdxKey {
@@ -22477,7 +22475,7 @@ checkAssignIndexTarget := fn(
                 return (ok = false, expectedTy = TY_ERROR);
             }
             if op =!= "=" {
-                getRes := resolveIndexImpl(mut sess, modPath, idxRecvTy, idxKeyTy, "IndexGet");
+                getRes := resolveIndexImpl(mut sess, modPath, idxRecvTy, idxKeyTy, "IndexGetView");
                 modRes := if getRes.found {
                     getRes
                 } else { resolveIndexImpl(mut sess, modPath, idxRecvTy, idxKeyTy, "IndexModify") };
@@ -22485,7 +22483,7 @@ checkAssignIndexTarget := fn(
                     setError(
                         mut sess, modPath, loc.line, loc.column,
                         "compound index assignment on " + formatType(sess, idxRecvTy) +
-                            " requires both IndexGet (or IndexModify) and IndexSet"
+                            " requires both IndexGetView (or IndexModify) and IndexSet"
                     );
                     return (ok = false, expectedTy = TY_ERROR);
                 }
@@ -22493,7 +22491,7 @@ checkAssignIndexTarget := fn(
                     not typesCompatible(sess, setRes.valTy, modRes.valTy) {
                     setError(
                         mut sess, modPath, loc.line, loc.column,
-                        "incompatible IndexGet and IndexSet value types on " + formatType(sess, idxRecvTy)
+                        "incompatible IndexGetView and IndexSet value types on " + formatType(sess, idxRecvTy)
                     );
                     return (ok = false, expectedTy = TY_ERROR);
                 }
@@ -32989,7 +32987,7 @@ checkIndexExpr := fn(
     idxKeyExp := if isRngKey {
         TY_UNKNOWN
     } else {
-        hintG := resolveIndexImpl(mut sess, modPath, recvTy, TY_UNKNOWN, "IndexGet");
+        hintG := resolveIndexImpl(mut sess, modPath, recvTy, TY_UNKNOWN, "IndexGetView");
         if hintG.found { hintG.keyTy } else {
             hintM := resolveIndexImpl(mut sess, modPath, recvTy, TY_UNKNOWN, "IndexModify");
             if hintM.found { hintM.keyTy } else { TY_UNKNOWN }
@@ -33004,7 +33002,7 @@ checkIndexExpr := fn(
                 gmResI := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexGetMut");
                 if gmResI.found { return if gmResI.valTy =!= TY_UNKNOWN { gmResI.valTy } else { expectedTy }; }
             }
-            gResI := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexGet");
+            gResI := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexGetView");
             if gResI.found { return if gResI.valTy =!= TY_UNKNOWN { gResI.valTy } else { expectedTy }; }
             mResI := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexModify");
             if mResI.found { return if mResI.valTy =!= TY_UNKNOWN { mResI.valTy } else { expectedTy }; }
@@ -33015,7 +33013,7 @@ checkIndexExpr := fn(
                 gmRes := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexGetMut");
                 if gmRes.found { return if gmRes.valTy =!= TY_UNKNOWN { gmRes.valTy } else { expectedTy }; }
             }
-            gRes := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexGet");
+            gRes := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexGetView");
             if gRes.found { return if gRes.valTy =!= TY_UNKNOWN { gRes.valTy } else { expectedTy }; }
             mRes := resolveIndexImpl(mut sess, modPath, recvTy, keyTy, "IndexModify");
             if mRes.found {
@@ -33034,7 +33032,7 @@ checkIndexExpr := fn(
                                         setError(
                                             mut sess, modPath, loc.line, loc.column,
                                             "cannot read indexed element of immutable " + rootNmI +
-                                                " via IndexModify that mutates receiver; add an explicit IndexGet impl"
+                                                " via IndexModify that mutates receiver; add an explicit IndexGetView impl"
                                         );
                                         return TY_ERROR;
                                     }
@@ -33050,13 +33048,13 @@ checkIndexExpr := fn(
             if gRes.hasAny or mRes.hasAny {
                 setError(
                     mut sess, modPath, loc.line, loc.column,
-                    "type " + formatType(sess, recvTy) + " does not implement IndexGet for key " +
+                    "type " + formatType(sess, recvTy) + " does not implement IndexGetView for key " +
                         formatType(sess, keyTy)
                 );
             } else {
                 setError(
                     mut sess, modPath, loc.line, loc.column,
-                    "type " + formatType(sess, recvTy) + " does not implement IndexGet for indexing"
+                    "type " + formatType(sess, recvTy) + " does not implement IndexGetView for indexing"
                 );
             }
             return TY_ERROR;
@@ -33394,7 +33392,7 @@ checkLiteralOrRangeExpr := fn(
             }
             setError(
                 mut sess, modPath, loc.line, loc.column,
-                "unconstrained range literal requires an explicit type annotation or a 'default ... as RangeLiteral<...>' binding"
+                "unconstrained range literal requires an explicit type annotation or a 'default ... as RangeExclusiveLiteral<...>' binding"
             );
             return TY_ERROR;
         }

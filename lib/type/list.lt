@@ -152,12 +152,12 @@ pub List<T>.ensureUnique := fn(values: mut Self, minCap: Int): Unit {
 };
 
 /** Returns raw read-only element pointer for slice creation (`null` when empty/unallocated). */
-pub List<T>.rawDataPtr := fn(values: Self): RawPtr<T> #inline(.Hint) {
+pub List<T>.rawDataPtrView := fn(values: Self): RawPtr<T> #inline(.Hint) {
     values.data
 };
 
 /** Ensures unique backing storage and returns raw mutable element pointer for mutable slice creation. */
-pub List<T>.rawMutDataPtr := fn(values: mut Self): RawPtr<T> {
+pub List<T>.rawDataPtrMut := fn(values: mut Self): RawPtr<T> {
     if values.cap > 0 and mem.ptrLoad<Int>(values.rc) > 1 {
         mut values.ensureUnique(values.len);
     }
@@ -680,8 +680,8 @@ pub impl<T: Type> List<T> as Plus<Self, Self> {
     };
 };
 
-/** Indexed read conformance for `List<T>` (`fn<C: Type<IndexGet<Int, T>>>`). */
-pub impl<T: Type> List<T> as IndexGet<Int, T> {
+/** Indexed read conformance for `List<T>` (`fn<C: Type<IndexGetView<Int, T>>>`). */
+pub impl<T: Type> List<T> as IndexGetView<Int, T> {
     get := fn(self: Self, key: Int): T #inline(.Hint) { self.at(key) };
 };
 
@@ -696,41 +696,41 @@ pub impl<T: Type> List<T> as IndexModify<Int, T> {
         if key < 0 or key >= self.len {
             listTrap("BoundPanic: list index outside its extent");
         }
-        base := mut self.rawMutDataPtr();
+        base := mut self.rawDataPtrMut();
         mem.ptrDerefMut<T>(mem.ptrOffset<T>(base, key))
     };
 };
 
 /** Half-open range slicing conformance for `List<T>`. */
-pub impl<T: Type> List<T> as IndexGet<Range, SliceView<T>> {
-    get := fn(self: Self, key: Range): SliceView<T> #inline(.Hint) {
+pub impl<T: Type> List<T> as IndexGetView<RangeExclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeExclusive): SliceView<T> #inline(.Hint) {
         SliceView<T>.fromListRange(self, key.start, key.end)
     };
 };
 
 /** Mutable half-open range slicing conformance for `List<T>` (detaches CoW storage if shared). */
-pub impl<T: Type> List<T> as IndexGetMut<Range, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: Range): SliceMut<T> #inline(.Hint) {
+pub impl<T: Type> List<T> as IndexGetMut<RangeExclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeExclusive): SliceMut<T> #inline(.Hint) {
         SliceMut<T>.fromMutListRange(mut self, key.start, key.end)
     };
 };
 
 /** Inclusive range slicing conformance for `List<T>`. */
-pub impl<T: Type> List<T> as IndexGet<InclusiveRange, SliceView<T>> {
-    get := fn(self: Self, key: InclusiveRange): SliceView<T> #inline(.Hint) {
+pub impl<T: Type> List<T> as IndexGetView<RangeInclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeInclusive): SliceView<T> #inline(.Hint) {
         SliceView<T>.fromListRange(self, key.start, key.end + 1)
     };
 };
 
 /** Mutable inclusive range slicing conformance for `List<T>`. */
-pub impl<T: Type> List<T> as IndexGetMut<InclusiveRange, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: InclusiveRange): SliceMut<T> #inline(.Hint) {
+pub impl<T: Type> List<T> as IndexGetMut<RangeInclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeInclusive): SliceMut<T> #inline(.Hint) {
         SliceMut<T>.fromMutListRange(mut self, key.start, key.end + 1)
     };
 };
 
 /** Lower-bounded open range slicing conformance for `List<T>`. */
-pub impl<T: Type> List<T> as IndexGet<RangeFrom, SliceView<T>> {
+pub impl<T: Type> List<T> as IndexGetView<RangeFrom, SliceView<T>> {
     get := fn(self: Self, key: RangeFrom): SliceView<T> #inline(.Hint) {
         SliceView<T>.fromListRange(self, key.start, self.len)
     };
@@ -744,19 +744,19 @@ pub impl<T: Type> List<T> as IndexGetMut<RangeFrom, SliceMut<T>> {
 };
 
 /** Upper-bounded half-open range slicing conformance for `List<T>`. */
-pub impl<T: Type> List<T> as IndexGet<RangeTo, SliceView<T>> {
-    get := fn(self: Self, key: RangeTo): SliceView<T> #inline(.Hint) { SliceView<T>.fromListRange(self, 0, key.end) };
+pub impl<T: Type> List<T> as IndexGetView<RangeToExclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeToExclusive): SliceView<T> #inline(.Hint) { SliceView<T>.fromListRange(self, 0, key.end) };
 };
 
 /** Mutable upper-bounded half-open range slicing conformance for `List<T>`. */
-pub impl<T: Type> List<T> as IndexGetMut<RangeTo, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: RangeTo): SliceMut<T> #inline(.Hint) {
+pub impl<T: Type> List<T> as IndexGetMut<RangeToExclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeToExclusive): SliceMut<T> #inline(.Hint) {
         SliceMut<T>.fromMutListRange(mut self, 0, key.end)
     };
 };
 
 /** Upper-bounded inclusive range slicing conformance for `List<T>`. */
-pub impl<T: Type> List<T> as IndexGet<RangeToInclusive, SliceView<T>> {
+pub impl<T: Type> List<T> as IndexGetView<RangeToInclusive, SliceView<T>> {
     get := fn(self: Self, key: RangeToInclusive): SliceView<T> #inline(.Hint) {
         SliceView<T>.fromListRange(self, 0, key.end + 1)
     };
@@ -770,7 +770,7 @@ pub impl<T: Type> List<T> as IndexGetMut<RangeToInclusive, SliceMut<T>> {
 };
 
 /** Full unbounded range slicing conformance for `List<T>`. */
-pub impl<T: Type> List<T> as IndexGet<RangeFull, SliceView<T>> {
+pub impl<T: Type> List<T> as IndexGetView<RangeFull, SliceView<T>> {
     get := fn(self: Self, key: RangeFull): SliceView<T> #inline(.Hint) {
         _ := key;
         SliceView<T>.fromListRange(self, 0, self.len)
@@ -834,9 +834,9 @@ prim := import "lite/intrinsic/primitives";
 { RawPtr, IntegerBits } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
-{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
+{ RangeExclusive, RangeFrom, RangeFull, RangeInclusive, RangeToExclusive, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
-{ Copy, Drop, Plus, IndexGet, IndexGetMut, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
+{ Copy, Drop, Plus, IndexGetView, IndexGetMut, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 { SliceMut, SliceView } := import "./slice";
 { String } := import "./string";
 { Byte } := import "./uint";

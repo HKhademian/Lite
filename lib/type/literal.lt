@@ -22,17 +22,17 @@ pub ListLiteral := alias<T: Type> FromRawListLiteral<T>;
 /** Public canonical map literal protocol alias (for `$preload.lt` `default` bindings). */
 pub MapLiteral := alias<K: Type, V: Type> FromRawMapLiteral<K, V>;
 
-/** Public canonical range literal protocol alias (for `$preload.lt` `default` bindings). */
-pub RangeLiteral := alias<T: Type> FromRawRangeLiteral<T>;
+/** Public canonical half-open range literal protocol alias (`a..b`, for `$preload.lt` `default` bindings). */
+pub RangeExclusiveLiteral := alias<T: Type> FromRawRangeLiteral<T>;
 
 /** Public canonical inclusive range literal protocol alias (`a..=b`). */
-pub InclusiveRangeLiteral := alias<T: Type> FromRawInclusiveRangeLiteral<T>;
+pub RangeInclusiveLiteral := alias<T: Type> FromRawInclusiveRangeLiteral<T>;
 
 /** Public canonical lower-bounded open range literal protocol alias (`a..`). */
 pub RangeFromLiteral := alias<T: Type> FromRawRangeFromLiteral<T>;
 
 /** Public canonical upper-bounded half-open range literal protocol alias (`..b`). */
-pub RangeToLiteral := alias<T: Type> FromRawRangeToLiteral<T>;
+pub RangeToExclusiveLiteral := alias<T: Type> FromRawRangeToLiteral<T>;
 
 /** Public canonical upper-bounded inclusive range literal protocol alias (`..=b`). */
 pub RangeToInclusiveLiteral := alias<T: Type> FromRawRangeToInclusiveLiteral<T>;
@@ -75,13 +75,13 @@ pub FromMapLiteral := interface<K: Type, V: Type> {
     fromMap: fn(items: Map<K, V>): Self;
 };
 
-/** Safe double-staged range literal contract for user types (non-`pub` hook). */
-pub FromRangeLiteral := interface<T: Type> {
+/** Safe double-staged half-open range literal contract (`a..b`) for user types (non-`pub` hook). */
+pub FromRangeExclusiveLiteral := interface<T: Type> {
     fromRange: fn(start: T, end: T): Self;
 };
 
 /** Safe double-staged inclusive range literal contract (`a..=b`) for user types. */
-pub FromInclusiveRangeLiteral := interface<T: Type> {
+pub FromRangeInclusiveLiteral := interface<T: Type> {
     fromInclusiveRange: fn(start: T, end: T): Self;
 };
 
@@ -90,8 +90,8 @@ pub FromRangeFromLiteral := interface<T: Type> {
     fromRangeFrom: fn(start: T): Self;
 };
 
-/** Safe double-staged upper-bounded range literal contract (`..b`) for user types. */
-pub FromRangeToLiteral := interface<T: Type> {
+/** Safe double-staged upper-bounded half-open range literal contract (`..b`) for user types. */
+pub FromRangeToExclusiveLiteral := interface<T: Type> {
     fromRangeTo: fn(end: T): Self;
 };
 
@@ -170,13 +170,13 @@ impl<K: Type, V: Type> FromMapLiteral<K, V> as FromRawMapLiteral<K, V> {
     };
 };
 
-impl<T: Type> FromRangeLiteral<T> as FromRawRangeLiteral<T> {
+impl<T: Type> FromRangeExclusiveLiteral<T> as FromRawRangeLiteral<T> {
     fromRawRange := fn(start: T, end: T): Self #inline(.Hint) {
         Self.fromRange(start, end)
     };
 };
 
-impl<T: Type> FromInclusiveRangeLiteral<T> as FromRawInclusiveRangeLiteral<T> {
+impl<T: Type> FromRangeInclusiveLiteral<T> as FromRawInclusiveRangeLiteral<T> {
     fromRawInclusiveRange := fn(start: T, end: T): Self #inline(.Hint) {
         Self.fromInclusiveRange(start, end)
     };
@@ -188,7 +188,7 @@ impl<T: Type> FromRangeFromLiteral<T> as FromRawRangeFromLiteral<T> {
     };
 };
 
-impl<T: Type> FromRangeToLiteral<T> as FromRawRangeToLiteral<T> {
+impl<T: Type> FromRangeToExclusiveLiteral<T> as FromRawRangeToLiteral<T> {
     fromRawRangeTo := fn(end: T): Self #inline(.Hint) {
         Self.fromRangeTo(end)
     };
@@ -306,15 +306,15 @@ impl<K: Type, V: Type> Map<K, V> as FromRawMapLiteral<K, V> {
     };
 };
 
-impl Range as FromRawRangeLiteral<Int> {
+impl RangeExclusive as FromRawRangeLiteral<Int> {
     fromRawRange := fn(start: Int, end: Int): Self #inline(.Hint) {
-        Range { start = start, end = end }
+        RangeExclusive { start = start, end = end }
     };
 };
 
-impl InclusiveRange as FromRawInclusiveRangeLiteral<Int> {
+impl RangeInclusive as FromRawInclusiveRangeLiteral<Int> {
     fromRawInclusiveRange := fn(start: Int, end: Int): Self #inline(.Hint) {
-        InclusiveRange { start = start, end = end }
+        RangeInclusive { start = start, end = end }
     };
 };
 
@@ -324,9 +324,9 @@ impl RangeFrom as FromRawRangeFromLiteral<Int> {
     };
 };
 
-impl RangeTo as FromRawRangeToLiteral<Int> {
+impl RangeToExclusive as FromRawRangeToLiteral<Int> {
     fromRawRangeTo := fn(end: Int): Self #inline(.Hint) {
-        RangeTo { end = end }
+        RangeToExclusive { end = end }
     };
 };
 
@@ -375,7 +375,7 @@ mem := import "core/internal/mem";
 { Bool } := import "./bool";
 { compileError } := import "./error";
 { Float, Floating } := import "./float";
-{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
+{ RangeExclusive, RangeFrom, RangeFull, RangeInclusive, RangeToExclusive, RangeToInclusive } := import "./indexable";
 { Int, SignedInteger } := import "./int";
 { List } := import "./list";
 { Map } := import "./map";

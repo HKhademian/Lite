@@ -1,7 +1,7 @@
 /* Standalone tests for `type/iterable` (`Iterator<T>`, `Iterable<T, I>`, and built-in container iterators) prior to loop hooks. */
 
-/* 1. Range.iter() / RangeIter.next() */
-r := Range { start = 2, end = 5 };
+/* 1. RangeExclusive.iter() / RangeExclusiveIter.next() */
+r := RangeExclusive { start = 2, end = 5 };
 mut rit := r.iter();
 mut rVals: List<Int> = [];
 loop true {
@@ -10,7 +10,7 @@ loop true {
         .None { break; }
     }
 }
-test.checkText("RangeIter yields 2,3,4", "2,3,4", rVals.map(fn(x: Int): String { x.toText() }).join(","));
+test.checkText("RangeExclusiveIter yields 2,3,4", "2,3,4", rVals.map(fn(x: Int): String { x.toText() }).join(","));
 
 /* 2. List<Int>.iter() */
 nums: List<Int> = [10, 20, 30];
@@ -137,9 +137,9 @@ test.done("type-iterable");
 test := import "core/test";
 deque := import "ds/deque";
 ring := import "ds/ring";
-{ Range } := import "type/indexable";
+{ RangeExclusive } := import "type/indexable";
 { Int } := import "type/int";
-{ Iterator, Iterable, RangeIter, ListIter, MapEntry, MapIter } := import "type/iterable";
+{ Iterator, Iterable, RangeExclusiveIter, ListIter, MapEntry, MapIter } := import "type/iterable";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Option } := import "type/option";

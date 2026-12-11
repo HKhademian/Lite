@@ -120,7 +120,7 @@ pub Grid<T: Type<Cloneable>>.fillCloned := fn(g: mut Self, fill: T): Unit {
 };
 
 /** Read-only 2D coordinate indexing `grid[(x = col, y = row)]`. */
-pub impl<T: Type> Grid<T> as IndexGet<(x: Int, y: Int), T> {
+pub impl<T: Type> Grid<T> as IndexGetView<(x: Int, y: Int), T> {
     get := fn(self: Self, key: (x: Int, y: Int)): T {
         if not self.inBounds(key.x, key.y) {
             diag.fail("BoundPanic", "Grid index out of bounds");
@@ -143,7 +143,7 @@ diag := import "core/diag";
 { Cloneable, Defaultable } := import "type/cloneable";
 { Equatable } := import "type/comparable";
 { Float } := import "type/float";
-{ IndexGet, IndexSet } := import "type/indexable";
+{ IndexGetView, IndexSet } := import "type/indexable";
 { Int } := import "type/int";
 { List } := import "type/list";
 { Option } := import "type/option";

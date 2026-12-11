@@ -35,14 +35,14 @@ assertRejectDual := fn(label: String, src: String, errNeedle: String): Unit {
     test.check(label + " C rejects (" + rC.stderr + ")", rC.status =!= 0 and rC.stderr.contains(errNeedle));
 };
 
-/* 1. Builtins (List, Array, Map, Slice, Simd, SoA) + user IndexGet/IndexSet + single-evaluation compound assign. */
+/* 1. Builtins (List, Array, Map, Slice, Simd, SoA) + user IndexGetView/IndexSet + single-evaluation compound assign. */
 okSrc := [
     "io := import \"core/io\";",
-    "{ IndexGet, IndexSet } := import \"type/ops\";",
+    "{ IndexGetView, IndexSet } := import \"type/ops\";",
     "{ Simd } := import \"type/simd\";",
     "{ SoA } := import \"type/soa\";",
     "IdxBox := record { data: List<Int>; };",
-    "impl IdxBox as IndexGet<Int, Int> {",
+    "impl IdxBox as IndexGetView<Int, Int> {",
     "    get := fn(self: Self, key: Int): Int { self.data[key] };",
     "};",
     "impl IdxBox as IndexSet<Int, Int> {",
@@ -86,12 +86,12 @@ test.checkInt("oob C compile: " + oobC.stderr, 0, oobC.status);
 oobRunC := host.compileAndRunC(oobC.stdout, cc, "");
 test.check("oob C runtime fails", oobRunC.status =!= 0);
 
-/* 3. Compile-time rejections: read-only receiver, missing IndexSet, missing IndexGet for compound assign, incompatible IndexGet/IndexSet types. */
+/* 3. Compile-time rejections: read-only receiver, missing IndexSet, missing IndexGetView for compound assign, incompatible IndexGetView/IndexSet types. */
 assertRejectDual("readonly_list_write", "xs: List<Int> = [1, 2];\nxs[0] = 9;\n", "cannot mutate immutable collection");
 assertRejectDual("missing_index_set", [
-    "{ IndexGet } := import \"type/ops\";",
+    "{ IndexGetView } := import \"type/ops\";",
     "Ro := record { v: Int; };",
-    "impl Ro as IndexGet<Int, Int> { get := fn(self: Self, key: Int): Int { self.v }; };",
+    "impl Ro as IndexGetView<Int, Int> { get := fn(self: Self, key: Int): Int { self.v }; };",
     "var mut r := Ro { v = 1 };",
     "r[0] = 2;",
     ].join("\n"), "does not implement IndexSet");
@@ -101,15 +101,15 @@ assertRejectDual("compound_missing_index_get", [
     "impl Wo as IndexSet<Int, Int> { set := fn(self: mut Self, key: Int, value: Int): Unit { self.v = value; }; };",
     "var mut w := Wo { v = 1 };",
     "w[0] += 2;",
-    ].join("\n"), "requires both IndexGet");
+    ].join("\n"), "requires both IndexGetView");
 assertRejectDual("compound_incompatible_types", [
-    "{ IndexGet, IndexSet } := import \"type/ops\";",
+    "{ IndexGetView, IndexSet } := import \"type/ops\";",
     "Bad := record { v: Int; };",
-    "impl Bad as IndexGet<Int, String> { get := fn(self: Self, key: Int): String { \"x\" }; };",
+    "impl Bad as IndexGetView<Int, String> { get := fn(self: Self, key: Int): String { \"x\" }; };",
     "impl Bad as IndexSet<Int, Int> { set := fn(self: mut Self, key: Int, value: Int): Unit { self.v = value; }; };",
     "var mut b := Bad { v = 1 };",
     "b[0] += 2;",
-    ].join("\n"), "incompatible IndexGet and IndexSet");
+    ].join("\n"), "incompatible IndexGetView and IndexSet");
 
 test.done("index-consolidation");
 

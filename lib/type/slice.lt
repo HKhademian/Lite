@@ -36,7 +36,7 @@ pub SliceView<T>.fromListRange := fn(xs: List<T>, lo: Int, hi: Int): Self {
     if lo < 0 or hi < lo or hi > n {
         sliceTrap<Self>("BoundPanic: slice range outside list extent");
     }
-    p := if lo == 0 { xs.rawDataPtr() } else { mem.ptrOffset<T>(xs.rawDataPtr(), lo) };
+    p := if lo == 0 { xs.rawDataPtrView() } else { mem.ptrOffset<T>(xs.rawDataPtrView(), lo) };
     Self { ptr = p, len = hi - lo }
 };
 
@@ -128,7 +128,7 @@ pub SliceMut<T>.fromMutListRange := fn(xs: mut List<T>, lo: Int, hi: Int): Self 
     if lo < 0 or hi < lo or hi > n {
         sliceTrap<Self>("BoundPanic: slice range outside list extent");
     }
-    base := mut xs.rawMutDataPtr();
+    base := mut xs.rawDataPtrMut();
     p := if lo == 0 { base } else { mem.ptrOffset<T>(base, lo) };
     Self { ptr = p, len = hi - lo }
 };
@@ -252,31 +252,31 @@ pub impl<T: Type> SliceIter<T> as IntrRawIterator<T> {
     };
 };
 
-pub impl<T: Type> SliceView<T> as IndexGet<Int, T> {
+pub impl<T: Type> SliceView<T> as IndexGetView<Int, T> {
     get := fn(self: Self, key: Int): T #inline(.Hint) { self.at(key) };
 };
 
-pub impl<T: Type> SliceView<T> as IndexGet<Range, SliceView<T>> {
-    get := fn(self: Self, key: Range): SliceView<T> #inline(.Hint) { self.subslice(key.start, key.end) };
+pub impl<T: Type> SliceView<T> as IndexGetView<RangeExclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeExclusive): SliceView<T> #inline(.Hint) { self.subslice(key.start, key.end) };
 };
 
-pub impl<T: Type> SliceView<T> as IndexGet<InclusiveRange, SliceView<T>> {
-    get := fn(self: Self, key: InclusiveRange): SliceView<T> #inline(.Hint) { self.subslice(key.start, key.end + 1) };
+pub impl<T: Type> SliceView<T> as IndexGetView<RangeInclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeInclusive): SliceView<T> #inline(.Hint) { self.subslice(key.start, key.end + 1) };
 };
 
-pub impl<T: Type> SliceView<T> as IndexGet<RangeFrom, SliceView<T>> {
+pub impl<T: Type> SliceView<T> as IndexGetView<RangeFrom, SliceView<T>> {
     get := fn(self: Self, key: RangeFrom): SliceView<T> #inline(.Hint) { self.subslice(key.start, self.len) };
 };
 
-pub impl<T: Type> SliceView<T> as IndexGet<RangeTo, SliceView<T>> {
-    get := fn(self: Self, key: RangeTo): SliceView<T> #inline(.Hint) { self.subslice(0, key.end) };
+pub impl<T: Type> SliceView<T> as IndexGetView<RangeToExclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeToExclusive): SliceView<T> #inline(.Hint) { self.subslice(0, key.end) };
 };
 
-pub impl<T: Type> SliceView<T> as IndexGet<RangeToInclusive, SliceView<T>> {
+pub impl<T: Type> SliceView<T> as IndexGetView<RangeToInclusive, SliceView<T>> {
     get := fn(self: Self, key: RangeToInclusive): SliceView<T> #inline(.Hint) { self.subslice(0, key.end + 1) };
 };
 
-pub impl<T: Type> SliceView<T> as IndexGet<RangeFull, SliceView<T>> {
+pub impl<T: Type> SliceView<T> as IndexGetView<RangeFull, SliceView<T>> {
     get := fn(self: Self, key: RangeFull): SliceView<T> #inline(.Hint) {
         _ := key;
         self
@@ -287,7 +287,7 @@ pub impl<T: Type<Formattable>> SliceView<T> as Formattable {
     toText := fn(self: Self): String { self.formatSlice() };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGet<Int, T> {
+pub impl<T: Type> SliceMut<T> as IndexGetView<Int, T> {
     get := fn(self: Self, key: Int): T #inline(.Hint) { self.at(key) };
 };
 
@@ -304,25 +304,25 @@ pub impl<T: Type> SliceMut<T> as IndexModify<Int, T> {
     };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGet<Range, SliceView<T>> {
-    get := fn(self: Self, key: Range): SliceView<T> #inline(.Hint) { self.subslice(key.start, key.end) };
+pub impl<T: Type> SliceMut<T> as IndexGetView<RangeExclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeExclusive): SliceView<T> #inline(.Hint) { self.subslice(key.start, key.end) };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGetMut<Range, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: Range): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(key.start, key.end) };
+pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeExclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeExclusive): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(key.start, key.end) };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGet<InclusiveRange, SliceView<T>> {
-    get := fn(self: Self, key: InclusiveRange): SliceView<T> #inline(.Hint) { self.subslice(key.start, key.end + 1) };
+pub impl<T: Type> SliceMut<T> as IndexGetView<RangeInclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeInclusive): SliceView<T> #inline(.Hint) { self.subslice(key.start, key.end + 1) };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGetMut<InclusiveRange, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: InclusiveRange): SliceMut<T> #inline(.Hint) {
+pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeInclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeInclusive): SliceMut<T> #inline(.Hint) {
         mut self.subsliceMut(key.start, key.end + 1)
     };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGet<RangeFrom, SliceView<T>> {
+pub impl<T: Type> SliceMut<T> as IndexGetView<RangeFrom, SliceView<T>> {
     get := fn(self: Self, key: RangeFrom): SliceView<T> #inline(.Hint) { self.subslice(key.start, self.len) };
 };
 
@@ -332,15 +332,15 @@ pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeFrom, SliceMut<T>> {
     };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGet<RangeTo, SliceView<T>> {
-    get := fn(self: Self, key: RangeTo): SliceView<T> #inline(.Hint) { self.subslice(0, key.end) };
+pub impl<T: Type> SliceMut<T> as IndexGetView<RangeToExclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeToExclusive): SliceView<T> #inline(.Hint) { self.subslice(0, key.end) };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeTo, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: RangeTo): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(0, key.end) };
+pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeToExclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeToExclusive): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(0, key.end) };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGet<RangeToInclusive, SliceView<T>> {
+pub impl<T: Type> SliceMut<T> as IndexGetView<RangeToInclusive, SliceView<T>> {
     get := fn(self: Self, key: RangeToInclusive): SliceView<T> #inline(.Hint) { self.subslice(0, key.end + 1) };
 };
 
@@ -350,7 +350,7 @@ pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeToInclusive, SliceMut<T>> {
     };
 };
 
-pub impl<T: Type> SliceMut<T> as IndexGet<RangeFull, SliceView<T>> {
+pub impl<T: Type> SliceMut<T> as IndexGetView<RangeFull, SliceView<T>> {
     get := fn(self: Self, key: RangeFull): SliceView<T> #inline(.Hint) {
         _ := key;
         self.asView()
@@ -376,10 +376,10 @@ prim := import "lite/intrinsic/primitives";
 { RawBool, RawPtr } := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
-{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
+{ RangeExclusive, RangeFrom, RangeFull, RangeInclusive, RangeToExclusive, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
-{ Drop, IndexGet, IndexGetMut, IndexSet, IndexModify } := import "./ops";
+{ Drop, IndexGetView, IndexGetMut, IndexSet, IndexModify } := import "./ops";
 { Option } := import "./option";
 { String } := import "./string";
 { Never, Unit } := import "./unit";

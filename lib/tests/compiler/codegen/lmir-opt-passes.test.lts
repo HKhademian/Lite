@@ -41,7 +41,7 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
         "{ Bool } := import \"type/bool\";\n" +
         "{ String } := import \"type/string\";\n" +
         "{ List } := import \"type/list\";\n" +
-        "{ Plus, IndexGet } := import \"type/ops\";\n" +
+        "{ Plus, IndexGetView } := import \"type/ops\";\n" +
         "\n" +
         "/* 2.1: Operator & Index wrappers */\n" +
         "Vec2 := record { x: Int; y: Int; };\n" +
@@ -51,7 +51,7 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
         "    };\n" +
         "}\n" +
         "PairArr := record { a: Int; b: Int; };\n" +
-        "impl PairArr as IndexGet<Int, Int> {\n" +
+        "impl PairArr as IndexGetView<Int, Int> {\n" +
         "    get := fn(self: Self, idx: Int): Int {\n" +
         "        if idx == 0 { self.a } else { self.b }\n" +
         "    };\n" +

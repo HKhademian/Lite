@@ -40,56 +40,56 @@ srcFull := "sysFdWrite := fn(fd: Int, src: RawPtr<Byte>, len: Int): Int #extern(
     "    loop i < n { mut out.pushBack(cast<Int>(buf[i])); i += 1; }\n" +
     "    String.fromUtf8Lossy(out)\n" +
     "};\n" +
-    "strOut := fn(s: String): Unit { bs := toBytesList(s); _ := sysFdWrite(1, bs.rawDataPtr(), bs.length); };\n" +
+    "strOut := fn(s: String): Unit { bs := toBytesList(s); _ := sysFdWrite(1, bs.rawDataPtrView(), bs.length); };\n" +
     "fail := fn(msg: String): Unit { strOut(\"FAIL:\" + msg + \"\\n\"); };\n" +
     "run := fn(): Unit {\n" +
     "    mut buf: List<Byte> = List<Byte>.withCapacity(512);\n" +
     "    var bi := 0;\n" +
     "    loop bi < 512 { mut buf.pushBack(0); bi += 1; }\n" +
-    "    bp := mut buf.rawMutDataPtr();\n" +
+    "    bp := mut buf.rawDataPtrMut();\n" +
     "    ac := sysArgCount();\n" +
     "    a0n := sysArgAt(0, bp, 512);\n" +
     "    a0 := if a0n > 0 { fromBuf(buf, a0n) } else { \"-\" };\n" +
     "    a1n := sysArgAt(1, bp, 512);\n" +
     "    a1 := if a1n > 0 { fromBuf(buf, a1n) } else { \"-\" };\n" +
     "    pfx := toBytesList(\"lt-sys-\");\n" +
-    "    tdn := sysFsMktemp(pfx.rawDataPtr(), pfx.length, bp, 512);\n" +
+    "    tdn := sysFsMktemp(pfx.rawDataPtrView(), pfx.length, bp, 512);\n" +
     "    td := fromBuf(buf, tdn);\n" +
     "    subS := td + \"/nested\";\n" +
     "    sub := toBytesList(subS);\n" +
-    "    if sysFsMkdir(sub.rawDataPtr(), sub.length, 1) < 0 { fail(\"mkdir\"); }\n" +
+    "    if sysFsMkdir(sub.rawDataPtrView(), sub.length, 1) < 0 { fail(\"mkdir\"); }\n" +
     "    fpS := subS + \"/a.txt\";\n" +
     "    fp := toBytesList(fpS);\n" +
-    "    fd := sysFsOpen(fp.rawDataPtr(), fp.length, 15, 420);\n" +
+    "    fd := sysFsOpen(fp.rawDataPtrView(), fp.length, 15, 420);\n" +
     "    if fd < 0 { fail(\"open w\"); }\n" +
     "    msg := toBytesList(\"hello-world\");\n" +
-    "    if sysFdWrite(fd, msg.rawDataPtr(), msg.length) =!= msg.length { fail(\"write\"); }\n" +
+    "    if sysFdWrite(fd, msg.rawDataPtrView(), msg.length) =!= msg.length { fail(\"write\"); }\n" +
     "    if sysFdSeek(fd, 0, 0) =!= 0 { fail(\"seek\"); }\n" +
     "    rn := sysFdRead(fd, bp, 64);\n" +
     "    got := fromBuf(buf, rn);\n" +
     "    _ := sysFdClose(fd);\n" +
     "    mut stOut: List<Int> = [0, 0];\n" +
-    "    stPtr := mut stOut.rawMutDataPtr();\n" +
-    "    kind := sysFsStat(fp.rawDataPtr(), fp.length, stPtr, stPtr);\n" +
+    "    stPtr := mut stOut.rawDataPtrMut();\n" +
+    "    kind := sysFsStat(fp.rawDataPtrView(), fp.length, stPtr, stPtr);\n" +
     "    if kind =!= 1 { fail(\"stat\"); }\n" +
-    "    dh := sysDirOpen(sub.rawDataPtr(), sub.length);\n" +
+    "    dh := sysDirOpen(sub.rawDataPtrView(), sub.length);\n" +
     "    if dh <= 0 { fail(\"dir open\"); }\n" +
     "    dn := sysDirNext(dh, bp, 64);\n" +
     "    entry := fromBuf(buf, dn);\n" +
     "    if entry =!= \"a.txt\" { fail(\"dir next: \" + entry); }\n" +
     "    _ := sysDirClose(dh);\n" +
     "    tdB := toBytesList(td);\n" +
-    "    if sysFsRemove(tdB.rawDataPtr(), tdB.length, 1) < 0 { fail(\"remove\"); }\n" +
+    "    if sysFsRemove(tdB.rawDataPtrView(), tdB.length, 1) < 0 { fail(\"remove\"); }\n" +
     "    lo := toBytesList(\"127.0.0.1\");\n" +
-    "    lfd := sysNetListen(lo.rawDataPtr(), lo.length, 0, 1);\n" +
+    "    lfd := sysNetListen(lo.rawDataPtrView(), lo.length, 0, 1);\n" +
     "    var netTag := \"net-skip\";\n" +
     "    if lfd >= 0 {\n" +
     "        port := sysNetPort(lfd);\n" +
-    "        cfd := sysNetConnect(lo.rawDataPtr(), lo.length, port, 0);\n" +
+    "        cfd := sysNetConnect(lo.rawDataPtrView(), lo.length, port, 0);\n" +
     "        _ := sysPollWait(lfd, 1, 1000);\n" +
     "        afd := sysNetAccept(lfd, 0);\n" +
     "        ping := toBytesList(\"hi\");\n" +
-    "        _ := sysFdWrite(cfd, ping.rawDataPtr(), ping.length);\n" +
+    "        _ := sysFdWrite(cfd, ping.rawDataPtrView(), ping.length);\n" +
     "        _ := sysPollWait(afd, 1, 1000);\n" +
     "        pn := sysFdRead(afd, bp, 16);\n" +
     "        if pn == 2 and fromBuf(buf, pn) == \"hi\" { netTag = \"net-ok\"; }\n" +
@@ -158,8 +158,8 @@ test.checkText("site/wasm-runtime stdout", "sys-ok:2:argA:argB:hello-world:net-s
 srcVm := "sysFdWrite := fn(fd: Int, src: RawPtr<Byte>, len: Int): Int #extern(\"lite_host\", \"sys_fd_write\");\n" +
     "sysFdFlush := fn(fd: Int): Int #extern(\"lite_host\", \"sys_fd_flush\");\n" +
     "bs := \"lvm-sys-ok\\n\".bytes().toList();\n" +
-    "n := sysFdWrite(1, bs.rawDataPtr(), bs.length);\n" +
-    "if n =!= bs.length { _ := sysFdWrite(1, bs.rawDataPtr(), 1); }\n" +
+    "n := sysFdWrite(1, bs.rawDataPtrView(), bs.length);\n" +
+    "if n =!= bs.length { _ := sysFdWrite(1, bs.rawDataPtrView(), 1); }\n" +
     "_ := sysFdFlush(1);\n";
 vmEntry := path.join(wsDir, "sys_vm.lts");
 test.check("write sys_vm.lts", (match fs.writeText(vmEntry, srcVm) { .ok(_) { true } .err(_) { false } }));

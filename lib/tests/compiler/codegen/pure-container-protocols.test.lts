@@ -3,7 +3,7 @@
     and `internal/alloc` enjoys full protocol parity with stdlib containers across C11 `-O3 -Werror`,
     Direct `.wasm`, and `LiteVM`:
     - `Copy` & `Drop` (CoW strongCount detach + deterministic cleanup)
-    - `IndexGet` / `IndexSet` / `IndexModify` (`v[i]`, `v[i] = x`, `v[i] += d`)
+    - `IndexGetView` / `IndexSet` / `IndexModify` (`v[i]`, `v[i] = x`, `v[i] += d`)
     - `Iterable` (`loop v as x`)
     - General `[a, b, c]` and `[k = v]` literal construction via `create` + `pushBack`/`set`
     - Zero compiler name-magic or host container shims. */
@@ -23,7 +23,7 @@ src := [
     "{ Unit } := import \"type/unit\";",
     "{ String } := import \"type/string\";",
     "{ Option } := import \"type/option\";",
-    "{ IndexGet, IndexSet, IndexModify, Copy, Drop } := import \"type/ops\";",
+    "{ IndexGetView, IndexSet, IndexModify, Copy, Drop } := import \"type/ops\";",
     "{ Iterator, Iterable } := import \"type/iterable\";",
     "",
     "/* User-defined generic CoW container wrapping PureList<T> via pure Lite protocols */",
@@ -42,7 +42,7 @@ src := [
     "MyVec<T>.strongCount := fn(self: Self): Int #inline(.Always) {",
     "    self.inner.strongCount()",
     "};",
-    "impl<T> MyVec<T> as IndexGet<Int, T> {",
+    "impl<T> MyVec<T> as IndexGetView<Int, T> {",
     "    get := fn(self: Self, idx: Int): T { self.inner.get(idx) };",
     "}",
     "impl<T> MyVec<T> as IndexSet<Int, T> {",

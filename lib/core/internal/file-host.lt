@@ -122,7 +122,7 @@ pub hostListDir := fn(path: String): List<String> ! Error {
     mut out: List<String> = [];
     mut buf := hio.zeroBuffer(PATH_BUF_CAP);
     loop {
-        n := hio.backend.dirNext(h, mut buf.rawMutDataPtr(), PATH_BUF_CAP);
+        n := hio.backend.dirNext(h, mut buf.rawDataPtrMut(), PATH_BUF_CAP);
         if n < 0 {
             _ := hio.backend.dirClose(h);
             return .err(hio.errFromCode(n, path));
@@ -181,13 +181,13 @@ pub hostRealPath := fn(path: String): String ! Error {
     pb := path.bytes();
     mut buf := hio.zeroBuffer(PATH_BUF_CAP);
     n := hio.checkCode(
-        hio.backend.fsRealPath(hio.slicePtr(pb), pb.length, mut buf.rawMutDataPtr(), PATH_BUF_CAP),
+        hio.backend.fsRealPath(hio.slicePtr(pb), pb.length, mut buf.rawDataPtrMut(), PATH_BUF_CAP),
         path,
     )!;
     if n <= PATH_BUF_CAP { return hio.bytesToStringLossy(buf, n); }
     mut big := hio.zeroBuffer(n);
     n2 := hio.checkCode(
-        hio.backend.fsRealPath(hio.slicePtr(pb), pb.length, mut big.rawMutDataPtr(), n),
+        hio.backend.fsRealPath(hio.slicePtr(pb), pb.length, mut big.rawDataPtrMut(), n),
         path,
     )!;
     hio.bytesToStringLossy(big, n2)
@@ -201,7 +201,7 @@ pub hostMakeTempDir := fn(prefix: String): String ! Error {
         hio.backend.fsMakeTempDir(
             hio.slicePtr(pb),
             pb.length,
-            mut buf.rawMutDataPtr(),
+            mut buf.rawDataPtrMut(),
             PATH_BUF_CAP
         ),
         prefix,
@@ -209,7 +209,7 @@ pub hostMakeTempDir := fn(prefix: String): String ! Error {
     if n <= PATH_BUF_CAP { return hio.bytesToStringLossy(buf, n); }
     mut big := hio.zeroBuffer(n);
     n2 := hio.checkCode(
-        hio.backend.fsMakeTempDir(hio.slicePtr(pb), pb.length, mut big.rawMutDataPtr(), n),
+        hio.backend.fsMakeTempDir(hio.slicePtr(pb), pb.length, mut big.rawDataPtrMut(), n),
         prefix,
     )!;
     hio.bytesToStringLossy(big, n2)

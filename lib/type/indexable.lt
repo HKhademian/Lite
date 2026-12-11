@@ -1,40 +1,40 @@
 /* Indexed access contracts (re-exported from `type/ops`) and canonical integer range types. */
 
-/** Half-open integer index range `[start..end)` passed to `IndexGet<Range, R>` containers. */
-pub Range := record {
+/** Half-open integer index range `[start..end)` passed to `IndexGetView<RangeExclusive, R>` containers. */
+pub RangeExclusive := record {
     pub start: Int;
     pub end: Int;
 };
 
-/** Inclusive integer index range `[start..=end]` passed to `IndexGet<InclusiveRange, R>` containers. */
-pub InclusiveRange := record {
+/** Inclusive integer index range `[start..=end]` passed to `IndexGetView<RangeInclusive, R>` containers. */
+pub RangeInclusive := record {
     pub start: Int;
     pub end: Int;
 };
 
-/** Lower-bounded open integer range `[start..)` passed to `IndexGet<RangeFrom, R>` containers. */
+/** Lower-bounded open integer range `[start..)` passed to `IndexGetView<RangeFrom, R>` containers. */
 pub RangeFrom := record {
     pub start: Int;
 };
 
-/** Upper-bounded half-open integer range `[..end)` passed to `IndexGet<RangeTo, R>` containers. */
-pub RangeTo := record {
+/** Upper-bounded half-open integer range `[..end)` passed to `IndexGetView<RangeToExclusive, R>` containers. */
+pub RangeToExclusive := record {
     pub end: Int;
 };
 
-/** Upper-bounded inclusive integer range `[..=end]` passed to `IndexGet<RangeToInclusive, R>` containers. */
+/** Upper-bounded inclusive integer range `[..=end]` passed to `IndexGetView<RangeToInclusive, R>` containers. */
 pub RangeToInclusive := record {
     pub end: Int;
 };
 
-/** Unbounded full range `..` passed to `IndexGet<RangeFull, R>` containers. */
+/** Unbounded full range `..` passed to `IndexGetView<RangeFull, R>` containers. */
 pub RangeFull := record {};
 
-pub impl Range as Formattable {
+pub impl RangeExclusive as Formattable {
     toText := fn(self: Self): String { self.start.toText() + ".." + self.end.toText() };
 };
 
-pub impl InclusiveRange as Formattable {
+pub impl RangeInclusive as Formattable {
     toText := fn(self: Self): String { self.start.toText() + "..=" + self.end.toText() };
 };
 
@@ -42,7 +42,7 @@ pub impl RangeFrom as Formattable {
     toText := fn(self: Self): String { self.start.toText() + ".." };
 };
 
-pub impl RangeTo as Formattable {
+pub impl RangeToExclusive as Formattable {
     toText := fn(self: Self): String { ".." + self.end.toText() };
 };
 
@@ -59,5 +59,5 @@ pub impl RangeFull as Formattable {
 
 { Formattable } := import "./formattable";
 { Int } := import "./int";
-pub { IndexGet, IndexGetMut, IndexSet, IndexModify } := import "./ops";
+pub { IndexGetView, IndexGetMut, IndexSet, IndexModify } := import "./ops";
 { String } := import "./string";

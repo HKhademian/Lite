@@ -152,8 +152,8 @@ pub Array<T: Type<Comparable>, N>.sort := fn(values: Self): List<T> {
     values.toList().sort()
 };
 
-/** Indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexGet<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as IndexGet<Int, T> {
+/** Indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexGetView<Int, T>>>`). */
+pub impl<T: Type, N: Int> [T; N] as IndexGetView<Int, T> {
     get := fn(self: Self, key: Int): T #inline(.Hint) {
         if key < 0 or key >= N { prim.trap(); }
         self.uncheckedGet(key)
@@ -185,15 +185,15 @@ pub impl<T: Type, N: Int> [T; N] as IndexModify<Int, T> {
 };
 
 /** Half-open range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGet<Range, SliceView<T>> {
-    get := fn(self: Self, key: Range): SliceView<T> #inline(.Required) {
-        SliceView<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, key.end)
+pub impl<T: Type, N: Int> [T; N] as IndexGetView<RangeExclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeExclusive): SliceView<T> #inline(.Required) {
+        SliceView<T>.fromRaw(c.arrayDataPtrView<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, key.end)
     };
 };
 
 /** Mutable half-open range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGetMut<Range, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: Range): SliceMut<T> #inline(.Required) {
+pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeExclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeExclusive): SliceMut<T> #inline(.Required) {
         mut s := SliceMut<T>.fromRaw(
             c.arrayDataPtrMut<T,
             N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)),
@@ -204,15 +204,15 @@ pub impl<T: Type, N: Int> [T; N] as IndexGetMut<Range, SliceMut<T>> {
 };
 
 /** Inclusive range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGet<InclusiveRange, SliceView<T>> {
-    get := fn(self: Self, key: InclusiveRange): SliceView<T> #inline(.Required) {
-        SliceView<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, key.end + 1)
+pub impl<T: Type, N: Int> [T; N] as IndexGetView<RangeInclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeInclusive): SliceView<T> #inline(.Required) {
+        SliceView<T>.fromRaw(c.arrayDataPtrView<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, key.end + 1)
     };
 };
 
 /** Mutable inclusive range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGetMut<InclusiveRange, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: InclusiveRange): SliceMut<T> #inline(.Required) {
+pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeInclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeInclusive): SliceMut<T> #inline(.Required) {
         mut s := SliceMut<T>.fromRaw(
             c.arrayDataPtrMut<T,
             N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)),
@@ -223,9 +223,9 @@ pub impl<T: Type, N: Int> [T; N] as IndexGetMut<InclusiveRange, SliceMut<T>> {
 };
 
 /** Open lower-bounded range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeFrom, SliceView<T>> {
+pub impl<T: Type, N: Int> [T; N] as IndexGetView<RangeFrom, SliceView<T>> {
     get := fn(self: Self, key: RangeFrom): SliceView<T> #inline(.Required) {
-        SliceView<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, N)
+        SliceView<T>.fromRaw(c.arrayDataPtrView<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(key.start, N)
     };
 };
 
@@ -242,15 +242,15 @@ pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeFrom, SliceMut<T>> {
 };
 
 /** Open upper-bounded range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeTo, SliceView<T>> {
-    get := fn(self: Self, key: RangeTo): SliceView<T> #inline(.Required) {
-        SliceView<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(0, key.end)
+pub impl<T: Type, N: Int> [T; N] as IndexGetView<RangeToExclusive, SliceView<T>> {
+    get := fn(self: Self, key: RangeToExclusive): SliceView<T> #inline(.Required) {
+        SliceView<T>.fromRaw(c.arrayDataPtrView<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(0, key.end)
     };
 };
 
 /** Mutable open upper-bounded range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeTo, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: RangeTo): SliceMut<T> #inline(.Required) {
+pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeToExclusive, SliceMut<T>> {
+    getMut := fn(self: mut Self, key: RangeToExclusive): SliceMut<T> #inline(.Required) {
         mut s := SliceMut<T>.fromRaw(
             c.arrayDataPtrMut<T,
             N>(mut mem.distinctUnwrapMut<Self, c.RawArray<T, N>>(mut self)),
@@ -261,9 +261,9 @@ pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeTo, SliceMut<T>> {
 };
 
 /** Open upper-bounded inclusive range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeToInclusive, SliceView<T>> {
+pub impl<T: Type, N: Int> [T; N] as IndexGetView<RangeToInclusive, SliceView<T>> {
     get := fn(self: Self, key: RangeToInclusive): SliceView<T> #inline(.Required) {
-        SliceView<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(0, key.end + 1)
+        SliceView<T>.fromRaw(c.arrayDataPtrView<T, N>(cast<c.RawArray<T, N>>(self)), N).subslice(0, key.end + 1)
     };
 };
 
@@ -280,10 +280,10 @@ pub impl<T: Type, N: Int> [T; N] as IndexGetMut<RangeToInclusive, SliceMut<T>> {
 };
 
 /** Full range slicing conformance for fixed arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as IndexGet<RangeFull, SliceView<T>> {
+pub impl<T: Type, N: Int> [T; N] as IndexGetView<RangeFull, SliceView<T>> {
     get := fn(self: Self, key: RangeFull): SliceView<T> #inline(.Required) {
         _ := key;
-        SliceView<T>.fromRaw(c.arrayDataPtr<T, N>(cast<c.RawArray<T, N>>(self)), N)
+        SliceView<T>.fromRaw(c.arrayDataPtrView<T, N>(cast<c.RawArray<T, N>>(self)), N)
     };
 };
 
@@ -327,10 +327,10 @@ c := import "lite/intrinsic/containers";
 prim := import "lite/intrinsic/primitives";
 { Bool } := import "./bool";
 { Formattable } := import "./formattable";
-{ InclusiveRange, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive } := import "./indexable";
+{ RangeExclusive, RangeFrom, RangeFull, RangeInclusive, RangeToExclusive, RangeToInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
-{ IndexGet, IndexGetMut, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
+{ IndexGetView, IndexGetMut, IndexSet, IndexModify, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 { SliceMut, SliceView } := import "./slice";
 { String } := import "./string";
 { Unit } := import "./unit";

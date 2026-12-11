@@ -159,7 +159,7 @@ pub impl<T: Type> List<Task<T>> as Syncable<List<T>> {
         loop remaining > 0 {
             var anyReady := false;
             do {
-                optBase := mut optResults.rawMutDataPtr();
+                optBase := mut optResults.rawDataPtrMut();
                 var i := 0;
                 loop i < n {
                     optPtr := mem.ptrOffset<Option<T>>(optBase, i);
@@ -182,7 +182,7 @@ pub impl<T: Type> List<Task<T>> as Syncable<List<T>> {
         }
         var mut results := List<T>.withCapacity(n);
         do {
-            optBase := mut optResults.rawMutDataPtr();
+            optBase := mut optResults.rawDataPtrMut();
             var j := 0;
             loop j < n {
                 optPtr := mem.ptrOffset<Option<T>>(optBase, j);

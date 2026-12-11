@@ -1413,11 +1413,11 @@ pub lookupOpImplFnName := fn(ctx: LowerCtx, targetName: String, implCanon: Strin
 };
 
 pub isIndexGetIfaceName := fn(nm: String): Bool {
-    nm == "IndexGetView" or nm == "IndexGet"
+    nm == "IndexGetView"
 };
 
 canonIndexIfaceKey := fn(nm: String): String {
-    if nm == "IndexGet" { "IndexGetView" } else { nm }
+    nm
 };
 
 pub registerOrPickIndexImplFnName := fn(
@@ -1716,7 +1716,7 @@ pub ensureArrayTypeId := fn(mod: mut lmir.LmirModule, elemTy: Int, count: Int): 
     )
 };
 
-/** Returns true for range-keyed `IndexGet` or `IndexGetMut` generic impls that should be lowered lazily on demand. */
+/** Returns true for range-keyed `IndexGetView` or `IndexGetMut` generic impls that should be lowered lazily on demand. */
 pub isLazyRangeSliceImplDecl := fn(im: ast.ModuleAst, idcl: ast.DeclNode): Bool {
     if idcl.initExprId < 0 or idcl.initExprId >= im.types.length { return false; }
     ifTn := im.types[idcl.initExprId];
@@ -1728,8 +1728,7 @@ pub isLazyRangeSliceImplDecl := fn(im: ast.ModuleAst, idcl: ast.DeclNode): Bool 
         if kId >= 0 and kId < im.types.length and im.types[kId].kind == .Name {
             kNm := im.types[kId].name;
             if kNm == "RangeExclusive" or kNm == "RangeInclusive" or kNm == "RangeFrom" or kNm == "RangeToExclusive" or
-                kNm == "RangeToInclusive" or kNm == "RangeFull" or
-                kNm == "Range" or kNm == "InclusiveRange" or kNm == "RangeTo" {
+                kNm == "RangeToInclusive" or kNm == "RangeFull" {
                 return true;
             }
         }
@@ -1767,17 +1766,6 @@ pub resolveIndexImplFn := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, i
         }
     } else if keyTy < 0 and ctx.fnRetTypes.has(direct) {
         return direct;
-    }
-    if isIndexGetIfaceName(ifaceName) {
-        legacyDirect := tNm + "$IndexGet." + mNm;
-        if mod.fnIdxByName.has(legacyDirect) {
-            dfL := mod.fns[mod.fnIdxByName[legacyDirect]];
-            if keyTy < 0 or (dfL.paramCount >= 2 and mod.childIds[dfL.paramStart + 1] == keyTy) {
-                return legacyDirect;
-            }
-        } else if keyTy < 0 and ctx.fnRetTypes.has(legacyDirect) {
-            return legacyDirect;
-        }
     }
     ""
 };

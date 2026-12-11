@@ -93,7 +93,7 @@ pub Mat<T, R, C>.row := fn(m: Self, r: Int): Vec<T, C> {
 };
 
 /** Read-only row indexing conformance (`m[r][c]`). */
-pub impl<T: Type<Number>, R: Int, C: Int> Mat<T, R, C> as IndexGet<Int, Vec<T, C>> {
+pub impl<T: Type<Number>, R: Int, C: Int> Mat<T, R, C> as IndexGetView<Int, Vec<T, C>> {
     get := fn(m: Self, r: Int): Vec<T, C> { m.rows[r] };
 };
 
@@ -449,7 +449,7 @@ pub FMat4.inverse := fn(m: Self): Option<Self> {
 math := import "math/scalar";
 { Vec, FVec2, FVec3, Vec2, Vec3, Vec4 } := import "math/vector";
 { Float } := import "type/float";
-{ IndexGet } := import "type/indexable";
+{ IndexGetView } := import "type/indexable";
 { Int } := import "type/int";
 { Number } := import "type/number";
 { Option } := import "type/option";

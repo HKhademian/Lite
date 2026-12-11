@@ -86,14 +86,14 @@ pub inputArgs := fn(): List<String> {
     mut buf := hio.zeroBuffer(ARG_BUF_CAP);
     var i := 0;
     loop i < n {
-        len := hio.backend.argAt(i, mut buf.rawMutDataPtr(), ARG_BUF_CAP);
+        len := hio.backend.argAt(i, mut buf.rawDataPtrMut(), ARG_BUF_CAP);
         if len < 0 {
             mut out.pushBack("");
         } else if len <= ARG_BUF_CAP {
             mut out.pushBack(hio.bytesToStringLossy(buf, len));
         } else {
             mut big := hio.zeroBuffer(len);
-            len2 := hio.backend.argAt(i, mut big.rawMutDataPtr(), len);
+            len2 := hio.backend.argAt(i, mut big.rawDataPtrMut(), len);
             mut out.pushBack(hio.bytesToStringLossy(big, if len2 > 0 { len2 } else { 0 }));
         }
         i += 1;

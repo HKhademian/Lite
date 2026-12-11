@@ -7,7 +7,12 @@ pub default String as StringLiteral;
 pub default Array<T, N> as ArrayLiteral<T, N>;
 pub default List<T> as ListLiteral<T>;
 pub default Map<K, V> as MapLiteral<K, V>;
-pub default Range as RangeLiteral<Int>;
+pub default RangeExclusive as RangeExclusiveLiteral<Int>;
+pub default RangeInclusive as RangeInclusiveLiteral<Int>;
+pub default RangeFrom as RangeFromLiteral<Int>;
+pub default RangeToExclusive as RangeToExclusiveLiteral<Int>;
+pub default RangeToInclusive as RangeToInclusiveLiteral<Int>;
+pub default RangeFull as RangeFullLiteral;
 
 pub default Array<T, N> as ArraySugar<T, N>;
 pub default SliceView<T> as SliceViewSugar<T>;

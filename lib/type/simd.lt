@@ -455,7 +455,7 @@ pub Simd<T, N>.select := fn(whenTrue: Self, whenFalse: Self, mask: [Bool; N]): S
     cast<Self>(out)
 };
 
-pub impl<T: Type, N: Int> Simd<T, N> as IndexGet<Int, T>;
+pub impl<T: Type, N: Int> Simd<T, N> as IndexGetView<Int, T>;
 
 pub impl<T: Type<Equatable>, N: Int> Simd<T, N> as Equatable {
     eq := fn(self: Self, other: Self): Bool #inline(.Always) {
@@ -486,7 +486,7 @@ prim := import "lite/intrinsic/primitives";
 { Float, Float32, Float64 } := import "./float";
 { Int, Int8, Int16, Int32 } := import "./int";
 { Type } := import "./meta";
-{ IndexGet, Equatable, Plus, Minus, Mul, Div, Neg } := import "./ops";
+{ IndexGetView, Equatable, Plus, Minus, Mul, Div, Neg } := import "./ops";
 sliceLib := import "./slice";
 uintLib := import "./uint";
 { Unit } := import "./unit";

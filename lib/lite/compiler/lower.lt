@@ -4873,7 +4873,7 @@ pub ensureBlanketMethodImplForType := fn(
     ""
 };
 
-/** On-demand lowering of an `IndexGet` / `IndexGetMut` / `IndexSet` / `IndexModify` impl for concrete `(targetTy, ifaceName, keyTy)`. */
+/** On-demand lowering of an `IndexGetView` / `IndexGetMut` / `IndexSet` / `IndexModify` impl for concrete `(targetTy, ifaceName, keyTy)`. */
 pub ensureIndexImplForType := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
@@ -5614,11 +5614,7 @@ userLitIfaceForRawCanonKey := fn(canonKey: String): String {
 };
 
 userLitIfaceMatches := fn(actual: String, expected: String): Bool {
-    if actual == expected { return true; }
-    if expected == "FromRangeExclusiveLiteral" and actual == "FromRangeLiteral" { return true; }
-    if expected == "FromRangeInclusiveLiteral" and actual == "FromInclusiveRangeLiteral" { return true; }
-    if expected == "FromRangeToExclusiveLiteral" and actual == "FromRangeToLiteral" { return true; }
-    false
+    actual == expected
 };
 
 /** Lowers a concrete or generic `From*Literal` user impl on `targetTy` and extracts its generic type arguments. */

@@ -116,7 +116,7 @@ SurfaceFbBox.present := fn(self: mut Self, hostH: Int): Unit {
     if self.fb.width <= 0 or self.fb.height <= 0 or self.fb.pixels.length < self.fb.width * self.fb.height * 4 {
         return;
     }
-    gfxHost.backend.surfPresentRgba(hostH, self.fb.pixels.rawDataPtr(), self.fb.width, self.fb.height);
+    gfxHost.backend.surfPresentRgba(hostH, self.fb.pixels.rawDataPtrView(), self.fb.width, self.fb.height);
 };
 
 SurfaceFbBox.capture := fn(self: mut Self, outPath: String): (ok: Bool, error: String) {

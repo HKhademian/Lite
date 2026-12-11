@@ -18,7 +18,7 @@ lowerDestrEntriesRec := fn(
 ): Unit {
     initTd := if initTy >= 0 and initTy < mod.types.length { mod.types[initTy] } else { mod.types[6] };
     seqGetFn := if spec == "[" and (initTd.kind == .Record or initTd.kind == .Array) {
-        gf0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, initTy, "IndexGet", 2);
+        gf0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, initTy, "IndexGetView", 2);
         if gf0 =!= "" and (mod.fnIdxByName.has(gf0) or ctx.fnRetTypes.has(gf0)) {
             gf0
         } else { resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, initTy, "at") }
@@ -1364,7 +1364,7 @@ lowerAssignToIndex := fn(
     var vSetExpr := rhsE;
     if s.kind == .CompoundAssign and s.op.length >= 2 {
         useKeyIdx = lowerTypes.hoistAnfTemp(mut mod, mut ctx, idx, mut outStmts, depth);
-        getFn0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, rTy, "IndexGet", idxKeyTyS);
+        getFn0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, rTy, "IndexGetView", idxKeyTyS);
         hasGetFn0 := getFn0 =!= "" and (mod.fnIdxByName.has(getFn0) or ctx.fnRetTypes.has(getFn0));
         var oldV := -1;
         var valTyC := mod.exprs[rhsE].typeId;
@@ -1401,7 +1401,7 @@ lowerAssignToIndex := fn(
             expSetValTy = ctx.fnParamTypesPool[ctx.fnParamTypeStartByName[setFn] + 2];
         }
         if expSetValTy < 0 {
-            getFnS := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, rTy, "IndexGet", idxKeyTyS);
+            getFnS := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, rTy, "IndexGetView", idxKeyTyS);
             if getFnS =!= "" and ctx.fnRetTypes.has(getFnS) { expSetValTy = ctx.fnRetTypes[getFnS]; }
         }
         if expSetValTy >= 0 and expSetValTy < mod.types.length and mod.types[expSetValTy].kind == .Record {
@@ -1678,7 +1678,7 @@ lowerStmtAssign := fn(
                     idxValTyA = ctx.fnParamTypesPool[ctx.fnParamTypeStartByName[setFnA] + 2];
                 }
                 if idxValTyA < 0 {
-                    getFnA := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, idxRTy, "IndexGet", idxKTyA);
+                    getFnA := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, idxRTy, "IndexGetView", idxKTyA);
                     if getFnA =!= "" and ctx.fnRetTypes.has(getFnA) { idxValTyA = ctx.fnRetTypes[getFnA]; }
                 }
             }
@@ -1744,7 +1744,7 @@ lowerStmtAssign := fn(
         } else { ctx.loopItemListName };
         lRef := lmir.pushExpr(mut mod, lgL);
         iRef := lowerTypes.emitLoopItemIndexExpr(mut mod, ctx);
-        getFnI := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, colTy, "IndexGet", 2);
+        getFnI := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, colTy, "IndexGetView", 2);
         setFnI := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, colTy, "IndexSet", 2);
         elTy := if getFnI =!= "" and ctx.fnRetTypes.has(getFnI) {
             ctx.fnRetTypes[getFnI]

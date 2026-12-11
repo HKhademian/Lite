@@ -27,11 +27,11 @@ procRunBytesExecFlat := fn(
 
 readHostText := fn(fill: fn(RawPtr<Byte>, Int): Int): String {
     mut buf := hio.zeroBuffer(256);
-    n := fill(buf.rawDataPtr(), 256);
+    n := fill(buf.rawDataPtrView(), 256);
     if n <= 0 { return ""; }
     if n <= 256 { return hio.bytesToStringLossy(buf, n); }
     mut buf2 := hio.zeroBuffer(n);
-    n2 := fill(buf2.rawDataPtr(), n);
+    n2 := fill(buf2.rawDataPtrView(), n);
     if n2 <= 0 { return ""; }
     got := if n2 < n { n2 } else { n };
     hio.bytesToStringLossy(buf2, got)
@@ -73,12 +73,12 @@ pub envGet := fn(name: String): (found: Bool, value: String) {
     nameLen := nb.length;
     namePtr := hio.slicePtr(nb);
     mut buf := hio.zeroBuffer(256);
-    n := procEnvGetBuf(namePtr, nameLen, buf.rawDataPtr(), 256);
+    n := procEnvGetBuf(namePtr, nameLen, buf.rawDataPtrView(), 256);
     if n < 0 { return (found = false, value = ""); }
     if n == 0 { return (found = true, value = ""); }
     if n <= 256 { return (found = true, value = hio.bytesToStringLossy(buf, n)); }
     mut buf2 := hio.zeroBuffer(n);
-    n2 := procEnvGetBuf(namePtr, nameLen, buf2.rawDataPtr(), n);
+    n2 := procEnvGetBuf(namePtr, nameLen, buf2.rawDataPtrView(), n);
     if n2 < 0 { return (found = false, value = ""); }
     got := if n2 < n { n2 } else { n };
     (found = true, value = hio.bytesToStringLossy(buf2, got))

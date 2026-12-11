@@ -1,8 +1,8 @@
-/* Canonical indexed access (`IndexGet`, `IndexSet`, `IndexModify`) `#intrinsic(.X)` contracts.
+/* Canonical indexed access (`IndexGetView`, `IndexSet`, `IndexModify`) `#intrinsic(.X)` contracts.
    Zero-external-import Layer 0 module; concretely aliased in `lib/type/ops.lt`. */
 
 /** Read-only key-to-value indexed lookup syntax-sugar contract (`container[key]`). */
-pub IndexGet := interface<K: Type, V: Type> #intrinsic(.Sugar.IndexGet) {
+pub IndexGetView := interface<K: Type, V: Type> #intrinsic(.Sugar.IndexGet) {
     pub get: fn(self: Self, key: K): V;
 };
 

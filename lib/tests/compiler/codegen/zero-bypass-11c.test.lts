@@ -181,10 +181,10 @@ test.checkText("zb11c_str_fmt LVM stdout", sfExp, sfRes.lvmOut);
 idxPath := path.join(wsDir, "zb11c_index.lts");
 idxSrc := [
     "io := import \"core/io\";",
-    "{ IndexGet, IndexModify, IndexSet } := import \"type/ops\";",
+    "{ IndexGetView, IndexModify, IndexSet } := import \"type/ops\";",
     "",
     "Pair2 := record { pub vals: [Int; 2]; };",
-    "impl Pair2 as IndexGet<Int, Int> { get := fn(self: Self, i: Int): Int { self.vals[i] }; };",
+    "impl Pair2 as IndexGetView<Int, Int> { get := fn(self: Self, i: Int): Int { self.vals[i] }; };",
     "impl Pair2 as IndexSet<Int, Int> { set := fn(self: mut Self, i: Int, v: Int): Unit { self.vals[i] = v; }; };",
     "impl Pair2 as IndexModify<Int, Int> { modify := fn(self: mut Self, i: Int): mut Int { mut self.vals[i] }; };",
     "",
@@ -324,7 +324,7 @@ test.checkText("zb11c_iter LVM stdout", iterExp, iterRes.lvmOut);
 litPath := path.join(wsDir, "zb11c_lit.lts");
 litSrc := [
     "io := import \"core/io\";",
-    "{ FromBoolLiteral, FromFloatingLiteral, FromIntegerLiteral, FromListLiteral, FromMapLiteral, FromRangeLiteral, FromStringLiteral } := import \"type/literal\";",
+    "{ FromBoolLiteral, FromFloatingLiteral, FromIntegerLiteral, FromListLiteral, FromMapLiteral, FromRangeExclusiveLiteral, FromStringLiteral } := import \"type/literal\";",
     "",
     "Meters := record { pub cm: Int; };",
     "impl Meters as FromIntegerLiteral { fromInt := fn(comptime raw: Int): Self { Meters { cm = raw * 100 } }; };",
@@ -343,7 +343,7 @@ litSrc := [
     "    fromMap := fn(items: Map<String, Int>): Self { var s := 0; loop items as e { s += e.value; } KvBag { total = s } };",
     "};",
     "Span := record { pub lo: Int; pub hi: Int; };",
-    "impl Span as FromRangeLiteral<Int> { fromRange := fn(start: Int, end: Int): Self { Span { lo = start, hi = end } }; };",
+    "impl Span as FromRangeExclusiveLiteral<Int> { fromRange := fn(start: Int, end: Int): Self { Span { lo = start, hi = end } }; };",
     "",
     "minI64: Int = -9223372036854775808;",
     "minI8: SignedInt8 = -128;",

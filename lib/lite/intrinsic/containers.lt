@@ -26,7 +26,7 @@ pub arrayLength := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawInt #intri
 pub arrayUncheckedGet := fn<T: Type, N: RawInt>(values: RawArray<T, N>, index: RawInt): T #intrinsic(.Op.ArrayUncheckedGet);
 pub arrayUncheckedSet := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>, index: RawInt, value: T): RawUnit #intrinsic(.Op.ArrayUncheckedSet);
 /** Returns a raw read-only element pointer to the contiguous storage of `values`. */
-pub arrayDataPtr := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawPtr<T> #intrinsic(.Op.ArrayDataPtr);
+pub arrayDataPtrView := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawPtr<T> #intrinsic(.Op.ArrayDataPtr);
 /** Returns a raw mutable element pointer to the contiguous storage of `values`. */
 pub arrayDataPtrMut := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>): RawPtr<T> #intrinsic(.Op.ArrayDataPtrMut);
 

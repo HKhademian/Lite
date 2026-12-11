@@ -37,8 +37,8 @@ paramModSrc := [
 test.check("write t20_param.lt", (match fs.writeText(path.join(wsDir, "t20_param.lt"), paramModSrc) { .ok(_) { true } .err(_) { false } }));
 
 preloadShadowModSrc := [
-    "/* Export a name matching a $preload.lt symbol (`Range`) to verify Q5 Law 0 exemption. */",
-    "pub Range := fn(a: Int, b: Int): Int { b - a };",
+    "/* Export a name matching a $preload.lt symbol (`RangeExclusive`) to verify Q5 Law 0 exemption. */",
+    "pub RangeExclusive := fn(a: Int, b: Int): Int { b - a };",
     "{ Int } := import \"type/int\";",
     ""
 ].join("\n");
@@ -140,10 +140,10 @@ ctTargetsSrc := [
     "{ byteSize as boxBytes } := alias Type<BoxRec>;",
     "b := makeBox(8);",
     "",
-    "/* Q5 $preload exemption: spreading `Range` from t20_preload_ok.lt succeeds cleanly */",
-    "{ Range } := import \"./t20_preload_ok\";",
+    "/* Q5 $preload exemption: spreading `RangeExclusive` from t20_preload_ok.lt succeeds cleanly */",
+    "{ RangeExclusive } := import \"./t20_preload_ok\";",
     "",
-    "io.outputLine(base, inc(base), addN(6), rm.compute(10), scale(2), shift(3), addK(5), ctPick, inlVal, Red == .Red, Navy == .Blue, pktVal, b.x + b.y, boxBytes > 0, Range(3, 10));",
+    "io.outputLine(base, inc(base), addN(6), rm.compute(10), scale(2), shift(3), addK(5), ctPick, inlVal, Red == .Red, Navy == .Blue, pktVal, b.x + b.y, boxBytes > 0, RangeExclusive(3, 10));",
     "",
     "io := import \"core/io\";",
     "{ Int } := import \"type/int\";",

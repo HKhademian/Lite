@@ -218,7 +218,7 @@ pub impl Floating as Neg<Self> {
     };
 };
 
-pub { IndexGet, IndexModify } := import "lite/intrinsic/index";
+pub { IndexGetView, IndexModify } := import "lite/intrinsic/index";
 { IndexSet as IntrIndexSet } := import "lite/intrinsic/index";
 { Type } := import "lite/intrinsic/meta";
 pub { Plus, Minus, Mul, Div, FloorDiv, Rem, FloorRem, Pow, Neg } := import "lite/intrinsic/ops";

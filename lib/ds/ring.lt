@@ -136,7 +136,7 @@ pub Ring<Float>.minMax := fn(r: Self): (found: Bool, min: Float, max: Float) {
 };
 
 /** Read-only logical indexing `ring[index]` (`0` = oldest). */
-pub impl<T: Type> Ring<T> as IndexGet<Int, T> {
+pub impl<T: Type> Ring<T> as IndexGetView<Int, T> {
     get := fn(self: Self, key: Int): T {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Ring index out of bounds");
@@ -172,7 +172,7 @@ pub impl<T: Type> Ring<T> as Iterable<T, ListIter<T>> {
 diag := import "core/diag";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
-{ IndexGet, IndexSet } := import "type/indexable";
+{ IndexGetView, IndexSet } := import "type/indexable";
 { Int } := import "type/int";
 { Iterable, ListIter } := import "type/iterable";
 { List } := import "type/list";

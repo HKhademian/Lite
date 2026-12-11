@@ -2884,7 +2884,7 @@ lowerWhileLoopExpr := fn(
     lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
 };
 
-/** Lowers writable `loop mut col [as x] { ... }` over an indexed collection via `IndexGet`/`IndexSet`. */
+/** Lowers writable `loop mut col [as x] { ... }` over an indexed collection via `IndexGetView`/`IndexSet`. */
 lowerMutIndexedLoopExpr := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
@@ -2935,7 +2935,7 @@ lowerMutIndexedLoopExpr := fn(
     mut lgIdx := lmir.makeExpr(.LocalGet, 2); lgIdx.strVal = idxNm;
     idxRef := lmir.pushExpr(mut mod, lgIdx);
 
-    getFn := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, colTy, "IndexGet", 2);
+    getFn := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, colTy, "IndexGetView", 2);
     elTy := if getFn =!= "" and ctx.fnRetTypes.has(getFn) {
         ctx.fnRetTypes[getFn]
     } else if colTy >= 0 and colTy < mod.types.length and mod.types[colTy].elemTypeId >= 0 {
@@ -4308,7 +4308,7 @@ lowerDotNameExpr := fn(
         } else { ctx.loopItemListName };
         lRef := lmir.pushExpr(mut mod, lgL);
         iRef := lowerTypes.emitLoopItemIndexExpr(mut mod, ctx);
-        getFnDot := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, u32Ty, "IndexGet", 2);
+        getFnDot := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, u32Ty, "IndexGetView", 2);
         elTy := ctx.fnRetTypes.getOr(
             getFnDot,
             if u32Ty >= 0 and u32Ty < mod.types.length and mod.types[u32Ty].elemTypeId >= 0 {
@@ -6556,7 +6556,7 @@ lowerIndexExpr := fn(
             return lmir.pushExpr(mut mod, ceGm);
         }
     }
-    idxFn0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, rTy, "IndexGet", idxKeyTy);
+    idxFn0 := lowerDecl.ensureIndexImplForType(mut mod, mut ctx, sess, rTy, "IndexGetView", idxKeyTy);
     hasIdxFn0 := idxFn0 =!= "" and (mod.fnIdxByName.has(idxFn0) or ctx.fnRetTypes.has(idxFn0));
     if hasIdxFn0 {
         idxRetTy := if mod.fnIdxByName.has(idxFn0) {
@@ -6593,7 +6593,7 @@ lowerIndexExpr := fn(
     idxRetTy := if hasIdxFn { ctx.fnRetTypes.getOr(idxFn, 6) } else { 6 };
     args := lmir.pushChildren(mut mod, [recv, idx]);
     mut ce := lmir.makeExpr(.DirectCall, idxRetTy);
-    ce.strVal = if hasIdxFn { idxFn } else { "IndexGet.get" };
+    ce.strVal = if hasIdxFn { idxFn } else { "IndexGetView.get" };
     ce.argStart = args.start;
     ce.argCount = args.count;
     lmir.pushExpr(mut mod, ce)

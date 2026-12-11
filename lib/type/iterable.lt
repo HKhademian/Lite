@@ -35,12 +35,12 @@ impl<T: Type> Iterator<T> as IntrRawIterator<T> {
 /* --- Range iterators --- */
 
 /** Half-open integer range iterator over `[cur..end)`. */
-pub RangeIter := record {
+pub RangeExclusiveIter := record {
     cur: Int;
     end: Int;
 };
 
-pub impl RangeIter as Iterator<Int> {
+pub impl RangeExclusiveIter as Iterator<Int> {
     next := fn(self: mut Self): Option<Int> #inline(.Hint) {
         if self.cur >= self.end { return .None; }
         v := self.cur;
@@ -49,7 +49,7 @@ pub impl RangeIter as Iterator<Int> {
     };
 };
 
-pub impl RangeIter as IntrRawIterator<Int> {
+pub impl RangeExclusiveIter as IntrRawIterator<Int> {
     rawNext := fn(
         self: mut Self,
     ): (hasMore: RawBool, value: Int) #inline(.Hint) {
@@ -62,20 +62,20 @@ pub impl RangeIter as IntrRawIterator<Int> {
     };
 };
 
-pub impl Range as Iterable<Int, RangeIter> {
-    iter := fn(self: Self): RangeIter #inline(.Hint) {
-        RangeIter { cur = self.start, end = self.end }
+pub impl RangeExclusive as Iterable<Int, RangeExclusiveIter> {
+    iter := fn(self: Self): RangeExclusiveIter #inline(.Hint) {
+        RangeExclusiveIter { cur = self.start, end = self.end }
     };
 };
 
 /** Inclusive integer range iterator over `[cur..=end]` (overflow-safe at `Int.MAX`). */
-pub InclusiveRangeIter := record {
+pub RangeInclusiveIter := record {
     cur: Int;
     end: Int;
     done: Bool;
 };
 
-pub impl InclusiveRangeIter as Iterator<Int> {
+pub impl RangeInclusiveIter as Iterator<Int> {
     next := fn(self: mut Self): Option<Int> #inline(.Hint) {
         if self.done { return .None; }
         v := self.cur;
@@ -88,7 +88,7 @@ pub impl InclusiveRangeIter as Iterator<Int> {
     };
 };
 
-pub impl InclusiveRangeIter as IntrRawIterator<Int> {
+pub impl RangeInclusiveIter as IntrRawIterator<Int> {
     rawNext := fn(
         self: mut Self,
     ): (hasMore: RawBool, value: Int) #inline(.Hint) {
@@ -105,9 +105,9 @@ pub impl InclusiveRangeIter as IntrRawIterator<Int> {
     };
 };
 
-pub impl InclusiveRange as Iterable<Int, InclusiveRangeIter> {
-    iter := fn(self: Self): InclusiveRangeIter #inline(.Hint) {
-        InclusiveRangeIter { cur = self.start, end = self.end, done = self.start > self.end }
+pub impl RangeInclusive as Iterable<Int, RangeInclusiveIter> {
+    iter := fn(self: Self): RangeInclusiveIter #inline(.Hint) {
+        RangeInclusiveIter { cur = self.start, end = self.end, done = self.start > self.end }
     };
 };
 
@@ -242,7 +242,7 @@ Map<K, V> as Iterable<MapEntry<K, V>, MapIter<K, V>> {
 { RawBool } := import "lite/intrinsic/primitives";
 { Array } := import "./array";
 { Bool } := import "./bool";
-{ InclusiveRange, Range } := import "./indexable";
+{ RangeExclusive, RangeInclusive } := import "./indexable";
 { Int } := import "./int";
 { List } := import "./list";
 pub { MapEntry, MapIter } := import "./map";

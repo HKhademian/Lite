@@ -163,7 +163,7 @@ custPreloadSrc := [
     "pub default String as StringLiteral;",
     "pub default List<T> as ListLiteral<T>;",
     "pub default Map<K, V> as MapLiteral<K, V>;",
-    "pub default Range as RangeLiteral<Int>;",
+    "pub default RangeExclusive as RangeExclusiveLiteral<Int>;",
     "pub default MySpecialArray<N, T, ArenaAllocator> as ArraySugar<T, N>;",
     "pub default SliceView<T> as SliceViewSugar<T>;",
     "pub default SliceMut<T> as SliceMutSugar<T>;",

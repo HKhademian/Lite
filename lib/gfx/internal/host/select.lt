@@ -41,9 +41,9 @@ pub openSurface := fn(title: String, width: Int, height: Int): Int {
     bs := title.bytes().toList();
     if bs.length == 0 {
         empty: List<Byte> = [cast<Byte>(0)];
-        return backend.surfOpen(empty.rawDataPtr(), 0, width, height);
+        return backend.surfOpen(empty.rawDataPtrView(), 0, width, height);
     }
-    backend.surfOpen(bs.rawDataPtr(), bs.length, width, height)
+    backend.surfOpen(bs.rawDataPtrView(), bs.length, width, height)
 };
 
 /** Resizes a host surface. */
@@ -54,7 +54,7 @@ pub resizeSurface := fn(handle: Int, width: Int, height: Int): Unit {
 /** Presents a flat `width * height * 4` RGBA8 byte buffer to the host display. */
 pub presentRgba := fn(handle: Int, pixels: List<Byte>, width: Int, height: Int): Unit {
     if width <= 0 or height <= 0 or pixels.length < width * height * 4 { return; }
-    backend.surfPresentRgba(handle, pixels.rawDataPtr(), width, height);
+    backend.surfPresentRgba(handle, pixels.rawDataPtrView(), width, height);
 };
 
 /** Closes a host surface. */
@@ -129,7 +129,7 @@ pub pollSurface := fn(handle: Int, buf: mut List<Byte>): PollSnapshot {
             events = evs
         };
     }
-    n := backend.surfPoll(handle, buf.rawDataPtr(), buf.length);
+    n := backend.surfPoll(handle, buf.rawDataPtrView(), buf.length);
     if n < c.POLL_HEADER_BYTES {
         return PollSnapshot {
             hasHostData = false, open = true, pointerDown = false, fullscreen = false,

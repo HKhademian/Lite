@@ -123,12 +123,12 @@ mainSrc := [
     "Meter.bump := fn(self: Self, tag: String): String { tag + \":\" + self.n.toText() };",
     "impl Meter as Step;",
     "",
-    "/* Overloaded IndexGet<K, V> (Int, String, Range) and IndexSet<Int, Int> on user type */",
+    "/* Overloaded IndexGetView<K, V> (Int, String, RangeExclusive) and IndexSet<Int, Int> on user type */",
     "SparseVec := record { items: List<Int>; };",
-    "impl SparseVec as idxMod.IndexGet<Int, Int> {",
+    "impl SparseVec as idxMod.IndexGetView<Int, Int> {",
     "    get := fn(self: Self, index: Int): Int { self.items[index] };",
     "};",
-    "impl SparseVec as idxMod.IndexGet<String, Int> {",
+    "impl SparseVec as idxMod.IndexGetView<String, Int> {",
     "    get := fn(self: Self, key: String): Int {",
     "        if key == \"sum\" {",
     "            var total := 0;",
@@ -138,8 +138,8 @@ mainSrc := [
     "        self.items.length",
     "    };",
     "};",
-    "impl SparseVec as idxMod.IndexGet<idxMod.Range, List<Int>> {",
-    "    get := fn(self: Self, r: idxMod.Range): List<Int> {",
+    "impl SparseVec as idxMod.IndexGetView<idxMod.RangeExclusive, List<Int>> {",
+    "    get := fn(self: Self, r: idxMod.RangeExclusive): List<Int> {",
     "        mut out: List<Int> = [];",
     "        var i := r.start;",
     "        loop i < r.end {",
@@ -155,7 +155,7 @@ mainSrc := [
     "    };",
     "};",
     "",
-    "readAt := fn<C: Type<idxMod.IndexGet<Int, Int>>>(c: C, idx: Int): Int { c[idx] };",
+    "readAt := fn<C: Type<idxMod.IndexGetView<Int, Int>>>(c: C, idx: Int): Int { c[idx] };",
     "",
     "main := fn(): Unit {",
     "    io.outputLine(ov.extOver(7) + \"|\" + ov.extOver(3, 4) + \"|\" + ov.useLocal());",
@@ -182,7 +182,7 @@ mainSrc := [
     "    io.outputLine(pickNum(42) + \"|\" + pickNum(cast<Int32>(42)) + \"|\" + onlyI32(12) + \"|\" + onlyI32(\"hi\"));",
     "",
     "    var mut logger := BufLog { lines = [] };",
-    "    context (mut log = logger) {",
+    "    context (log = mut logger) {",
     "        io.outputLine(emitVal(4) + \"|\" + emitVal(\"boot\"));",
     "    }",
     "    io.outputLine(logger.lines.join(\",\"));",
@@ -343,23 +343,23 @@ host.assertCompileErrorContains(root, tsComp, "reject retired $getMutSlice compi
     "S := record { v: Int; };\nS.$getMutSlice := fn(self: mut Self, s: Int, e: Int): Int { s + e };",
     "unknown compiler hook");
 
-host.assertCompileErrorContains(root, tsComp, "reject write to type with only read-only IndexGet",
+host.assertCompileErrorContains(root, tsComp, "reject write to type with only read-only IndexGetView",
     [
         "iface := import \"type/indexable\";",
         "Ro := record { items: List<Int>; };",
-        "impl Ro as iface.IndexGet<Int, Int> { get := fn(self: Self, i: Int): Int { self.items[i] }; };",
+        "impl Ro as iface.IndexGetView<Int, Int> { get := fn(self: Self, i: Int): Int { self.items[i] }; };",
         "main := fn(): Unit { var mut r := Ro { items = [1, 2] }; r[0] = 9; };"
     ].join("\n"),
     "IndexSet");
 
-host.assertCompileErrorContains(root, tsComp, "reject unsupported IndexGet key type",
+host.assertCompileErrorContains(root, tsComp, "reject unsupported IndexGetView key type",
     [
         "iface := import \"type/indexable\";",
         "Ro := record { items: List<Int>; };",
-        "impl Ro as iface.IndexGet<Int, Int> { get := fn(self: Self, i: Int): Int { self.items[i] }; };",
+        "impl Ro as iface.IndexGetView<Int, Int> { get := fn(self: Self, i: Int): Int { self.items[i] }; };",
         "main := fn(): Int { r := Ro { items = [1, 2] }; r[\"bad\"] };"
     ].join("\n"),
-    "IndexGet");
+    "IndexGetView");
 
 test.done("phase11-overloading-and-index");
 

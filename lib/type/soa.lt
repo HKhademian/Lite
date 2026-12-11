@@ -522,7 +522,7 @@ SoA<R> as Drop {
 
 /** Indexed row read conformance for `SoA<R>`. */
 pub impl<R: Type<Record | Tuple | Array>>
-SoA<R> as IndexGet<Int, R> {
+SoA<R> as IndexGetView<Int, R> {
     get := fn(self: Self, key: Int): R #inline(.Hint) { self.get(key) };
 };
 
@@ -579,7 +579,7 @@ prim := import "lite/intrinsic/primitives";
     fieldSet,
     zeroInit,
 } := import "./meta";
-{ Copy, Drop, IndexGet, IndexSet } := import "./ops";
+{ Copy, Drop, IndexGetView, IndexSet } := import "./ops";
 { Option } := import "./option";
 { SliceMut, SliceView } := import "./slice";
 { String } := import "./string";

@@ -1,4 +1,4 @@
-/* Plan 13 Stage K2: canonical IntrinsicId interface identity isolation (water-droplet Drop, user Plus/IndexGet/Iterable),
+/* Plan 13 Stage K2: canonical IntrinsicId interface identity isolation (water-droplet Drop, user Plus/IndexGetView/Iterable),
    #sealed user interfaces, non-pub interface hooks, optional <...> impl inference, and 3-backend runtime parity. */
 
 root := project.findRepoRoot();
@@ -63,15 +63,15 @@ runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
     test.check("user Plus .add() works cleanly: " + okUserPlusMethod.error, okUserPlusMethod.ok);
 }
 
-/* 3. User-defined `IndexGet` MUST NOT hijack `a[i]` indexing */
+/* 3. User-defined `IndexGetView` MUST NOT hijack `a[i]` indexing */
 {
     badIdx := check.checkSingleSource(root, "user/bad_user_idx.lts",
-        "IndexGet := interface<K: Type, V: Type> { pub get: fn(self: Self, key: K): V; };\n" +
+        "IndexGetView := interface<K: Type, V: Type> { pub get: fn(self: Self, key: K): V; };\n" +
             "Bag := record { pub v: Int; };\n" +
-            "impl Bag as IndexGet<Int, Int> { get := fn(self: Self, key: Int): Int { self.v + key }; };\n" +
+            "impl Bag as IndexGetView<Int, Int> { get := fn(self: Self, key: Int): Int { self.v + key }; };\n" +
             "b := Bag { v = 5 };\n" +
             "x := b[1];\n");
-    test.check("user IndexGet does NOT hijack 'b[1]' indexing", not badIdx.ok);
+    test.check("user IndexGetView does NOT hijack 'b[1]' indexing", not badIdx.ok);
 }
 
 /* 4. User-defined `Iterable` MUST NOT hijack `loop xs as x` */
@@ -154,7 +154,7 @@ runProc := fn(cmd: String, args: List<String>, cwd: String): ProcOut {
     test.check("impl omits redundant <T> when inferred from target/interface: " + okInf.error, okInf.ok);
 }
 
-/* 8. 3-backend runtime parity: water-droplet `Drop` + canonical stdlib `Plus` + `IndexGet` across C11 -O3 -Werror, Direct WASM, and LiteVM */
+/* 8. 3-backend runtime parity: water-droplet `Drop` + canonical stdlib `Plus` + `IndexGetView` across C11 -O3 -Werror, Direct WASM, and LiteVM */
 tmpRes := fs.makeTempDir("lite-k2-iso-");
 test.check("makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }), (match tmpRes { .ok(_) { true } .err(_) { false } }));
 wsDir := (tmpRes else { "" });
