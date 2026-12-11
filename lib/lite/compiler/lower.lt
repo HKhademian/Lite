@@ -4920,7 +4920,8 @@ pub ensureIndexImplForType := fn(
                         if idcl.initExprId >= 0 and idcl.initExprId < im.types.length {
                             ifTn := im.types[idcl.initExprId];
                             if ifTn.kind == .Generic and ifTn.targetId >= 0 and
-                                im.types[ifTn.targetId].name == ifaceName and ifTn.childCount >= 1 {
+                                (im.types[ifTn.targetId].name == ifaceName or (lowerTypes.isIndexGetIfaceName(ifaceName) and lowerTypes.isIndexGetIfaceName(im.types[ifTn.targetId].name))) and
+                                ifTn.childCount >= 1 {
                                 mRes := lowerTypes.matchGenericImplTargetArgs(
                                     mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst
                                 );
@@ -4957,7 +4958,9 @@ pub ensureIndexImplForType := fn(
     var di := 0;
     loop di < sess.indexImplDecls.length {
         ie := sess.indexImplDecls[di];
-        if ie.targetName == td.name and ie.ifaceName == ifaceName and sess.moduleIdxByPath.has(ie.modPath) {
+        ieIfaceOk := ie.ifaceName == ifaceName or
+            (lowerTypes.isIndexGetIfaceName(ifaceName) and lowerTypes.isIndexGetIfaceName(ie.ifaceName));
+        if ie.targetName == td.name and ieIfaceOk and sess.moduleIdxByPath.has(ie.modPath) {
             im := check.getModule(sess, ie.modPath);
             if ie.declId >= 0 and ie.declId < im.decls.length {
                 idcl := im.decls[ie.declId];
@@ -5601,13 +5604,21 @@ userLitIfaceForRawCanonKey := fn(canonKey: String): String {
     if canonKey == intrinsics.KEY_LIT_FROM_RAW_ARRAY { return "FromArrayLiteral"; }
     if canonKey == intrinsics.KEY_LIT_FROM_RAW_LIST { return "FromListLiteral"; }
     if canonKey == intrinsics.KEY_LIT_FROM_RAW_MAP { return "FromMapLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE { return "FromRangeLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_INCLUSIVE_RANGE { return "FromInclusiveRangeLiteral"; }
+    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE { return "FromRangeExclusiveLiteral"; }
+    if canonKey == intrinsics.KEY_LIT_FROM_RAW_INCLUSIVE_RANGE { return "FromRangeInclusiveLiteral"; }
     if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_FROM { return "FromRangeFromLiteral"; }
-    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_TO { return "FromRangeToLiteral"; }
+    if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_TO { return "FromRangeToExclusiveLiteral"; }
     if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_TO_INCLUSIVE { return "FromRangeToInclusiveLiteral"; }
     if canonKey == intrinsics.KEY_LIT_FROM_RAW_RANGE_FULL { return "FromRangeFullLiteral"; }
     ""
+};
+
+userLitIfaceMatches := fn(actual: String, expected: String): Bool {
+    if actual == expected { return true; }
+    if expected == "FromRangeExclusiveLiteral" and actual == "FromRangeLiteral" { return true; }
+    if expected == "FromRangeInclusiveLiteral" and actual == "FromInclusiveRangeLiteral" { return true; }
+    if expected == "FromRangeToExclusiveLiteral" and actual == "FromRangeToLiteral" { return true; }
+    false
 };
 
 /** Lowers a concrete or generic `From*Literal` user impl on `targetTy` and extracts its generic type arguments. */
@@ -5642,7 +5653,7 @@ lowerUserLitIfaceForBridge := fn(
                         iNm := if ifTn.kind == .Generic and ifTn.targetId >= 0 {
                             im.types[ifTn.targetId].name
                         } else { ifTn.name };
-                        if lowerTypes.lastDotTail(iNm) == userIfaceName {
+                        if userLitIfaceMatches(lowerTypes.lastDotTail(iNm), userIfaceName) {
                             mRes := lowerTypes.matchGenericImplTargetArgs(
                                 mod, ctx, sess, im, impModPath, idcl, argVals, argIsConst
                             );
@@ -5683,7 +5694,8 @@ lowerUserLitIfaceForBridge := fn(
     var di := 0;
     loop di < sess.implDeclList.length {
         ie := sess.implDeclList[di];
-        if ie.targetName == targetName and ie.ifaceName == userIfaceName and sess.moduleIdxByPath.has(ie.modPath) {
+        if ie.targetName == targetName and userLitIfaceMatches(ie.ifaceName, userIfaceName) and
+            sess.moduleIdxByPath.has(ie.modPath) {
             im := check.getModule(sess, ie.modPath);
             if ie.declId >= 0 and ie.declId < im.decls.length {
                 idcl := im.decls[ie.declId];

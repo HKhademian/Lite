@@ -1412,6 +1412,14 @@ pub lookupOpImplFnName := fn(ctx: LowerCtx, targetName: String, implCanon: Strin
     ""
 };
 
+pub isIndexGetIfaceName := fn(nm: String): Bool {
+    nm == "IndexGetView" or nm == "IndexGet"
+};
+
+canonIndexIfaceKey := fn(nm: String): String {
+    if nm == "IndexGet" { "IndexGetView" } else { nm }
+};
+
 pub registerOrPickIndexImplFnName := fn(
     mod: mut lmir.LmirModule,
     ctx: mut LowerCtx,
@@ -1425,10 +1433,11 @@ pub registerOrPickIndexImplFnName := fn(
     fieldName: String,
 ): String {
     baseFn := targetName + "$" + ifaceName + "." + fieldName;
-    if ifaceName =!= "IndexGet" and ifaceName =!= "IndexGetMut" and ifaceName =!= "IndexSet" and
+    if not isIndexGetIfaceName(ifaceName) and ifaceName =!= "IndexGetMut" and ifaceName =!= "IndexSet" and
         ifaceName =!= "IndexModify" {
         return baseFn;
     }
+    normIface := canonIndexIfaceKey(ifaceName);
     var kLmirTy := -1;
     if ifaceTnId >= 0 and ifaceTnId < m.types.length {
         ifTn := m.types[ifaceTnId];
@@ -1437,11 +1446,11 @@ pub registerOrPickIndexImplFnName := fn(
         }
     }
     if kLmirTy < 0 { return baseFn; }
-    kKey := targetName + "#" + ifaceName + "#" + kLmirTy.toText();
+    kKey := targetName + "#" + normIface + "#" + kLmirTy.toText();
     if ctx.indexImplFnByTargetKey.has(kKey) {
         return ctx.indexImplFnByTargetKey[kKey];
     }
-    defKey := targetName + "#" + ifaceName + "#*";
+    defKey := targetName + "#" + normIface + "#*";
     chosen := if not ctx.indexImplFnByTargetKey.has(defKey) {
         baseFn
     } else {
@@ -1452,11 +1461,11 @@ pub registerOrPickIndexImplFnName := fn(
         mut ctx.indexImplFnByTargetKey.set(defKey, chosen);
     }
     if canonTarget =!= "" and canonTarget =!= targetName {
-        cKey := canonTarget + "#" + ifaceName + "#" + kLmirTy.toText();
+        cKey := canonTarget + "#" + normIface + "#" + kLmirTy.toText();
         if not ctx.indexImplFnByTargetKey.has(cKey) {
             mut ctx.indexImplFnByTargetKey.set(cKey, chosen);
         }
-        cDefKey := canonTarget + "#" + ifaceName + "#*";
+        cDefKey := canonTarget + "#" + normIface + "#*";
         if not ctx.indexImplFnByTargetKey.has(cDefKey) {
             mut ctx.indexImplFnByTargetKey.set(cDefKey, chosen);
         }
@@ -1515,10 +1524,11 @@ pub bindIndexImplFnName := fn(
     ifaceTnId: Int,
     chosenFn: String,
 ): Unit {
-    if (ifaceName =!= "IndexGet" and ifaceName =!= "IndexGetMut" and ifaceName =!= "IndexSet" and ifaceName =!= "IndexModify") or
+    if (not isIndexGetIfaceName(ifaceName) and ifaceName =!= "IndexGetMut" and ifaceName =!= "IndexSet" and ifaceName =!= "IndexModify") or
         chosenFn == "" {
         return;
     }
+    normIface := canonIndexIfaceKey(ifaceName);
     var kLmirTy := -1;
     if ifaceTnId >= 0 and ifaceTnId < m.types.length {
         ifTn := m.types[ifaceTnId];
@@ -1527,14 +1537,14 @@ pub bindIndexImplFnName := fn(
         }
     }
     if kLmirTy < 0 { return; }
-    mut ctx.indexImplFnByTargetKey.set(targetName + "#" + ifaceName + "#" + kLmirTy.toText(), chosenFn);
-    defKey := targetName + "#" + ifaceName + "#*";
+    mut ctx.indexImplFnByTargetKey.set(targetName + "#" + normIface + "#" + kLmirTy.toText(), chosenFn);
+    defKey := targetName + "#" + normIface + "#*";
     if not ctx.indexImplFnByTargetKey.has(defKey) {
         mut ctx.indexImplFnByTargetKey.set(defKey, chosenFn);
     }
     if canonTarget =!= "" and canonTarget =!= targetName {
-        mut ctx.indexImplFnByTargetKey.set(canonTarget + "#" + ifaceName + "#" + kLmirTy.toText(), chosenFn);
-        cDefKey := canonTarget + "#" + ifaceName + "#*";
+        mut ctx.indexImplFnByTargetKey.set(canonTarget + "#" + normIface + "#" + kLmirTy.toText(), chosenFn);
+        cDefKey := canonTarget + "#" + normIface + "#*";
         if not ctx.indexImplFnByTargetKey.has(cDefKey) {
             mut ctx.indexImplFnByTargetKey.set(cDefKey, chosenFn);
         }
@@ -1633,7 +1643,8 @@ pub genImplParamsSatisfyConstraints := fn(
                             ct.name
                         } else if ct.kind == .Generic and ct.targetId >= 0 { im.types[ct.targetId].name } else { "" };
                         isOpOrIfaceBound := cNm == "Plus" or cNm == "Minus" or cNm == "Mul" or cNm == "Div" or
-                            cNm == "FloorDiv" or cNm == "Rem" or cNm == "FloorRem" or cNm == "Pow" or cNm == "Neg" or
+                            cNm == "TruncDiv" or cNm == "FloorDiv" or cNm == "Rem" or cNm == "TruncRem" or
+                            cNm == "FloorRem" or cNm == "Pow" or cNm == "Neg" or
                             cNm == "Equatable" or cNm == "Comparable" or cNm == "RawComparable" or
                             ctx.ifaceDeclIdByName.has(cNm);
                         if isOpOrIfaceBound and cNm =!= "" and cNm =!= "Type" {
@@ -1712,12 +1723,13 @@ pub isLazyRangeSliceImplDecl := fn(im: ast.ModuleAst, idcl: ast.DeclNode): Bool 
     if ifTn.kind =!= .Generic or ifTn.targetId < 0 or ifTn.targetId >= im.types.length { return false; }
     iNm := im.types[ifTn.targetId].name;
     if iNm == "IndexGetMut" { return true; }
-    if iNm == "IndexGet" and ifTn.childCount >= 1 {
+    if isIndexGetIfaceName(iNm) and ifTn.childCount >= 1 {
         kId := im.childIds[ifTn.childStart];
         if kId >= 0 and kId < im.types.length and im.types[kId].kind == .Name {
             kNm := im.types[kId].name;
-            if kNm == "Range" or kNm == "InclusiveRange" or kNm == "RangeFrom" or kNm == "RangeTo" or
-                kNm == "RangeToInclusive" or kNm == "RangeFull" {
+            if kNm == "RangeExclusive" or kNm == "RangeInclusive" or kNm == "RangeFrom" or kNm == "RangeToExclusive" or
+                kNm == "RangeToInclusive" or kNm == "RangeFull" or
+                kNm == "Range" or kNm == "InclusiveRange" or kNm == "RangeTo" {
                 return true;
             }
         }
@@ -1728,13 +1740,14 @@ pub isLazyRangeSliceImplDecl := fn(im: ast.ModuleAst, idcl: ast.DeclNode): Bool 
 pub resolveIndexImplFn := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, ifaceName: String, keyTy: Int): String {
     if recvTy < 0 or recvTy >= mod.types.length { return ""; }
     tNm := mod.types[recvTy].name;
+    normIface := canonIndexIfaceKey(ifaceName);
     if keyTy >= 0 {
-        kKey := tNm + "#" + ifaceName + "#" + keyTy.toText();
+        kKey := tNm + "#" + normIface + "#" + keyTy.toText();
         if ctx.indexImplFnByTargetKey.has(kKey) {
             return ctx.indexImplFnByTargetKey[kKey];
         }
     }
-    defKey := tNm + "#" + ifaceName + "#*";
+    defKey := tNm + "#" + normIface + "#*";
     if ctx.indexImplFnByTargetKey.has(defKey) {
         defFn := ctx.indexImplFnByTargetKey[defKey];
         if keyTy < 0 { return defFn; }
@@ -1743,10 +1756,10 @@ pub resolveIndexImplFn := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, i
             if df.paramCount >= 2 and mod.childIds[df.paramStart + 1] == keyTy { return defFn; }
         }
     }
-    mNm := if ifaceName == "IndexGet" {
+    mNm := if isIndexGetIfaceName(ifaceName) {
         "get"
     } else if ifaceName == "IndexGetMut" { "getMut" } else if ifaceName == "IndexSet" { "set" } else { "modify" };
-    direct := tNm + "$" + ifaceName + "." + mNm;
+    direct := tNm + "$" + normIface + "." + mNm;
     if mod.fnIdxByName.has(direct) {
         df2 := mod.fns[mod.fnIdxByName[direct]];
         if keyTy < 0 or (df2.paramCount >= 2 and mod.childIds[df2.paramStart + 1] == keyTy) {
@@ -1754,6 +1767,17 @@ pub resolveIndexImplFn := fn(ctx: LowerCtx, mod: lmir.LmirModule, recvTy: Int, i
         }
     } else if keyTy < 0 and ctx.fnRetTypes.has(direct) {
         return direct;
+    }
+    if isIndexGetIfaceName(ifaceName) {
+        legacyDirect := tNm + "$IndexGet." + mNm;
+        if mod.fnIdxByName.has(legacyDirect) {
+            dfL := mod.fns[mod.fnIdxByName[legacyDirect]];
+            if keyTy < 0 or (dfL.paramCount >= 2 and mod.childIds[dfL.paramStart + 1] == keyTy) {
+                return legacyDirect;
+            }
+        } else if keyTy < 0 and ctx.fnRetTypes.has(legacyDirect) {
+            return legacyDirect;
+        }
     }
     ""
 };

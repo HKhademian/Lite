@@ -2083,7 +2083,8 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                                     modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm, isPub = d.isPub
                                 }
                             );
-                            if iNm == "IndexGet" or iNm == "IndexGetMut" or iNm == "IndexSet" or iNm == "IndexModify" {
+                            if iNm == "IndexGetView" or iNm == "IndexGet" or iNm == "IndexGetMut" or iNm == "IndexSet" or
+                                iNm == "IndexModify" {
                                 mut sess.indexImplDecls.pushBack(
                                     IndexImplDeclRef {
                                         modPath = modPath, declId = dId, targetName = uNm, ifaceName = iNm,
@@ -2108,7 +2109,8 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                                 modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm, isPub = d.isPub
                             }
                         );
-                        if iNm == "IndexGet" or iNm == "IndexGetMut" or iNm == "IndexSet" or iNm == "IndexModify" {
+                        if iNm == "IndexGetView" or iNm == "IndexGet" or iNm == "IndexGetMut" or iNm == "IndexSet" or
+                            iNm == "IndexModify" {
                             mut sess.indexImplDecls.pushBack(
                                 IndexImplDeclRef {
                                     modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm, isPub = d.isPub
@@ -21861,7 +21863,7 @@ resolveIndexImpl := fn(
         return (found = false, hasAny = false, keyTy = TY_UNKNOWN, valTy = TY_UNKNOWN, declMod = "", declId = -1);
     }
     rTd := sess.types[recvTy];
-    wantCanonIdxKey := if wantKind == "IndexGet" {
+    wantCanonIdxKey := if wantKind == "IndexGetView" or wantKind == "IndexGet" {
         intrinsics.KEY_SUGAR_INDEX_GET
     } else if wantKind == "IndexGetMut" {
         ""
@@ -21911,7 +21913,9 @@ resolveIndexImpl := fn(
     var ii := 0;
     loop ii < sess.indexImplDecls.length {
         entry := sess.indexImplDecls[ii];
-        if entry.targetName == rTargetNm and entry.ifaceName == wantKind {
+        ifaceOk := entry.ifaceName == wantKind or
+            ((wantKind == "IndexGetView" or wantKind == "IndexGet") and (entry.ifaceName == "IndexGetView" or entry.ifaceName == "IndexGet"));
+        if entry.targetName == rTargetNm and ifaceOk {
             if wantCanonIdxKey =!= "" {
                 eCanonIdx := sess.canonicalImplDeclKeys.getOr(entry.modPath + "#" + entry.declId.toText(), "");
                 if eCanonIdx =!= wantCanonIdxKey {
