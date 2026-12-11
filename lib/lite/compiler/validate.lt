@@ -146,7 +146,8 @@ validateBlock := fn(
                 if s.bodyBlockId < 0 {
                     addError(mut errors, stmtLoc + ": Block missing bodyBlockId");
                 } else {
-                    validateBlock(m, s.bodyBlockId, stmtLoc + ".body", loopDepth, mut visitedBlocks, mut errors);
+                    nextLoopDepth := if s.label =!= "" { loopDepth + 1 } else { loopDepth };
+                    validateBlock(m, s.bodyBlockId, stmtLoc + ".body", nextLoopDepth, mut visitedBlocks, mut errors);
                 }
             }
             .RecoverBlock {
