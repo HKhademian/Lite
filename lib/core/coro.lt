@@ -215,12 +215,12 @@ pub WakeQueue.cancelReq := fn(q: Self, reqId: ReqId): Bool {
 /** Adapts a pure resumable state `(C) -> (next: C, step: Step<Y, Signal>)` into `Iterator<Y>`. */
 pub ResumableIter := record<Y: Type, C: Type> {
     inner: C;
-    stepFn: fn(C): (next: C, step: Step<Y, Signal>);
+    stepFn: #Escaping fn(C): (next: C, step: Step<Y, Signal>);
     done: Bool;
 };
 
 /** Wraps a resumable state and step function in an `Iterator<Y>` adapter. */
-pub ResumableIter<Y, C>.create := fn(inner: C, stepFn: fn(C): (next: C, step: Step<Y, Signal>)): Self {
+pub ResumableIter<Y, C>.create := fn(inner: C, stepFn: #Escaping fn(C): (next: C, step: Step<Y, Signal>)): Self {
     Self { inner = inner, stepFn = stepFn, done = false }
 };
 

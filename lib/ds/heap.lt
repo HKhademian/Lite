@@ -147,7 +147,9 @@ pub Heap<T: Type, C: Type<Comparator<T>>>.clear := fn(h: mut Self): Unit {
 /** Creates a fixed-capacity generic min-priority queue storing `(priority, item)` pairs. */
 pub PriorityQueue<P: Type<Comparable>, T: Type>.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
-    Self { cap = cap }
+    emptyPrios: List<P> = [];
+    emptyItems: List<T> = [];
+    Self { prios = emptyPrios, items = emptyItems, cap = cap }
 };
 
 /** Enqueues `(priority, item)` into `pq` in O(log n); returns `false` if full. */

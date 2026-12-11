@@ -25661,7 +25661,7 @@ isInScopeConstMatchPat := fn(
             if sym.targetMod == modPath and tdLoc.line > 0 and patLoc.line > 0 and tdLoc.line >= patLoc.line { return false; }
             if td.initExprId < 0 or td.initExprId >= tm.exprs.length { return false; }
             initE := tm.exprs[td.initExprId];
-            isConstInit := initE.kind == .IntLit or initE.kind == .FloatLit or initE.kind == .StringLit or initE.kind == .BoolLit or initE.kind == .DotName or (initE.kind == .Unary and initE.op == "-" and initE.rhsId >= 0 and initE.rhsId < tm.exprs.length and (tm.exprs[initE.rhsId].kind == .IntLit or tm.exprs[initE.rhsId].kind == .FloatLit));
+            isConstInit := initE.kind == .IntLit or initE.kind == .FloatLit or initE.kind == .StringLit or initE.kind == .BoolLit or initE.kind == .DotName or initE.kind == .Field or (initE.kind == .Unary and initE.op == "-" and initE.rhsId >= 0 and initE.rhsId < tm.exprs.length and (tm.exprs[initE.rhsId].kind == .IntLit or tm.exprs[initE.rhsId].kind == .FloatLit));
             if not isConstInit { return false; }
             cTy := ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
             if sess.hasError { return false; }
@@ -28874,7 +28874,17 @@ checkDuplicateTopLevelDecls := fn(sess: mut CheckSession, modPath: String): Bool
                 loop oi < d.ownerParamCount {
                     op := m.params[d.ownerParamStart + oi];
                     isConc := op.name == "Int" or op.name == "Float" or op.name == "Bool" or op.name == "String" or op.name == "Unit" or op.name == "Byte" or (op.typeId >= 0 and op.typeId < m.types.length and m.types[op.typeId].kind == .LiteralInt);
-                    mut patParts.pushBack(if isConc { op.name } else { "_" });
+                    var part := if isConc { op.name } else { "_" };
+                    if not isConc and op.typeId >= 0 and op.typeId < m.types.length {
+                        otn := m.types[op.typeId];
+                        if otn.kind == .Generic and otn.childCount >= 1 and m.childIds[otn.childStart] >= 0 and m.childIds[otn.childStart] < m.types.length {
+                            baseNm := if otn.targetId >= 0 and otn.targetId < m.types.length { m.types[otn.targetId].name } else { otn.name };
+                            part = "_:" + baseNm + "<" + m.types[m.childIds[otn.childStart]].name + ">";
+                        } else if otn.name =!= "" {
+                            part = "_:" + otn.name;
+                        }
+                    }
+                    mut patParts.pushBack(part);
                     oi += 1;
                 }
                 fullKey = d.ownerType + "<" + patParts.join(",") + ">." + d.name;

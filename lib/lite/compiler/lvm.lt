@@ -294,8 +294,9 @@ compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut 
                         mut offOpA := makeOp(.PushInt); offOpA.intArg = offA; mut ops.pushBack(offOpA);
                         mut ops.pushBack(makeOp(.Add));
                     }
-                } else if e.intrinsicOp == .AddrOf and a0Valid and not lvmIsInlineBytesType(fCtx, m.exprs[a0].typeId) {
-                    /* Spill non-addressable rvalues / non-slotMem values into linear memory (`P1-18`). */
+                } else if e.intrinsicOp == .AddrOf and a0Valid and not lvmIsInlineBytesType(fCtx, m.exprs[a0].typeId) and lvmMemLayoutForType(m, m.exprs[a0].typeId).kindTag =!= 5 {
+                    /* Spill non-addressable scalar rvalues / non-slotMem scalars into linear memory (`P1-18`).
+                       Managed records/strings/tuples (`kindTag == 5`) stay live objects for `dyn mut` interface calls. */
                     a0Ty := m.exprs[a0].typeId;
                     mlA := lvmMemLayoutForType(m, a0Ty);
                     allocSzA := if mlA.byteSize > 8 { mlA.byteSize } else { 8 };
@@ -1655,7 +1656,8 @@ initLvmFnSlotMemory := fn(
         loc := m.locals[f.localStart + li];
         mut slotMap.set(loc.name, li);
         isInlParam := li < f.paramCount and loc.typeId >= 0 and loc.typeId < inlineBytesTypes.length and inlineBytesTypes[loc.typeId];
-        if not isInlParam and (loc.name.contains("$es_") or addrTakenLvm.has(loc.name)) {
+        isMutRecParam := li < f.paramCount and loc.isMut and loc.typeId >= 0 and loc.typeId < m.types.length and (m.types[loc.typeId].kind == .Record or m.types[loc.typeId].kind == .Tuple or m.types[loc.typeId].kind == .Array or m.types[loc.typeId].kind == .Union);
+        if not isInlParam and not isMutRecParam and (loc.name.contains("$es_") or addrTakenLvm.has(loc.name)) {
             mut slotMemSet.add(loc.name);
             mut slotMemTys.set(loc.name, loc.typeId);
             mlInit := lvmMemLayoutForType(m, loc.typeId);

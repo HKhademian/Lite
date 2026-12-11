@@ -12,21 +12,21 @@ Temperature.celsius := property: Float {
 Box := record<T: Type> {
     raw: T;
     pub val: property: T {
-        get { self.raw };
-        set(v) { self.raw = v; };
+        get := fn(self: Self): T { self.raw };
+        set := fn(self: mut Self, v: T): Unit { self.raw = v; };
     };
 };
 
 Meter := interface {
     count: property: Int { get; set; };
-    doubled: property: Int { get { self.count * 2 }; };
+    doubled: property: Int { get := fn(self: Self): Int { self.count * 2 }; };
 };
 
 Step := record { n: Int; };
 impl Step as Meter {
     count := property: Int {
-        get { self.n };
-        set(v) { self.n = v; };
+        get := fn(self: Self): Int { self.n };
+        set := fn(self: mut Self, v: Int): Unit { self.n = v; };
     };
 };
 

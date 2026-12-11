@@ -1597,7 +1597,18 @@ lowerStmtReturn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, se
 
 lowerStmtBreakContinue := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, s: ast.StmtNode, outStmts: mut List<lmir.LmirStmt>, depth: Int, tdMark: Int): Unit {
     tgtValNm := if s.label =!= "" and ctx.tagValLocalByTag.has(s.label) and ctx.tagValLocalByTag[s.label] =!= "" { ctx.tagValLocalByTag[s.label] } else { ctx.curLoopValName };
-    if s.kind == .Break and s.rhsId >= 0 and tgtValNm =!= "" {
+    if s.rhsId >= 0 and ctx.loopCollectListName =!= "" {
+        cVal := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);
+        if cVal >= 0 and mod.exprs[cVal].typeId =!= 0 and mod.exprs[cVal].kind =!= .UnitConst {
+            lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, cVal, mut outStmts);
+            cPushFn := resolveOrInstantiateRecordMethod(mut mod, mut ctx, sess, modPath, ctx.loopCollectListTy, "pushBack");
+            mut lgCol := lmir.makeExpr(.LocalGet, ctx.loopCollectListTy); lgCol.strVal = ctx.loopCollectListName;
+            pSpC := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCol), cVal]);
+            mut dcPC := lmir.makeExpr(.DirectCall, 0); dcPC.strVal = cPushFn; dcPC.argStart = pSpC.start; dcPC.argCount = pSpC.count;
+            mut evPC := lmir.makeStmt(.ExprEval); evPC.exprId = lmir.pushExpr(mut mod, dcPC);
+            mut outStmts.pushBack(evPC);
+        }
+    } else if s.kind == .Break and s.rhsId >= 0 and tgtValNm =!= "" {
         bVal := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);
         lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, bVal, mut outStmts);
         mut setLV := lmir.makeStmt(.LocalSet); setLV.strVal = tgtValNm; setLV.exprId = bVal;

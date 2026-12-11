@@ -331,11 +331,16 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
             mut b.append(td.name);
             mut b.append(" */\n");
             if td.isOverlap and td.fieldCount > 0 and td.byteSize > 0 {
+                if m.targetPtrBits <= 32 {
+                    mut b.append("#if defined(__wasm__) || (UINTPTR_MAX == UINT32_MAX)\n");
+                } else {
+                    mut b.append("#if !defined(__wasm__) && (UINTPTR_MAX == UINT64_MAX)\n");
+                }
                 mut b.append("_Static_assert(sizeof(lt_t_");
                 mut b.append(ti.toText());
                 mut b.append(") == ");
                 mut b.append(td.byteSize.toText());
-                mut b.append(", \"Lite record #overlap size mismatch\");\n");
+                mut b.append(", \"Lite record #overlap size mismatch\");\n#endif\n");
             }
         } else {
             mut b.append("struct LT_MAY_ALIAS lt_t_");

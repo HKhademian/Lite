@@ -897,14 +897,22 @@ lvmMemClearHandlesInRange := fn(vm: mut LvmState, startAddr: Int, byteLen: Int):
     if byteLen <= 64 {
         var p := if startAddr >= 7 { startAddr - 7 } else { 0 };
         loop p < endAddr {
-            if vm.memValHandles.has(p) { _rm := mut vm.memValHandles.remove(p); }
+            if vm.memValHandles.has(p) {
+                enc := vm.memValHandles[p];
+                khw := if enc.bitAnd(1) == 1 { 4 } else { 8 };
+                if p + khw > startAddr {
+                    _rm := mut vm.memValHandles.remove(p);
+                }
+            }
             p += 1;
         }
         return;
     }
     ks := vm.memValHandles.keys();
     loop ks as k {
-        if k + 8 > startAddr and k < endAddr {
+        enc := vm.memValHandles[k];
+        khw := if enc.bitAnd(1) == 1 { 4 } else { 8 };
+        if k + khw > startAddr and k < endAddr {
             _rm := mut vm.memValHandles.remove(k);
         }
     }
@@ -917,9 +925,11 @@ lvmMemCopyHandles := fn(vm: mut LvmState, dst: Int, src: Int, len: Int): Unit {
     mut movedVs: List<Int> = [];
     ks := vm.memValHandles.keys();
     loop ks as k {
-        if k >= src and k + 4 <= srcEnd {
+        enc := vm.memValHandles[k];
+        khw := if enc.bitAnd(1) == 1 { 4 } else { 8 };
+        if k >= src and k + khw <= srcEnd {
             mut movedKs.pushBack(dst + (k - src));
-            mut movedVs.pushBack(vm.memValHandles[k]);
+            mut movedVs.pushBack(enc);
         }
     }
     lvmMemClearHandlesInRange(mut vm, dst, len);
@@ -969,7 +979,8 @@ lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal 
             hi += 1;
         }
         if id == 0 { return valUnit(); }
-        if not vm.memValHandles.has(addr) or vm.memValHandles[addr] =!= id or id < 0 or id > vm.memVals.length {
+        expectedEnc := id.shiftLeft(1).bitOr(if hw == 4 { 1 } else { 0 });
+        if not vm.memValHandles.has(addr) or vm.memValHandles[addr] =!= expectedEnc or id < 0 or id > vm.memVals.length {
             lvmMemFail(mut vm, "lvm: forged or invalid managed value handle at addr " + addr.toText());
             return valUnit();
         }
@@ -1034,7 +1045,7 @@ lvmMemStore := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int, v: LvmV
             hi += 1;
         }
         lvmMemClearHandlesInRange(mut vm, addr, hw);
-        mut vm.memValHandles.set(addr, id);
+        mut vm.memValHandles.set(addr, id.shiftLeft(1).bitOr(if hw == 4 { 1 } else { 0 }));
         return;
     }
     w := if width == 1 or width == 2 or width == 4 or width == 8 { width } else { 8 };
@@ -1580,13 +1591,14 @@ clonePlainRecordVal := fn(vm: mut LvmState, v: LvmVal, depth: Int): LvmVal {
 /** Deep-clones a top-level `.Record` for `.MemClone` and recursively deep-clones nested value aggregates (`P1-15`). */
 cloneRecordDeep := fn(vm: mut LvmState, v: LvmVal, depth: Int): LvmVal {
     if depth > 32 or v.kind =!= .Record or v.objId < 0 or v.objId >= vm.heapStarts.length { return v; }
+    deepFields := isLvmPlainRecordName(v.strVal);
     srcStart := vm.heapStarts[v.objId];
     srcCnt := vm.heapCounts[v.objId];
     mut clonedFlds: List<LvmVal> = [];
     var ci := 0;
     loop ci < srcCnt {
         fv := vm.heapFields[srcStart + ci];
-        clonedFv := if fv.kind == .Record and isLvmPlainRecordName(fv.strVal) {
+        clonedFv := if deepFields and fv.kind == .Record and isLvmPlainRecordName(fv.strVal) {
             clonePlainRecordVal(mut vm, fv, depth + 1)
         } else {
             fv
@@ -2520,6 +2532,8 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             addrV := popStack(mut vm);
             if op.intArg2 == 6 and addrV.kind == .Record {
                 mut vm.stack.pushBack(addrV);
+            } else if op.intArg2 == 5 and addrV.kind == .Record {
+                mut vm.stack.pushBack(if isLvmPlainRecordName(addrV.strVal) { clonePlainRecordVal(mut vm, addrV, 0) } else { addrV });
             } else {
                 loaded := lvmMemLoad(mut vm, addrV.intVal, op.intArg, op.intArg2);
                 if vm.halted { return false; }
