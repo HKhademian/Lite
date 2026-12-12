@@ -48,6 +48,7 @@ pub GfxHostBackend := interface {
 };
 
 hio := import "core/internal/host-io/contract";
+{ Escaping } := import "type/attrs";
 { Bool } := import "type/bool";
 { Float } := import "type/float";
 { Int } := import "type/int";

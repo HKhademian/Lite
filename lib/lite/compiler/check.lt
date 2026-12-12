@@ -532,6 +532,8 @@ pub CheckSession := record {
     pub topSliceBacking: Map<String, String> = [];
     pub topSliceInvalidatedBy: Map<String, String> = [];
     pub inParamTypeContext: Bool = false;
+    pub inMutRetTail: Bool = false;
+    pub discardingExprValue: Bool = false;
     pub inMutIndexGrant: Bool = false;
     pub mutContractTypeKeys: Set<String> = [];
     pub virtualParentModPath: Map<String, String> = [];
@@ -7086,6 +7088,18 @@ consumeMoveOnlyValue := fn(
         return false;
     }
     true
+};
+
+/** Consumes a move-only non-compound branch/tail expression when not discarded and not returning by `mut` reference. */
+consumeBranchMoveOnly := fn(
+    sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, exprTy: Int,
+    isDiscarded: Bool, isMutRetTail: Bool, locals: mut List<LocalBinding>
+): Bool {
+    if sess.hasError or isDiscarded or isMutRetTail or exprId < 0 or exprId >= m.exprs.length { return true; }
+    if not isTypeMoveOnly(sess, exprTy) { return true; }
+    ek := m.exprs[exprId].kind;
+    if ek == .Block or ek == .If or ek == .Match { return true; }
+    consumeMoveOnlyValue(mut sess, m, modPath, exprId, exprTy, mut locals)
 };
 
 /** Silently tests whether concrete type `aTy` satisfies AST constraint `ctId` declared in `declMod`. */
@@ -15130,9 +15144,13 @@ resolveAstTypeIn := fn(
         .Generic { return resolveAstGenericType(mut sess, m, modPath, typeId, tn, selfTyId, typeParams); }
         .RecordInline { return resolveAstInlineRecordType(mut sess, m, modPath, typeId, tn, selfTyId, typeParams); }
         .LiteralInt {
-            cKey := "$const#" + tn.name;
+            cName := if (tn.name == "" or tn.name == "<expr>") and tn.targetId >= 0 and tn.targetId < m.exprs.length and
+                (m.exprs[tn.targetId].kind == .DotName or m.exprs[tn.targetId].kind == .Field) {
+                m.exprs[tn.targetId].text
+            } else { tn.name };
+            cKey := "$const#" + cName;
             if sess.aliasInstCache.has(cKey) { return sess.aliasInstCache[cKey]; }
-            cTy := pushTy(mut sess, TyDesc { kind = .Int, name = tn.name, modulePath = "$const" });
+            cTy := pushTy(mut sess, TyDesc { kind = .Int, name = cName, modulePath = "$const" });
             mut sess.aliasInstCache.set(cKey, cTy);
             return cTy;
         }
@@ -20090,8 +20108,27 @@ validateImplMethodSignature := fn(
     loc: (line: Int, column: Int)
 ): Bool {
     if ifFld.typeId < 0 or ifFld.typeId >= ifFldM.types.length { return true; }
-    expFnTy := resolveAstTypeIn(mut sess, ifFldM, ifFldMod, ifFld.typeId, targetTy, tParams);
+    var expFnTy := resolveAstTypeIn(mut sess, ifFldM, ifFldMod, ifFld.typeId, targetTy, tParams);
     if expFnTy <= 0 or expFnTy >= sess.types.length or sess.types[expFnTy].kind =!= .Fn { return true; }
+    mut expMethodTps: List<String> = [];
+    ifTn := ifFldM.types[ifFld.typeId];
+    if ifTn.kind == .Fn {
+        var emc := 0;
+        loop emc < ifTn.childCount {
+            eCp := ifFldM.params[ifTn.childStart + emc];
+            if eCp.name =!= "" { mut expMethodTps.pushBack(eCp.name); }
+            emc += 1;
+        }
+        var emi := 0;
+        loop emi < ifTn.paramCount {
+            ePrm := ifFldM.params[ifTn.paramStart + emi];
+            if ePrm.isTypeParam and ePrm.name =!= "" and not expMethodTps.contains(ePrm.name) {
+                mut expMethodTps.pushBack(ePrm.name);
+            }
+            emi += 1;
+        }
+    }
+    mut gotMethodTps: List<String> = [];
     var gotFnTy := TY_UNKNOWN;
     if implFldIdx >= 0 {
         cf := m.fields[d.fieldStart + implFldIdx];
@@ -20100,23 +20137,28 @@ validateImplMethodSignature := fn(
             mut fTps: List<String> = tParams;
             var ci := 0;
             loop ci < fnE.childCount {
-                mut fTps.pushBack(m.params[fnE.childStart + ci].name);
+                gtpNm := m.params[fnE.childStart + ci].name;
+                mut fTps.pushBack(gtpNm);
+                if gtpNm =!= "" { mut gotMethodTps.pushBack(gtpNm); }
                 ci += 1;
             }
             var tiP := 0;
             loop tiP < fnE.paramCount {
                 tpF := m.params[fnE.paramStart + tiP];
-                if tpF.isTypeParam and tpF.name =!= "" and not fTps.contains(tpF.name) {
-                    mut fTps.pushBack(tpF.name);
+                if tpF.isTypeParam and tpF.name =!= "" {
+                    if not fTps.contains(tpF.name) { mut fTps.pushBack(tpF.name); }
+                    if not gotMethodTps.contains(tpF.name) { mut gotMethodTps.pushBack(tpF.name); }
                 }
                 tiP += 1;
             }
             mut pTys: List<Int> = [];
             mut pFlags: List<Int> = [];
+            prevParamCtxImpl := sess.inParamTypeContext;
             var pi := 0;
             loop pi < fnE.paramCount {
                 prm := m.params[fnE.paramStart + pi];
                 if not prm.isTypeParam {
+                    sess.inParamTypeContext = true;
                     pt := if prm.typeId >= 0 {
                         resolveAstTypeIn(mut sess, m, modPath, prm.typeId, targetTy, fTps)
                     } else { TY_UNKNOWN };
@@ -20125,6 +20167,7 @@ validateImplMethodSignature := fn(
                 }
                 pi += 1;
             }
+            sess.inParamTypeContext = prevParamCtxImpl;
             var rTy := if fnE.typeId >= 0 {
                 resolveAstTypeIn(mut sess, m, modPath, fnE.typeId, targetTy, fTps)
             } else { TY_UNKNOWN };
@@ -20133,13 +20176,15 @@ validateImplMethodSignature := fn(
                     mut sess, modPath, fnE.op, if fnE.typeId >= 0 { rTy } else { TY_UNIT }, fnE.typeId >= 0, loc
                 );
             }
+            gotRetIsMut := fnE.op == "" and fnE.typeId >= 0 and fnE.typeId < m.types.length and
+                astTypeContractMutInfo(mut sess, m, modPath, fnE.typeId, 0).isMut;
             pSp := pushTyChildren(mut sess, pTys);
             fSp := pushTyParamFlags(mut sess, pFlags);
             gotFnTy = pushTy(
                 mut sess,
                 TyDesc {
                     kind = .Fn, name = ifFld.name, modulePath = modPath, elemTy = targetTy, retTy = rTy,
-                    childStart = pSp.start, childCount = pSp.count, paramFlagsStart = fSp
+                    childStart = pSp.start, childCount = pSp.count, retIsMut = gotRetIsMut, paramFlagsStart = fSp
                 }
             );
         }
@@ -20148,9 +20193,36 @@ validateImplMethodSignature := fn(
         if tm.found and tm.declId >= 0 {
             rawT := ensureDeclResolved(mut sess, tm.declMod, tm.declId, true);
             gotFnTy = substOwnerMemberTy(mut sess, targetTy, tm.declMod, tm.declId, rawT);
+            tmMod := getModule(sess, tm.declMod);
+            tmDecl := tmMod.decls[tm.declId];
+            if tmDecl.initExprId >= 0 and tmDecl.initExprId < tmMod.exprs.length and
+                tmMod.exprs[tmDecl.initExprId].kind == .FnLit {
+                tmFn := tmMod.exprs[tmDecl.initExprId];
+                var tci := 0;
+                loop tci < tmFn.childCount {
+                    gnm := tmMod.params[tmFn.childStart + tci].name;
+                    if gnm =!= "" { mut gotMethodTps.pushBack(gnm); }
+                    tci += 1;
+                }
+                var tpi := 0;
+                loop tpi < tmFn.paramCount {
+                    tpM := tmMod.params[tmFn.paramStart + tpi];
+                    if tpM.isTypeParam and tpM.name =!= "" and not gotMethodTps.contains(tpM.name) {
+                        mut gotMethodTps.pushBack(tpM.name);
+                    }
+                    tpi += 1;
+                }
+            }
         }
     }
     if gotFnTy <= 0 or gotFnTy >= sess.types.length or sess.types[gotFnTy].kind =!= .Fn { return true; }
+    if expMethodTps.length > 0 and expMethodTps.length == gotMethodTps.length {
+        mut gotTpIds: List<Int> = [];
+        loop gotMethodTps as gnm {
+            mut gotTpIds.pushBack(pushTy(mut sess, TyDesc { kind = .TypeParam, name = gnm }));
+        }
+        expFnTy = substTypeParamsInTy(mut sess, expFnTy, expMethodTps, gotTpIds, targetTy, 0);
+    }
     eFn := sess.types[expFnTy];
     gFn := sess.types[gotFnTy];
     if eFn.childCount =!= gFn.childCount {
@@ -23208,7 +23280,12 @@ checkReturnStmt := fn(
 ): Int {
     effRet := if sess.currentFnRetTy >= 0 { sess.currentFnRetTy } else { retExpectedTy };
     if st.rhsId >= 0 {
+        retIsMutFnPre := sess.currentFnTy >= 0 and sess.currentFnTy < sess.types.length and
+            sess.types[sess.currentFnTy].retIsMut;
+        prevMutRetR := sess.inMutRetTail;
+        sess.inMutRetTail = retIsMutFnPre;
         rTy := checkExpr(mut sess, m, modPath, st.rhsId, effRet, selfTyId, tParams, mut locals, depth);
+        sess.inMutRetTail = prevMutRetR;
         if sess.hasError { return TY_ERROR; }
         if not rejectModuleValueUse(mut sess, modPath, loc, rTy, "as a runtime return value") {
             return TY_ERROR;
@@ -23372,7 +23449,11 @@ checkStmt := fn(
 
     match st.kind {
         .Expr {
-            return checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            prevDiscE := sess.discardingExprValue;
+            sess.discardingExprValue = true;
+            etRes := checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+            sess.discardingExprValue = prevDiscE;
+            return etRes;
         }
         .Return {
             return checkReturnStmt(mut sess, m, modPath, st, loc, retExpectedTy, selfTyId, tParams, mut locals, depth);
@@ -23401,9 +23482,12 @@ checkStmt := fn(
         }
         .Defer {
             prevDefCoro := sess.coroInDropOrFinally;
+            prevDiscDef := sess.discardingExprValue;
             sess.coroInDropOrFinally = true;
+            sess.discardingExprValue = true;
             _u := checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
             sess.coroInDropOrFinally = prevDefCoro;
+            sess.discardingExprValue = prevDiscDef;
             return TY_UNIT;
         }
         .Decl {
@@ -29072,13 +29156,28 @@ checkBlockExpr := fn(
         }
         return ctxBodyTy;
     }
+    blockMutRetTail := sess.inMutRetTail;
+    blockDiscarded := sess.discardingExprValue;
+    sess.inMutRetTail = false;
+    sess.discardingExprValue = false;
     if (e.op == "if_then" or e.op == "with_finally") and e.lhsId >= 0 and e.rhsId >= 0 {
         prevLoopRes := sess.coroLoopResultTy;
+        sess.inMutRetTail = blockMutRetTail;
+        sess.discardingExprValue = blockDiscarded;
         lhsTy := checkExpr(mut sess, m, modPath, e.lhsId, expectedTy, selfTyId, tParams, mut locals, depth);
+        if not sess.hasError and
+            not consumeBranchMoveOnly(
+            mut sess, m, modPath, e.lhsId, lhsTy, blockDiscarded, blockMutRetTail, mut locals
+        ) {
+            sess.coroLoopResultTy = prevLoopRes;
+            return TY_ERROR;
+        }
         if not sess.hasError {
             prevFin := sess.coroInDropOrFinally;
             if e.op == "with_finally" { sess.coroInDropOrFinally = true; }
+            sess.discardingExprValue = true;
             _t := checkExpr(mut sess, m, modPath, e.rhsId, TY_UNIT, selfTyId, tParams, mut locals, depth);
+            sess.discardingExprValue = false;
             sess.coroInDropOrFinally = prevFin;
         }
         sess.coroLoopResultTy = prevLoopRes;
@@ -29158,10 +29257,17 @@ checkBlockExpr := fn(
         stmtId := m.childIds[e.childStart + i];
         isLastExpr := i == e.childCount - 1 and m.stmts[stmtId].kind == .Expr and m.stmts[stmtId].rhsId >= 0;
         lastTy = if isLastExpr {
+            sess.inMutRetTail = blockMutRetTail;
+            sess.discardingExprValue = blockDiscarded;
             checkExpr(mut sess, m, modPath, m.stmts[stmtId].rhsId, expectedTy, selfTyId, tParams, mut locals, depth + 1)
         } else {
             checkStmt(mut sess, m, modPath, stmtId, expectedTy, selfTyId, tParams, mut locals, depth + 1)
         };
+        if isLastExpr and not sess.hasError {
+            _ := consumeBranchMoveOnly(
+                mut sess, m, modPath, m.stmts[stmtId].rhsId, lastTy, blockDiscarded, blockMutRetTail, mut locals
+            );
+        }
         if lastTy == TY_NEVER { hitNever = true; }
         if sess.hasError {
             restoreLocals(mut locals, savedLen);
@@ -29173,7 +29279,9 @@ checkBlockExpr := fn(
     if e.extraId >= 0 and not sess.hasError {
         prevFinE := sess.coroInDropOrFinally;
         sess.coroInDropOrFinally = true;
+        sess.discardingExprValue = true;
         _finT := checkExpr(mut sess, m, modPath, e.extraId, TY_UNIT, selfTyId, tParams, mut locals, depth + 1);
+        sess.discardingExprValue = false;
         sess.coroInDropOrFinally = prevFinE;
         if sess.hasError {
             restoreLocals(mut locals, savedLen);
@@ -29263,26 +29371,53 @@ checkIfAssignExpr := fn(
         }
         gi = gi - 1;
     }
+    ifAssignMutRetTail := sess.inMutRetTail;
+    ifAssignDiscarded := sess.discardingExprValue;
+    sess.inMutRetTail = false;
+    sess.discardingExprValue = false;
     preTopL := sess.uninitTopVars.keys();
     preLocL := captureLocalUninit(locals);
+    preMovL := captureLocalMoved(locals);
     thenExpA := if e.extraId >= 0 { expectedTy } else { TY_UNKNOWN };
+    if e.extraId >= 0 {
+        sess.inMutRetTail = ifAssignMutRetTail;
+        sess.discardingExprValue = ifAssignDiscarded;
+    } else {
+        sess.discardingExprValue = true;
+    }
     tTy := checkExpr(mut sess, m, modPath, e.rhsId, thenExpA, selfTyId, tParams, mut locals, depth + 1);
+    if e.extraId >= 0 and not sess.hasError {
+        _ := consumeBranchMoveOnly(
+            mut sess, m, modPath, e.rhsId, tTy, ifAssignDiscarded, ifAssignMutRetTail, mut locals
+        );
+    }
     restoreLocals(mut locals, thenSaved);
     if sess.hasError { return TY_ERROR; }
     if e.extraId >= 0 {
         mut postThenTopSet: Set<String> = [];
         loop sess.uninitTopVars.keys() as k { mut postThenTopSet.add(k); }
         postThenLocList := captureLocalUninit(locals);
+        postThenMovL := captureLocalMoved(locals);
         restoreUninitSnapshot(mut sess, mut locals, preTopL, preLocL);
+        restoreMovedSnapshot(mut locals, preMovL);
+        sess.inMutRetTail = ifAssignMutRetTail;
+        sess.discardingExprValue = ifAssignDiscarded;
         eTy := checkExpr(
             mut sess, m, modPath, e.extraId, if tTy == TY_NEVER { expectedTy } else { tTy }, selfTyId, tParams,
             mut locals, depth
         );
+        if not sess.hasError {
+            _ := consumeBranchMoveOnly(
+                mut sess, m, modPath, e.extraId, eTy, ifAssignDiscarded, ifAssignMutRetTail, mut locals
+            );
+        }
         if sess.hasError { return TY_ERROR; }
+        thenExA := exprDefinitelyExits(m, e.rhsId) or tTy == TY_NEVER;
+        elseExA := exprDefinitelyExits(m, e.extraId) or eTy == TY_NEVER;
         mergeUninitSnapshot(
-            mut sess, mut locals, preTopL, preLocL, postThenTopSet, postThenLocList,
-            exprDefinitelyExits(m, e.rhsId) or tTy == TY_NEVER, exprDefinitelyExits(m, e.extraId) or eTy == TY_NEVER
+            mut sess, mut locals, preTopL, preLocL, postThenTopSet, postThenLocList, thenExA, elseExA
         );
+        mergeMovedSnapshot(mut locals, postThenMovL, thenExA, elseExA);
         return unifyBranchResultTy(mut sess, modPath, loc, tTy, eTy, expectedTy, "if/else");
     }
     restoreUninitSnapshot(mut sess, mut locals, preTopL, preLocL);
@@ -29346,10 +29481,24 @@ checkIfIsCheckExpr := fn(
             return TY_ERROR;
         }
     }
+    ifIsMutRetTail := sess.inMutRetTail;
+    ifIsDiscarded := sess.discardingExprValue;
+    sess.inMutRetTail = false;
+    sess.discardingExprValue = false;
     preTopI := sess.uninitTopVars.keys();
     preLocI := captureLocalUninit(locals);
+    preMovI := captureLocalMoved(locals);
     thenExpI := if e.extraId >= 0 { expectedTy } else { TY_UNKNOWN };
+    if e.extraId >= 0 {
+        sess.inMutRetTail = ifIsMutRetTail;
+        sess.discardingExprValue = ifIsDiscarded;
+    } else {
+        sess.discardingExprValue = true;
+    }
     rawTTy := checkExpr(mut sess, m, modPath, e.rhsId, thenExpI, selfTyId, tParams, mut locals, depth + 1);
+    if e.extraId >= 0 and not sess.hasError {
+        _ := consumeBranchMoveOnly(mut sess, m, modPath, e.rhsId, rawTTy, ifIsDiscarded, ifIsMutRetTail, mut locals);
+    }
     restoreLocals(mut locals, thenSaved);
     if sess.hasError { return TY_ERROR; }
     tTy := if isDisjoint { TY_NEVER } else { rawTTy };
@@ -29357,7 +29506,9 @@ checkIfIsCheckExpr := fn(
         mut postThenTopSetI: Set<String> = [];
         loop sess.uninitTopVars.keys() as k { mut postThenTopSetI.add(k); }
         postThenLocListI := captureLocalUninit(locals);
+        postThenMovI := captureLocalMoved(locals);
         restoreUninitSnapshot(mut sess, mut locals, preTopI, preLocI);
+        restoreMovedSnapshot(mut locals, preMovI);
         var elseTy := TY_UNKNOWN;
         if origTy >= 0 and origTy < sess.types.length and sess.types[origTy].kind == .Union {
             uTd := sess.types[origTy];
@@ -29392,16 +29543,25 @@ checkIfIsCheckExpr := fn(
                 mut locals.pushBack(neb);
             }
         }
+        sess.inMutRetTail = ifIsMutRetTail;
+        sess.discardingExprValue = ifIsDiscarded;
         eTy := checkExpr(
             mut sess, m, modPath, e.extraId, if tTy == TY_NEVER { expectedTy } else { tTy }, selfTyId, tParams,
             mut locals, depth + 1
         );
+        if not sess.hasError {
+            _ := consumeBranchMoveOnly(
+                mut sess, m, modPath, e.extraId, eTy, ifIsDiscarded, ifIsMutRetTail, mut locals
+            );
+        }
         restoreLocals(mut locals, elseSaved);
         if sess.hasError { return TY_ERROR; }
+        thenExI := exprDefinitelyExits(m, e.rhsId) or tTy == TY_NEVER;
+        elseExI := exprDefinitelyExits(m, e.extraId) or eTy == TY_NEVER;
         mergeUninitSnapshot(
-            mut sess, mut locals, preTopI, preLocI, postThenTopSetI, postThenLocListI,
-            exprDefinitelyExits(m, e.rhsId) or tTy == TY_NEVER, exprDefinitelyExits(m, e.extraId) or eTy == TY_NEVER
+            mut sess, mut locals, preTopI, preLocI, postThenTopSetI, postThenLocListI, thenExI, elseExI
         );
+        mergeMovedSnapshot(mut locals, postThenMovI, thenExI, elseExI);
         return unifyBranchResultTy(mut sess, modPath, loc, tTy, eTy, expectedTy, "if/else");
     }
     restoreUninitSnapshot(mut sess, mut locals, preTopI, preLocI);
@@ -29414,6 +29574,8 @@ checkIfExpr := fn(
     loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>,
     locals: mut List<LocalBinding>, depth: Int
 ): Int {
+    ifMutRetTail := sess.inMutRetTail;
+    ifDiscarded := sess.discardingExprValue;
     condAst := m.exprs[e.lhsId];
     if condAst.kind == .Assign and condAst.op == ":=" {
         return checkIfAssignExpr(
@@ -29425,6 +29587,8 @@ checkIfExpr := fn(
             mut sess, m, modPath, e, condAst, loc, expectedTy, selfTyId, tParams, mut locals, depth
         );
     }
+    sess.inMutRetTail = false;
+    sess.discardingExprValue = false;
     cTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_BOOL, selfTyId, tParams, mut locals, depth);
     if sess.hasError { return TY_ERROR; }
     if cTy =!= TY_BOOL and cTy =!= TY_UNKNOWN and cTy =!= TY_ANY {
@@ -29436,9 +29600,13 @@ checkIfExpr := fn(
         if cv.kind == .Bool {
             mut sess.resolvedComptimeBranchByExpr.set(modPath + "#" + exprId.toText(), if cv.boolVal { 1 } else { 0 });
             if cv.boolVal {
+                sess.inMutRetTail = ifMutRetTail;
+                sess.discardingExprValue = ifDiscarded;
                 return checkExpr(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
             }
             if e.extraId >= 0 {
+                sess.inMutRetTail = ifMutRetTail;
+                sess.discardingExprValue = ifDiscarded;
                 return checkExpr(mut sess, m, modPath, e.extraId, expectedTy, selfTyId, tParams, mut locals, depth);
             }
             return TY_UNIT;
@@ -29455,7 +29623,16 @@ checkIfExpr := fn(
     sess.lastSingleIfCondId = -1;
     sess.lastSingleIfDepth = -1;
     thenExpN := if e.extraId >= 0 { expectedTy } else { TY_UNKNOWN };
+    if e.extraId >= 0 {
+        sess.inMutRetTail = ifMutRetTail;
+        sess.discardingExprValue = ifDiscarded;
+    } else {
+        sess.discardingExprValue = true;
+    }
     tTy := checkExpr(mut sess, m, modPath, e.rhsId, thenExpN, selfTyId, tParams, mut locals, depth);
+    if e.extraId >= 0 and not sess.hasError {
+        _ := consumeBranchMoveOnly(mut sess, m, modPath, e.rhsId, tTy, ifDiscarded, ifMutRetTail, mut locals);
+    }
     if sess.hasError { return TY_ERROR; }
     if not sess.inComptimeExpr and tTy > 0 and tTy < sess.types.length and
         (sess.types[tTy].kind == .Module or sess.types[tTy].kind == .ModuleTemplate) {
@@ -29474,10 +29651,15 @@ checkIfExpr := fn(
         postThenMovN := captureLocalMoved(locals);
         restoreUninitSnapshot(mut sess, mut locals, preTopN, preLocN);
         restoreMovedSnapshot(mut locals, preMovN);
+        sess.inMutRetTail = ifMutRetTail;
+        sess.discardingExprValue = ifDiscarded;
         eTy := checkExpr(
             mut sess, m, modPath, e.extraId, if tTy == TY_NEVER { expectedTy } else { tTy }, selfTyId, tParams,
             mut locals, depth
         );
+        if not sess.hasError {
+            _ := consumeBranchMoveOnly(mut sess, m, modPath, e.extraId, eTy, ifDiscarded, ifMutRetTail, mut locals);
+        }
         if sess.hasError { return TY_ERROR; }
         if not sess.inComptimeExpr and eTy > 0 and eTy < sess.types.length and
             (sess.types[eTy].kind == .Module or sess.types[eTy].kind == .ModuleTemplate) {
@@ -31160,6 +31342,10 @@ checkMatchExpr := fn(
     loc: (line: Int, column: Int), expectedTy: Int, selfTyId: Int, tParams: List<String>,
     locals: mut List<LocalBinding>, depth: Int
 ): Int {
+    matchMutRetTail := sess.inMutRetTail;
+    matchDiscarded := sess.discardingExprValue;
+    sess.inMutRetTail = false;
+    sess.discardingExprValue = false;
     var subjTy := TY_UNKNOWN;
     subjVarName := if e.lhsId >= 0 and m.exprs[e.lhsId].kind == ast.ExprKind.Name { m.exprs[e.lhsId].text } else { "" };
     if e.lhsId >= 0 {
@@ -31218,8 +31404,17 @@ checkMatchExpr := fn(
         }
     }
     subjIsComptime := e.lhsId >= 0 and isComptimeEvaluableExpr(mut sess, m, modPath, e.lhsId, locals, 0);
+    preMovM := captureLocalMoved(locals);
+    mut mergedMovM: List<Bool> = [];
+    var mInitI := 0;
+    loop mInitI < preMovM.length {
+        mut mergedMovM.pushBack(false);
+        mInitI += 1;
+    }
+    var anyArmNonExit := false;
     var ai := 0;
     loop ai < e.armCount {
+        restoreMovedSnapshot(mut locals, preMovM);
         arm := m.arms[e.armStart + ai];
         armSavedLen := locals.length;
         armNoGuard := arm.guardExprId < 0;
@@ -31281,9 +31476,25 @@ checkMatchExpr := fn(
                 return TY_ERROR;
             }
         }
+        sess.inMutRetTail = matchMutRetTail;
+        sess.discardingExprValue = matchDiscarded;
         armTy := checkExpr(mut sess, m, modPath, arm.bodyExprId, expectedTy, selfTyId, tParams, mut locals, depth + 1);
+        if not sess.hasError {
+            _ := consumeBranchMoveOnly(
+                mut sess, m, modPath, arm.bodyExprId, armTy, matchDiscarded, matchMutRetTail, mut locals
+            );
+        }
         restoreLocals(mut locals, armSavedLen);
         if sess.hasError { return TY_ERROR; }
+        armExitsM := exprDefinitelyExits(m, arm.bodyExprId) or armTy == TY_NEVER;
+        if not armExitsM {
+            anyArmNonExit = true;
+            var mMergeI := 0;
+            loop mMergeI < mergedMovM.length and mMergeI < locals.length {
+                if locals[mMergeI].isMoved { mut mergedMovM.setAt(mMergeI, true); }
+                mMergeI += 1;
+            }
+        }
         if not sess.inComptimeExpr and armTy > 0 and armTy < sess.types.length and
             (sess.types[armTy].kind == .Module or sess.types[armTy].kind == .ModuleTemplate) {
             setError(
@@ -31324,13 +31535,41 @@ checkMatchExpr := fn(
         ai = ai + 1;
     }
     if e.extraId >= 0 {
+        restoreMovedSnapshot(mut locals, preMovM);
+        sess.inMutRetTail = matchMutRetTail;
+        sess.discardingExprValue = matchDiscarded;
         elseArmTy := checkExpr(mut sess, m, modPath, e.extraId, expectedTy, selfTyId, tParams, mut locals, depth + 1);
+        if not sess.hasError {
+            _ := consumeBranchMoveOnly(
+                mut sess, m, modPath, e.extraId, elseArmTy, matchDiscarded, matchMutRetTail, mut locals
+            );
+        }
         if sess.hasError { return TY_ERROR; }
+        elseExitsM := exprDefinitelyExits(m, e.extraId) or elseArmTy == TY_NEVER;
+        if not elseExitsM {
+            anyArmNonExit = true;
+            var eMergeI := 0;
+            loop eMergeI < mergedMovM.length and eMergeI < locals.length {
+                if locals[eMergeI].isMoved { mut mergedMovM.setAt(eMergeI, true); }
+                eMergeI += 1;
+            }
+        }
         if resTy == TY_UNKNOWN or resTy == TY_NEVER { resTy = elseArmTy; }
         else {
             resTy = unifyBranchResultTy(mut sess, modPath, loc, resTy, elseArmTy, expectedTy, "match");
             if sess.hasError { return TY_ERROR; }
         }
+    }
+    if anyArmNonExit {
+        var mApplyI := 0;
+        loop mApplyI < mergedMovM.length and mApplyI < locals.length {
+            var lbM := locals[mApplyI];
+            lbM.isMoved = preMovM[mApplyI] or mergedMovM[mApplyI];
+            mut locals.setAt(mApplyI, lbM);
+            mApplyI += 1;
+        }
+    } else {
+        restoreMovedSnapshot(mut locals, preMovM);
     }
     if e.lhsId < 0 {
         if not hasSubjlessCatchAll {
@@ -31913,7 +32152,13 @@ checkFnLitExpr := fn(
         sess.curFnDepth += 1;
         sess.lastSingleIfCondId = -1;
         sess.lastSingleIfDepth = -1;
+        prevMutRetTailFn := sess.inMutRetTail;
+        prevDiscFn := sess.discardingExprValue;
+        sess.inMutRetTail = fnRetIsMut;
+        sess.discardingExprValue = effBodyExpRet == TY_UNIT;
         bodyTy := checkExpr(mut sess, m, modPath, e.rhsId, effBodyExpRet, selfTyId, fnTParams, mut locals, depth + 1);
+        sess.inMutRetTail = prevMutRetTailFn;
+        sess.discardingExprValue = prevDiscFn;
         infFnY := sess.coroInferredYieldTy;
         tailNonEscOk := if not sess.hasError {
             rejectNonEscapingClosure(mut sess, m, modPath, e.rhsId, locals, loc, "return")
@@ -34083,6 +34328,10 @@ checkExpr := fn(
     if sess.hasError or exprId < 0 { return TY_UNKNOWN; }
     if exprId >= m.exprs.length { return TY_UNKNOWN; }
     sess.currentCheckModPath = modPath;
+    isMutRetTailE := sess.inMutRetTail;
+    isDiscardedE := sess.discardingExprValue;
+    sess.inMutRetTail = false;
+    sess.discardingExprValue = false;
     e := m.exprs[exprId];
     loc := tokLoc(m, e.tokenId);
 
@@ -34138,8 +34387,14 @@ checkExpr := fn(
                 mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth
             );
         }
-        .Block { return checkBlockExpr(mut sess, m, modPath, e, expectedTy, selfTyId, tParams, mut locals, depth); }
+        .Block {
+            sess.inMutRetTail = isMutRetTailE;
+            sess.discardingExprValue = isDiscardedE;
+            return checkBlockExpr(mut sess, m, modPath, e, expectedTy, selfTyId, tParams, mut locals, depth);
+        }
         .If {
+            sess.inMutRetTail = isMutRetTailE;
+            sess.discardingExprValue = isDiscardedE;
             return checkIfExpr(mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth);
         }
         .Loop {
@@ -34148,6 +34403,8 @@ checkExpr := fn(
             );
         }
         .Match {
+            sess.inMutRetTail = isMutRetTailE;
+            sess.discardingExprValue = isDiscardedE;
             return checkMatchExpr(
                 mut sess, m, modPath, exprId, e, loc, expectedTy, selfTyId, tParams, mut locals, depth
             );

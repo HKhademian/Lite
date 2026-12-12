@@ -6358,7 +6358,26 @@ pub instantiateGenericImplMethodCall := fn(
         var ei := 0;
         loop ei < calleeNode.childCount {
             argTyAstId := m.childIds[calleeNode.childStart + ei];
-            cVal := lowerTypes.evalConstBitsTypeArg(sess, mod, ctx, m, modPath, argTyAstId, -1);
+            var cVal := lowerTypes.evalConstBitsTypeArg(sess, mod, ctx, m, modPath, argTyAstId, -1);
+            if cVal < 0 and argTyAstId >= 0 and argTyAstId < m.types.length and
+                m.types[argTyAstId].kind == .LiteralInt {
+                slO := lowerTypes.resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, ent.targetTy, argTyAstId);
+                if slO.found {
+                    cVal = slO.slotIdx;
+                } else {
+                    var tiM := explicitTys.length - 1;
+                    loop tiM >= 0 {
+                        if not explicitIsConst[tiM] {
+                            slM := lowerTypes.resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, explicitTys[tiM], argTyAstId);
+                            if slM.found {
+                                cVal = slM.slotIdx;
+                                break;
+                            }
+                        }
+                        tiM -= 1;
+                    }
+                }
+            }
             if cVal >= 0 {
                 mut explicitTys.pushBack(cVal);
                 mut explicitIsConst.pushBack(true);

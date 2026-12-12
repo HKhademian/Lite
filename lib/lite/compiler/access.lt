@@ -659,6 +659,34 @@ pub isRestrictedModule := fn(policies: List<PackageAccessPolicy>, targetModPath:
     hasCapabilityGrant(tPol, CAP_INTRINSIC_DECL, tOwn.relPath)
 };
 
+/** Canonicalizes `candidatePath` and `rootDir` via `fs.realPath` and rejects symlinks escaping `rootDir`. */
+pub validateRealPathConfined := fn(
+    rootDir: String, candidatePath: String, pkgName: String, fieldName: String
+): (ok: Bool, realPath: String, error: String) {
+    if rootDir == "" {
+        return (ok = true, realPath = candidatePath, error = "");
+    }
+    rawRoot := match fs.realPath(rootDir) {
+        .ok(v) { v }
+        .err(_) { return (ok = true, realPath = candidatePath, error = ""); }
+    };
+    rawCand := match fs.realPath(candidatePath) {
+        .ok(v) { v }
+        .err(_) { return (ok = true, realPath = candidatePath, error = ""); }
+    };
+    rRoot := normalizeRootDir(rawRoot);
+    rCand := normalizeRootDir(rawCand);
+    if rCand == rRoot or rCand.startsWith(rRoot + "/") {
+        return (ok = true, realPath = rCand, error = "");
+    }
+    (
+        ok = false,
+        realPath = "",
+        error = "package \"" + pkgName + "\" " + fieldName + " path \"" + candidatePath +
+            "\" resolves via symlink outside package root \"" + rootDir + "\""
+    )
+};
+
 fs := import "core/file";
 path := import "core/path";
 { Bool } := import "type/bool";

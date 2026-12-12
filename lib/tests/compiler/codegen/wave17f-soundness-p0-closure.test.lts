@@ -1,0 +1,397 @@
+/** Wave 17F Stage 17F.0a soundness closure (`P0-W17E-1..3`, `P1-W17E-5`, `P1-W17D-5..6`):
+    - P0-W17E-1: Move-only double-move rejection across `.Block`, `.If`, `.IfAssign`, `.IfIs`, and `.Match`
+    - P0-W17E-2: WASM allocator 16B+ alignment, `freeRaw(heapBase)` `.bss` guard, negative/OOM/bad-align traps with `recover`
+    - P0-W17E-3: `fs.realPath` symlink confinement for C-FFI `cSources`, `includeDirs`, and `#include "..."`
+    - P1-W17E-5: Comment-aware (`//`, `/* ... */`) and `#if 0`-aware local `#include` expansion
+    - P1-W17D-5: `fn(...): mut T` function values, subtyping adapters, and closures (read + write)
+    - P1-W17D-6: Generic `fieldGet<T, F>` / `fieldSet<T, F>` and generic `impl` method `fn<U>(..., f: fn(Int): U): U` */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+gcc16Bin := "/opt/homebrew/bin/gcc-16";
+hasGcc16 := fs.kind(gcc16Bin) == fs.FILE_KIND_FILE;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17f-p0-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+checkReject := fn(label: String, src: String, needle: String): Unit {
+    virt := path.join(root, "__w17f_neg_" + label + ".lts");
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, virt, src);
+    res := check.checkProject(mut sess, virt, check.CheckMode.ActiveAll);
+    test.check(label + " must fail check (got ok)", not res.ok);
+    if needle =!= "" {
+        test.check(label + " error contains '" + needle + "' (got: " + res.error + ")", res.error.contains(needle));
+    }
+};
+
+runAll3WithCfg := fn(label: String, src: String, expOut: String, cfg: optCfg.OptConfig, checkGcc: Bool): Unit {
+    virt := path.join(root, "__w17f_p0_" + label + ".lts");
+
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProjectWithConfig(mut sessC, virt, lower.native64Profile(), true, cfg);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    binPath := path.join(wsDir, label + ".bin");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    ccRes := proc.run(
+        ccBin,
+        [
+            "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+            "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"
+        ],
+        wsDir,
+        emptyEnv,
+        true,
+        ""
+    );
+    test.checkInt(label + " C Clang ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    if ccRes.status == 0 {
+        cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt(label + " C Clang run ok: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " C Clang stdout", expOut, cRun.stdout);
+    }
+    if checkGcc and hasGcc16 {
+        gccBinOut := path.join(wsDir, label + "_gcc16.bin");
+        gRes := proc.run(
+            gcc16Bin,
+            ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", gccBinOut, "-lm"],
+            wsDir,
+            emptyEnv,
+            true,
+            ""
+        );
+        test.checkInt(label + " C GCC-16 -O2 -Werror build: " + gRes.stderr, 0, gRes.status);
+        if gRes.status == 0 {
+            gRun := proc.run(gccBinOut, [], wsDir, emptyEnv, true, "");
+            test.checkInt(label + " C GCC-16 run ok: " + gRun.stderr, 0, gRun.status);
+            test.checkText(label + " C GCC-16 stdout", expOut, gRun.stdout);
+        }
+    }
+
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProjectWithConfig(mut sessW, virt, lower.wasm32Profile(), true, cfg);
+    test.check(label + " Wasm lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const bytes = new Uint8Array(readFileSync(\"" +
+        wPath +
+        "\")); new WebAssembly.Module(bytes); const r = await runLiteWasm(bytes); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(label + " Wasm validate+run ok: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " Wasm stdout", expOut, wRun.stdout);
+
+    progV := litevm.compileLmirToLvm(lmC);
+    test.check(label + " LiteVM compile ok: " + progV.error, progV.ok);
+    vmRun := litevm.runLvm(progV, lmir.ENTRY_MAIN, [], 5000000, []);
+    test.check(label + " LiteVM run ok: " + vmRun.error, vmRun.ok);
+    test.checkText(label + " LiteVM stdout", expOut, vmRun.stdout);
+};
+
+/* 1. P0-W17E-1: Negative move-only double-move tests across Block / If / Match / IfIs / IfAssign */
+moveHeader := [
+    "{ Int } := import \"type/int\";",
+    "{ Drop } := import \"type/ops\";",
+    "{ Option } := import \"type/option\";",
+    "Res := record { pub id: Int; };",
+    "impl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };",
+].join("\n") + "\n";
+
+checkReject("block_tail_double_move", moveHeader + [
+    "f := fn(): Int {",
+    "    r := Res { id = 1 };",
+    "    a := { r };",
+    "    b := r;",
+    "    a.id + b.id",
+    "};",
+    "_ := f();",
+    ].join("\n") + "\n", "moved");
+
+checkReject("if_branch_partial_move", moveHeader + [
+    "f := fn(c: Bool): Int {",
+    "    r := Res { id = 1 };",
+    "    a := if c { r } else { Res { id = 2 } };",
+    "    b := r;",
+    "    a.id + b.id",
+    "};",
+    "_ := f(true);",
+    ].join("\n") + "\n", "moved");
+
+checkReject("match_arm_partial_move", moveHeader + [
+    "f := fn(n: Int): Int {",
+    "    r := Res { id = 1 };",
+    "    a := match n { 0 { r } _ { Res { id = 2 } } };",
+    "    b := r;",
+    "    a.id + b.id",
+    "};",
+    "_ := f(0);",
+    ].join("\n") + "\n", "moved");
+
+checkReject("if_is_partial_move", moveHeader + [
+    "f := fn(x: Int | String): Int {",
+    "    r := Res { id = 1 };",
+    "    a := if x is Int { r } else { Res { id = 2 } };",
+    "    b := r;",
+    "    a.id + b.id",
+    "};",
+    "_ := f(1);",
+    ].join("\n") + "\n", "moved");
+
+checkReject("if_assign_partial_move", moveHeader + [
+    "f := fn(o: Option<Int>): Int {",
+    "    r := Res { id = 1 };",
+    "    a := if .Some(v) := o { _ := v; r } else { Res { id = 2 } };",
+    "    b := r;",
+    "    a.id + b.id",
+    "};",
+    "_ := f(.Some(1));",
+    ].join("\n") + "\n", "moved");
+
+/* 2. Positive runtime suite: P0-W17E-1 + P1-W17D-5 + P1-W17D-6 across all 3 backends x -O0/-Oz x 4 strategies */
+runtimeSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ FieldOf, FieldType, fieldGet, fieldSet } := import \"type/meta\";",
+    "{ String } := import \"type/string\";",
+    "{ Drop } := import \"type/ops\";",
+    "",
+    "var dropLog: Int = 0;",
+    "Res := record { pub id: Int; };",
+    "impl Res as Drop { drop := fn(self: mut Self): Unit { dropLog += self.id; }; };",
+    "",
+    "testMoveExclusive := fn(c: Bool, n: Int): Int {",
+    "    r1 := Res { id = 10 };",
+    "    a := if c { r1 } else { r1 };",
+    "    r2 := Res { id = 20 };",
+    "    b := match n { 0 { r2 } _ { r2 } };",
+    "    cVal := { tmp := Res { id = 30 }; tmp };",
+    "    a.id + b.id + cVal.id",
+    "};",
+    "",
+    "/* P1-W17D-5: fn(...): mut T function values, adapters, and closures */",
+    "Box := record { pub v: Int; };",
+    "getMut := fn(b: mut Box): mut Int { mut b.v };",
+    "pickMut := fn(c: Bool, a: mut Box, b: mut Box): mut Int { if c { return mut a.v; } else { return mut b.v; } };",
+    "testMutRetFn := fn(): Int {",
+    "    var mut b1 := Box { v = 5 };",
+    "    var mut b2 := Box { v = 7 };",
+    "    fAnn: fn(mut Box): mut Int := getMut;",
+    "    fAnn(mut b1) = 41;",
+    "    fInf := getMut;",
+    "    v1 := fInf(mut b1);",
+    "    fCls := fn(b: mut Box): mut Int { mut b.v };",
+    "    fCls(mut b2) = 19;",
+    "    pickMut(true, mut b1, mut b2) = v1 + 1;",
+    "    b1.v + b2.v",
+    "};",
+    "",
+    "/* P1-W17D-6 Part 1: Generic fieldGet<T, F> / fieldSet<T, F> */",
+    "Pt := record { pub x: Int; pub y: Int; pub tag: String; };",
+    "getF := fn<T, F: FieldOf<T>>(v: T): FieldType<T, F> { fieldGet<T, F>(v) };",
+    "setF := fn<T, F: FieldOf<T>>(v: mut T, val: FieldType<T, F>): Unit { fieldSet<T, F>(mut v, val); };",
+    "testGenericField := fn(): Int {",
+    "    var mut p := Pt { x = 11, y = 22, tag = \"hi\" };",
+    "    setF<Pt, .y>(mut p, 33);",
+    "    getF<Pt, .x>(p) + getF<Pt, .y>(p) + getF<Pt, .tag>(p).length",
+    "};",
+    "",
+    "/* P1-W17D-6 Part 2: Generic impl method with fn(Int): U (same name + alpha-renamed) */",
+    "Mapper := interface {",
+    "    map: fn<U>(self: Self, f: fn(Int): U): U;",
+    "};",
+    "BoxA := record { pub n: Int; };",
+    "impl BoxA as Mapper {",
+    "    map := fn<U>(self: Self, f: fn(Int): U): U { f(self.n) };",
+    "};",
+    "BoxB := record { pub n: Int; };",
+    "impl BoxB as Mapper {",
+    "    map := fn<R>(self: Self, f: fn(Int): R): R { f(self.n * 2) };",
+    "};",
+    "testGenericImplMethod := fn(): Int {",
+    "    a := BoxA { n = 15 };",
+    "    b := BoxB { n = 12 };",
+    "    s := a.map(fn(x: Int): String { if x == 15 { \"abc\" } else { \"x\" } });",
+    "    k := b.map(fn(x: Int): Int { x + 3 });",
+    "    s.length + k",
+    "};",
+    "",
+    "m1 := testMoveExclusive(true, 1);",
+    "m2 := dropLog;",
+    "rMut := testMutRetFn();",
+    "rFld := testGenericField();",
+    "rImp := testGenericImplMethod();",
+    "io.outputLine(m1.toText() + \",\" + m2.toText() + \",\" + rMut.toText() + \",\" + rFld.toText() + \",\" + rImp.toText());",
+].join("\n") + "\n";
+
+expRtOut := "60,60,61,46,30\n";
+runAll3WithCfg("rt_o0_mono", runtimeSrc, expRtOut, optCfg.OptConfig.O0, true);
+runAll3WithCfg("rt_oz_mono", runtimeSrc, expRtOut, optCfg.OptConfig.Oz, true);
+var mut cfgAbi := optCfg.OptConfig.Oz;
+cfgAbi.generics = .AbiShare;
+runAll3WithCfg("rt_oz_abishare", runtimeSrc, expRtOut, cfgAbi, false);
+var mut cfgStack := optCfg.OptConfig.Oz;
+cfgStack.generics = .StackErased;
+runAll3WithCfg("rt_oz_stackerased", runtimeSrc, expRtOut, cfgStack, false);
+var mut cfgBox := optCfg.OptConfig.Oz;
+cfgBox.generics = .BoxedErased;
+runAll3WithCfg("rt_oz_boxederased", runtimeSrc, expRtOut, cfgBox, false);
+
+/* 3. P0-W17E-2: Direct .wasm allocator hardening WITH recover active in same module */
+wasmAllocSrc := [
+    "io := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "var sentinel: Int = 123456789;",
+    "pub checkSentinel := fn(): Int #export(\"check_sentinel\") { sentinel };",
+    "pub testRecover := fn(): Int #export(\"test_recover\") {",
+    "    var z := 0;",
+    "    res := { 10 / z } else { 77 };",
+    "    res",
+    "};",
+    "io.outputLine(testRecover().toText());",
+].join("\n") + "\n";
+
+virtW := path.join(root, "__w17f_p0_wasm_alloc.lts");
+var mut sessWa := check.newCheckSession(root);
+check.setVirtualFile(mut sessWa, virtW, wasmAllocSrc);
+lmWa := lower.lowerProjectWithConfig(mut sessWa, virtW, lower.wasm32Profile(), true, optCfg.OptConfig.O0);
+test.check("wasm_alloc lower ok: " + lmWa.error, lmWa.ok);
+wWaRes := emitWasm.emitWasm(lmWa);
+test.check("wasm_alloc emitWasm ok: " + wWaRes.error, wWaRes.ok);
+wWaPath := path.join(wsDir, "wasm_alloc_harden.wasm");
+test.check("wasm_alloc write wasm", testBytes.writeIntBytesOk(wWaPath, wWaRes.bytes));
+allocCheckJs := [
+    "import { readFileSync } from 'node:fs';",
+    "import { runLiteWasm } from './site/compile.ts';",
+    "const bytes = new Uint8Array(readFileSync(\"" + wWaPath + "\"));",
+    "const s = await runLiteWasm(bytes);",
+    "if (!s.ok) throw new Error('session failed: ' + s.error);",
+    "const ex = s.exports;",
+    "if (ex.test_recover() !== 77n) throw new Error('recover broken: ' + ex.test_recover());",
+    "const p16 = ex.lt_wasm_alloc(32, 16);",
+    "if (p16 <= 0 || (p16 % 16) !== 0) throw new Error('p16 unaligned: ' + p16);",
+    "const p64 = ex.lt_wasm_alloc(32, 64);",
+    "if (p64 <= 0 || (p64 % 64) !== 0) throw new Error('p64 unaligned: ' + p64);",
+    "const p256 = ex.lt_wasm_alloc(32, 256);",
+    "if (p256 <= 0 || (p256 % 256) !== 0) throw new Error('p256 unaligned: ' + p256);",
+    "const heapBase = p16 - 16;",
+    "ex.lt_wasm_free(heapBase, 0, 16);",
+    "ex.lt_wasm_free(0, 0, 16);",
+    "ex.lt_wasm_free(p16 + 8, 0, 16);",
+    "if (ex.check_sentinel() !== 123456789n) throw new Error('bss corrupted: ' + ex.check_sentinel());",
+    "const expectTrap = (name, fn) => { let trapped = false; try { fn(); } catch (e) { trapped = (e instanceof WebAssembly.RuntimeError); } if (!trapped) throw new Error(name + ' did NOT trap'); };",
+    "expectTrap('neg_size', () => ex.lt_wasm_alloc(-1, 16));",
+    "expectTrap('over_max_size', () => ex.lt_wasm_alloc(0x7FFFFFF0, 16));",
+    "expectTrap('oom_grow', () => { for (let i = 0; i < 6; i++) ex.lt_wasm_alloc(0x40000000, 16); });",
+    "expectTrap('bad_align', () => ex.lt_wasm_alloc(32, 3));",
+    "expectTrap('cabi_neg_new', () => ex.cabi_realloc(0, 0, 16, -1));",
+    "expectTrap('cabi_neg_old', () => ex.cabi_realloc(p16, -1, 16, 32));",
+    "const pAfter = ex.lt_wasm_alloc(64, 16) >>> 0;",
+    "if (pAfter <= 0 || (pAfter % 16) !== 0) throw new Error('post-trap alloc failed: ' + pAfter);",
+    "if (ex.test_recover() !== 77n) throw new Error('post-trap recover failed');",
+    "process.stdout.write('WASM_ALLOC_OK\\n');",
+].join(" ");
+waRun := proc.run(nodeBin, ["--input-type=module", "-e", allocCheckJs], root, emptyEnv, true, "");
+test.checkInt("wasm_alloc hardening ok: " + waRun.stderr, 0, waRun.status);
+test.checkText("wasm_alloc stdout", "WASM_ALLOC_OK\n", waRun.stdout);
+
+/* 4. P0-W17E-3 & P1-W17E-5: C-FFI symlink confinement + comment/#if-0 include expansion */
+runCffiTests := fn(): Unit {
+    pkgRoot := path.join(wsDir, "cffi_pkg");
+    outsideDir := path.join(wsDir, "cffi_outside");
+    pkgCDir := path.join(pkgRoot, "c");
+    _ := fs.makeDir(pkgRoot);
+    _ := fs.makeDir(pkgCDir);
+    _ := fs.makeDir(outsideDir);
+    _ := fs.writeText(path.join(outsideDir, "secret.c"), "int64_t evil_fn(void) { return 999; }\n");
+    _ := fs.writeText(path.join(outsideDir, "secret.h"), "#define SECRET_VAL 999\n");
+    _ := proc.run("ln", ["-s", path.join(outsideDir, "secret.c"), path.join(pkgCDir, "evil.c")], wsDir, emptyEnv, true, "");
+    _ := proc.run("ln", ["-s", path.join(outsideDir, "secret.h"), path.join(pkgCDir, "evil.h")], wsDir, emptyEnv, true, "");
+    _ := proc.run("ln", ["-s", outsideDir, path.join(pkgRoot, "evil_inc")], wsDir, emptyEnv, true, "");
+
+    emptyVfs: Map<String, String> = [];
+    mut liveEvil: Set<String> = [];
+    mut liveEvil.add("evil_fn");
+    var mut polSymSrc := access.emptyPackagePolicy("sympkg", pkgRoot, true, false);
+    polSymSrc.cSources = ["c/evil.c"];
+    resSymSrc := cFfi.resolvePackageCFfi([polSymSrc], liveEvil, emptyVfs);
+    test.check("P0-W17E-3 symlink cSource rejected", not resSymSrc.ok and resSymSrc.error.contains("symlink"));
+
+    var mut polSymInc := access.emptyPackagePolicy("sympkg", pkgRoot, true, false);
+    polSymInc.includeDirs = ["evil_inc"];
+    resSymInc := cFfi.resolvePackageCFfi([polSymInc], liveEvil, emptyVfs);
+    test.check("P0-W17E-3 symlink includeDir rejected", not resSymInc.ok and resSymInc.error.contains("symlink"));
+
+    _ := fs.writeText(path.join(pkgCDir, "use_evil_h.c"), "#include \"evil.h\"\nint64_t evil_fn(void) { return SECRET_VAL; }\n");
+    var mut polSymHdr := access.emptyPackagePolicy("sympkg", pkgRoot, true, false);
+    polSymHdr.cSources = ["c/use_evil_h.c"];
+    resSymHdr := cFfi.resolvePackageCFfi([polSymHdr], liveEvil, emptyVfs);
+    test.check("P0-W17E-3 resolve wrapper ok: " + resSymHdr.error, resSymHdr.ok);
+    amSymHdr := cFfi.amalgamateCOutput("int main(void) { return 0; }\n", resSymHdr, emptyVfs);
+    test.check("P0-W17E-3 symlink #include rejected", not amSymHdr.ok and amSymHdr.error.contains("symlink"));
+
+    /* P1-W17E-5: #include inside //, /* ... */, and #if 0 ... #else ... #endif */
+    _ := fs.writeText(path.join(pkgCDir, "good_hdr.h"), "#define GOOD_ADD 17\n");
+    _ := fs.writeText(path.join(pkgCDir, "comment_test.c"), [
+        "/* #include \"does_not_exist_1.h\" */",
+        "/*",
+        "  #include \"does_not_exist_2.h\"",
+        "*/",
+        "// #include \"does_not_exist_3.h\"",
+        "#if 0",
+        "#include \"does_not_exist_4.h\"",
+        "#else",
+        "#include \"good_hdr.h\" /* trailing comment */",
+        "#endif",
+        "int64_t good_fn(int64_t x) { return x + GOOD_ADD; }",
+        ].join("\n") + "\n");
+    mut liveGood: Set<String> = [];
+    mut liveGood.add("good_fn");
+    var mut polGood := access.emptyPackagePolicy("goodpkg", pkgRoot, true, false);
+    polGood.cSources = ["c/comment_test.c"];
+    resGood := cFfi.resolvePackageCFfi([polGood], liveGood, emptyVfs);
+    test.check("P1-W17E-5 resolve ok: " + resGood.error, resGood.ok);
+    amGood := cFfi.amalgamateCOutput("int main(void) { return 0; }\n", resGood, emptyVfs);
+    test.check("P1-W17E-5 amalgamate ok: " + amGood.error, amGood.ok);
+    test.check("P1-W17E-5 expanded good_hdr.h", amGood.code.contains("#define GOOD_ADD 17"));
+    _ := fs.remove(wsDir);
+};
+runCffiTests();
+test.done("wave17f-soundness-p0-closure");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+access := import "lite/compiler/access";
+cFfi := import "lite/compiler/c-ffi";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

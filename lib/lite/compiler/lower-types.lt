@@ -201,6 +201,7 @@ pub LowerCtx := record {
     pub paramNameToAstTy: Map<String, Int> = [];
     pub fnRetTypes: Map<String, Int> = [];
     pub fnRetIsMut: Set<String> = [];
+    pub fnTypeRetIsMut: Set<Int> = [];
     pub fnParamNamesPool: List<String> = [];
     pub fnParamStartByName: Map<String, Int> = [];
     pub fnParamCountByName: Map<String, Int> = [];
@@ -5798,11 +5799,14 @@ pub lowerTypeNode := fn(
                 }
                 tpiF += 1;
             }
-            retTy := if tn.name == "async" or tn.name == "gen" or tn.name == "flow" {
+            retIsMutFn := tn.name == "" and tn.targetId >= 0 and tn.targetId < m.types.length and
+                astTypeIsMut(m, tn.targetId);
+            var retTy := if tn.name == "async" or tn.name == "gen" or tn.name == "flow" {
                 lowerPrefixSugarResumableType(mut mod, mut ctx, sess, m, modPath, tn.name, tn.targetId)
             } else if tn.targetId >= 0 {
                 lowerTypeNode(mut mod, mut ctx, sess, m, modPath, tn.targetId)
             } else { 0 };
+            if retIsMutFn { retTy = ensureRawPtrTypeId(mut mod, ctx, retTy); }
             mut pTys: List<Int> = [];
             var mutMask := 0;
             var varMask := 0;
@@ -5829,7 +5833,7 @@ pub lowerTypeNode := fn(
             ctx.curTypeParamMap = prevFnTp;
             pSpan := lmir.pushChildren(mut mod, pTys);
             ptrB := ctx.target.ptrBits;
-            return lmir.pushType(
+            fnTyOut := lmir.pushType(
                 mut mod,
                 lmir.LmirType {
                     kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8, hasNiche = true,
@@ -5838,6 +5842,8 @@ pub lowerTypeNode := fn(
                 },
                 ""
             );
+            if retIsMutFn { mut ctx.fnTypeRetIsMut.add(fnTyOut); }
+            return fnTyOut;
         }
         _ { }
     };

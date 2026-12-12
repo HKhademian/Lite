@@ -1,8 +1,10 @@
 /* Pure-Lite 36-class segregated free-list + bump + `wasmMemoryGrow` linear-memory allocator (`wasm32`/`wasi`).
    Zero recursive heap allocations (fixed inline `.bss` `[RawPtr<Byte>; 36]` free-list heads + direct `ctrl.trap()`). */
 
-MAX_ALLOC_BYTES: Int := 2147483616; /* 2 GiB - 32 (guards 32-bit size + 8B header wraparound) */
+HEADER_BYTES: Int := 16; /* 16-byte aligned prefix (`headerPtr` at `userPtr - 8`) */
+MAX_ALLOC_BYTES: Int := 2147483616; /* 2 GiB - 32 (guards 32-bit size + 16B header wraparound) */
 MAX_SMALL_BYTES: Int := 268435456; /* 256 MiB (classes 0..35) */
+MAX_ALIGN_BYTES: Int := 65536; /* 64 KiB max supported power-of-two alignment */
 MAX_WASM_ADDR: Int := 4294967295; /* 0xFFFF_FFFF */
 
 var wasmHeapBaseCache: Int = 0;
@@ -70,10 +72,10 @@ sizeToClass := fn(size: Int): (cls: Int, blockBytes: Int) #inline(.Always) {
     (cls = cls, blockBytes = bsz)
 };
 
-growLinearMemoryIfNeeded := fn(needEnd: Int): Unit {
+growLinearMemoryIfNeeded := fn(needEnd: Int): Bool #NoPanic {
     curPages := cast<Int>(intrMem.wasmMemorySize());
     curBytes := curPages.uncheckedShiftLeft(16);
-    if needEnd <= curBytes { return; }
+    if needEnd <= curBytes { return true; }
     neededPages := needEnd.wrappingSub(curBytes).wrappingAdd(65535).uncheckedShiftRight(16).wrappingAdd(1);
     var growPages := curPages;
     if growPages < 32 { growPages = 32; }
@@ -81,15 +83,16 @@ growLinearMemoryIfNeeded := fn(needEnd: Int): Unit {
     if growPages < neededPages { growPages = neededPages; }
     if cast<Int>(intrMem.wasmMemoryGrow(cast<RawInt>(growPages))) < 0 {
         if cast<Int>(intrMem.wasmMemoryGrow(cast<RawInt>(neededPages))) < 0 {
-            ctrl.trap();
+            return false;
         }
     }
+    true
 };
 
-/** Core allocator: 36-class segregated free-list + bump + geometric `wasmMemoryGrow` with wraparound & OOM traps. */
+/** Core allocator: 36-class segregated free-list + 16-byte-aligned bump + geometric `wasmMemoryGrow` with OOM/negative traps. */
 allocRaw := fn(reqSize: Int): RawPtr<Byte> {
-    size := if reqSize <= 0 { 1 } else { reqSize };
-    if size > MAX_ALLOC_BYTES { ctrl.trap(); }
+    if reqSize < 0 or reqSize > MAX_ALLOC_BYTES { ctrl.trap(); }
+    size := if reqSize == 0 { 1 } else { reqSize };
 
     var cls := -1;
     var tot := 0;
@@ -104,22 +107,51 @@ allocRaw := fn(reqSize: Int): RawPtr<Byte> {
             intrMem.memZero<Byte>(head, castPtrInt(size));
             return head;
         }
-        tot = sc.blockBytes.wrappingAdd(8);
+        tot = sc.blockBytes.wrappingAdd(HEADER_BYTES);
     } else {
-        tot = size.wrappingAdd(7).bitAnd(-8).wrappingAdd(8);
+        tot = size.wrappingAdd(15).bitAnd(-16).wrappingAdd(HEADER_BYTES);
     }
 
     raw := getHeapPtr();
     needEnd := raw.wrappingAdd(tot);
     if needEnd > MAX_WASM_ADDR or needEnd < raw { ctrl.trap(); }
-    growLinearMemoryIfNeeded(needEnd);
+    if not growLinearMemoryIfNeeded(needEnd) { ctrl.trap(); }
     wasmHeapPtr = needEnd;
 
     rawPtr := addrToPtr(raw);
-    hdr := intrMem.ptrCast<Byte, Int32>(rawPtr);
+    res := intrMem.ptrAdd<Byte>(rawPtr, castPtrInt(HEADER_BYTES));
+    hdr := headerPtr(res);
     intrMem.ptrStore<Int32>(hdr, truncI32(cls));
     intrMem.ptrStore<Int32>(intrMem.ptrAdd<Int32>(hdr, castPtrInt(1)), truncI32(0));
-    res := intrMem.ptrAdd<Byte>(rawPtr, castPtrInt(8));
+    if wasmArenaDirty {
+        intrMem.memZero<Byte>(res, castPtrInt(size));
+    }
+    res
+};
+
+/** Aligned allocator supporting power-of-two alignments `1..=65536`; traps on invalid align, negative size, or OOM. */
+allocAlignedRaw := fn(reqSize: Int, reqAlign: Int): RawPtr<Byte> {
+    if reqSize < 0 or reqSize > MAX_ALLOC_BYTES { ctrl.trap(); }
+    if reqAlign <= 0 or reqAlign > MAX_ALIGN_BYTES or reqAlign.bitAnd(reqAlign.wrappingSub(1)) =!= 0 {
+        ctrl.trap();
+    }
+    if reqAlign <= HEADER_BYTES { return allocRaw(reqSize); }
+    size := if reqSize == 0 { 1 } else { reqSize };
+    raw := getHeapPtr();
+    mask := reqAlign.wrappingSub(1);
+    baseCand := raw.wrappingAdd(HEADER_BYTES);
+    userAddr := baseCand.wrappingAdd(mask).bitAnd(0.wrappingSub(reqAlign));
+    paddedSize := size.wrappingAdd(15).bitAnd(-16);
+    needEnd := userAddr.wrappingAdd(paddedSize);
+    if baseCand < raw or userAddr < baseCand or needEnd > MAX_WASM_ADDR or needEnd < userAddr {
+        ctrl.trap();
+    }
+    if not growLinearMemoryIfNeeded(needEnd) { ctrl.trap(); }
+    wasmHeapPtr = needEnd;
+    res := addrToPtr(userAddr);
+    hdr := headerPtr(res);
+    intrMem.ptrStore<Int32>(hdr, truncI32(-1));
+    intrMem.ptrStore<Int32>(intrMem.ptrAdd<Int32>(hdr, castPtrInt(1)), truncI32(0));
     if wasmArenaDirty {
         intrMem.memZero<Byte>(res, castPtrInt(size));
     }
@@ -132,7 +164,7 @@ freeRaw := fn(ptr: RawPtr<Byte>): Unit #NoPanic {
     if cur == 0 { return; }
     base := wasmHeapBaseCache;
     addr := ptrToAddr(ptr);
-    if addr < base or addr >= cur { return; }
+    if addr < base.wrappingAdd(HEADER_BYTES) or addr >= cur or addr.bitAnd(15) =!= 0 { return; }
     cls := cast<Int>(intrMem.ptrLoad<Int32>(headerPtr(ptr)));
     if cls >= 0 and cls <= 35 {
         intrMem.ptrStore<Int32>(headerPtr(ptr), truncI32(cls.wrappingAdd(64)));
@@ -215,8 +247,7 @@ pub wasmExportFree := fn(ptr: RawPtr<Byte>): Unit #export("__lite_free") #NoPani
 
 /** Exported public WASM ABI allocator (`lt_wasm_alloc(size: i32, align: i32) -> i32`). */
 pub wasmExportLtAlloc := fn(size: Int32, align: Int32): RawPtr<Byte> #export("lt_wasm_alloc") {
-    _ := align;
-    allocRaw(cast<Int>(size))
+    allocAlignedRaw(cast<Int>(size), cast<Int>(align))
 };
 
 /** Exported public WASM ABI deallocator (`lt_wasm_free(ptr: i32, size: i32, align: i32)`). */
@@ -230,10 +261,10 @@ pub wasmExportLtFree := fn(ptr: RawPtr<Byte>, size: Int32, align: Int32): Unit #
 pub wasmExportCabiRealloc := fn(
     oldPtr: RawPtr<Byte>, oldSize: Int32, align: Int32, newSize: Int32
 ): RawPtr<Byte> #export("cabi_realloc") {
-    _ := align;
     newN := cast<Int>(newSize);
     oldN := cast<Int>(oldSize);
-    newPtr := allocRaw(newN);
+    if oldN < 0 or oldN > MAX_ALLOC_BYTES { ctrl.trap(); }
+    newPtr := allocAlignedRaw(newN, cast<Int>(align));
     if not intrMem.ptrEq<Byte>(oldPtr, intrMem.ptrNull<Byte>()) {
         copyN := if oldN < newN { oldN } else { newN };
         if copyN > 0 {

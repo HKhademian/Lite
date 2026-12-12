@@ -982,7 +982,10 @@ pub WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
             tId := mut ctx.internSig(fSig.params, fSig.results);
             exp := f.isExport or f.name == "main" or f.name == "$main";
             expNm := if f.exportName =!= "" { f.exportName } else if f.name == "$main" { "_start" } else { f.name };
-            needExpThunk := exp and fnNeedsExtAbiThunk(m, f);
+            needExpThunk := exp and (
+                fnNeedsExtAbiThunk(m, f) or
+                    (ctx.hasRecoverOrUnwind and f.isExport and not f.noPanic and f.name =!= "$main" and f.name =!= "main")
+            );
             innerWasmId := nextWasmId;
             mut ctx.defs.pushBack(
                 WasmDefFnEntry {
@@ -6137,6 +6140,14 @@ encodeStringAbiThunk := fn(
         emitOp(mut b, .LocalGet); pushU32Leb(mut b, 0);
     }
     emitOp(mut b, .Call); pushU32Leb(mut b, targetFnId);
+    if isExportThunk and ctx.hasRecoverOrUnwind {
+        emitOp(mut b, .GlobalGet); pushU32Leb(mut b, WasmGlobalId.Panicking.index());
+        emitOp(mut b, .If); mut b.pushBack(WasmValType.Void.byte());
+        emitI32Const(mut b, 0);
+        emitOp(mut b, .GlobalSet); pushU32Leb(mut b, WasmGlobalId.Panicking.index());
+        emitOp(mut b, .Unreachable);
+        emitOp(mut b, .End);
+    }
     if isExportThunk and hasSret {
         emitOp(mut b, .LocalGet); pushU32Leb(mut b, retPtrLoc);
     } else {

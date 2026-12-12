@@ -15,7 +15,36 @@ pub tryResolveGenericFnCall := fn(
         var ei := 0;
         loop ei < calleeNode.childCount {
             argTyAstId := m.childIds[calleeNode.childStart + ei];
-            cVal := lowerTypes.evalConstBitsTypeArg(sess, mod, ctx, m, modPath, argTyAstId, -1);
+            var cVal := lowerTypes.evalConstBitsTypeArg(sess, mod, ctx, m, modPath, argTyAstId, -1);
+            if cVal < 0 and argTyAstId >= 0 and argTyAstId < m.types.length and
+                m.types[argTyAstId].kind == .LiteralInt {
+                var tiF := explicitTys.length - 1;
+                loop tiF >= 0 {
+                    if not explicitIsConst[tiF] and explicitMods[tiF] == "" {
+                        slF := lowerTypes.resolveLmirFieldSelectorFromTypeArg(mod, ctx, m, explicitTys[tiF], argTyAstId);
+                        if slF.found {
+                            cVal = slF.slotIdx;
+                            break;
+                        }
+                    }
+                    tiF -= 1;
+                }
+                if cVal < 0 {
+                    var aiF := 0;
+                    loop aiF < argIds.length {
+                        if argIds[aiF] >= 0 and argIds[aiF] < mod.exprs.length {
+                            slA := lowerTypes.resolveLmirFieldSelectorFromTypeArg(
+                                mod, ctx, m, mod.exprs[argIds[aiF]].typeId, argTyAstId
+                            );
+                            if slA.found {
+                                cVal = slA.slotIdx;
+                                break;
+                            }
+                        }
+                        aiF += 1;
+                    }
+                }
+            }
             if cVal >= 0 {
                 mut explicitTys.pushBack(cVal);
                 mut explicitMods.pushBack("");
@@ -165,7 +194,14 @@ pub emitIndirectCallExpr := fn(
     ice.lhsId = lmir.pushExpr(mut mod, lgI);
     ice.argStart = iaSpan.start;
     ice.argCount = iaSpan.count;
-    lmir.pushExpr(mut mod, ice)
+    icId := lmir.pushExpr(mut mod, ice);
+    if ctx.fnTypeRetIsMut.has(fnTy) and retTyIc >= 0 and retTyIc < mod.types.length and
+        mod.types[retTyIc].kind == .RawPtr and mod.types[retTyIc].elemTypeId >= 0 {
+        mut pdmIc := lmir.makeExpr(.PtrDerefMut, mod.types[retTyIc].elemTypeId);
+        pdmIc.lhsId = icId;
+        return lmir.pushExpr(mut mod, pdmIc);
+    }
+    icId
 };
 
 pub emitFnSubtypingAdapter := fn(
@@ -270,10 +306,13 @@ pub emitFnSubtypingAdapter := fn(
     mut dc := lmir.makeExpr(.DirectCall, dstRetTy);
     dc.strVal = fnNm; dc.argStart = cSp.start; dc.argCount = cSp.count;
     var resExpr := lmir.pushExpr(mut mod, dc);
-    if dstRetTy =!= annTd.retTypeId and lowerTypes.isUnionType(mod, annTd.retTypeId) {
+    adapterRetIsMut := ctx.fnTypeRetIsMut.has(annFnTy) or ctx.fnRetIsMut.has(fnNm) or
+        (tgtFnIdxA >= 0 and mod.fns[tgtFnIdxA].retIsMut);
+    effAdapterRetTy := if adapterRetIsMut { dstRetTy } else { annTd.retTypeId };
+    if not adapterRetIsMut and dstRetTy =!= annTd.retTypeId and lowerTypes.isUnionType(mod, annTd.retTypeId) {
         resExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, annTd.retTypeId, resExpr, mut bodyStmts, 1);
     }
-    if annTd.retTypeId == 0 {
+    if effAdapterRetTy == 0 {
         mut evS := lmir.makeStmt(.ExprEval); evS.exprId = resExpr;
         mut bodyStmts.pushBack(evS);
         mut retS := lmir.makeStmt(.Return); retS.exprId = -1;
@@ -288,11 +327,16 @@ pub emitFnSubtypingAdapter := fn(
     _wf := lmir.pushFn(
         mut mod,
         lmir.LmirFn {
-            name = wName, retTypeId = annTd.retTypeId, paramStart = wpSpan.start, paramCount = wpSpan.count,
-            localStart = wlSpan.start, localCount = wlSpan.count, bodyBlockId = blkId, effect = .Mutating
+            name = wName, retTypeId = effAdapterRetTy, retIsMut = adapterRetIsMut, paramStart = wpSpan.start,
+            paramCount = wpSpan.count, localStart = wlSpan.start, localCount = wlSpan.count, bodyBlockId = blkId,
+            effect = .Mutating
         }
     );
-    mut ctx.fnRetTypes.set(wName, annTd.retTypeId);
+    mut ctx.fnRetTypes.set(wName, effAdapterRetTy);
+    if adapterRetIsMut {
+        mut ctx.fnRetIsMut.add(wName);
+        mut ctx.fnTypeRetIsMut.add(annFnTy);
+    }
     mut ao := lmir.makeExpr(.AddrOf, annFnTy);
     ao.strVal = wName; ao.lhsId = -1;
     lmir.pushExpr(mut mod, ao)

@@ -248,15 +248,19 @@ pub scanDefinedCSymbols := fn(src: String): Set<String> {
     syms
 };
 
-readVfsOrDisk := fn(vfs: Map<String, String>, fullPath: String): (ok: Bool, text: String) {
+readVfsOrDiskConfined := fn(
+    vfs: Map<String, String>, rootDir: String, fullPath: String, pkgName: String, fieldName: String
+): (ok: Bool, text: String, error: String) {
     norm := path.normalize(fullPath);
-    if vfs.has(norm) { return (ok = true, text = vfs[norm]); }
-    if vfs.has(fullPath) { return (ok = true, text = vfs[fullPath]); }
+    if vfs.has(norm) { return (ok = true, text = vfs[norm], error = ""); }
+    if vfs.has(fullPath) { return (ok = true, text = vfs[fullPath], error = ""); }
     rel := access.normalizeRelPath(norm);
-    if rel =!= "" and vfs.has(rel) { return (ok = true, text = vfs[rel]); }
+    if rel =!= "" and vfs.has(rel) { return (ok = true, text = vfs[rel], error = ""); }
+    rp := access.validateRealPathConfined(rootDir, fullPath, pkgName, fieldName);
+    if not rp.ok { return (ok = false, text = "", error = rp.error); }
     match fs.readText(fullPath) {
-        .ok(text) { (ok = true, text = text) }
-        .err(_) { (ok = false, text = "") }
+        .ok(text) { (ok = true, text = text, error = "") }
+        .err(_) { (ok = false, text = "", error = "") }
     }
 };
 
@@ -334,7 +338,16 @@ pub resolvePackageCFfi := fn(
         mut pkgIncs: List<String> = [];
         loop pol.includeDirs as rawInc {
             vr := access.validateConfinedRelPath(rawInc, true, pol.pkgName, "includeDirs");
-            if vr.ok { mut pkgIncs.pushBack(resolveUnderPkgRoot(pol.rootDir, vr.norm)); }
+            if vr.ok {
+                incAbs := resolveUnderPkgRoot(pol.rootDir, vr.norm);
+                rpI := access.validateRealPathConfined(pol.rootDir, incAbs, pol.pkgName, "includeDirs");
+                if not rpI.ok {
+                    return ResolvedCFfi {
+                        ok = false, error = rpI.error, files = [], includeDirs = [], nativeLibs = [], linkFlags = []
+                    };
+                }
+                mut pkgIncs.pushBack(incAbs);
+            }
         }
         loop pol.cSources as rawC {
             vr := access.validateConfinedRelPath(rawC, false, pol.pkgName, "cSources");
@@ -360,12 +373,16 @@ pub resolvePackageCFfi := fn(
     mut activeFiles: List<ResolvedCSource> = [];
     mut activePkgs: Set<String> = [];
     loop sortedCands as cand {
-        rd := readVfsOrDisk(vfs, cand.absPath);
+        rd := readVfsOrDiskConfined(vfs, cand.rootDir, cand.absPath, cand.pkgName, "cSources");
         if not rd.ok {
+            errMsg := if rd.error =!= "" {
+                rd.error
+            } else {
+                "cannot read cSource \"" + cand.relPath + "\" in package \"" + cand.pkgName + "\" (" +
+                    cand.absPath + ")"
+            };
             return ResolvedCFfi {
-                ok = false,
-                error = "cannot read cSource \"" + cand.relPath + "\" in package \"" + cand.pkgName + "\" (" +
-                    cand.absPath + ")",
+                ok = false, error = errMsg,
                 files = [], includeDirs = [], nativeLibs = [], linkFlags = []
             };
         }
@@ -395,7 +412,16 @@ pub resolvePackageCFfi := fn(
         if not includePkgFlags { continue; }
         loop pol.includeDirs as rawInc {
             vr := access.validateConfinedRelPath(rawInc, true, pol.pkgName, "includeDirs");
-            if vr.ok { appendUniqueStr(mut outIncs, mut seenIncs, resolveUnderPkgRoot(pol.rootDir, vr.norm)); }
+            if vr.ok {
+                incAbs2 := resolveUnderPkgRoot(pol.rootDir, vr.norm);
+                rpI2 := access.validateRealPathConfined(pol.rootDir, incAbs2, pol.pkgName, "includeDirs");
+                if not rpI2.ok {
+                    return ResolvedCFfi {
+                        ok = false, error = rpI2.error, files = [], includeDirs = [], nativeLibs = [], linkFlags = []
+                    };
+                }
+                appendUniqueStr(mut outIncs, mut seenIncs, incAbs2);
+            }
         }
         loop pol.nativeLibs as lib { appendUniqueStr(mut outLibs, mut seenLibs, lib.trim()); }
         loop pol.linkFlags as flg { appendUniqueStr(mut outFlags, mut seenFlags, flg.trim()); }
@@ -418,6 +444,95 @@ extractQuotedInclude := fn(line: String): String {
     after.slice(1, endQ)
 };
 
+/** Strips `//` and `/* ... */` comments from one C source line while preserving string/char literals. */
+stripCCommentsForLine := fn(line: String, inBlockIn: Bool): (code: String, inBlock: Bool) {
+    mut out: tb.TextBuilder;
+    var inBlk := inBlockIn;
+    var inStr := 0; /* 0 = none, 34 = '"', 39 = '\'' */
+    var i := 0;
+    n := line.length;
+    loop i < n {
+        c := line.codePointAt(i);
+        if inBlk {
+            if c == 42 and i + 1 < n and line.codePointAt(i + 1) == 47 {
+                inBlk = false;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if inStr =!= 0 {
+            mut out.append(line.slice(i, i + 1));
+            if c == 92 and i + 1 < n {
+                mut out.append(line.slice(i + 1, i + 2));
+                i += 2;
+                continue;
+            }
+            if c == inStr { inStr = 0; }
+            i += 1;
+            continue;
+        }
+        if c == 47 and i + 1 < n {
+            c2 := line.codePointAt(i + 1);
+            if c2 == 47 { break; }
+            if c2 == 42 {
+                inBlk = true;
+                i += 2;
+                continue;
+            }
+        }
+        if c == 34 or c == 39 { inStr = c; }
+        mut out.append(line.slice(i, i + 1));
+        i += 1;
+    }
+    (code = out.build(), inBlock = inBlk)
+};
+
+/** True when a C `#if` / `#elif` expression is trivially false (`0`, `(0)`, `false`). */
+isTriviallyFalsePreprocExpr := fn(rawExpr: String): Bool {
+    e := rawExpr.trim();
+    e == "0" or e == "(0)" or e == "false" or e == "!1" or e == "(!1)"
+};
+
+/** Updates C preprocessor `#if`/`#ifdef`/`#ifndef`/`#elif`/`#else`/`#endif` state stack (`0`=active, `1`=untaken, `2`=done). */
+updatePreprocCondStack := fn(codeTrim: String, stack: mut List<Int>): Unit {
+    if not codeTrim.startsWith("#") { return; }
+    rest := codeTrim.slice(1, codeTrim.length).trim();
+    parentActive := stack.length == 0 or stack[stack.length - 1] == 0;
+    if isDirectiveKind(codeTrim, "ifdef") or isDirectiveKind(codeTrim, "ifndef") {
+        mut stack.pushBack(if parentActive { 0 } else { 2 });
+    } else if isDirectiveKind(codeTrim, "if") {
+        expr := rest.slice(2, rest.length).trim();
+        if not parentActive {
+            mut stack.pushBack(2);
+        } else if isTriviallyFalsePreprocExpr(expr) {
+            mut stack.pushBack(1);
+        } else {
+            mut stack.pushBack(0);
+        }
+    } else if isDirectiveKind(codeTrim, "elif") {
+        if stack.length > 0 {
+            topIdx := stack.length - 1;
+            top := stack[topIdx];
+            if top == 0 or top == 2 {
+                mut stack.setAt(topIdx, 2);
+            } else {
+                expr := rest.slice(4, rest.length).trim();
+                mut stack.setAt(topIdx, if isTriviallyFalsePreprocExpr(expr) { 1 } else { 0 });
+            }
+        }
+    } else if isDirectiveKind(codeTrim, "else") {
+        if stack.length > 0 {
+            topIdx := stack.length - 1;
+            top := stack[topIdx];
+            mut stack.setAt(topIdx, if top == 1 { 0 } else { 2 });
+        }
+    } else if isDirectiveKind(codeTrim, "endif") {
+        if stack.length > 0 { _p := mut stack.popBack(); }
+    }
+};
+
 expandLocalCIncludesRec := fn(
     src: String, curRelPath: String, rootDir: String, pkgName: String, incDirs: List<String>,
     vfs: Map<String, String>, depth: Int
@@ -427,8 +542,15 @@ expandLocalCIncludesRec := fn(
     }
     curDir := path.parentDir(curRelPath);
     mut outLines: List<String> = [];
+    var inBlockComment := false;
+    mut condStack: List<Int> = [];
     loop src.split("\n") as line {
-        inc := extractQuotedInclude(line);
+        sc := stripCCommentsForLine(line, inBlockComment);
+        inBlockComment = sc.inBlock;
+        codeTrim := sc.code.trim();
+        updatePreprocCondStack(codeTrim, mut condStack);
+        branchActive := condStack.length == 0 or condStack[condStack.length - 1] == 0;
+        inc := if branchActive { extractQuotedInclude(codeTrim) } else { "" };
         if inc == "" {
             mut outLines.pushBack(line);
             continue;
@@ -439,7 +561,10 @@ expandLocalCIncludesRec := fn(
         var incText := "";
         var nextRel := "";
         if vr1.ok {
-            rd1 := readVfsOrDisk(vfs, resolveUnderPkgRoot(rootDir, vr1.norm));
+            rd1 := readVfsOrDiskConfined(
+                vfs, rootDir, resolveUnderPkgRoot(rootDir, vr1.norm), pkgName, "cSources/#include"
+            );
+            if rd1.error =!= "" { return (ok = false, text = "", error = rd1.error); }
             if rd1.ok {
                 found = true;
                 incText = rd1.text;
@@ -452,7 +577,10 @@ expandLocalCIncludesRec := fn(
                 return (ok = false, text = "", error = vr2.error);
             }
             loop incDirs as incDir {
-                rd2 := readVfsOrDisk(vfs, path.join(incDir, vr2.norm));
+                rd2 := readVfsOrDiskConfined(
+                    vfs, rootDir, path.join(incDir, vr2.norm), pkgName, "includeDirs/#include"
+                );
+                if rd2.error =!= "" { return (ok = false, text = "", error = rd2.error); }
                 if rd2.ok {
                     found = true;
                     incText = rd2.text;

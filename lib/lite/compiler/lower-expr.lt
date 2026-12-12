@@ -77,17 +77,24 @@ emitFnValueRef := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     ptCnt := ctx.fnParamTypeCountByName.getOr(fnNm, 0);
     mut pTys: List<Int> = [];
     mut kParts: List<String> = [];
+    var mutMaskV := 0;
     var varMaskV := 0;
     var varBitV := 1;
     fnIdxV := if mod.fnIdxByName.has(fnNm) { mod.fnIdxByName[fnNm] } else { -1 };
     var pi := 0;
     loop pi < ptCnt {
         pTy := ctx.fnParamTypesPool[ptSt + pi];
+        var isVarP := false;
         if fnIdxV >= 0 and pi < mod.fns[fnIdxV].paramCount {
             actPTy := mod.childIds[mod.fns[fnIdxV].paramStart + pi];
             if actPTy >= 0 and actPTy < mod.types.length and mod.types[actPTy].kind == .RawPtr and
                 pTy >= 0 and pTy < mod.types.length and mod.types[pTy].kind =!= .RawPtr {
                 varMaskV = varMaskV + varBitV;
+                isVarP = true;
+            }
+            if not isVarP and pi < mod.fns[fnIdxV].localCount and
+                mod.locals[mod.fns[fnIdxV].localStart + pi].isMut {
+                mutMaskV = mutMaskV + varBitV;
             }
         }
         mut pTys.pushBack(pTy);
@@ -95,17 +102,21 @@ emitFnValueRef := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         varBitV = varBitV * 2;
         pi += 1;
     }
-    fnKey := "Fn#" + kParts.join(",") + "#" + varMaskV.toText() + "->" + retTy.toText();
+    fnRetIsMutV := ctx.fnRetIsMut.has(fnNm) or (fnIdxV >= 0 and mod.fns[fnIdxV].retIsMut);
+    fnKey := "Fn#" + kParts.join(",") + "#" + mutMaskV.toText() + "#" + varMaskV.toText() +
+        (if fnRetIsMutV { "#m->" } else { "->" }) + retTy.toText();
     ptrB := ctx.target.ptrBits;
     fnSp := lmir.pushChildren(mut mod, pTys);
     fnTy := lmir.pushType(
         mut mod,
         lmir.LmirType {
             kind = .Fn, name = fnKey, bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8, hasNiche = true,
-            nicheTagBits = 1, keyTypeId = varMaskV, retTypeId = retTy, paramStart = fnSp.start, paramCount = fnSp.count
+            nicheTagBits = 1, keyTypeId = varMaskV, retTypeId = retTy, arrayLen = mutMaskV,
+            paramStart = fnSp.start, paramCount = fnSp.count
         },
         fnKey
     );
+    if fnRetIsMutV { mut ctx.fnTypeRetIsMut.add(fnTy); }
     adExpr := lowerCall.emitFnSubtypingAdapter(mut mod, mut ctx, sess, fnTy, fnNm);
     if adExpr >= 0 { return adExpr; }
     mut ao := lmir.makeExpr(.AddrOf, fnTy);
@@ -4044,7 +4055,9 @@ lowerClosureBodyBlock := fn(
         if lk == .Return or lk == .PanicTrap { hasTerm = true; }
     }
     if not hasTerm and actualRetTy > 0 {
-        if resE >= 0 and actualRetTy < mod.types.length {
+        if ctx.curFnRetIsMut {
+            resE = lowerTypes.wrapMutReturnExpr(mut mod, ctx, resE, actualRetTy);
+        } else if resE >= 0 and actualRetTy < mod.types.length {
             if mod.types[actualRetTy].kind == .Record {
                 resE = lowerStmt.coerceArrayExprToList(
                     mut mod, mut ctx, sess, modPath, actualRetTy, resE, mut clsStmts, 1
@@ -4109,8 +4122,11 @@ lowerFnLitExpr := fn(
         aoC.lhsId = envInitExprId;
         return lmir.pushExpr(mut mod, aoC);
     }
+    clsRetIsMut := (e.typeId >= 0 and lowerTypes.astTypeIsMut(m, e.typeId)) or
+        (expFnTy >= 0 and ctx.fnTypeRetIsMut.has(expFnTy));
     var declRetTy := if e.typeId >= 0 {
-        lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, e.typeId)
+        rawR := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, e.typeId);
+        if clsRetIsMut { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, rawR) } else { rawR }
     } else if expFnTy >= 0 and expFnTy < mod.types.length and mod.types[expFnTy].kind == .Fn and
         mod.types[expFnTy].retTypeId >= 0 {
         mod.types[expFnTy].retTypeId
@@ -4119,6 +4135,7 @@ lowerFnLitExpr := fn(
     /* Save enclosing fn lowering state */
     sFnName := ctx.curFnName;
     sFnRetTy := ctx.curFnRetTy;
+    sFnRetIsMut := ctx.curFnRetIsMut;
     sFnLocals := ctx.curFnLocals;
     sCleanups := ctx.cleanupStack;
     sMayPanic := ctx.fnMayPanic;
@@ -4221,6 +4238,8 @@ lowerFnLitExpr := fn(
     ctx.fnParamTypeStartByName[clsFnName] = clsPtSt;
     ctx.fnParamTypeCountByName[clsFnName] = lmirPIds.length;
     ctx.fnRetTypes[clsFnName] = ctx.curFnRetTy;
+    ctx.curFnRetIsMut = clsRetIsMut;
+    if clsRetIsMut { mut ctx.fnRetIsMut.add(clsFnName); }
     clsBody := lowerClosureBodyBlock(mut mod, mut ctx, sess, m, modPath, e.rhsId, declRetTy);
     bodyBlkId := clsBody.bodyBlkId;
     actualRetTy := clsBody.actualRetTy;
@@ -4239,9 +4258,9 @@ lowerFnLitExpr := fn(
     _cf := lmir.pushFn(
         mut mod,
         lmir.LmirFn {
-            name = clsFnName, retTypeId = actualRetTy, paramStart = cpSpan.start, paramCount = cpSpan.count,
-            localStart = clSpan.start, localCount = clSpan.count, bodyBlockId = bodyBlkId, noPanic = not clsMayPanic,
-            effect = .Mutating, hasNoPanicAttr = clsHasNoPanic
+            name = clsFnName, retTypeId = actualRetTy, retIsMut = clsRetIsMut, paramStart = cpSpan.start,
+            paramCount = cpSpan.count, localStart = clSpan.start, localCount = clSpan.count, bodyBlockId = bodyBlkId,
+            noPanic = not clsMayPanic, effect = .Mutating, hasNoPanicAttr = clsHasNoPanic
         }
     );
 
@@ -4250,6 +4269,7 @@ lowerFnLitExpr := fn(
     ctx.ctxParamTypeByName = sClsCtxTy;
     ctx.curFnName = sFnName;
     ctx.curFnRetTy = sFnRetTy;
+    ctx.curFnRetIsMut = sFnRetIsMut;
     ctx.curFnLocals = sFnLocals;
     ctx.cleanupStack = sCleanups;
     ctx.preDeclaredLocals = sPreDecls;
@@ -4283,6 +4303,7 @@ lowerFnLitExpr := fn(
     ctx.expectedFnTypeId = expFnTy;
 
     fnTyId := buildClosureFnTypeId(mut mod, ctx, expFnTy, paramTys, paramMuts, paramVars, actualRetTy);
+    if clsRetIsMut { mut ctx.fnTypeRetIsMut.add(fnTyId); }
     mut ao := lmir.makeExpr(.AddrOf, fnTyId);
     ao.strVal = clsFnName;
     ao.lhsId = envInitExprId;

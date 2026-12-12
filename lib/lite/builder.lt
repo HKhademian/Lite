@@ -649,13 +649,25 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         loop ctx.project.includeDirs as inc {
             vr := access.validateConfinedRelPath(inc, true, ctx.project.name, "includeDirs");
             if vr.ok {
-                mut ccArgs.pushBack("-I" + path.resolve(ctx.project.rootDir, vr.norm));
+                incPath := path.resolve(ctx.project.rootDir, vr.norm);
+                rp := access.validateRealPathConfined(ctx.project.rootDir, incPath, ctx.project.name, "includeDirs");
+                if not rp.ok {
+                    _ := fs.remove(tempDirPath);
+                    return failBuild(1, rp.error, "");
+                }
+                mut ccArgs.pushBack("-I" + incPath);
             }
         }
         loop ctx.project.target.includeDirs as inc {
             vr := access.validateConfinedRelPath(inc, true, ctx.project.name, "includeDirs");
             if vr.ok {
-                mut ccArgs.pushBack("-I" + path.resolve(ctx.project.rootDir, vr.norm));
+                incPath := path.resolve(ctx.project.rootDir, vr.norm);
+                rp := access.validateRealPathConfined(ctx.project.rootDir, incPath, ctx.project.name, "includeDirs");
+                if not rp.ok {
+                    _ := fs.remove(tempDirPath);
+                    return failBuild(1, rp.error, "");
+                }
+                mut ccArgs.pushBack("-I" + incPath);
             }
         }
         loop ctx.project.nativeLibs as lib {

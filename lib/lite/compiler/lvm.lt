@@ -2007,10 +2007,20 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         if ae.kind == .IntrinsicCall and ae.intrinsicOp == .AddrOf and ae.argCount >= 1 {
             subId := m.childIds[ae.argStart];
             if subId >= 0 and subId < m.exprs.length {
-                subTy := m.exprs[subId].typeId;
+                subE := m.exprs[subId];
+                subTy := subE.typeId;
                 if subTy >= 0 and subTy < m.types.length and m.types[subTy].kind == .Array and
                     lvmTypeIsPod(m, subTy, 0) {
                     mut inlineBytesTypes.setAt(subTy, true);
+                }
+                if subE.kind == .FieldGet and subE.lhsId >= 0 and subE.lhsId < m.exprs.length {
+                    recvTyF := m.exprs[subE.lhsId].typeId;
+                    if recvTyF >= 0 and recvTyF < m.types.length and lvmTypeIsPod(m, recvTyF, 0) {
+                        rkF := m.types[recvTyF].kind;
+                        if rkF == .Record or rkF == .Array or rkF == .Tuple {
+                            mut inlineBytesTypes.setAt(recvTyF, true);
+                        }
+                    }
                 }
             }
         } else if (ae.kind == .PtrLoad or ae.kind == .PtrDerefMut or (ae.kind == .IntrinsicCall and ae.intrinsicOp == .PtrLoad)) and
