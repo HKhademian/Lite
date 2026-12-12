@@ -2922,7 +2922,11 @@ resolveIntrinsicRetAndLane := fn(
                 lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
             } else if arg0Ty >= 0 { arg0Ty } else { 2 };
         }
-        .PtrDiff or .MemCmp or .SimdExtractI32 { retTy = 2; }
+        .PtrDiff or .MemCmp or .SimdExtractI32 or .WasmMemoryGrow or .WasmMemorySize { retTy = 2; }
+        .WasmHeapBase {
+            rawByteTy := lowerTypes.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "IntegerBits<8>", 8);
+            retTy = lowerTypes.ensureRawPtrTypeId(mut mod, ctx, rawByteTy);
+        }
         .SimdExtractLane { retTy = if simdLaneTy >= 0 { simdLaneTy } else { 2 }; }
         .MemCopy or .MemMove or .MemZero or .PtrStore { retTy = 0; }
         .SimdSplatI32 or .SimdAddI32 or .SimdMulI32 {

@@ -28,6 +28,10 @@ pub CompileResult := record {
     pub bytes: List<Int>;
     pub error: String;
     pub modules: List<String>;
+    pub cSources: List<String> = [];
+    pub includeDirs: List<String> = [];
+    pub nativeLibs: List<String> = [];
+    pub linkFlags: List<String> = [];
 };
 
 /** Returns default `CompileOptions` for `target`. */
@@ -46,7 +50,8 @@ compileWithSession := fn(
     target: Target,
     freestanding: Bool = false,
     wasmStackSize: Int = 0,
-    optConfig: optCfg.OptConfig = optCfg.OptConfig.O1
+    optConfig: optCfg.OptConfig = optCfg.OptConfig.O1,
+    amalgamateC: Bool = true
 ): CompileResult {
     emptyBytes: List<Int> = [];
     emptyMods: List<String> = [];
@@ -73,7 +78,45 @@ compileWithSession := fn(
     match target {
         .C {
             cRes := emitC.emitCWithConfig(lm, false, optConfig);
-            CompileResult { ok = cRes.ok, output = cRes.code, bytes = emptyBytes, error = cRes.error, modules = mods }
+            if not cRes.ok {
+                return CompileResult {
+                    ok = false, output = "", bytes = emptyBytes, error = cRes.error, modules = mods
+                };
+            }
+            mut extraSyms: List<String> = [];
+            if not freestanding and
+                (cRes.code.contains("lt_alloc(") or cRes.code.contains("lt_calloc(") or
+                    cRes.code.contains("lt_realloc(") or cRes.code.contains("lt_free(")) {
+                mut extraSyms.pushBack("lt_alloc");
+            }
+            liveSyms := cFfi.collectLiveExternSymbols(lm, extraSyms);
+            ffi := cFfi.resolvePackageCFfi(sess.accessPolicies, liveSyms, sess.virtualFiles);
+            if not ffi.ok {
+                return CompileResult {
+                    ok = false, output = "", bytes = emptyBytes, error = ffi.error, modules = mods
+                };
+            }
+            mut cSrcPaths: List<String> = [];
+            loop ffi.files as cf { mut cSrcPaths.pushBack(cf.absPath); }
+            if amalgamateC {
+                amalg := cFfi.amalgamateCOutput(cRes.code, ffi, sess.virtualFiles);
+                if not amalg.ok {
+                    return CompileResult {
+                        ok = false, output = "", bytes = emptyBytes, error = amalg.error, modules = mods
+                    };
+                }
+                CompileResult {
+                    ok = true, output = amalg.code, bytes = emptyBytes, error = "", modules = mods,
+                    cSources = cSrcPaths, includeDirs = ffi.includeDirs, nativeLibs = ffi.nativeLibs,
+                    linkFlags = ffi.linkFlags
+                }
+            } else {
+                CompileResult {
+                    ok = true, output = cRes.code, bytes = emptyBytes, error = "", modules = mods,
+                    cSources = cSrcPaths, includeDirs = ffi.includeDirs, nativeLibs = ffi.nativeLibs,
+                    linkFlags = ffi.linkFlags
+                }
+            }
         }
         .H {
             cRes := emitC.emitCWithConfig(lm, true, optConfig);
@@ -210,6 +253,45 @@ pub compileInContextWithOpt := fn(
     )
 };
 
+/** Compiles `entryPath` inside `ctx` for multi-file native build (returns separate filtered `cSources` without amalgamation). */
+pub compileInContextForBuild := fn(
+    ctx: project.ResolvedContext,
+    entryPath: String,
+    target: Target,
+    optConfig: optCfg.OptConfig
+): CompileResult {
+    emptyBytes: List<Int> = [];
+    emptyMods: List<String> = [];
+    if not ctx.ok {
+        return CompileResult { ok = false, output = "", bytes = emptyBytes, error = ctx.error, modules = emptyMods };
+    }
+    rawEntry := if entryPath =!= "" { entryPath } else { ctx.project.entry };
+    if rawEntry == "" {
+        return CompileResult {
+            ok = false, output = "", bytes = emptyBytes,
+            error = "no entry file specified and project manifest has no entry", modules = emptyMods
+        };
+    }
+    absEntry := if path.isAbsolute(rawEntry) {
+        path.normalize(rawEntry)
+    } else if ctx.project.rootDir =!= "" {
+        path.resolve(ctx.project.rootDir, rawEntry)
+    } else {
+        rawEntry
+    };
+    var mut sess := check.newMultiRootCheckSession(
+        ctx.project.rootDir,
+        ctx.resolvedStdlibDir,
+        ctx.packageRoots,
+        ctx.resolvedPreloadPath
+    );
+    project.applyContextAccessPolicies(mut sess, ctx);
+    compileWithSession(
+        mut sess, absEntry, target, ctx.project.target.runtime == "freestanding", ctx.project.target.wasmStackSize,
+        optConfig, false
+    )
+};
+
 /** Compiles `entryPath` (or `ctx.project.entry` when empty) inside a resolved multi-root `project.ResolvedContext`. */
 pub compileInContext := fn(ctx: project.ResolvedContext, entryPath: String, target: Target): CompileResult {
     compileInContextWithOpt(ctx, entryPath, target, resolveContextOptConfig(ctx))
@@ -301,6 +383,7 @@ proc := import "core/process";
 { List } := import "type/list";
 { Map } := import "type/map";
 { String } := import "type/string";
+cFfi := import "./compiler/c-ffi";
 check := import "./compiler/check";
 emitC := import "./compiler/emit-c";
 emitWasm := import "./compiler/emit-wasm";

@@ -508,6 +508,18 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
         cfg.target.outDir = ser.docFieldStringOr(doc, tId, "outDir", cfg.target.outDir);
         cfg.target.runtime = ser.docFieldStringOr(doc, tId, "runtime", cfg.target.runtime);
         cfg.target.wasmStackSize = ser.docFieldIntOr(doc, tId, "wasmStackSize", cfg.target.wasmStackSize);
+        if ser.docField(doc, tId, "cSources") >= 0 {
+            cfg.target.cSources = ser.docFieldStringList(doc, tId, "cSources");
+        }
+        if ser.docField(doc, tId, "includeDirs") >= 0 {
+            cfg.target.includeDirs = ser.docFieldStringList(doc, tId, "includeDirs");
+        }
+        if ser.docField(doc, tId, "nativeLibs") >= 0 {
+            cfg.target.nativeLibs = ser.docFieldStringList(doc, tId, "nativeLibs");
+        }
+        if ser.docField(doc, tId, "linkFlags") >= 0 {
+            cfg.target.linkFlags = ser.docFieldStringList(doc, tId, "linkFlags");
+        }
     }
 
     pId := ser.docField(doc, objId, "profiles");
@@ -582,6 +594,18 @@ pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
     cfg.grants = decodeGrantsFromDoc(doc, objId, "grants");
     cfg.allowDependencyCapabilities = decodeDepCapAllowsFromDoc(doc, objId, "allowDependencyCapabilities");
     cfg.optPresets = decodeOptPresetsFromDoc(doc, objId, "optPresets");
+    if ser.docField(doc, objId, "cSources") >= 0 {
+        cfg.cSources = ser.docFieldStringList(doc, objId, "cSources");
+    }
+    if ser.docField(doc, objId, "includeDirs") >= 0 {
+        cfg.includeDirs = ser.docFieldStringList(doc, objId, "includeDirs");
+    }
+    if ser.docField(doc, objId, "nativeLibs") >= 0 {
+        cfg.nativeLibs = ser.docFieldStringList(doc, objId, "nativeLibs");
+    }
+    if ser.docField(doc, objId, "linkFlags") >= 0 {
+        cfg.linkFlags = ser.docFieldStringList(doc, objId, "linkFlags");
+    }
     cfg
 };
 
@@ -1023,6 +1047,14 @@ pub policyFromProjectConfig := fn(
             access.DepCapabilityAllowRule { dependency = a.dependency, capabilities = cs }
         );
     }
+    loop proj.cSources as s { mut pol.cSources.pushBack(s); }
+    loop proj.target.cSources as s { mut pol.cSources.pushBack(s); }
+    loop proj.includeDirs as s { mut pol.includeDirs.pushBack(s); }
+    loop proj.target.includeDirs as s { mut pol.includeDirs.pushBack(s); }
+    loop proj.nativeLibs as s { mut pol.nativeLibs.pushBack(s); }
+    loop proj.target.nativeLibs as s { mut pol.nativeLibs.pushBack(s); }
+    loop proj.linkFlags as s { mut pol.linkFlags.pushBack(s); }
+    loop proj.target.linkFlags as s { mut pol.linkFlags.pushBack(s); }
     pol
 };
 
@@ -1350,6 +1382,18 @@ pub formatManifestLt := fn(hasWs: Bool, ws: WorkspaceConfig, hasProj: Bool, proj
         }
         appendTasksLt(mut b, "cfg", proj.tasks);
         appendAccessRulesLt(mut b, "cfg", proj.restrictPaths, proj.grants, proj.allowDependencyCapabilities);
+        if proj.cSources.length > 0 {
+            mut b.append("    cfg.cSources = " + formatStringListLt(proj.cSources) + ";\n");
+        }
+        if proj.includeDirs.length > 0 {
+            mut b.append("    cfg.includeDirs = " + formatStringListLt(proj.includeDirs) + ";\n");
+        }
+        if proj.nativeLibs.length > 0 {
+            mut b.append("    cfg.nativeLibs = " + formatStringListLt(proj.nativeLibs) + ";\n");
+        }
+        if proj.linkFlags.length > 0 {
+            mut b.append("    cfg.linkFlags = " + formatStringListLt(proj.linkFlags) + ";\n");
+        }
         mut b.append("    cfg\n};\n\npub project := buildProject();\n");
     }
     b.build()

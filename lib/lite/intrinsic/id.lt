@@ -205,6 +205,12 @@ pub IntrinsicId.Op.MemMove: IntrinsicId := "lite.op.mem_move";
 pub IntrinsicId.Op.MemZero: IntrinsicId := "lite.op.mem_zero";
 /** Lexicographical byte-wise memory comparison (`memCmp`). */
 pub IntrinsicId.Op.MemCmp: IntrinsicId := "lite.op.mem_cmp";
+/** Grows WebAssembly linear memory by `pages` 64 KiB pages, returning previous page count or `-1` on OOM (`wasmMemoryGrow`). */
+pub IntrinsicId.Op.WasmMemoryGrow: IntrinsicId := "lite.op.wasm_memory_grow";
+/** Returns current WebAssembly linear memory size in 64 KiB pages (`wasmMemorySize`). */
+pub IntrinsicId.Op.WasmMemorySize: IntrinsicId := "lite.op.wasm_memory_size";
+/** Returns the 16-byte-aligned start address of the WebAssembly heap region (`wasmHeapBase`). */
+pub IntrinsicId.Op.WasmHeapBase: IntrinsicId := "lite.op.wasm_heap_base";
 /** Invokes `T`'s destructor in place at a raw pointer (`dropInPlace<T>`). */
 pub IntrinsicId.Op.DropInPlace: IntrinsicId := "lite.op.drop_in_place";
 /** Invokes `T`'s value copy semantics (`copyValue<T>`). */

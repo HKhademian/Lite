@@ -187,7 +187,7 @@ isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
             op := e.intrinsicOp;
             if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
                 op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or
-                op == .MemZero or
+                op == .MemZero or op == .WasmMemoryGrow or op == .WasmMemorySize or
                 op == .ArrayDataPtr or op == .ArrayDataPtrMut or op == .StrBytesPtr or op == .StrFromBytes or
                 op == .StrSubView or op == .Float64ToText or op == .Float32ToText or op == .SyncParkWait {
                 return false;
@@ -2569,9 +2569,11 @@ exprEffectRank := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Int {
             op := e.intrinsicOp;
             var best := if op == .SyncParkWait {
                 3
-            } else if op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
+            } else if op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero or
+                op == .WasmMemoryGrow {
                 2
-            } else if op == .PtrLoad or op == .ArrayDataPtr or op == .ArrayDataPtrMut or op == .StrBytesPtr or
+            } else if op == .PtrLoad or op == .WasmMemorySize or op == .ArrayDataPtr or op == .ArrayDataPtrMut or
+                op == .StrBytesPtr or
                 op == .StrByteLen or op == .StrFromBytes or op == .StrSubView or op == .Float64ToText or
                 op == .Float32ToText {
                 1
@@ -4216,7 +4218,6 @@ eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
     loop fi < m.fns.length {
         f := m.fns[fi];
         isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or
-            (f.isExtern and f.externMod =!= "lite_host" and not f.name.startsWith("$host_")) or
             (not f.isExtern and not f.name.contains("$") and not f.name.contains(".")) or
             f.intrinsicName == intrinsics.KEY_IMPL_CORO_DROP;
         if isRoot and not live.has(f.name) {

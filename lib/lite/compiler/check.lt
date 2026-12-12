@@ -34896,6 +34896,12 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
     resetTransientState(mut sess);
     normEntry := normalizeVirtualPath(entryPath);
 
+    ffiVal := access.validatePackageNativeFfi(sess.accessPolicies);
+    if not ffiVal.ok {
+        setError(mut sess, normEntry, 1, 1, ffiVal.error);
+        return checkFailResult(sess, "", "", "");
+    }
+
     /* 1. Single-pass load & transitive dependency interface scan (Layer 1 + Layer 2) */
     depRes := collectDepGraph(mut sess, normEntry);
     if not depRes.ok {

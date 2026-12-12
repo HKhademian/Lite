@@ -644,12 +644,13 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
                 );
             } else {
                 minArgs := match e.intrinsicOp {
-                    .Trap or .PtrNull { 0 }
+                    .Trap or .PtrNull or .WasmMemorySize or .WasmHeapBase { 0 }
                     .IntBitNot or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .FloatNeg or
                         .FloatConvert or .SignedIntToFloat or .UnsignedIntToFloat or .FloatToSignedInt or
                         .FloatToUnsignedInt or .BitCast or .PtrCast or .AddrOf or .PtrLoad or .ArrayDataPtr or
                         .ArrayDataPtrMut or .StrBytesPtr or .StrByteLen or .Float64ToText or .Float32ToText or
-                        .SyncParkWait or .SimdBitNot or .SimdLaneSqrt or .SimdSplat or .SimdSplatI32 or .SimdSplatF32 {
+                        .SyncParkWait or .WasmMemoryGrow or .SimdBitNot or .SimdLaneSqrt or .SimdSplat or
+                        .SimdSplatI32 or .SimdSplatF32 {
                         1
                     }
                     .PtrStore or .MemZero or .StrFromBytes or .SimdExtractLane { 2 }

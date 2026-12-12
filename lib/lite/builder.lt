@@ -591,6 +591,7 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     }
 
     cArtifact := if opts.keepC { finalOut + ".c" } else { path.join(tempDirPath, baseNoExt + ".c") };
+    ctx := project.discoverContext(opts.scriptPath, toolchain.emptyToolchain(""));
     mut cArgs: List<String> = ["--emit=c"];
     if opts.freestanding {
         mut cArgs.pushBack("--freestanding");
@@ -598,6 +599,17 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     if root =!= "" {
         mut cArgs.pushBack("--root");
         mut cArgs.pushBack(root);
+    }
+    if ctx.ok and not ctx.isEphemeral and ctx.project.rootDir =!= "" {
+        mut cArgs.pushBack("--project");
+        mut cArgs.pushBack(ctx.project.rootDir);
+        loop ctx.packageRoots.keys() as depNm {
+            depDir := ctx.packageRoots.getOr(depNm, "");
+            if depDir =!= "" {
+                mut cArgs.pushBack("--pkg");
+                mut cArgs.pushBack(depNm + "=" + depDir);
+            }
+        }
     }
     loop opts.compileOpts as opt { mut cArgs.pushBack(opt); }
     (mut cArgs).pushBack(opts.scriptPath);
@@ -613,16 +625,17 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         return failBuild(compiled.status, "", compiled.stderr);
     }
 
-    cSrcText := fs.readText(cArtifact) else { "" };
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
-    mut ccArgs: List<String> = ["-std=c11", effectiveCcOpt, cArtifact, "-o", finalOut];
+    mut ccArgs: List<String> = ["-std=c11", effectiveCcOpt, "-ffunction-sections", "-fdata-sections", cArtifact, "-o", finalOut];
     if opts.freestanding {
         mut ccArgs.pushBack("-ffreestanding");
         mut ccArgs.pushBack("-DLITE_FREESTANDING");
     }
-    if opts.sizeOpt and proc.platform() == "darwin" {
+    if proc.platform() == "darwin" {
         mut ccArgs.pushBack("-Wl,-dead_strip");
+    } else if proc.platform() == "linux" {
+        mut ccArgs.pushBack("-Wl,--gc-sections");
     }
     if opts.sanitize {
         mut ccArgs.pushBack("-fsanitize=address,undefined");
@@ -632,11 +645,31 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     } else if (if opts.explicitDebugSet { opts.explicitDebugVal } else { opts.debugPreset }) {
         mut ccArgs.pushBack("-g");
     }
-    if proc.platform() == "darwin" and cSrcText.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
-        mut ccArgs.pushBack("-framework");
-        mut ccArgs.pushBack("Cocoa");
-        mut ccArgs.pushBack("-framework");
-        mut ccArgs.pushBack("CoreGraphics");
+    if ctx.ok and not ctx.isEphemeral {
+        loop ctx.project.includeDirs as inc {
+            vr := access.validateConfinedRelPath(inc, true, ctx.project.name, "includeDirs");
+            if vr.ok {
+                mut ccArgs.pushBack("-I" + path.resolve(ctx.project.rootDir, vr.norm));
+            }
+        }
+        loop ctx.project.target.includeDirs as inc {
+            vr := access.validateConfinedRelPath(inc, true, ctx.project.name, "includeDirs");
+            if vr.ok {
+                mut ccArgs.pushBack("-I" + path.resolve(ctx.project.rootDir, vr.norm));
+            }
+        }
+        loop ctx.project.nativeLibs as lib {
+            if lib.trim() =!= "" { mut ccArgs.pushBack("-l" + lib.trim()); }
+        }
+        loop ctx.project.target.nativeLibs as lib {
+            if lib.trim() =!= "" { mut ccArgs.pushBack("-l" + lib.trim()); }
+        }
+        loop ctx.project.linkFlags as flg {
+            if flg.trim() =!= "" { mut ccArgs.pushBack(flg.trim()); }
+        }
+        loop ctx.project.target.linkFlags as flg {
+            if flg.trim() =!= "" { mut ccArgs.pushBack(flg.trim()); }
+        }
     }
     ccRes := proc.run(ccCmd, ccArgs, "", emptyEnv, true, "");
     _ := fs.remove(tempDirPath);
@@ -696,7 +729,7 @@ pub buildProjectWithOpt := fn(
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
     }
 
-    cComp := compiler.compileInContextWithOpt(ctx, absEntry, .C, optConfig);
+    cComp := compiler.compileInContextForBuild(ctx, absEntry, .C, optConfig);
     if not cComp.ok { return failBuild(2, cComp.error, ""); }
     tmpDirPath := fs.makeTempDir("lite-proj-build-") else(e) {
         return failBuild(1, "makeTempDir failed: " + e.format(), "");
@@ -714,11 +747,22 @@ pub buildProjectWithOpt := fn(
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     emptyEnv: List<String> = [];
-    mut ccArgs: List<String> = ["-std=c11", optFlag, cFile, "-o", finalOut];
+    mut ccArgs: List<String> = ["-std=c11", optFlag, "-ffunction-sections", "-fdata-sections", cFile];
+    loop cComp.cSources as cs { mut ccArgs.pushBack(cs); }
+    loop cComp.includeDirs as inc { mut ccArgs.pushBack("-I" + inc); }
+    mut ccArgs.pushBack("-o");
+    mut ccArgs.pushBack(finalOut);
     if ctx.project.target.runtime == "freestanding" {
         mut ccArgs.pushBack("-ffreestanding");
         mut ccArgs.pushBack("-DLITE_FREESTANDING");
     }
+    if proc.platform() == "darwin" {
+        mut ccArgs.pushBack("-Wl,-dead_strip");
+    } else if proc.platform() == "linux" {
+        mut ccArgs.pushBack("-Wl,--gc-sections");
+    }
+    loop cComp.nativeLibs as lib { mut ccArgs.pushBack("-l" + lib); }
+    loop cComp.linkFlags as flg { mut ccArgs.pushBack(flg); }
     ccRes := proc.run(ccCmd, ccArgs, tmpDirPath, emptyEnv, true, "");
     _rm := fs.remove(tmpDirPath);
     if ccRes.error =!= "" or ccRes.status =!= 0 {
@@ -755,7 +799,9 @@ mdHtml := import "data/markdown-html";
 { String } := import "type/string";
 { Byte } := import "type/uint";
 compiler := import "./compiler";
+access := import "./compiler/access";
 optCfg := import "./internal/opt-config";
 toolHost := import "./internal/tool-host";
 project := import "./project";
+toolchain := import "./toolchain";
 wasmBindgen := import "./wasm-bindgen";

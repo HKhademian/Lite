@@ -288,12 +288,12 @@ function collectStdlibVfsFiles(root: string): Map<string, Uint8Array> {
     for (const ent of readdirSync(absDir, { withFileTypes: true }).sort((a, b) => compareCodepoint(a.name, b.name))) {
       const rel = `${relDir}/${ent.name}`;
       if (ent.isDirectory()) addTree(rel);
-      else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) {
+      else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts') || ent.name.endsWith('.c') || ent.name.endsWith('.h')) {
         vfs.set(`/project/${rel}`, encoder.encode(readFileSync(join(root, rel), 'utf8')));
       }
     }
   };
-  for (const ns of ['lite/intrinsic', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) {
+  for (const ns of ['lite/intrinsic', 'type', 'core', 'math', 'ds', 'data', 'external', 'gfx', 'media', 'ui']) {
     addTree(`lib/${ns}`);
   }
   for (const single of ['lib/$preload.lt', 'lib/$context.lt', 'lib/lite.lt']) {

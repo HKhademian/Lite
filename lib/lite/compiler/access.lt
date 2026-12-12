@@ -40,6 +40,10 @@ pub PackageAccessPolicy := record {
     pub restrictPaths: List<PathRestrictionRule>;
     pub grants: List<CapabilityGrantRule>;
     pub allowDepCapabilities: List<DepCapabilityAllowRule>;
+    pub cSources: List<String> = [];
+    pub includeDirs: List<String> = [];
+    pub nativeLibs: List<String> = [];
+    pub linkFlags: List<String> = [];
 };
 
 /** Creates an empty default-deny `PackageAccessPolicy` (zero grants, zero restrictions). */
@@ -52,7 +56,11 @@ pub emptyPackagePolicy := fn(pkgName: String, rootDir: String, isRootProject: Bo
         enforceExternFfi = not isRootProject and not isStdlib,
         restrictPaths = [],
         grants = [],
-        allowDepCapabilities = []
+        allowDepCapabilities = [],
+        cSources = [],
+        includeDirs = [],
+        nativeLibs = [],
+        linkFlags = []
     }
 };
 
@@ -227,8 +235,38 @@ astCalleeLeaf := fn(m: ast.ModuleAst, lhsId: Int): String {
     ""
 };
 
-/** Extracts `restrictPath`, `grant`, and `allowDepCapabilities` calls statically from a `lite.lt` AST (zero LiteVM recursion). */
+/** Records a manifest C-FFI string list (`cSources`, `includeDirs`, `nativeLibs`, or `linkFlags`) into `pol`. */
+appendManifestFfiField := fn(pol: mut PackageAccessPolicy, fieldName: String, vals: List<String>): Unit {
+    if vals.length == 0 { return; }
+    if fieldName == "cSources" {
+        loop vals as v { mut pol.cSources.pushBack(v); }
+    } else if fieldName == "includeDirs" {
+        loop vals as v { mut pol.includeDirs.pushBack(v); }
+    } else if fieldName == "nativeLibs" {
+        loop vals as v { mut pol.nativeLibs.pushBack(v); }
+    } else if fieldName == "linkFlags" {
+        loop vals as v { mut pol.linkFlags.pushBack(v); }
+    }
+};
+
+/** Resolves a `List<String>` literal or simple local variable initializer from `m` (zero LiteVM recursion). */
+resolveAstStringList := fn(m: ast.ModuleAst, exprId: Int, varLists: Map<String, List<String>>): List<String> {
+    if exprId < 0 or exprId >= m.exprs.length { return []; }
+    e := m.exprs[exprId];
+    if e.kind == .ListLit { return astStringListLit(m, exprId); }
+    if e.kind == .Name and varLists.has(e.text) { return varLists[e.text]; }
+    []
+};
+
+/** Extracts `restrictPath`, `grant`, `allowDepCapabilities`, and C-FFI lists statically from a `lite.lt` AST (zero LiteVM recursion). */
 extractAccessFromLiteAst := fn(m: ast.ModuleAst, pol: mut PackageAccessPolicy): Unit {
+    mut varLists: Map<String, List<String>> = [];
+    loop m.decls as d {
+        if d.name =!= "" and d.initExprId >= 0 and d.initExprId < m.exprs.length and
+            m.exprs[d.initExprId].kind == .ListLit {
+            mut varLists.set(d.name, astStringListLit(m, d.initExprId));
+        }
+    }
     var i := 0;
     loop i < m.exprs.length {
         e := m.exprs[i];
@@ -262,8 +300,27 @@ extractAccessFromLiteAst := fn(m: ast.ModuleAst, pol: mut PackageAccessPolicy): 
                     });
                 }
             }
+        } else if e.kind == .Assign {
+            fldNm := if e.text =!= "" {
+                e.text
+            } else if e.lhsId >= 0 and e.lhsId < m.exprs.length and m.exprs[e.lhsId].kind == .Field {
+                m.exprs[e.lhsId].text
+            } else { "" };
+            if fldNm == "cSources" or fldNm == "includeDirs" or fldNm == "nativeLibs" or fldNm == "linkFlags" {
+                appendManifestFfiField(mut pol, fldNm, resolveAstStringList(m, e.rhsId, varLists));
+            }
         }
         i += 1;
+    }
+    loop m.stmts as st {
+        if st.kind == .Assign and st.lhsId >= 0 and st.lhsId < m.exprs.length {
+            lhs := m.exprs[st.lhsId];
+            if lhs.kind == .Field and
+                (lhs.text == "cSources" or lhs.text == "includeDirs" or lhs.text == "nativeLibs" or
+                    lhs.text == "linkFlags") {
+                appendManifestFfiField(mut pol, lhs.text, resolveAstStringList(m, st.rhsId, varLists));
+            }
+        }
     }
 };
 
@@ -415,6 +472,95 @@ pub checkDeclCapability := fn(policies: List<PackageAccessPolicy>, modPath: Stri
                 error = "dependency \"" + pol.pkgName + "\" requires root allowDependencyCapabilities approval for '" +
                     capKey + "'"
             );
+        }
+    }
+    (ok = true, error = "")
+};
+
+/** True when `pol` holds at least one non-empty grant for `capKey`. */
+pub hasAnyCapabilityGrant := fn(pol: PackageAccessPolicy, capKey: String): Bool {
+    loop pol.grants as g {
+        if g.capability == capKey and g.allowedPaths.length > 0 { return true; }
+    }
+    false
+};
+
+/** Validates and canonicalizes a package-relative C-FFI path, rejecting absolute paths and `..` traversal. */
+pub validateConfinedRelPath := fn(raw: String, allowDot: Bool, pkgName: String, fieldName: String): (
+    ok: Bool,
+    norm: String,
+    error: String
+) {
+    tr := raw.trim();
+    if tr == "" {
+        return (ok = false, norm = "", error = "package \"" + pkgName + "\" " + fieldName + " contains empty path");
+    }
+    if tr.startsWith("/") or tr.startsWith("\\") or (tr.length >= 2 and tr.at(1) == ":") {
+        return (
+            ok = false,
+            norm = "",
+            error = "package \"" + pkgName + "\" " + fieldName + " path \"" + raw +
+                "\" must be relative to the package root (absolute paths are forbidden)"
+        );
+    }
+    norm := normalizeRelPath(tr);
+    if norm == ".." or norm.startsWith("../") {
+        return (
+            ok = false,
+            norm = "",
+            error = "package \"" + pkgName + "\" " + fieldName + " path \"" + raw +
+                "\" escapes package root via '..' traversal"
+        );
+    }
+    if norm == "" {
+        if allowDot and (tr == "." or tr == "./") {
+            return (ok = true, norm = ".", error = "");
+        }
+        return (
+            ok = false,
+            norm = "",
+            error = "package \"" + pkgName + "\" " + fieldName + " path \"" + raw + "\" is invalid"
+        );
+    }
+    (ok = true, norm = norm, error = "")
+};
+
+/** Validates `Capability.ExternFfi` authorization and package-root path confinement for all native C-FFI manifest fields. */
+pub validatePackageNativeFfi := fn(policies: List<PackageAccessPolicy>): (ok: Bool, error: String) {
+    loop policies as pol {
+        hasFfi := pol.cSources.length > 0 or pol.includeDirs.length > 0 or
+            pol.nativeLibs.length > 0 or pol.linkFlags.length > 0;
+        if not hasFfi { continue; }
+        if not pol.isRootProject and not pol.isStdlib {
+            if not rootAllowsDepCapability(policies, pol.pkgName, CAP_EXTERN_FFI) {
+                return (
+                    ok = false,
+                    error = "dependency \"" + pol.pkgName +
+                        "\" declares native C-FFI fields (cSources/includeDirs/nativeLibs/linkFlags) without root allowDependencyCapabilities approval for '" +
+                        CAP_EXTERN_FFI + "'"
+                );
+            }
+            if not hasAnyCapabilityGrant(pol, CAP_EXTERN_FFI) {
+                return (
+                    ok = false,
+                    error = "dependency \"" + pol.pkgName +
+                        "\" declares native C-FFI fields without a package grant for '" + CAP_EXTERN_FFI + "'"
+                );
+            }
+        } else if pol.enforceExternFfi and not hasAnyCapabilityGrant(pol, CAP_EXTERN_FFI) {
+            return (
+                ok = false,
+                error = "package \"" + pol.pkgName +
+                    "\" declares native C-FFI fields without a grant for '" + CAP_EXTERN_FFI + "'"
+            );
+        }
+        loop pol.cSources as cs {
+            vr := validateConfinedRelPath(cs, false, pol.pkgName, "cSources");
+            if not vr.ok { return (ok = false, error = vr.error); }
+        }
+        loop pol.includeDirs as inc {
+            vr := validateConfinedRelPath(inc, true, pol.pkgName, "includeDirs");
+            if not vr.ok { return (ok = false, error = vr.error); }
         }
     }
     (ok = true, error = "")

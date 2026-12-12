@@ -1,0 +1,657 @@
+/* General package C-FFI resolver, per-file surviving-`#extern` filter, and single-file `--emit=c` amalgamator. */
+
+/** One validated, active C source file selected for compilation or single-file amalgamation. */
+pub ResolvedCSource := record {
+    pub pkgName: String;
+    pub rootDir: String;
+    pub relPath: String;
+    pub absPath: String;
+    pub source: String;
+    pub includeDirs: List<String>;
+};
+
+/** Resolved, capability-checked native C-FFI build inputs for one compiled `LmirModule`. */
+pub ResolvedCFfi := record {
+    pub ok: Bool;
+    pub error: String;
+    pub files: List<ResolvedCSource>;
+    pub includeDirs: List<String>;
+    pub nativeLibs: List<String>;
+    pub linkFlags: List<String>;
+};
+
+/** Returns an empty, valid `ResolvedCFfi`. */
+pub emptyResolvedCFfi := fn(): ResolvedCFfi {
+    ResolvedCFfi { ok = true, error = "", files = [], includeDirs = [], nativeLibs = [], linkFlags = [] }
+};
+
+/** Collects all surviving post-DCE `#extern` C symbol names from `m` plus any explicit `extraSyms`. */
+pub collectLiveExternSymbols := fn(m: lmir.LmirModule, extraSyms: List<String>): Set<String> {
+    mut out: Set<String> = [];
+    loop m.fns as f {
+        if f.isExtern {
+            sym := if f.externName =!= "" { f.externName } else { f.name };
+            if sym =!= "" { mut out.add(sym); }
+        }
+    }
+    loop extraSyms as es {
+        if es =!= "" { mut out.add(es); }
+    }
+    out
+};
+
+isIdentStartByte := fn(b: Int): Bool {
+    (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95
+};
+
+isIdentContByte := fn(b: Int): Bool {
+    isIdentStartByte(b) or (b >= 48 and b <= 57)
+};
+
+skipWsAndComments := fn(src: String, start: Int): Int {
+    n := src.length;
+    var i := start;
+    loop i < n {
+        b := src.codePointAt(i);
+        if b == 32 or b == 9 or b == 10 or b == 13 {
+            i += 1;
+            continue;
+        }
+        if b == 47 and i + 1 < n {
+            nb := src.codePointAt(i + 1);
+            if nb == 47 {
+                i += 2;
+                loop i < n and src.codePointAt(i) =!= 10 { i += 1; }
+                continue;
+            }
+            if nb == 42 {
+                i += 2;
+                loop i + 1 < n and not (src.codePointAt(i) == 42 and src.codePointAt(i + 1) == 47) { i += 1; }
+                i = if i + 1 < n { i + 2 } else { n };
+                continue;
+            }
+        }
+        break;
+    }
+    i
+};
+
+skipQuotedLit := fn(src: String, start: Int, quote: Int): Int {
+    n := src.length;
+    var i := start + 1;
+    loop i < n {
+        b := src.codePointAt(i);
+        if b == 92 {
+            i += 2;
+            continue;
+        }
+        if b == quote { return i + 1; }
+        i += 1;
+    }
+    n
+};
+
+skipBalancedParens := fn(src: String, start: Int): Int {
+    n := src.length;
+    if start >= n or src.codePointAt(start) =!= 40 { return start; }
+    var i := start + 1;
+    var pDepth := 1;
+    loop i < n and pDepth > 0 {
+        b := src.codePointAt(i);
+        if b == 34 or b == 39 {
+            i = skipQuotedLit(src, i, b);
+            continue;
+        }
+        if b == 47 and i + 1 < n and (src.codePointAt(i + 1) == 47 or src.codePointAt(i + 1) == 42) {
+            i = skipWsAndComments(src, i);
+            continue;
+        }
+        if b == 40 { pDepth += 1; }
+        else if b == 41 { pDepth -= 1; }
+        i += 1;
+    }
+    i
+};
+
+skipPreprocLine := fn(src: String, start: Int, syms: mut Set<String>): Int {
+    n := src.length;
+    var i := start + 1;
+    loop i < n and (src.codePointAt(i) == 32 or src.codePointAt(i) == 9) { i += 1; }
+    dirStart := i;
+    loop i < n and isIdentContByte(src.codePointAt(i)) { i += 1; }
+    dir := src.slice(dirStart, i);
+    if dir == "define" {
+        loop i < n and (src.codePointAt(i) == 32 or src.codePointAt(i) == 9) { i += 1; }
+        mStart := i;
+        if i < n and isIdentStartByte(src.codePointAt(i)) {
+            loop i < n and isIdentContByte(src.codePointAt(i)) { i += 1; }
+            mut syms.add(src.slice(mStart, i));
+        }
+    }
+    loop i < n {
+        b := src.codePointAt(i);
+        if b == 92 and i + 1 < n and src.codePointAt(i + 1) == 10 {
+            i += 2;
+            continue;
+        }
+        if b == 92 and i + 2 < n and src.codePointAt(i + 1) == 13 and src.codePointAt(i + 2) == 10 {
+            i += 3;
+            continue;
+        }
+        if b == 10 { return i + 1; }
+        i += 1;
+    }
+    n
+};
+
+/** Checks whether a parameter list ending at `afterParen` is followed by a C function body `{`. */
+isFollowedByFnBody := fn(src: String, afterParen: Int): Bool {
+    n := src.length;
+    var j := skipWsAndComments(src, afterParen);
+    loop j < n {
+        b := src.codePointAt(j);
+        if b == 123 { return true; }
+        if b == 59 or b == 44 or b == 61 or b == 41 { return false; }
+        if isIdentStartByte(b) {
+            loop j < n and isIdentContByte(src.codePointAt(j)) { j += 1; }
+            j = skipWsAndComments(src, j);
+            if j < n and src.codePointAt(j) == 40 {
+                j = skipBalancedParens(src, j);
+                j = skipWsAndComments(src, j);
+            }
+            continue;
+        }
+        return false;
+    }
+    false
+};
+
+/** Scans `src` for top-level non-`static` C function definitions and `#define` macros. */
+pub scanDefinedCSymbols := fn(src: String): Set<String> {
+    mut syms: Set<String> = [];
+    n := src.length;
+    var i := 0;
+    var depth := 0;
+    var atLineStart := true;
+    var sawStatic := false;
+    loop i < n {
+        b := src.codePointAt(i);
+        if b == 32 or b == 9 or b == 13 {
+            i += 1;
+            continue;
+        }
+        if b == 10 {
+            atLineStart = true;
+            i += 1;
+            continue;
+        }
+        if b == 35 and atLineStart {
+            i = skipPreprocLine(src, i, mut syms);
+            atLineStart = true;
+            if depth == 0 { sawStatic = false; }
+            continue;
+        }
+        if b == 47 and i + 1 < n and (src.codePointAt(i + 1) == 47 or src.codePointAt(i + 1) == 42) {
+            i = skipWsAndComments(src, i);
+            continue;
+        }
+        if b == 34 or b == 39 {
+            atLineStart = false;
+            i = skipQuotedLit(src, i, b);
+            continue;
+        }
+        atLineStart = false;
+        if b == 123 {
+            depth += 1;
+            if depth == 1 { sawStatic = false; }
+            i += 1;
+            continue;
+        }
+        if b == 125 {
+            if depth > 0 { depth -= 1; }
+            if depth == 0 { sawStatic = false; }
+            i += 1;
+            continue;
+        }
+        if b == 59 {
+            if depth == 0 { sawStatic = false; }
+            i += 1;
+            continue;
+        }
+        if depth == 0 and isIdentStartByte(b) {
+            idStart := i;
+            loop i < n and isIdentContByte(src.codePointAt(i)) { i += 1; }
+            ident := src.slice(idStart, i);
+            if ident == "static" {
+                sawStatic = true;
+            } else if not sawStatic {
+                afterId := skipWsAndComments(src, i);
+                if afterId < n and src.codePointAt(afterId) == 40 {
+                    afterParen := skipBalancedParens(src, afterId);
+                    if isFollowedByFnBody(src, afterParen) {
+                        mut syms.add(ident);
+                    }
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    syms
+};
+
+readVfsOrDisk := fn(vfs: Map<String, String>, fullPath: String): (ok: Bool, text: String) {
+    norm := path.normalize(fullPath);
+    if vfs.has(norm) { return (ok = true, text = vfs[norm]); }
+    if vfs.has(fullPath) { return (ok = true, text = vfs[fullPath]); }
+    rel := access.normalizeRelPath(norm);
+    if rel =!= "" and vfs.has(rel) { return (ok = true, text = vfs[rel]); }
+    match fs.readText(fullPath) {
+        .ok(text) { (ok = true, text = text) }
+        .err(_) { (ok = false, text = "") }
+    }
+};
+
+resolveUnderPkgRoot := fn(rootDir: String, normRel: String): String {
+    if normRel == "." {
+        return if rootDir =!= "" { rootDir } else { "." };
+    }
+    if rootDir == "" or rootDir == "." { return normRel; }
+    path.join(rootDir, normRel)
+};
+
+hasAnySymbolOverlap := fn(definedSyms: Set<String>, liveSyms: Set<String>): Bool {
+    if liveSyms.size == 0 or definedSyms.size == 0 { return false; }
+    loop liveSyms.values() as s {
+        if definedSyms.has(s) { return true; }
+    }
+    false
+};
+
+appendUniqueStr := fn(out: mut List<String>, seen: mut Set<String>, v: String): Unit {
+    if v =!= "" and not seen.has(v) {
+        mut seen.add(v);
+        mut out.pushBack(v);
+    }
+};
+
+CandidateCSource := record {
+    sortKey: String;
+    pkgName: String;
+    rootDir: String;
+    relPath: String;
+    absPath: String;
+    includeDirs: List<String>;
+};
+
+sortCandidates := fn(items: List<CandidateCSource>): List<CandidateCSource> {
+    mut idxs: List<Int> = [];
+    var k := 0;
+    loop k < items.length {
+        mut idxs.pushBack(k);
+        k += 1;
+    }
+    var i := 1;
+    loop i < idxs.length {
+        cur := idxs[i];
+        curKey := items[cur].sortKey;
+        var j := i - 1;
+        loop j >= 0 and items[idxs[j]].sortKey > curKey {
+            mut idxs.setAt(j + 1, idxs[j]);
+            j -= 1;
+        }
+        mut idxs.setAt(j + 1, cur);
+        i += 1;
+    }
+    mut out: List<CandidateCSource> = [];
+    loop idxs as idx { mut out.pushBack(items[idx]); }
+    out
+};
+
+/** Validates package C-FFI policies, filters `cSources` to files providing surviving `#extern` symbols, and collects flags. */
+pub resolvePackageCFfi := fn(
+    policies: List<access.PackageAccessPolicy>,
+    liveSyms: Set<String>,
+    vfs: Map<String, String>
+): ResolvedCFfi {
+    vRes := access.validatePackageNativeFfi(policies);
+    if not vRes.ok {
+        return ResolvedCFfi {
+            ok = false, error = vRes.error, files = [], includeDirs = [], nativeLibs = [], linkFlags = []
+        };
+    }
+    mut cands: List<CandidateCSource> = [];
+    mut seenCand: Set<String> = [];
+    loop policies as pol {
+        mut pkgIncs: List<String> = [];
+        loop pol.includeDirs as rawInc {
+            vr := access.validateConfinedRelPath(rawInc, true, pol.pkgName, "includeDirs");
+            if vr.ok { mut pkgIncs.pushBack(resolveUnderPkgRoot(pol.rootDir, vr.norm)); }
+        }
+        loop pol.cSources as rawC {
+            vr := access.validateConfinedRelPath(rawC, false, pol.pkgName, "cSources");
+            if vr.ok {
+                absP := resolveUnderPkgRoot(pol.rootDir, vr.norm);
+                dedupKey := pol.rootDir + "\n" + vr.norm;
+                if not seenCand.has(dedupKey) {
+                    mut seenCand.add(dedupKey);
+                    mut cands.pushBack(CandidateCSource {
+                        sortKey = pol.pkgName + "\n" + vr.norm,
+                        pkgName = pol.pkgName,
+                        rootDir = pol.rootDir,
+                        relPath = vr.norm,
+                        absPath = absP,
+                        includeDirs = pkgIncs
+                    });
+                }
+            }
+        }
+    }
+    sortedCands := sortCandidates(cands);
+
+    mut activeFiles: List<ResolvedCSource> = [];
+    mut activePkgs: Set<String> = [];
+    loop sortedCands as cand {
+        rd := readVfsOrDisk(vfs, cand.absPath);
+        if not rd.ok {
+            return ResolvedCFfi {
+                ok = false,
+                error = "cannot read cSource \"" + cand.relPath + "\" in package \"" + cand.pkgName + "\" (" +
+                    cand.absPath + ")",
+                files = [], includeDirs = [], nativeLibs = [], linkFlags = []
+            };
+        }
+        defSyms := scanDefinedCSymbols(rd.text);
+        if hasAnySymbolOverlap(defSyms, liveSyms) {
+            mut activeFiles.pushBack(ResolvedCSource {
+                pkgName = cand.pkgName,
+                rootDir = cand.rootDir,
+                relPath = cand.relPath,
+                absPath = cand.absPath,
+                source = rd.text,
+                includeDirs = cand.includeDirs
+            });
+            mut activePkgs.add(cand.pkgName);
+        }
+    }
+
+    mut outIncs: List<String> = [];
+    mut seenIncs: Set<String> = [];
+    mut outLibs: List<String> = [];
+    mut seenLibs: Set<String> = [];
+    mut outFlags: List<String> = [];
+    mut seenFlags: Set<String> = [];
+    loop policies as pol {
+        includePkgFlags := activePkgs.has(pol.pkgName) or
+            (pol.isRootProject and (pol.nativeLibs.length > 0 or pol.linkFlags.length > 0 or pol.includeDirs.length > 0));
+        if not includePkgFlags { continue; }
+        loop pol.includeDirs as rawInc {
+            vr := access.validateConfinedRelPath(rawInc, true, pol.pkgName, "includeDirs");
+            if vr.ok { appendUniqueStr(mut outIncs, mut seenIncs, resolveUnderPkgRoot(pol.rootDir, vr.norm)); }
+        }
+        loop pol.nativeLibs as lib { appendUniqueStr(mut outLibs, mut seenLibs, lib.trim()); }
+        loop pol.linkFlags as flg { appendUniqueStr(mut outFlags, mut seenFlags, flg.trim()); }
+    }
+    ResolvedCFfi {
+        ok = true, error = "", files = activeFiles,
+        includeDirs = outIncs, nativeLibs = outLibs, linkFlags = outFlags
+    }
+};
+
+extractQuotedInclude := fn(line: String): String {
+    tr := line.trim();
+    if not tr.startsWith("#") { return ""; }
+    rest := tr.slice(1, tr.length).trim();
+    if not rest.startsWith("include") { return ""; }
+    after := rest.slice(7, rest.length).trim();
+    if not after.startsWith("\"") { return ""; }
+    endQ := after.indexOf("\"", 1);
+    if endQ <= 1 { return ""; }
+    after.slice(1, endQ)
+};
+
+expandLocalCIncludesRec := fn(
+    src: String, curRelPath: String, rootDir: String, pkgName: String, incDirs: List<String>,
+    vfs: Map<String, String>, depth: Int
+): (ok: Bool, text: String, error: String) {
+    if depth > 8 {
+        return (ok = false, text = "", error = "C #include nesting too deep in package \"" + pkgName + "\"");
+    }
+    curDir := path.parentDir(curRelPath);
+    mut outLines: List<String> = [];
+    loop src.split("\n") as line {
+        inc := extractQuotedInclude(line);
+        if inc == "" {
+            mut outLines.pushBack(line);
+            continue;
+        }
+        relCand := if curDir =!= "" and curDir =!= "." { curDir + "/" + inc } else { inc };
+        vr1 := access.validateConfinedRelPath(relCand, false, pkgName, "cSources/#include");
+        var found := false;
+        var incText := "";
+        var nextRel := "";
+        if vr1.ok {
+            rd1 := readVfsOrDisk(vfs, resolveUnderPkgRoot(rootDir, vr1.norm));
+            if rd1.ok {
+                found = true;
+                incText = rd1.text;
+                nextRel = vr1.norm;
+            }
+        }
+        if not found {
+            vr2 := access.validateConfinedRelPath(inc, false, pkgName, "includeDirs/#include");
+            if not vr2.ok {
+                return (ok = false, text = "", error = vr2.error);
+            }
+            loop incDirs as incDir {
+                rd2 := readVfsOrDisk(vfs, path.join(incDir, vr2.norm));
+                if rd2.ok {
+                    found = true;
+                    incText = rd2.text;
+                    nextRel = vr2.norm;
+                    break;
+                }
+            }
+        }
+        if not found {
+            return (
+                ok = false,
+                text = "",
+                error = "cannot resolve local C header \"" + inc + "\" included from \"" + curRelPath +
+                    "\" in package \"" + pkgName + "\""
+            );
+        }
+        sub := expandLocalCIncludesRec(incText, nextRel, rootDir, pkgName, incDirs, vfs, depth + 1);
+        if not sub.ok { return sub; }
+        mut outLines.pushBack(sub.text);
+    }
+    (ok = true, text = outLines.join("\n"), error = "")
+};
+
+isFeatureMacroLine := fn(tr: String): Bool {
+    tr.contains("_POSIX_C_SOURCE") or tr.contains("_GNU_SOURCE") or tr.contains("_DARWIN_C_SOURCE")
+};
+
+isDirectiveKind := fn(tr: String, kw: String): Bool {
+    if not tr.startsWith("#") { return false; }
+    rest := tr.slice(1, tr.length).trim();
+    if not rest.startsWith(kw) { return false; }
+    if rest.length == kw.length { return true; }
+    b := rest.codePointAt(kw.length);
+    b == 32 or b == 9 or b == 40
+};
+
+/** Splits a `.c` file into leading feature-test macros, leading `#include` preamble, and remaining C body. */
+splitCSourcePreamble := fn(src: String): (features: List<String>, includes: List<String>, body: String) {
+    lines := src.split("\n");
+    mut features: List<String> = [];
+    mut includes: List<String> = [];
+    mut bodyLines: List<String> = [];
+    var i := 0;
+    var inPreamble := true;
+    var inBlockComment := false;
+    loop i < lines.length {
+        line := lines[i];
+        tr := line.trim();
+        if not inPreamble {
+            mut bodyLines.pushBack(line);
+            i += 1;
+            continue;
+        }
+        if inBlockComment {
+            if tr.contains("*/") { inBlockComment = false; }
+            i += 1;
+            continue;
+        }
+        if tr == "" or tr.startsWith("//") {
+            i += 1;
+            continue;
+        }
+        if tr.startsWith("/*") {
+            if not tr.contains("*/") { inBlockComment = true; }
+            i += 1;
+            continue;
+        }
+        if tr.startsWith("#") {
+            if isDirectiveKind(tr, "if") or isDirectiveKind(tr, "ifdef") or isDirectiveKind(tr, "ifndef") {
+                mut blk: List<String> = [line];
+                var nest := 1;
+                var blkHasCode := false;
+                var blkIsFeature := isFeatureMacroLine(tr);
+                var j := i + 1;
+                loop j < lines.length and nest > 0 {
+                    bl := lines[j];
+                    btr := bl.trim();
+                    mut blk.pushBack(bl);
+                    if isFeatureMacroLine(btr) { blkIsFeature = true; }
+                    if isDirectiveKind(btr, "if") or isDirectiveKind(btr, "ifdef") or isDirectiveKind(btr, "ifndef") {
+                        nest += 1;
+                    } else if isDirectiveKind(btr, "endif") {
+                        nest -= 1;
+                    } else if btr =!= "" and not btr.startsWith("#") and not btr.startsWith("//") and
+                        not btr.startsWith("/*") and not btr.startsWith("*") {
+                        blkHasCode = true;
+                    }
+                    j += 1;
+                }
+                if blkHasCode {
+                    inPreamble = false;
+                    mut bodyLines.pushBack(line);
+                    i += 1;
+                } else {
+                    if blkIsFeature {
+                        loop blk as bl { mut features.pushBack(bl); }
+                    } else {
+                        loop blk as bl { mut includes.pushBack(bl); }
+                    }
+                    i = j;
+                }
+                continue;
+            }
+            if isFeatureMacroLine(tr) {
+                mut features.pushBack(line);
+                i += 1;
+                continue;
+            }
+            if isDirectiveKind(tr, "include") {
+                mut includes.pushBack(line);
+                i += 1;
+                continue;
+            }
+        }
+        inPreamble = false;
+        mut bodyLines.pushBack(line);
+        i += 1;
+    }
+    (features = features, includes = includes, body = bodyLines.join("\n"))
+};
+
+/** Amalgamates filtered package `cSources` into single-file `--emit=c` output, hoisting feature macros & `#include`s. */
+pub amalgamateCOutput := fn(emittedC: String, ffi: ResolvedCFfi, vfs: Map<String, String>): (
+    ok: Bool,
+    code: String,
+    error: String
+) {
+    if not ffi.ok { return (ok = false, code = "", error = ffi.error); }
+    if ffi.files.length == 0 { return (ok = true, code = emittedC, error = ""); }
+
+    mut featLines: List<String> = [];
+    mut incLines: List<String> = [];
+    mut seenInc: Set<String> = [];
+    mut bodies: tb.TextBuilder;
+    loop ffi.files as cf {
+        exp := expandLocalCIncludesRec(cf.source, cf.relPath, cf.rootDir, cf.pkgName, cf.includeDirs, vfs, 0);
+        if not exp.ok { return (ok = false, code = "", error = exp.error); }
+        sp := splitCSourcePreamble(exp.text);
+        loop sp.features as fl { mut featLines.pushBack(fl); }
+        var incNest := 0;
+        loop sp.includes as il {
+            itr := il.trim();
+            if isDirectiveKind(itr, "if") or isDirectiveKind(itr, "ifdef") or isDirectiveKind(itr, "ifndef") {
+                incNest += 1;
+                mut incLines.pushBack(il);
+            } else if isDirectiveKind(itr, "endif") {
+                if incNest > 0 { incNest -= 1; }
+                mut incLines.pushBack(il);
+            } else if incNest == 0 and isDirectiveKind(itr, "include") {
+                if not seenInc.has(itr) {
+                    mut seenInc.add(itr);
+                    mut incLines.pushBack(il);
+                }
+            } else {
+                mut incLines.pushBack(il);
+            }
+        }
+        mut bodies.append("\n/* --- Package C-FFI: ");
+        mut bodies.append(cf.pkgName);
+        mut bodies.append("/");
+        mut bodies.append(cf.relPath);
+        mut bodies.append(" --- */\n");
+        mut bodies.append(sp.body);
+        mut bodies.append("\n");
+    }
+
+    var out := emittedC;
+    if featLines.length > 0 {
+        featBlock := featLines.join("\n") + "\n";
+        stddefPos := out.indexOf("#include <stddef.h>", 0);
+        if stddefPos >= 0 {
+            out = out.slice(0, stddefPos) + featBlock + out.slice(stddefPos, out.length);
+        } else {
+            out = featBlock + out;
+        }
+    }
+    if incLines.length > 0 {
+        incBlock := "#if !defined(__wasm__) && !defined(LT_FREESTANDING)\n" + incLines.join("\n") + "\n#endif\n";
+        anchor := "#include <float.h>\n";
+        fltPos := out.indexOf(anchor, 0);
+        if fltPos >= 0 {
+            ins := fltPos + anchor.length;
+            out = out.slice(0, ins) + incBlock + out.slice(ins, out.length);
+        } else {
+            out = incBlock + out;
+        }
+    }
+    bodyText := bodies.build();
+    mainAnchor := "\nint main(";
+    mainPos := out.indexOf(mainAnchor, 0);
+    if mainPos >= 0 {
+        out = out.slice(0, mainPos) + "\n" + bodyText + out.slice(mainPos, out.length);
+    } else {
+        out = out + "\n" + bodyText;
+    }
+    (ok = true, code = out, error = "")
+};
+
+fs := import "core/file";
+path := import "core/path";
+tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
+access := import "./access";
+lmir := import "./lmir";

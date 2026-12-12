@@ -728,11 +728,11 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         }
         ii += 1;
     }
-    INTRINSIC_ID_RATCHET_LEAF := 265;
-    INTRINSIC_ID_RATCHET_TOTAL := 274;
+    INTRINSIC_ID_RATCHET_LEAF := 268;
+    INTRINSIC_ID_RATCHET_TOTAL := 277;
     test.check("100% of pub IntrinsicId.* entries documented: missing=" + undocIds.join("; "), undocIds.length == 0);
-    test.checkInt("IntrinsicId leaf count exact ratchet == 265", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
-    test.checkInt("IntrinsicId total pub count exact ratchet == 274", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
+    test.checkInt("IntrinsicId leaf count exact ratchet == 268", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
+    test.checkInt("IntrinsicId total pub count exact ratchet == 277", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
 }
 
 /* 17d. Zero ghost hardcoded built-in type names across compiler front/middle-end & LSP. */

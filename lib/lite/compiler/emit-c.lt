@@ -1029,6 +1029,30 @@ C11Emitter.emitMemIntrinsicExpr := fn(
             return if em.hasRecoverOrUnwind { "((void)(lt_panicking = 1))" } else { "lt_host_panic(NULL, 0u)" };
         }
         .PtrNull { return "NULL"; }
+        .WasmMemoryGrow {
+            a0 := if e.argCount >= 1 {
+                em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx)
+            } else { "0" };
+            return if em.hasRecoverOrUnwind {
+                "((void)(" + a0 + "), lt_panicking = 1, (int64_t)-1)"
+            } else {
+                "((void)(" + a0 + "), lt_host_panic(\"wasmMemoryGrow requires wasm32\", 30u), (int64_t)-1)"
+            };
+        }
+        .WasmMemorySize {
+            return if em.hasRecoverOrUnwind {
+                "(lt_panicking = 1, (int64_t)0)"
+            } else {
+                "(lt_host_panic(\"wasmMemorySize requires wasm32\", 30u), (int64_t)0)"
+            };
+        }
+        .WasmHeapBase {
+            return if em.hasRecoverOrUnwind {
+                "(lt_panicking = 1, (void *)0)"
+            } else {
+                "(lt_host_panic(\"wasmHeapBase requires wasm32\", 28u), (void *)0)"
+            };
+        }
         .PtrAdd {
             if e.argCount >= 2 {
                 a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);

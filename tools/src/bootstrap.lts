@@ -202,10 +202,10 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
         "  for (const ent of readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {\n" +
         "    const rel = relDir + '/' + ent.name;\n" +
         "    if (ent.isDirectory()) addTree(rel);\n" +
-        "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) vfs.set('/project/' + rel, te.encode(readFileSync(join(rootDir, rel), 'utf8')));\n" +
+        "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts') || ent.name.endsWith('.c') || ent.name.endsWith('.h')) vfs.set('/project/' + rel, te.encode(readFileSync(join(rootDir, rel), 'utf8')));\n" +
         "  }\n" +
         "};\n" +
-        "for (const d of ['lib/lite/intrinsic', 'lib/lite/internal', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/vm', 'lib/lite/compiler']) addTree(d);\n" +
+        "for (const d of ['lib/lite/intrinsic', 'lib/lite/internal', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/external', 'lib/gfx', 'lib/lite/vm', 'lib/lite/compiler']) addTree(d);\n" +
         "for (const s of ['$preload.lt', 'lib/$preload.lt', 'lib/$context.lt', 'lite.lt', 'lib/lite.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
         "const entryVirt = '/project/lib/lite/compiler/root.lts';\n" +
         "const compBytes = new Uint8Array(readFileSync(compilerWasmPath));\n" +

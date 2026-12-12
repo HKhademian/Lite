@@ -9095,7 +9095,7 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
             op := e.intrinsicOp;
             if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
                 op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or
-                op == .MemZero or
+                op == .MemZero or op == .WasmMemoryGrow or op == .WasmMemorySize or
                 op == .ArrayDataPtr or op == .ArrayDataPtrMut or op == .StrBytesPtr or op == .StrFromBytes or
                 op == .StrSubView or op == .Float64ToText or op == .Float32ToText or op == .SyncParkWait {
                 return true;

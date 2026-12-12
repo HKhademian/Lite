@@ -324,6 +324,9 @@ addCoreAndOpKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Op.MemMove,
         id.IntrinsicId.Op.MemZero,
         id.IntrinsicId.Op.MemCmp,
+        id.IntrinsicId.Op.WasmMemoryGrow,
+        id.IntrinsicId.Op.WasmMemorySize,
+        id.IntrinsicId.Op.WasmHeapBase,
         id.IntrinsicId.Op.DropInPlace,
         id.IntrinsicId.Op.CopyValue,
         id.IntrinsicId.Op.PtrDerefMut,
@@ -745,6 +748,9 @@ buildIntrinsicOpNameMap := fn(): Map<String, String> {
     mut m.set(idKey(id.IntrinsicId.Op.MemMove), "memMove");
     mut m.set(idKey(id.IntrinsicId.Op.MemZero), "memZero");
     mut m.set(idKey(id.IntrinsicId.Op.MemCmp), "memCmp");
+    mut m.set(idKey(id.IntrinsicId.Op.WasmMemoryGrow), "wasmMemoryGrow");
+    mut m.set(idKey(id.IntrinsicId.Op.WasmMemorySize), "wasmMemorySize");
+    mut m.set(idKey(id.IntrinsicId.Op.WasmHeapBase), "wasmHeapBase");
     mut m.set(idKey(id.IntrinsicId.Op.ArrayDataPtr), "arrayDataPtr");
     mut m.set(idKey(id.IntrinsicId.Op.ArrayDataPtrMut), "arrayDataPtrMut");
     mut m.set(idKey(id.IntrinsicId.Op.StrBytesPtr), "strBytesPtr");

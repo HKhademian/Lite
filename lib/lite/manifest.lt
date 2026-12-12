@@ -40,6 +40,10 @@ pub TargetConfig := record {
     pub outDir: String;
     pub runtime: String = "hosted";
     pub wasmStackSize: Int = 0;
+    pub cSources: List<String> = [];
+    pub includeDirs: List<String> = [];
+    pub nativeLibs: List<String> = [];
+    pub linkFlags: List<String> = [];
 };
 
 /** Named build profile (e.g. `debug`, `release`, `size`). */
@@ -192,6 +196,10 @@ pub ProjectConfig := record {
     pub grants: List<CapabilityGrant> = [];
     pub allowDependencyCapabilities: List<DependencyCapabilityAllow> = [];
     pub optPresets: Map<String, OptConfig> = [];
+    pub cSources: List<String> = [];
+    pub includeDirs: List<String> = [];
+    pub nativeLibs: List<String> = [];
+    pub linkFlags: List<String> = [];
 };
 
 /** Canonical typed configuration for a multi-project Lite workspace. */
@@ -222,7 +230,11 @@ pub stdlibDefault := fn(): StdlibConfig { StdlibConfig { mode = .Default, path =
 pub stdlibPath := fn(p: String): StdlibConfig { StdlibConfig { mode = .Path, path = p } };
 
 pub defaultTargetConfig := fn(): TargetConfig {
-    TargetConfig { platform = "native", optLevel = "O1", outDir = "dist", runtime = "hosted", wasmStackSize = 0 }
+    emptyStrs: List<String> = [];
+    TargetConfig {
+        platform = "native", optLevel = "O1", outDir = "dist", runtime = "hosted", wasmStackSize = 0,
+        cSources = emptyStrs, includeDirs = emptyStrs, nativeLibs = emptyStrs, linkFlags = emptyStrs
+    }
 };
 
 pub defaultTestConfig := fn(): TestConfig {
@@ -354,6 +366,7 @@ pub defaultProjectConfig := fn(): ProjectConfig {
     emptyGrants: List<CapabilityGrant> = [];
     emptyDepCaps: List<DependencyCapabilityAllow> = [];
     emptyOptPresets: Map<String, OptConfig> = [];
+    emptyStrs: List<String> = [];
     ProjectConfig {
         ok = true,
         error = "",
@@ -377,7 +390,11 @@ pub defaultProjectConfig := fn(): ProjectConfig {
         restrictPaths = emptyRestricts,
         grants = emptyGrants,
         allowDependencyCapabilities = emptyDepCaps,
-        optPresets = emptyOptPresets
+        optPresets = emptyOptPresets,
+        cSources = emptyStrs,
+        includeDirs = emptyStrs,
+        nativeLibs = emptyStrs,
+        linkFlags = emptyStrs
     }
 };
 
@@ -585,6 +602,12 @@ encodeOptPresetsToDoc := fn(doc: mut ser.DataDoc, presets: Map<String, OptConfig
     ser.docPushObject(mut doc, pks, pvs)
 };
 
+encodeStrListToDoc := fn(doc: mut ser.DataDoc, xs: List<String>): Int {
+    mut items: List<Int> = [];
+    loop xs as s { mut items.pushBack(ser.docPushString(mut doc, s)); }
+    ser.docPushArray(mut doc, items)
+};
+
 /** Encodes `cfg` into a format-agnostic `DataDoc` object node and returns its node ID. */
 pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     mut ks: List<String> = ["name", "version", "kind", "entry", "srcDir"];
@@ -604,13 +627,31 @@ pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     mut ks.pushBack("stdlib");
     mut vs.pushBack(encodeStdlibToDoc(mut doc, cfg.stdlib));
 
-    tObj := ser.docPushObject(mut doc, ["platform", "optLevel", "outDir", "runtime", "wasmStackSize"], [
+    mut tks: List<String> = ["platform", "optLevel", "outDir", "runtime", "wasmStackSize"];
+    mut tvs: List<Int> = [
         ser.docPushString(mut doc, cfg.target.platform),
         ser.docPushString(mut doc, cfg.target.optLevel),
         ser.docPushString(mut doc, cfg.target.outDir),
         ser.docPushString(mut doc, if cfg.target.runtime =!= "" { cfg.target.runtime } else { "hosted" }),
         ser.docPushInt(mut doc, cfg.target.wasmStackSize)
-    ]);
+    ];
+    if cfg.target.cSources.length > 0 {
+        mut tks.pushBack("cSources");
+        mut tvs.pushBack(encodeStrListToDoc(mut doc, cfg.target.cSources));
+    }
+    if cfg.target.includeDirs.length > 0 {
+        mut tks.pushBack("includeDirs");
+        mut tvs.pushBack(encodeStrListToDoc(mut doc, cfg.target.includeDirs));
+    }
+    if cfg.target.nativeLibs.length > 0 {
+        mut tks.pushBack("nativeLibs");
+        mut tvs.pushBack(encodeStrListToDoc(mut doc, cfg.target.nativeLibs));
+    }
+    if cfg.target.linkFlags.length > 0 {
+        mut tks.pushBack("linkFlags");
+        mut tvs.pushBack(encodeStrListToDoc(mut doc, cfg.target.linkFlags));
+    }
+    tObj := ser.docPushObject(mut doc, tks, tvs);
     mut ks.pushBack("target");
     mut vs.pushBack(tObj);
 
@@ -674,6 +715,22 @@ pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
     if cfg.optPresets.size > 0 {
         mut ks.pushBack("optPresets");
         mut vs.pushBack(encodeOptPresetsToDoc(mut doc, cfg.optPresets));
+    }
+    if cfg.cSources.length > 0 {
+        mut ks.pushBack("cSources");
+        mut vs.pushBack(encodeStrListToDoc(mut doc, cfg.cSources));
+    }
+    if cfg.includeDirs.length > 0 {
+        mut ks.pushBack("includeDirs");
+        mut vs.pushBack(encodeStrListToDoc(mut doc, cfg.includeDirs));
+    }
+    if cfg.nativeLibs.length > 0 {
+        mut ks.pushBack("nativeLibs");
+        mut vs.pushBack(encodeStrListToDoc(mut doc, cfg.nativeLibs));
+    }
+    if cfg.linkFlags.length > 0 {
+        mut ks.pushBack("linkFlags");
+        mut vs.pushBack(encodeStrListToDoc(mut doc, cfg.linkFlags));
     }
     ser.docPushObject(mut doc, ks, vs)
 };

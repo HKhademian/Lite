@@ -176,23 +176,39 @@ emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: lmir.LmirBinaryOp): Unit {
     };
 };
 
+emitTrapIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, e: lmir.LmirExpr): Bool {
+    if e.intrinsicOp == .Trap {
+        if e.argCount >= 1 {
+            compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
+            mut op := makeOp(.Panic);
+            op.intArg = if fCtx.hasRecoverOrUnwind { 1 } else { 3 };
+            mut ops.pushBack(op);
+        } else {
+            mut op := makeOp(.Panic);
+            op.intArg = if fCtx.hasRecoverOrUnwind { 0 } else { 2 };
+            op.strArg = "trap";
+            mut ops.pushBack(op);
+        }
+        mut ops.pushBack(makeOp(.PushUnit));
+        return true;
+    }
+    if e.intrinsicOp == .WasmMemoryGrow and e.argCount >= 1 {
+        compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
+        mut ops.pushBack(makeOp(.Pop));
+    }
+    mut op := makeOp(.Panic);
+    op.intArg = if fCtx.hasRecoverOrUnwind { 0 } else { 2 };
+    op.strArg = e.intrinsicOp.canonicalName() + " requires wasm32";
+    mut ops.pushBack(op);
+    mut zero := makeOp(.PushInt); zero.intArg = 0; mut ops.pushBack(zero);
+    true
+};
+
 /** Compiles pointer/memory LMIR intrinsics into LVM ops. */
 compileMemIntrinsicToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, e: lmir.LmirExpr): Bool {
     match e.intrinsicOp {
-        .Trap {
-            if e.argCount >= 1 {
-                compileExprToLvm(m, fCtx, mut ops, m.childIds[e.argStart]);
-                mut op := makeOp(.Panic);
-                op.intArg = if fCtx.hasRecoverOrUnwind { 1 } else { 3 };
-                mut ops.pushBack(op);
-            } else {
-                mut op := makeOp(.Panic);
-                op.intArg = if fCtx.hasRecoverOrUnwind { 0 } else { 2 };
-                op.strArg = "trap";
-                mut ops.pushBack(op);
-            }
-            mut ops.pushBack(makeOp(.PushUnit));
-            return true;
+        .Trap or .WasmMemoryGrow or .WasmMemorySize or .WasmHeapBase {
+            return emitTrapIntrinsicToLvm(m, fCtx, mut ops, e);
         }
         .PtrNull {
             mut op := makeOp(.PushInt); op.intArg = 0; mut ops.pushBack(op);

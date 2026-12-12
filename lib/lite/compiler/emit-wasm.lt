@@ -2360,6 +2360,28 @@ emitWasmMemIntrinsic := fn(
             emitI32Const(mut code, 0);
             return true;
         }
+        .WasmMemoryGrow {
+            if e.argCount >= 1 {
+                a0 := m.childIds[e.argStart];
+                emitExpr(ctx, m, mut st, mut code, a0);
+                if primaryValType(m, a0) == WasmValType.I64 { emitOp(mut code, .I32WrapI64); }
+                emitOp(mut code, .MemoryGrow);
+                pushU32Leb(mut code, 0);
+                emitOp(mut code, .I64ExtendI32S);
+                return true;
+            }
+        }
+        .WasmMemorySize {
+            emitOp(mut code, .MemorySize);
+            pushU32Leb(mut code, 0);
+            emitOp(mut code, .I64ExtendI32U);
+            return true;
+        }
+        .WasmHeapBase {
+            effHeapBase := if ctx.heapBase > 0 { ctx.heapBase } else { ctx.stackTop };
+            emitI32Const(mut code, effHeapBase);
+            return true;
+        }
         .PtrAdd {
             if e.argCount >= 2 {
                 emitExpr(ctx, m, mut st, mut code, m.childIds[e.argStart]);
