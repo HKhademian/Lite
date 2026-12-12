@@ -140,10 +140,14 @@ Tracks ratified public-surface changes per completed wave alongside baseline amn
 - **General C-FFI & Capability Discipline:** Zero-dependency `lib/lite/manifest.lt` C-FFI fields (`cSources`, `includeDirs`, `nativeLibs`, `linkFlags`) confined by `validateConfinedRelPath` + `Capability.ExternFfi` default-deny; `lib/lite.lt` lists `8` standalone `.c` shims with `0` grant widening; pure-Lite WASM alloc/WASI + `--emit=c` amalgamation; `85f420a2` site VFS + `--target native64` fix clean.
 - **CI Gates:** `Sections 17–20` live-verified `PASS` (`./bin/lite test lib/tests/compiler/codegen/zero-magic-audit.test.lts`, `33.6s`), including permanent **Section 20** runtime-decoupling & zero-`"lite_host"` CI guard.
 
+### `Wave 17F` — Topic 013 Layer 1 `AttributeValidate<Target>` + `S1` Strict Placement + `4A` + `Stage 17F.0a` (`40012964..f2d66837`, `VERIFIED & APPROVED`, `HARD-GATE ALL PASS`)
+- **Public Surface / Section 17 (`f2d66837`, 8 linear commits `8b79b0bc..f2d66837`, 2 promotes `6e4132be`/`f2d66837`):** **Exact Owner-ratified `+1` `IntrinsicId` (`Attr.Validate`, zero `*Fn` ID) → `269` leaf / `278` total**, **Layer-0/Layer-1 `AttributeValidate<Target>` via explicit 33-symbol `lib/type/attrs.lt` → preloads (`+1` exact preload symbol `"AttributeValidate"` across `lib/`/`samples/`/`language/`)**, **`+0` keywords**, **`0` LMIR wire bumps (`LMIR_VERSION == 5`)**.
+- **Enforcement & Guardrails:** Strict `S1` placement (`ast`/`parser`/`check`/`format`/`lint`) + `lvm-rt.lt:1621-1630` `comptimeStrict` sandbox (`4A`), `0 B` validator survival (`--emit=c` `85,027 B` / `--emit=wasm` `29,244 B` `-Oz` delta `0 B`, `sentinelLeak=false`), and live **Sections `17–20`** `PASS` (`zero-magic-audit.test.lts`, `34.1s`).
+
 ---
 
 ## `Sugar.*` Density Health Gauge (Standing Governance Metric)
 
-Tracked alongside the Section 17 `IntrinsicId` ratchet (**`268` leaf / `277` entries** as of `Wave 17E` @ `85f420a2`):
-- Tracks sugar interfaces/defaults against concrete stdlib helpers and monitors pre-Wave-18 vs. post-Wave-18 remaining planned `IntrinsicId` budget after `Wave 17E` (`+3` landed): **`+5` pre-Wave-18** (`17F +1` `Attr.Validate`, `17G +0`, `17H +1` `Attr.TailRec`, `17I +2` `Sugar.{CallableView,CallableMut}`, `17J +1` `Sugar.CallableMove`, `17K +0`, `17L +0`) / **`+28` post-Wave-18** (`19A +11`, `19B +8`, `19C +2`, `19D +0`, `20A +1`, `20B +3`, `20C +1`, `20D +2` `Meta.{MemberOf,MemberType}`) = **`+33` remaining planned** (`0` pending Owner ratifications).
+Track alongside the Section 17 `IntrinsicId` ratchet (**`269` leaf / `278` entries** as of `Wave 17F` @ `f2d66837`):
+- Tracks sugar interfaces/defaults against concrete stdlib helpers and monitors pre-Wave-18 vs. post-Wave-18 remaining planned `IntrinsicId` budget after `Wave 17F` (`+1` landed): **`+4` pre-Wave-18** (`17G +0`, `17H +1` `Attr.TailRec`, `17I +2` `Sugar.{CallableView,CallableMut}`, `17J +1` `Sugar.CallableMove`, `17K +0`, `17L +0`) / **`+28` post-Wave-18** (`19A +11`, `19B +8`, `19C +2`, `19D +0`, `20A +1`, `20B +3`, `20C +1`, `20D +2` `Meta.{MemberOf,MemberType}`) = **`+32` remaining planned** (`0` pending Owner ratifications).
 - Enforced alongside the **3-Set `IntrinsicId` Triage Gate** and **1-Method Intrinsic Interface Rule** in [decisions.md](file:///Users/ho/Projects/LiteScript/.agents/ledger/decisions.md).
