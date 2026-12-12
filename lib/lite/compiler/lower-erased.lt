@@ -1186,6 +1186,7 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                     im := check.getModule(sess, imInfo.modPath);
                     idcl := im.decls[imInfo.declId];
                     var retTy := 0;
+                    mut vcParamTys: List<Int> = [];
                     var fi := 0;
                     var nonPropIdx := 0;
                     loop fi < idcl.fieldCount {
@@ -1193,10 +1194,22 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                         if not fld.isProperty and fld.name =!= "" {
                             if nonPropIdx == slotIdx and fld.typeId >= 0 and fld.typeId < im.types.length {
                                 ftn := im.types[fld.typeId];
-                                if ftn.kind == .Fn and ftn.targetId >= 0 {
-                                    retTy = lowerTypes.lowerTypeNode(
-                                        mut mod, mut ctx, sess, im, imInfo.modPath, ftn.targetId
-                                    );
+                                if ftn.kind == .Fn {
+                                    if ftn.targetId >= 0 {
+                                        retTy = lowerTypes.lowerTypeNode(
+                                            mut mod, mut ctx, sess, im, imInfo.modPath, ftn.targetId
+                                        );
+                                    }
+                                    var vpi := 1;
+                                    loop vpi < ftn.childCount {
+                                        mut vcParamTys.pushBack(
+                                            lowerTypes.lowerTypeNode(
+                                                mut mod, mut ctx, sess, im, imInfo.modPath,
+                                                im.childIds[ftn.childStart + vpi]
+                                            )
+                                        );
+                                        vpi += 1;
+                                    }
                                 }
                             }
                             nonPropIdx += 1;
@@ -1209,11 +1222,22 @@ pub tryLowerErasedMemOrIfaceCall := fn(
                     mut vcArgs: List<Int> = [recvPayId];
                     var ai := 0;
                     loop ai < e.childCount {
-                        mut vcArgs.pushBack(
-                            lowerExpr.lowerExpr(
-                                mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ai], mut outStmts, depth
-                            )
+                        var vArgE := lowerExpr.lowerExpr(
+                            mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ai], mut outStmts, depth
                         );
+                        if ai < vcParamTys.length {
+                            expVTy := vcParamTys[ai];
+                            gotVTy := mod.exprs[vArgE].typeId;
+                            if gotVTy =!= expVTy and expVTy >= 0 and expVTy < mod.types.length and
+                                gotVTy >= 0 and gotVTy < mod.types.length and
+                                lowerTypes.isScalarValueType(mod, expVTy) and
+                                lowerTypes.isScalarValueType(mod, gotVTy) {
+                                mut cVc := lmir.makeExpr(.Cast, expVTy);
+                                cVc.lhsId = vArgE;
+                                vArgE = lmir.pushExpr(mut mod, cVc);
+                            }
+                        }
+                        mut vcArgs.pushBack(vArgE);
                         ai += 1;
                     }
                     vtParam := ctx.erasedTypeParamVtParam[recvTp];

@@ -77,21 +77,32 @@ emitFnValueRef := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     ptCnt := ctx.fnParamTypeCountByName.getOr(fnNm, 0);
     mut pTys: List<Int> = [];
     mut kParts: List<String> = [];
+    var varMaskV := 0;
+    var varBitV := 1;
+    fnIdxV := if mod.fnIdxByName.has(fnNm) { mod.fnIdxByName[fnNm] } else { -1 };
     var pi := 0;
     loop pi < ptCnt {
         pTy := ctx.fnParamTypesPool[ptSt + pi];
+        if fnIdxV >= 0 and pi < mod.fns[fnIdxV].paramCount {
+            actPTy := mod.childIds[mod.fns[fnIdxV].paramStart + pi];
+            if actPTy >= 0 and actPTy < mod.types.length and mod.types[actPTy].kind == .RawPtr and
+                pTy >= 0 and pTy < mod.types.length and mod.types[pTy].kind =!= .RawPtr {
+                varMaskV = varMaskV + varBitV;
+            }
+        }
         mut pTys.pushBack(pTy);
         mut kParts.pushBack(pTy.toText());
+        varBitV = varBitV * 2;
         pi += 1;
     }
-    fnKey := "Fn#" + kParts.join(",") + "->" + retTy.toText();
+    fnKey := "Fn#" + kParts.join(",") + "#" + varMaskV.toText() + "->" + retTy.toText();
     ptrB := ctx.target.ptrBits;
     fnSp := lmir.pushChildren(mut mod, pTys);
     fnTy := lmir.pushType(
         mut mod,
         lmir.LmirType {
             kind = .Fn, name = fnKey, bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8, hasNiche = true,
-            nicheTagBits = 1, retTypeId = retTy, paramStart = fnSp.start, paramCount = fnSp.count
+            nicheTagBits = 1, keyTypeId = varMaskV, retTypeId = retTy, paramStart = fnSp.start, paramCount = fnSp.count
         },
         fnKey
     );

@@ -85,14 +85,14 @@ pub impl<T: Type, E: Type> Result<T, E> as RawResult<T, E> {
     rawUnwrapOk := fn(self: Self): T #inline(.Required) {
         match self {
             Result<T, E>.ok(v) { return v; }
-            Result<T, E>.err(_) { intrCtrl.trap(); }
+            Result<T, E>.err(_) { }
         }
         var fallback: T;
         fallback
     };
     rawUnwrapErr := fn(self: Self): E #inline(.Required) {
         match self {
-            Result<T, E>.ok(_) { intrCtrl.trap(); }
+            Result<T, E>.ok(_) { }
             Result<T, E>.err(e) { return e; }
         }
         var fallback: E;

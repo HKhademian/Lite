@@ -16,12 +16,13 @@ pub default RangeFull as RangeFullLiteral;
 
 pub default Array<T, N> as ArraySugar<T, N>;
 pub default SliceView<T> as SliceViewSugar<T>;
-pub default SliceMut<T> as SliceMutSugar<T>;
+pub default mut SliceMut<T> as SliceMutSugar<T>;
 pub default Option<T> as OptionSugar<T>;
 pub default<T, E = Error> Result<T, E> as ResultSugar<T, E>;
 pub default<Y, R = Unit> Gen<Y, R> as GenSugar<Y, R>;
 pub default Task<R> as TaskSugar<R>;
 pub default<Y, R = Unit> Flow<Y, R> as FlowSugar<Y, R>;
+pub default List<T> as CollectBuilder<T>;
 
 pub import "type/attrs";
 pub import "type/collection";

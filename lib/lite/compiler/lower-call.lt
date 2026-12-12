@@ -136,6 +136,11 @@ pub emitIndirectCallExpr := fn(
                     ((gotTy >= 0 and gotTy < mod.types.length and mod.types[gotTy].kind == .Array) or
                         mod.exprs[argE].kind == .ArrayInit) {
                     argE = lowerStmt.coerceArrayInitElems(mut mod, mut ctx, sess, expPTy, argE, mut outStmts, depth);
+                } else if lowerTypes.isScalarValueType(mod, expPTy) and gotTy >= 0 and gotTy < mod.types.length and
+                    lowerTypes.isScalarValueType(mod, gotTy) {
+                    mut cScIc := lmir.makeExpr(.Cast, expPTy);
+                    cScIc.lhsId = argE;
+                    argE = lmir.pushExpr(mut mod, cScIc);
                 }
             }
             if not isMutP and lowerTypes.isLmirTypeMoveOnly(mod, ctx, mod.exprs[argE].typeId, 0) {
@@ -184,22 +189,35 @@ pub emitFnSubtypingAdapter := fn(
     mut callArgs: List<Int> = [];
     var pi := 0;
     annMutMask := annTd.arrayLen;
+    annVarMask := if annTd.keyTypeId > 0 { annTd.keyTypeId } else { 0 };
+    tgtFnIdxA := if mod.fnIdxByName.has(fnNm) { mod.fnIdxByName[fnNm] } else { -1 };
     var mutPowA := 1;
     loop pi < annTd.paramCount {
         pTy := mod.childIds[annTd.paramStart + pi];
         pNm := "$ap_" + pi.toText();
         pIsMutA := ((annMutMask / mutPowA) % 2) == 1;
-        mut wParamIds.pushBack(pTy);
+        tgtParamTyA := if tgtFnIdxA >= 0 and pi < mod.fns[tgtFnIdxA].paramCount {
+            mod.childIds[mod.fns[tgtFnIdxA].paramStart + pi]
+        } else { -1 };
+        pIsVarA := ((annVarMask / mutPowA) % 2) == 1 or
+            (tgtParamTyA >= 0 and tgtParamTyA < mod.types.length and mod.types[tgtParamTyA].kind == .RawPtr and
+                pTy >= 0 and pTy < mod.types.length and mod.types[pTy].kind =!= .RawPtr);
+        effPTy := if pIsVarA and pTy >= 0 and pTy < mod.types.length and mod.types[pTy].kind =!= .RawPtr {
+            if tgtParamTyA >= 0 and tgtParamTyA < mod.types.length and mod.types[tgtParamTyA].kind == .RawPtr {
+                tgtParamTyA
+            } else { lowerTypes.ensureRawPtrTypeId(mut mod, ctx, pTy) }
+        } else { pTy };
+        mut wParamIds.pushBack(effPTy);
         mut wLocs.pushBack(
             lmir.LmirLocal {
-                name = pNm, typeId = pTy, isMut = pIsMutA, hasInitGuard = false, needsZeroInit = false,
-                needsDrop = false, defInitProven = true
+                name = pNm, typeId = effPTy, isMut = pIsMutA and not pIsVarA, hasInitGuard = false,
+                needsZeroInit = false, needsDrop = false, defInitProven = true
             }
         );
         mutPowA = mutPowA * 2;
-        mut lgP := lmir.makeExpr(.LocalGet, pTy); lgP.strVal = pNm;
+        mut lgP := lmir.makeExpr(.LocalGet, effPTy); lgP.strVal = pNm;
         var aExpr := lmir.pushExpr(mut mod, lgP);
-        if pi < ptCnt {
+        if not pIsVarA and pi < ptCnt {
             dstPTy := ctx.fnParamTypesPool[ptStart + pi];
             if pTy =!= dstPTy and lowerTypes.isUnionType(mod, dstPTy) {
                 aExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, dstPTy, aExpr, mut bodyStmts, 1);
@@ -869,6 +887,12 @@ isRuntimePlaceAliasExpr := fn(sess: check.CheckSession, modPath: String, exprId:
     not pa.isTypeScope and not pa.isMethod
 };
 
+/** True when AST expression `id` is a `mut` or `var` unary place grant (`P0-W17D-4`). */
+isPlaceMutOrVarAst := fn(m: ast.ModuleAst, id: Int): Bool {
+    id >= 0 and id < m.exprs.length and m.exprs[id].kind == .Unary and
+        (m.exprs[id].op == "mut" or m.exprs[id].op == "var")
+};
+
 lowerFieldCalleeTarget := fn(
     mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession,
     m: ast.ModuleAst, modPath: String, e: ast.ExprNode, calleeNode: ast.ExprNode,
@@ -878,7 +902,7 @@ lowerFieldCalleeTarget := fn(
     ctx.wantNextCallRecvPlace = false;
     var recvAstId := calleeNode.lhsId;
     var recvHadMut := wantCallRecvPlace;
-    loop recvAstId >= 0 and m.exprs[recvAstId].kind == .Unary and m.exprs[recvAstId].op == "mut" {
+    loop isPlaceMutOrVarAst(m, recvAstId) {
         recvHadMut = true;
         recvAstId = m.exprs[recvAstId].rhsId;
     }
@@ -1251,8 +1275,7 @@ lowerIndirectExprCallee := fn(
         loop cai < e.childCount {
             rawArgId := m.childIds[e.childStart + cai];
             valAstId := if m.exprs[rawArgId].kind == .Assign { m.exprs[rawArgId].rhsId } else { rawArgId };
-            argIsMut := (m.exprs[rawArgId].kind == .Unary and m.exprs[rawArgId].op == "mut") or
-                (valAstId >= 0 and m.exprs[valAstId].kind == .Unary and m.exprs[valAstId].op == "mut");
+            argIsMut := isPlaceMutOrVarAst(m, rawArgId) or isPlaceMutOrVarAst(m, valAstId);
             mut subStmts: List<lmir.LmirStmt> = [];
             aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valAstId, mut subStmts, depth);
             if subStmts.length > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
@@ -1338,8 +1361,7 @@ tryInstantiateMethodCallee := fn(
                     loop pai < e.childCount {
                         rawPA := m.childIds[e.childStart + pai];
                         valPA := if m.exprs[rawPA].kind == .Assign { m.exprs[rawPA].rhsId } else { rawPA };
-                        paIsMut := (m.exprs[rawPA].kind == .Unary and m.exprs[rawPA].op == "mut") or
-                            (valPA >= 0 and m.exprs[valPA].kind == .Unary and m.exprs[valPA].op == "mut");
+                        paIsMut := isPlaceMutOrVarAst(m, rawPA) or isPlaceMutOrVarAst(m, valPA);
                         paExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valPA, mut outStmts, depth);
                         mut preArgIds.pushBack(paExpr);
                         mut preArgMutFlags.pushBack(paIsMut);
@@ -1423,8 +1445,7 @@ tryInstantiateMethodCallee := fn(
                     loop paiB < e.childCount {
                         rawPAB := m.childIds[e.childStart + paiB];
                         valPAB := if m.exprs[rawPAB].kind == .Assign { m.exprs[rawPAB].rhsId } else { rawPAB };
-                        paIsMutB := (m.exprs[rawPAB].kind == .Unary and m.exprs[rawPAB].op == "mut") or
-                            (valPAB >= 0 and m.exprs[valPAB].kind == .Unary and m.exprs[valPAB].op == "mut");
+                        paIsMutB := isPlaceMutOrVarAst(m, rawPAB) or isPlaceMutOrVarAst(m, valPAB);
                         paExprB := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valPAB, mut outStmts, depth);
                         mut preArgIds.pushBack(paExprB);
                         mut preArgMutFlags.pushBack(paIsMutB);
@@ -1535,8 +1556,7 @@ expandCallArgsForSpread := fn(
         } else {
             valE := if aAst.kind == .Assign { aAst.rhsId } else { rawA };
             lbl := if aAst.kind == .Assign { aAst.text } else { "" };
-            aIsMut := (aAst.kind == .Unary and aAst.op == "mut") or
-                (valE >= 0 and m.exprs[valE].kind == .Unary and m.exprs[valE].op == "mut");
+            aIsMut := isPlaceMutOrVarAst(m, rawA) or isPlaceMutOrVarAst(m, valE);
             var expParamTy := -1;
             if hasPTys {
                 if lbl =!= "" {
@@ -1890,7 +1910,7 @@ lowerCallArgsWithSlots := fn(
         loop oi < pCnt {
             if slotAsts[oi] >= 0 {
                 sAstId := slotAsts[oi];
-                sIsMut := m.exprs[sAstId].kind == .Unary and m.exprs[sAstId].op == "mut";
+                sIsMut := isPlaceMutOrVarAst(m, sAstId);
                 savedEnC2 := ctx.curExpectedEnumTy;
                 savedRecC2 := ctx.curExpectedRecordTy;
                 savedLitC2 := ctx.curExpectedLitTargetTy;
@@ -1938,8 +1958,7 @@ lowerPositionalCallArgs := fn(
     loop ai < e.childCount {
         rawA := m.childIds[e.childStart + ai];
         valE := if m.exprs[rawA].kind == .Assign { m.exprs[rawA].rhsId } else { rawA };
-        aIsMut := (m.exprs[rawA].kind == .Unary and m.exprs[rawA].op == "mut") or
-            (valE >= 0 and m.exprs[valE].kind == .Unary and m.exprs[valE].op == "mut");
+        aIsMut := isPlaceMutOrVarAst(m, rawA) or isPlaceMutOrVarAst(m, valE);
         savedEnC3 := ctx.curExpectedEnumTy;
         savedRecC3 := ctx.curExpectedRecordTy;
         savedLitC3 := ctx.curExpectedLitTargetTy;
@@ -2335,7 +2354,9 @@ resolveCalleeOverloadAndCoerceArgs := fn(
         mut lgResV := lmir.makeExpr(.LocalGet, listTyV); lgResV.strVal = varNm;
         mut argIds.pushBack(lmir.pushExpr(mut mod, lgResV));
     }
-    coerceCallArgsToParamTypes(mut mod, mut ctx, sess, modPath, calleeName, mut argIds, argMutFlags, mut outStmts, depth);
+    coerceCallArgsToParamTypes(
+        mut mod, mut ctx, sess, modPath, calleeName, mut argIds, argMutFlags, mut outStmts, depth
+    );
     calleeName
 };
 
@@ -3086,9 +3107,8 @@ tryLowerMetaReflectCall := fn(
     }
     if intr == intrinsics.KEY_META_FIELD_SET and e.childCount >= 2 {
         rawDst := m.childIds[e.childStart];
-        dstAst := if m.exprs[rawDst].kind == .Unary and m.exprs[rawDst].op == "mut" {
-            m.exprs[rawDst].rhsId
-        } else { rawDst };
+        var dstAst := rawDst;
+        loop isPlaceMutOrVarAst(m, dstAst) { dstAst = m.exprs[dstAst].rhsId; }
         dstE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, dstAst, mut outStmts, depth);
         valE := lowerExpr.lowerExpr(
             mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + 1], mut outStmts, depth
@@ -3294,6 +3314,7 @@ finalizeCallOwnershipAndTempDrops := fn(
         intrSimdLaneTag = irRes.laneTag;
     } else if ctx.fnRetTypes.has(calleeName) {
         retTy = ctx.fnRetTypes[calleeName];
+        ctx.fnMayPanic = true;
     }
     if not isIntr and not ctx.lifecycleFnNames.has(calleeName) {
         var mai := 0;
@@ -3486,7 +3507,8 @@ pub lowerCallExpr := fn(
         m.exprs[calleeNode.lhsId].kind == .Name {
         baseCastNm := m.exprs[calleeNode.lhsId].text;
         if not lowerTypes.findLowerLocal(ctx, lowerTypes.resolveLocalName(ctx, baseCastNm)).found and
-            lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, calleeNode.lhsId) == intrinsics.KEY_OP_CAST and
+            lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, calleeNode.lhsId) ==
+            intrinsics.KEY_OP_CAST and
             calleeNode.childCount >= 1 and e.childCount >= 1 {
             valE := lowerExpr.lowerExpr(
                 mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
@@ -3498,7 +3520,8 @@ pub lowerCallExpr := fn(
         calleeName = ctx.modFnNameMap.getOr(modPath + "#" + baseCastNm, baseCastNm);
     } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.lhsId >= 0 and
         m.exprs[calleeNode.lhsId].kind == .Field {
-        if lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, calleeNode.lhsId) == intrinsics.KEY_OP_CAST and
+        if lowerTypes.resolveLowerExprIntrinsicKey(sess, ctx, m, modPath, calleeNode.lhsId) ==
+            intrinsics.KEY_OP_CAST and
             calleeNode.childCount >= 1 and e.childCount >= 1 {
             valEF := lowerExpr.lowerExpr(
                 mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth
@@ -3613,13 +3636,12 @@ pub lowerCallExpr := fn(
     if calleeNode.kind == .Field and recvArg >= 0 and not mod.fnIdxByName.has(calleeName) and
         not ctx.fnRetTypes.has(calleeName) {
         recvTyAw := mod.exprs[recvArg].typeId;
-        resCanonKey := if calleeNode.text == "await" {
-            intrinsics.KEY_SUGAR_AWAITABLE
-        } else if calleeNode.text == "yieldAll" {
-            intrinsics.KEY_SUGAR_YIELDABLE
-        } else if calleeNode.text == "resume" {
-            intrinsics.KEY_SUGAR_RESUMABLE
-        } else { "" };
+        resCanonKey := match calleeNode.text {
+            "await" { intrinsics.KEY_SUGAR_AWAITABLE }
+            "yieldAll" { intrinsics.KEY_SUGAR_YIELDABLE }
+            "resume" { intrinsics.KEY_SUGAR_RESUMABLE }
+            _ { "" }
+        };
         if resCanonKey =!= "" {
             resFnC := lowerDecl.ensureResumableImplForType(mut mod, mut ctx, sess, recvTyAw, resCanonKey);
             if resFnC =!= "" { calleeName = resFnC; }
@@ -3630,7 +3652,7 @@ pub lowerCallExpr := fn(
     mut argMutFlags: List<Bool> = [];
     if recvArg >= 0 {
         mut argIds.pushBack(recvArg);
-        recvIsMut := (calleeNode.kind == .Field and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Unary and m.exprs[calleeNode.lhsId].op == "mut")
+        recvIsMut := (calleeNode.kind == .Field and isPlaceMutOrVarAst(m, calleeNode.lhsId))
         or ((mod.exprs[recvArg].kind == .LocalGet or mod.exprs[recvArg].kind == .GlobalGet or mod.exprs[recvArg].kind == .FieldGet or mod.exprs[recvArg].kind == .PtrDerefMut) and not lowerTypes.isScalarValueType(mod, mod.exprs[recvArg].typeId));
         mut argMutFlags.pushBack(recvIsMut);
     }

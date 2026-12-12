@@ -26,7 +26,7 @@ pub SliceIter := record<T: Type> #NoEscape {
 };
 
 /** Constructs a `SliceView<T>` from raw pointer `ptr` and element count `len`. */
-pub SliceView<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(.Hint) {
+pub SliceView<T>.fromRaw := fn(ptr: RawPtr<T>, len: Int): Self #inline(.Always) {
     Self { ptr = ptr, len = if len > 0 { len } else { 0 } }
 };
 
@@ -309,7 +309,9 @@ pub impl<T: Type> SliceMut<T> as IndexGetView<RangeExclusive, SliceView<T>> {
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeExclusive, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: RangeExclusive): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(key.start, key.end) };
+    getMut := fn(self: mut Self, key: RangeExclusive): SliceMut<T> #inline(.Hint) {
+        mut self.subsliceMut(key.start, key.end)
+    };
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGetView<RangeInclusive, SliceView<T>> {
@@ -337,7 +339,9 @@ pub impl<T: Type> SliceMut<T> as IndexGetView<RangeToExclusive, SliceView<T>> {
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGetMut<RangeToExclusive, SliceMut<T>> {
-    getMut := fn(self: mut Self, key: RangeToExclusive): SliceMut<T> #inline(.Hint) { mut self.subsliceMut(0, key.end) };
+    getMut := fn(self: mut Self, key: RangeToExclusive): SliceMut<T> #inline(.Hint) {
+        mut self.subsliceMut(0, key.end)
+    };
 };
 
 pub impl<T: Type> SliceMut<T> as IndexGetView<RangeToInclusive, SliceView<T>> {

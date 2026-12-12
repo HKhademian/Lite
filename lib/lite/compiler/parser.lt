@@ -663,6 +663,9 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
             /* fn(?: Int) unnamed optional slot */
             _q := mut p.advance();
             _c := mut p.advance();
+            if p.peek().isKw("mut") { isMut = true; }
+            if p.peek().isKw("var") { isVar = true; }
+            if p.peek().isKw("var") and p.peekAt(1).isKw("mut") { isMut = true; }
             tyId := mut p.parseTypeExpr();
             mut p.attachTrailingTypeAttrs(tyId);
             mut ps.pushBack(
@@ -699,6 +702,9 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
                 }
             );
         } else {
+            if p.peek().isKw("mut") { isMut = true; }
+            if p.peek().isKw("var") { isVar = true; }
+            if p.peek().isKw("var") and p.peekAt(1).isKw("mut") { isMut = true; }
             tyId := mut p.parseTypeExpr();
             mut p.attachTrailingTypeAttrs(tyId);
             mut ps.pushBack(

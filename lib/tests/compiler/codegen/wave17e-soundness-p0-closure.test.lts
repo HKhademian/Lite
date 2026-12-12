@@ -1,0 +1,340 @@
+/** Wave 17E Stage 17E.0a Soundness P0 Closure Suite (`P0-W17D-1..4`):
+    - P0-W17D-1: `consumeMoveOnlyValue` rejects copying `fn(...): mut MoveOnly` call results into value bindings or call args (preventing double-drop / UAF)
+    - P0-W17D-2: `emitIndirectCallExpr` & `.VtableCall` coerce scalar/numeric args when `gotTy =!= expPTy` (e.g. `dyn Hashable` -> `Hasher.writeByte(0)`) across C11, Direct `.wasm`, LiteVM, and all 4 `--generics` modes
+    - P0-W17D-3: True GFP `propagateNoPanicFixedPoint` runs at both `-O0` and `-Oz`; catches forward panicking callees and `.VtableCall` in `#NoPanic`, while accepting valid `#NoPanic` self-recursion and `try { ... } else { ... }`
+    - P0-W17D-4: `hoistAnfExprList` preserves `var` and `var mut` place args before effectful arguments across direct, indirect, generic, and method calls on all 3 backends. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+gcc16Bin := "/opt/homebrew/bin/gcc-16";
+hasGcc16 := fs.kind(gcc16Bin) == fs.FILE_KIND_FILE;
+nodeBin := host.nodeExecPath();
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17e-p0-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+runCompiledC11Bin := fn(
+    label: String,
+    cPath: String,
+    expOut: String,
+): Unit {
+    binPath := path.join(wsDir, label + ".bin");
+    ccArgs := [
+        "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+        "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath, "-lm"
+    ];
+    ccRes := proc.run(ccBin, ccArgs, wsDir, emptyEnv, true, "");
+    test.checkInt(label + " C Clang ASan+Werror build: " + ccRes.stderr, 0, ccRes.status);
+    if ccRes.status == 0 {
+        cRun := proc.run(binPath, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+        test.checkInt(label + " C Clang run exit 0: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " C Clang stdout", expOut, cRun.stdout);
+    }
+    if hasGcc16 {
+        gccBin := path.join(wsDir, label + ".gcc16");
+        gccArgs := [
+            "-std=c11", "-O2", "-fstrict-aliasing", "-Wall", "-Wextra", "-Werror",
+            cPath, "-o", gccBin, "-lm"
+        ];
+        gccRes := proc.run(gcc16Bin, gccArgs, wsDir, emptyEnv, true, "");
+        test.checkInt(label + " GCC-16 -O2 -Werror build: " + gccRes.stderr, 0, gccRes.status);
+        if gccRes.status == 0 {
+            gRun := proc.run(gccBin, [], wsDir, emptyEnv, true, "");
+            test.checkInt(label + " GCC-16 run exit 0: " + gRun.stderr, 0, gRun.status);
+            test.checkText(label + " GCC-16 stdout", expOut, gRun.stdout);
+        }
+    }
+};
+
+runC11AndGcc := fn(
+    label: String,
+    src: String,
+    expOut: String,
+    runOpts: Bool,
+    cfg: optCfg.OptConfig,
+): Unit {
+    virt := path.join(root, "__w17e_" + label + ".lts");
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, virt, src);
+    lmC := lower.lowerProjectWithConfig(mut sessC, virt, lower.native64Profile(), runOpts, cfg);
+    test.check(label + " C lower ok: " + lmC.error, lmC.ok);
+    vC := validate.validateLmir(lmC);
+    test.check(label + " C validate ok: " + vC.errors.join("; "), vC.ok);
+    cRes := emitC.emitC(lmC, false);
+    test.check(label + " emitC ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, label + ".c");
+    test.check(label + " write C", (match fs.writeText(cPath, cRes.code) { .ok(_) { true } .err(_) { false } }));
+    runCompiledC11Bin(label, cPath, expOut);
+};
+
+runWasmBackend := fn(
+    label: String,
+    virt: String,
+    src: String,
+    expOut: String,
+    runOpts: Bool,
+    cfg: optCfg.OptConfig,
+): Unit {
+    var mut sessW := check.newCheckSession(root);
+    check.setVirtualFile(mut sessW, virt, src);
+    lmW := lower.lowerProjectWithConfig(mut sessW, virt, lower.wasm32Profile(), runOpts, cfg);
+    test.check(label + " WASM lower ok: " + lmW.error, lmW.ok);
+    wRes := emitWasm.emitWasm(lmW);
+    test.check(label + " emitWasm ok: " + wRes.error, wRes.ok);
+    wPath := path.join(wsDir, label + ".wasm");
+    test.check(label + " write wasm", testBytes.writeIntBytesOk(wPath, wRes.bytes));
+    nodeScript :=
+    "import { readFileSync } from 'node:fs';\n" +
+        "import { runLiteWasm } from './site/compile.ts';\n" +
+        "const bytes = new Uint8Array(readFileSync(process.argv[1]));\n" +
+        "new WebAssembly.Module(bytes);\n" +
+        "const r = await runLiteWasm(bytes);\n" +
+        "if (!r.ok) { console.error(r.error); process.exit(1); }\n" +
+        "process.stdout.write(r.stdout);\n";
+    wRun := proc.run(nodeBin, ["--input-type=module", "-e", nodeScript, wPath], root, emptyEnv, true, "");
+    test.checkInt(label + " WASM run exit 0: " + wRun.stderr, 0, wRun.status);
+    test.checkText(label + " WASM stdout", expOut, wRun.stdout);
+};
+
+runAll3 := fn(
+    label: String,
+    src: String,
+    expOut: String,
+    runOpts: Bool,
+    cfg: optCfg.OptConfig,
+): Unit {
+    runC11AndGcc(label, src, expOut, runOpts, cfg);
+    virt := path.join(root, "__w17e_" + label + ".lts");
+    var mut sessL := check.newCheckSession(root);
+    check.setVirtualFile(mut sessL, virt, src);
+    lmL := lower.lowerProjectWithConfig(mut sessL, virt, lower.native64Profile(), runOpts, cfg);
+    test.check(label + " LVM lower ok: " + lmL.error, lmL.ok);
+    lvmRes := litevm.evalLmir(lmL, lmir.ENTRY_MAIN, []);
+    test.check(label + " LVM ok: " + lvmRes.error, lvmRes.ok);
+    test.checkText(label + " LVM stdout", expOut, lvmRes.stdout);
+    runWasmBackend(label, virt, src, expOut, runOpts, cfg);
+};
+
+expectCheckFail := fn(label: String, src: String, wantSubstr: String): Unit {
+    virt := path.join(root, "__w17e_fail_" + label + ".lts");
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, virt, src);
+    res := check.checkProject(mut sess, virt, .ActiveAll);
+    test.check(label + " check rejected", not res.ok);
+    test.check(label + " err contains '" + wantSubstr + "' (got: " + res.error + ")", res.error.contains(wantSubstr));
+};
+
+expectLowerFail := fn(
+    label: String,
+    src: String,
+    runOpts: Bool,
+    cfg: optCfg.OptConfig,
+    wantSubstr: String,
+): Unit {
+    virt := path.join(root, "__w17e_lfail_" + label + ".lts");
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, virt, src);
+    lm := lower.lowerProjectWithConfig(mut sess, virt, lower.native64Profile(), runOpts, cfg);
+    test.check(label + " lower rejected", not lm.ok);
+    test.check(label + " err contains '" + wantSubstr + "' (got: " + lm.error + ")", lm.error.contains(wantSubstr));
+};
+
+/* =========================================================================
+   1. P0-W17D-1: Reject copying move-only values from `fn(...): mut MoveOnly`
+   ========================================================================= */
+p0d1Header :=
+"Res := record { pub id: Int; };\n" +
+    "impl Res as Drop { drop := fn(self: mut Self): Unit { _ := self.id; }; };\n" +
+    "Holder := record { pub r: Res; };\n" +
+    "Holder.resMut := fn(self: mut Self): mut Res { mut self.r };\n" +
+    "resMutOf := fn(h: mut Holder): mut Res { mut h.r };\n" +
+    "eat := fn(r: Res): Int { r.id };\n";
+
+expectCheckFail(
+    "p0_w17d_1_bind",
+    p0d1Header +
+        "run := fn(): Int {\n" +
+        "    mut h := Holder { r = Res { id = 7 } };\n" +
+        "    x := resMutOf(mut h);\n" +
+        "    x.id\n" +
+        "};\n" +
+        "_ := run();\n",
+    "cannot copy move-only value"
+);
+
+expectCheckFail(
+    "p0_w17d_1_arg",
+    p0d1Header +
+        "run := fn(): Int {\n" +
+        "    mut h := Holder { r = Res { id = 7 } };\n" +
+        "    eat(resMutOf(mut h))\n" +
+        "};\n" +
+        "_ := run();\n",
+    "cannot copy move-only value"
+);
+
+expectCheckFail(
+    "p0_w17d_1_method_arg",
+    p0d1Header +
+        "run := fn(): Int {\n" +
+        "    mut h := Holder { r = Res { id = 7 } };\n" +
+        "    eat((mut h).resMut())\n" +
+        "};\n" +
+        "_ := run();\n",
+    "cannot copy move-only value"
+);
+
+/* Positive: in-place mutation through `fn(...): mut MoveOnly` still works cleanly */
+p0d1OkSrc :=
+"io := import \"core/io\";\n" +
+    "var gDrops := 0;\n" +
+    "Res := record { pub id: Int; };\n" +
+    "impl Res as Drop { drop := fn(self: mut Self): Unit { gDrops += 1; _ := self.id; }; };\n" +
+    "Res.bump := fn(self: mut Self): Unit { self.id += 10; };\n" +
+    "Holder := record { pub r: Res; };\n" +
+    "Holder.resMut := fn(self: mut Self): mut Res { mut self.r };\n" +
+    "run := fn(): Int {\n" +
+    "    mut h := Holder { r = Res { id = 5 } };\n" +
+    "    mut (mut h.resMut()).bump();\n" +
+    "    h.r.id\n" +
+    "};\n" +
+    "v := run();\n" +
+    "io.outputLine(\"v=\" + v.toText() + \",drops=\" + gDrops.toText());\n";
+runAll3("p0_w17d_1_ok_O0", p0d1OkSrc, "v=15,drops=1\n", true, optCfg.OptConfig.O0);
+runAll3("p0_w17d_1_ok_Oz", p0d1OkSrc, "v=15,drops=1\n", true, optCfg.OptConfig.Oz);
+
+/* =========================================================================
+   2. P0-W17D-2: Scalar/numeric coercion on IndirectCall (`dyn Hashable`) + all 4 `--generics` modes
+   ========================================================================= */
+p0d2Src :=
+"io := import \"core/io\";\n" +
+    "{ Hasher, Hashable, FnvHasher, hashValue } := import \"type/hashable\";\n" +
+    "Item := record { pub tag: Int; pub name: String; };\n" +
+    "impl Item as Hashable {\n" +
+    "    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit {\n" +
+    "        mut h.writeByte(0);\n" +
+    "        self.tag.hash(mut h);\n" +
+    "        self.name.hash(mut h);\n" +
+    "    };\n" +
+    "};\n" +
+    "hashOpen := fn(v: Hashable): UnsignedInt64 {\n" +
+    "    mut h := FnvHasher.create();\n" +
+    "    v.hash(mut h);\n" +
+    "    h.finish()\n" +
+    "};\n" +
+    "openFn: fn(Hashable): UnsignedInt64 = hashOpen;\n" +
+    "it := Item { tag = 42, name = \"lite\" };\n" +
+    "ok1 := openFn(it) == hashValue(it);\n" +
+    "ok2 := openFn(42) == hashValue(42) and hashValue(42) =!= hashValue(43);\n" +
+    "ok3 := openFn(-1) == hashValue(-1) and hashValue(-1) =!= hashValue(1);\n" +
+    "ok4 := openFn(\"hello\") == hashValue(\"hello\") and hashValue(\"hello\") =!= hashValue(\"world\");\n" +
+    "ok5 := hashValue(Int.MIN) =!= hashValue(Int.MAX);\n" +
+    "io.outputLine(\"ok=\" + (ok1 and ok2 and ok3 and ok4 and ok5).toText());\n";
+runAll3("p0_w17d_2_dyn_hash_O0", p0d2Src, "ok=true\n", true, optCfg.OptConfig.O0);
+runAll3("p0_w17d_2_dyn_hash_Oz", p0d2Src, "ok=true\n", true, optCfg.OptConfig.Oz);
+
+/* Also verify all 4 --generics modes on Direct `.wasm`, C11, and LiteVM for P0-W17D-2 */
+genModes := [
+    optCfg.GenericStrategy.Mono,
+    optCfg.GenericStrategy.AbiShare,
+    optCfg.GenericStrategy.StackErased,
+    optCfg.GenericStrategy.BoxedErased
+];
+genNames := ["mono", "abishare", "stackerased", "boxederased"];
+var gmi := 0;
+loop gmi < genModes.length {
+    var cfgG := optCfg.OptConfig.O1;
+    cfgG.generics = genModes[gmi];
+    runAll3("p0_w17d_2_gen_" + genNames[gmi], p0d2Src, "ok=true\n", true, cfgG);
+    gmi += 1;
+}
+
+/* =========================================================================
+   3. P0-W17D-3: `#NoPanic` enforcement at `-O0` & `-Oz` (forward panic, VtableCall, self-recursion, try/else)
+   ========================================================================= */
+p0d3FwdPanic :=
+"bad := fn(x: Int): Int #NoPanic { helper(x) };\n" +
+    "helper := fn(x: Int): Int { 10 / x };\n" +
+    "_ := bad(2);\n";
+expectLowerFail("p0_w17d_3_fwd_noopt", p0d3FwdPanic, false, optCfg.OptConfig.O0, "#NoPanic");
+expectLowerFail("p0_w17d_3_fwd_O0", p0d3FwdPanic, true, optCfg.OptConfig.O0, "#NoPanic");
+expectLowerFail("p0_w17d_3_fwd_Oz", p0d3FwdPanic, true, optCfg.OptConfig.Oz, "#NoPanic");
+
+p0d3VtablePanic :=
+"Runner := interface { pub run: fn(self: Self, x: Int): Int; };\n" +
+    "DivRunner := record {};\n" +
+    "impl DivRunner as Runner { run := fn(self: Self, x: Int): Int { _ := self; 10 / x }; };\n" +
+    "badGen := fn<R: Type<Runner>>(r: R, x: Int): Int #NoPanic { r.run(x) };\n" +
+    "_ := badGen(DivRunner {}, 2);\n";
+var cfgEr := optCfg.OptConfig.O1;
+cfgEr.generics = .BoxedErased;
+expectLowerFail("p0_w17d_3_vt_erased", p0d3VtablePanic, true, cfgEr, "#NoPanic");
+expectLowerFail("p0_w17d_3_vt_O0", p0d3VtablePanic, false, optCfg.OptConfig.O0, "#NoPanic");
+
+p0d3OkSrc :=
+"io := import \"core/io\";\n" +
+    "sumDown := fn(n: Int): Int #NoPanic {\n" +
+    "    if n <= 0 { 0 } else { n.wrappingAdd(sumDown(n.wrappingSub(1))) }\n" +
+    "};\n" +
+    "panicky := fn(x: Int): Int { 10 / x };\n" +
+    "safeCatch := fn(x: Int): Int #NoPanic {\n" +
+    "    try { panicky(x) } else { 42 }\n" +
+    "};\n" +
+    "io.outputLine(\"rec=\" + sumDown(5).toText() + \",catch=\" + safeCatch(0).toText() + \",ok=\" + safeCatch(2).toText());\n";
+runAll3("p0_w17d_3_ok_O0", p0d3OkSrc, "rec=15,catch=42,ok=5\n", true, optCfg.OptConfig.O0);
+runAll3("p0_w17d_3_ok_Oz", p0d3OkSrc, "rec=15,catch=42,ok=5\n", true, optCfg.OptConfig.Oz);
+
+/* =========================================================================
+   4. P0-W17D-4: `var` / `var mut` place args before effectful args across all call shapes
+   ========================================================================= */
+p0d4Src :=
+"io := import \"core/io\";\n" +
+    "var ticks := 0;\n" +
+    "eff := fn(k: Int): Int { ticks += 1; k + ticks };\n" +
+    "setVar := fn(x: var Int, v: Int): Unit { x = v; };\n" +
+    "Box := record { pub n: Int; };\n" +
+    "setBox := fn(b: var mut Box, v: Int): Unit { b.n = b.n + v; };\n" +
+    "setVarGen := fn<T: Type>(x: var T, v: T): Unit { x = v; };\n" +
+    "run := fn(): String {\n" +
+    "    var a := 10;\n" +
+    "    setVar(var a, eff(100));\n" +
+    "    fInd: fn(var Int, Int): Unit = setVar;\n" +
+    "    var b := 20;\n" +
+    "    fInd(var b, eff(200));\n" +
+    "    var mut bx := Box { n = 3 };\n" +
+    "    setBox(var mut bx, eff(30));\n" +
+    "    var g := 0;\n" +
+    "    setVarGen(var g, eff(400));\n" +
+    "    a.toText() + \",\" + b.toText() + \",\" + bx.n.toText() + \",\" + g.toText() + \",\" + ticks.toText()\n" +
+    "};\n" +
+    "io.outputLine(run());\n";
+runAll3("p0_w17d_4_var_anf_O0", p0d4Src, "101,202,36,404,4\n", true, optCfg.OptConfig.O0);
+runAll3("p0_w17d_4_var_anf_Oz", p0d4Src, "101,202,36,404,4\n", true, optCfg.OptConfig.Oz);
+
+_rm := fs.remove(wsDir);
+test.done("wave17e-soundness-p0-closure");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
+optCfg := import "lite/internal/opt-config";
+host := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";

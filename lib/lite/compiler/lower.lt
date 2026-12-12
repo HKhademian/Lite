@@ -486,7 +486,9 @@ lowerInterfaceTypeDecl := fn(
                 if prmT.name =!= "" and prmT.typeId >= 0 and prmT.typeId < fM.types.length {
                     bTnM := fM.types[prmT.typeId];
                     if bTnM.kind == .Generic and bTnM.childCount >= 1 {
-                        boundTyM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, fM, fMod, fM.childIds[bTnM.childStart]);
+                        boundTyM := lowerTypes.lowerTypeNode(
+                            mut mod, mut ctx, sess, fM, fMod, fM.childIds[bTnM.childStart]
+                        );
                         if boundTyM >= 0 and boundTyM =!= 6 { mut ctx.curTypeParamMap.set(prmT.name, boundTyM); }
                     }
                 }
@@ -498,7 +500,9 @@ lowerInterfaceTypeDecl := fn(
                 if prmT.isTypeParam and prmT.name =!= "" and prmT.typeId >= 0 and prmT.typeId < fM.types.length {
                     bTnM := fM.types[prmT.typeId];
                     if bTnM.kind == .Generic and bTnM.childCount >= 1 {
-                        boundTyM := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, fM, fMod, fM.childIds[bTnM.childStart]);
+                        boundTyM := lowerTypes.lowerTypeNode(
+                            mut mod, mut ctx, sess, fM, fMod, fM.childIds[bTnM.childStart]
+                        );
                         if boundTyM >= 0 and boundTyM =!= 6 { mut ctx.curTypeParamMap.set(prmT.name, boundTyM); }
                     }
                 }
@@ -2377,7 +2381,8 @@ lowerImplMethodBody := fn(
             (mod.types[mRetTy].kind == .Record or mod.types[mRetTy].kind == .Tuple) {
             mRetTy
         } else { -1 };
-        ctx.curExpectedLitTargetTy = if mRetTy >= 0 and mRetTy < mod.types.length and mRetTy =!= 6 and not implRetIsMut {
+        ctx.curExpectedLitTargetTy = if mRetTy >= 0 and mRetTy < mod.types.length and mRetTy =!= 6 and
+            not implRetIsMut {
             mRetTy
         } else { -1 };
         resE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.rhsId, mut bodyStmts, 1);
@@ -2451,7 +2456,9 @@ lowerImplMethodBody := fn(
                 name = implFnName, retTypeId = effImplRetTy, retIsMut = implRetIsMut, paramStart = pSpan.start,
                 paramCount = pSpan.count, localStart = lSpan.start, localCount = lSpan.count, bodyBlockId = bodyBlkId,
                 noPanic = not ctx.fnMayPanic,
-                inlinePolicy = lowerTypes.inlinePolicyOfAttrSpan(sess, srcModPath, fnE.armStart, fnE.armCount, .Default),
+                inlinePolicy = lowerTypes.inlinePolicyOfAttrSpan(
+                    sess, srcModPath, fnE.armStart, fnE.armCount, .Default
+                ),
                 effect = .Mutating, intrinsicName = fnIntrinsicTag, hasNoPanicAttr = implHasNoPanic
             }
         );
@@ -4954,7 +4961,8 @@ pub ensureCollectBuilderFnsForType := fn(
     loop di < sess.implDeclList.length {
         ie := sess.implDeclList[di];
         if ie.targetName == bNm and
-            sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") == intrinsics.KEY_SUGAR_COLLECT_BUILDER and
+            sess.canonicalImplDeclKeys.getOr(ie.modPath + "#" + ie.declId.toText(), "") ==
+            intrinsics.KEY_SUGAR_COLLECT_BUILDER and
             sess.moduleIdxByPath.has(ie.modPath) {
             im := check.getModule(sess, ie.modPath);
             if ie.declId >= 0 and ie.declId < im.decls.length and im.decls[ie.declId].paramCount == 0 {
@@ -9599,7 +9607,7 @@ pub lowerProjectWithConfig := fn(
     if runOpts {
         opt.optimizeLmirWithConfig(mut mod, cfg);
     } else {
-        opt.recomputeNoPanicFlags(mut mod);
+        opt.propagateNoPanicFixedPoint(mut mod);
     }
     npErr := opt.checkNoPanicAttrs(mod);
     if npErr =!= "" {

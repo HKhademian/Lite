@@ -2007,16 +2007,24 @@ scanAliveGuardsBlock := fn(
             }
         }
         if s.thenBlockId >= 0 {
-            scanAliveGuardsBlock(m, s.thenBlockId, aliveGuardNames, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1);
+            scanAliveGuardsBlock(
+                m, s.thenBlockId, aliveGuardNames, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1
+            );
         }
         if s.elseBlockId >= 0 {
-            scanAliveGuardsBlock(m, s.elseBlockId, aliveGuardNames, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1);
+            scanAliveGuardsBlock(
+                m, s.elseBlockId, aliveGuardNames, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1
+            );
         }
         if s.bodyBlockId >= 0 {
-            scanAliveGuardsBlock(m, s.bodyBlockId, aliveGuardNames, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1);
+            scanAliveGuardsBlock(
+                m, s.bodyBlockId, aliveGuardNames, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1
+            );
         }
         if s.cleanupBlockId >= 0 {
-            scanAliveGuardsBlock(m, s.cleanupBlockId, aliveGuardNames, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1);
+            scanAliveGuardsBlock(
+                m, s.cleanupBlockId, aliveGuardNames, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1
+            );
         }
         if s.kind == .Switch {
             var sci := 0;
@@ -2259,7 +2267,9 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     e := m.exprs[exprId];
     match e.kind {
         .DirectCall {
-            if m.fnIdxByName.has(e.strVal) and not m.fns[m.fnIdxByName[e.strVal]].noPanic {
+            if m.fnIdxByName.has(e.strVal) {
+                if not m.fns[m.fnIdxByName[e.strVal]].noPanic { return true; }
+            } else {
                 return true;
             }
             var i := 0;
@@ -2269,7 +2279,7 @@ exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
             }
             false
         }
-        .IndirectCall or .DynCall { true }
+        .IndirectCall or .DynCall or .VtableCall { true }
         .IntrinsicCall {
             op := e.intrinsicOp;
             if op == .Trap or op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or
@@ -2322,11 +2332,24 @@ blockMayPanic := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
             si += 1;
             continue;
         }
+        if s.kind == .RecoverBlock {
+            /* Panics in `bodyBlockId` are recovered by `elseBlockId`; only `elseBlockId` can escape. */
+            if s.elseBlockId >= 0 and blockMayPanic(m, s.elseBlockId, depth + 1) { return true; }
+            si += 1;
+            continue;
+        }
         if s.condId >= 0 and exprMayPanic(m, s.condId, 0) { return true; }
         if s.targetId >= 0 and exprMayPanic(m, s.targetId, 0) { return true; }
         if s.exprId >= 0 and exprMayPanic(m, s.exprId, 0) { return true; }
+        if s.cleanupBlockId >= 0 and blockMayPanic(m, s.cleanupBlockId, depth + 1) { return true; }
         match s.kind {
             .PanicTrap { return true; }
+            .DropCall or .CopyCall {
+                if s.exprId < 0 and s.strVal =!= "" and m.fnIdxByName.has(s.strVal) and
+                    not m.fns[m.fnIdxByName[s.strVal]].noPanic {
+                    return true;
+                }
+            }
             .UnwindCheck {
                 if s.strVal == "" or not m.fnIdxByName.has(s.strVal) or not m.fns[m.fnIdxByName[s.strVal]].noPanic {
                     return true;
@@ -2346,10 +2369,6 @@ blockMayPanic := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
             }
             .Loop or .Block {
                 if s.bodyBlockId >= 0 and blockMayPanic(m, s.bodyBlockId, depth + 1) { return true; }
-            }
-            .RecoverBlock {
-                /* Panics in `bodyBlockId` are recovered by `elseBlockId`; only `elseBlockId` can escape. */
-                if s.elseBlockId >= 0 and blockMayPanic(m, s.elseBlockId, depth + 1) { return true; }
             }
             _ { }
         };
@@ -2462,8 +2481,17 @@ propagateNoSuspendFixedPoint := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
-/** Step 2.3.2: Bottom-up fixed-point `no-panic` propagation across all nested control-flow blocks. */
-propagateNoPanicFixedPoint := fn(m: mut lmir.LmirModule): Unit {
+/** Step 2.3.2: True greatest-fixed-point `no-panic` propagation across all nested control-flow blocks (handles self/mutual recursion and `try/else`). */
+pub propagateNoPanicFixedPoint := fn(m: mut lmir.LmirModule): Unit {
+    var initFi := 0;
+    loop initFi < m.fns.length {
+        var f0 := m.fns[initFi];
+        if not f0.isExtern and not f0.isIntrinsic and f0.bodyBlockId >= 0 and f0.retTypeId =!= 5 and not f0.noPanic {
+            f0.noPanic = true;
+            mut m.fns.setAt(initFi, f0);
+        }
+        initFi += 1;
+    }
     var iter := 0;
     maxIter := m.fns.length + 4;
     loop iter < maxIter {
@@ -2471,7 +2499,7 @@ propagateNoPanicFixedPoint := fn(m: mut lmir.LmirModule): Unit {
         var fi := 0;
         loop fi < m.fns.length {
             f := m.fns[fi];
-            if f.noPanic and not f.isExtern and f.bodyBlockId >= 0 {
+            if f.noPanic and not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 {
                 if blockMayPanic(m, f.bodyBlockId, 0) or
                     (f.cleanupBlockId >= 0 and blockMayPanic(m, f.cleanupBlockId, 0)) {
                     var mut upd := m.fns[fi];
@@ -4086,10 +4114,18 @@ removeDeadDynTempsBlock := fn(
             si += 1;
             continue;
         }
-        if s.thenBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.thenBlockId, readSet, elidableLocs, depth + 1); }
-        if s.elseBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.elseBlockId, readSet, elidableLocs, depth + 1); }
-        if s.bodyBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.bodyBlockId, readSet, elidableLocs, depth + 1); }
-        if s.cleanupBlockId >= 0 { removed += removeDeadDynTempsBlock(mut m, s.cleanupBlockId, readSet, elidableLocs, depth + 1); }
+        if s.thenBlockId >= 0 {
+            removed += removeDeadDynTempsBlock(mut m, s.thenBlockId, readSet, elidableLocs, depth + 1);
+        }
+        if s.elseBlockId >= 0 {
+            removed += removeDeadDynTempsBlock(mut m, s.elseBlockId, readSet, elidableLocs, depth + 1);
+        }
+        if s.bodyBlockId >= 0 {
+            removed += removeDeadDynTempsBlock(mut m, s.bodyBlockId, readSet, elidableLocs, depth + 1);
+        }
+        if s.cleanupBlockId >= 0 {
+            removed += removeDeadDynTempsBlock(mut m, s.cleanupBlockId, readSet, elidableLocs, depth + 1);
+        }
         if s.kind == .Switch {
             mut seenSwRd: Set<Int> = [];
             var sci := 0;
@@ -5765,6 +5801,7 @@ pub optimizeLmirWithConfig := fn(m: mut lmir.LmirModule, cfg: optCfg.OptConfig):
         _s0 := inlineStatementCalls(mut m, .RequiredOnly, 0, 0, false);
         runDefInitAndGuardElision(mut m);
         if cfg.dce { eliminateDeadLmirFns(mut m); }
+        propagateNoPanicFixedPoint(mut m);
         return;
     }
 
@@ -5982,7 +6019,7 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
 exprMayPanicOpt := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length or depth > 24 { return false; }
     e := m.exprs[exprId];
-    if e.kind == .IndirectCall or e.kind == .DynCall { return true; }
+    if e.kind == .IndirectCall or e.kind == .DynCall or e.kind == .VtableCall { return true; }
     if e.kind == .DirectCall {
         if m.fnIdxByName.has(e.strVal) {
             if not m.fns[m.fnIdxByName[e.strVal]].noPanic { return true; }
@@ -6029,7 +6066,12 @@ blockMayPanicOpt := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
             si += 1;
             continue;
         }
-        if s.kind == .PanicTrap or s.kind == .UnwindCheck { return true; }
+        if s.kind == .PanicTrap { return true; }
+        if s.kind == .UnwindCheck {
+            if s.strVal == "" or not m.fnIdxByName.has(s.strVal) or not m.fns[m.fnIdxByName[s.strVal]].noPanic {
+                return true;
+            }
+        }
         if s.condId >= 0 and exprMayPanicOpt(m, s.condId, 0) { return true; }
         if s.targetId >= 0 and exprMayPanicOpt(m, s.targetId, 0) { return true; }
         if s.exprId >= 0 and exprMayPanicOpt(m, s.exprId, 0) { return true; }
@@ -6199,25 +6241,7 @@ runNoPanicAndUnwindElisionFixpoint := fn(m: mut lmir.LmirModule): Unit {
 
 /** Recomputes `noPanic` after inlining, constant overflow folding, and dead-branch elimination. */
 pub recomputeNoPanicFlags := fn(m: mut lmir.LmirModule): Unit {
-    var round := 0;
-    loop round < 3 {
-        var changed := false;
-        var fi := 0;
-        loop fi < m.fns.length {
-            var f := m.fns[fi];
-            if not f.isExtern and not f.isIntrinsic and f.bodyBlockId >= 0 and f.retTypeId =!= 5 and not f.noPanic {
-                if not blockMayPanicOpt(m, f.bodyBlockId, 0) and
-                    (f.cleanupBlockId < 0 or not blockMayPanicOpt(m, f.cleanupBlockId, 0)) {
-                    f.noPanic = true;
-                    mut m.fns.setAt(fi, f);
-                    changed = true;
-                }
-            }
-            fi += 1;
-        }
-        if not changed { break; }
-        round += 1;
-    }
+    propagateNoPanicFixedPoint(mut m);
 };
 
 /** Verifies every non-`#extern` `#NoPanic`-annotated function proved `noPanic == true`; returns an error string on violation. */
