@@ -301,7 +301,7 @@ self.onmessage = async (event) => {
 
     if (action === 'debug-lvm') {
       const t0 = performance.now();
-      const flags = ['--debug-lvm'];
+      const flags = ['--debug-lvm', '--target', 'native64'];
       if (typeof payload.steps === 'number' && payload.steps > 0) flags.push('--debug-steps=' + Math.floor(payload.steps));
       if (Array.isArray(payload.breakpoints) && payload.breakpoints.length > 0) {
         flags.push('--breakpoints=' + payload.breakpoints.map((n) => Math.floor(Number(n))).join(','));

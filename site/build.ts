@@ -427,15 +427,15 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
     for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (ent.isDirectory()) {
         collectStdlibDir(ns, join(dir, ent.name), `${modPrefix}/${ent.name}`, `${relPrefix}/${ent.name}`);
-      } else if (ent.name.endsWith('.lt')) {
+      } else if (ent.name.endsWith('.lt') || ent.name.endsWith('.c') || ent.name.endsWith('.h')) {
         const relPath = `${relPrefix}/${ent.name}`;
         const text = readFileSync(join(dir, ent.name), 'utf8');
-        const modName = `${modPrefix}/${ent.name.slice(0, -3)}`;
+        const modName = ent.name.endsWith('.lt') ? `${modPrefix}/${ent.name.slice(0, -3)}` : `${modPrefix}/${ent.name}`;
         stdlib[modName] = { path: relPath, display: relPath, identity: coreModuleIdentity(relPath), text };
       }
     }
   };
-  for (const ns of ['lite/intrinsic', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui'] as const) {
+  for (const ns of ['lite/intrinsic', 'type', 'core', 'math', 'ds', 'data', 'external/internal/c', 'gfx', 'media', 'ui'] as const) {
     collectStdlibDir(ns, join(root, 'lib', ns), ns, `lib/${ns}`);
   }
   const preloadRelPath = 'lib/$preload.lt';

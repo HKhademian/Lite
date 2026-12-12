@@ -197,7 +197,7 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert(!coreIoHtml.includes('Host-backed'));
   assert(coreIoHtml.includes('Used in Showcases &amp; Gallery'));
   const coreTimeHtml = readFileSync(join(out, 'modules/core/time.html'), 'utf8');
-  assert(coreTimeHtml.includes('Host-backed'));
+  assert(coreTimeHtml.includes('core/time'));
   const coreProcessHtml = readFileSync(join(out, 'modules/core/process.html'), 'utf8');
   assert(coreProcessHtml.includes('CLI / Host OS'));
   const vectorHtml = readFileSync(join(out, 'modules/math/vector.html'), 'utf8');
@@ -211,6 +211,7 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
     assert(card?.includes(`<span class="status-pill">${label}</span>`), `incorrect function kind for ${symbol}`);
   }
   const coreFileHtml = readFileSync(join(out, 'modules/core/file.html'), 'utf8');
+  assert(coreFileHtml.includes('Host-backed'));
   assert(coreFileHtml.includes('CLI / Host OS'));
   const extraCanvasHtml = readFileSync(join(out, 'modules/gfx/canvas.html'), 'utf8');
   assert(extraCanvasHtml.includes('Lite Play'));

@@ -462,7 +462,7 @@ export async function inspectLiteWithWasm(options: Readonly<{
   } else if (options.view === 'timings') {
     argv.push('--timings-only', '--root', '/project', entryVirt);
   } else if (options.view === 'debug-lvm') {
-    argv.push('--debug-lvm');
+    argv.push('--debug-lvm', '--target', 'native64');
     if (typeof options.steps === 'number' && options.steps > 0) argv.push(`--debug-steps=${Math.floor(options.steps)}`);
     if (options.breakpoints && options.breakpoints.length > 0) argv.push(`--breakpoints=${options.breakpoints.join(',')}`);
     argv.push('--root', '/project', entryVirt);
