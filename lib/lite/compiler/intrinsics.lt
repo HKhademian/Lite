@@ -94,6 +94,7 @@ pub KEY_TYPE_META_TYPE: String := idKey(id.IntrinsicId.Type.MetaType);
 pub KEY_IMPL_CORO_DROP: String := idKey(id.IntrinsicId.Impl.CoroDrop);
 pub KEY_ATTR_CONTRACT: String := idKey(id.IntrinsicId.Attr.Contract);
 pub KEY_ATTR_REPEATABLE: String := idKey(id.IntrinsicId.Attr.Repeatable);
+pub KEY_ATTR_VALIDATE: String := idKey(id.IntrinsicId.Attr.Validate);
 pub KEY_ATTR_INTRINSIC: String := idKey(id.IntrinsicId.Attr.Intrinsic);
 pub KEY_ATTR_SEALED: String := idKey(id.IntrinsicId.Attr.Sealed);
 pub KEY_ATTR_INLINE: String := idKey(id.IntrinsicId.Attr.Inline);
@@ -409,6 +410,7 @@ addMetaAndSugarKeys := fn(out: mut Set<String>): Unit {
         id.IntrinsicId.Attr.AnyTarget,
         id.IntrinsicId.Attr.Contract,
         id.IntrinsicId.Attr.Repeatable,
+        id.IntrinsicId.Attr.Validate,
         id.IntrinsicId.Attr.Intrinsic,
         id.IntrinsicId.Attr.Inline,
         id.IntrinsicId.Attr.Packed,

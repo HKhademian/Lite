@@ -545,17 +545,22 @@ lintUndocumentedPubs := fn(m: ast.ModuleAst, out: mut List<Diagnostic>): Unit {
     }
 };
 
-/** Checks declaration attribute placement against `limits.attributes` (`.Leading` or `.Inline`). */
-lintAttributePlacement := fn(m: ast.ModuleAst, placement: format.AttributePlacement, out: mut List<Diagnostic>): Unit {
-    if placement == .Preserve { return; }
-    loop m.topDecls as dId {
-        d := m.decls[dId];
-        var ai := 0;
-        loop ai < d.attrCount {
-            a := m.attrs[d.attrStart + ai];
+/** Checks one attribute span `(attrStart, attrCount)` against `placement` (`.Leading` or `.Inline`). */
+lintAttrSpanPlacement := fn(
+    m: ast.ModuleAst,
+    attrStart: Int,
+    attrCount: Int,
+    lbl: String,
+    placement: format.AttributePlacement,
+    out: mut List<Diagnostic>
+): Unit {
+    var ai := 0;
+    loop ai < attrCount {
+        idx := attrStart + ai;
+        if idx >= 0 and idx < m.attrs.length {
+            a := m.attrs[idx];
             if a.tokenId >= 0 and a.tokenId < m.tokens.length {
                 tok := m.tokens[a.tokenId];
-                lbl := if d.name =!= "" { d.name } else { "declaration" };
                 if placement == .Leading and not a.isLeading {
                     pushWarn(mut out, m.path, tok.line, tok.column, tok.line, tok.column + 1, "attribute-placement",
                         "attribute on '" + lbl +
@@ -566,7 +571,30 @@ lintAttributePlacement := fn(m: ast.ModuleAst, placement: format.AttributePlacem
                             "' should be placed inline on the declaration (lint.attributes = .Inline)");
                 }
             }
-            ai += 1;
+        }
+        ai += 1;
+    }
+};
+
+/** Checks binding and field attribute placement against `limits.attributes` (`.Leading` or `.Inline`). */
+lintAttributePlacement := fn(m: ast.ModuleAst, placement: format.AttributePlacement, out: mut List<Diagnostic>): Unit {
+    if placement == .Preserve { return; }
+    loop m.topDecls as dId {
+        if dId < 0 or dId >= m.decls.length { continue; }
+        d := m.decls[dId];
+        lbl := if d.name =!= "" { d.name } else { "declaration" };
+        lintAttrSpanPlacement(m, d.bindingAttrStart, d.bindingAttrCount, lbl, placement, mut out);
+        if d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or d.kind == ast.DeclKind.Interface {
+            var fi := 0;
+            loop fi < d.fieldCount {
+                fIdx := d.fieldStart + fi;
+                if fIdx >= 0 and fIdx < m.fields.length {
+                    f := m.fields[fIdx];
+                    fLbl := if f.name =!= "" { f.name } else { lbl };
+                    lintAttrSpanPlacement(m, f.attrStart, f.attrCount, fLbl, placement, mut out);
+                }
+                fi += 1;
+            }
         }
     }
 };

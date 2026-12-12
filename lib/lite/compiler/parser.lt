@@ -478,6 +478,52 @@ Parser.parseAttrs := fn(p: mut Self): (start: Int, count: Int) {
     mut p.parseAttrsEx(false)
 };
 
+/** Advances a read-only token index past zero or more `#expr` / `#(expr)` attributes for lookahead. */
+Parser.skipAttrTokensLookahead := fn(p: Self, startIdx: Int): Int {
+    n := p.m.tokens.length;
+    var cur := startIdx;
+    loop cur < n and p.m.tokens[cur].isSym("#") {
+        cur += 1;
+        if cur >= n { break; }
+        if p.m.tokens[cur].isSym("(") {
+            closeI := p.m.tokens[cur].matchTokenId;
+            if closeI < 0 { break; }
+            cur = closeI + 1;
+            continue;
+        }
+        if p.m.tokens[cur].isSym(".") and cur + 1 < n and p.m.tokens[cur + 1].isNameOrKw() {
+            cur += 2;
+        } else if p.m.tokens[cur].isNameOrKw() {
+            cur += 1;
+        } else {
+            break;
+        }
+        loop cur < n {
+            t := p.m.tokens[cur];
+            if t.isSym(".") and cur + 1 < n and p.m.tokens[cur + 1].isNameOrKw() {
+                cur += 2;
+                continue;
+            }
+            if t.isSym("<") and p.looksLikeGenericExprArgs(cur) {
+                var ang := 1;
+                cur += 1;
+                loop cur < n and ang > 0 {
+                    if p.m.tokens[cur].isSym("<") { ang += 1; }
+                    else if p.m.tokens[cur].isSym(">") { ang -= 1; }
+                    cur += 1;
+                }
+                continue;
+            }
+            if (t.isSym("(") or t.isSym("[")) and t.matchTokenId >= 0 {
+                cur = t.matchTokenId + 1;
+                continue;
+            }
+            break;
+        }
+    }
+    cur
+};
+
 /** Parses `<T: Type, N: Int, 2, ...>` type parameter / header-specifier list if `<` is next. */
 Parser.parseTypeParamList := fn(p: mut Self): (start: Int, count: Int) {
     if not p.peek().isSym("<") { return emptySpan(); }
@@ -1301,6 +1347,8 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
             break;
         }
         _nm := mut p.advance();
+        postFldAttrs := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
+        allLeadFAttrs := mergeAttrSpans(mut p.m, leadFAttrs, postFldAttrs);
         if p.peek().isSym(":") {
             _c := mut p.advance();
             if p.peek().isName("property") and
@@ -1308,7 +1356,7 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                 var pf := mut p.parsePropertyBlock(fTokIdx);
                 pf.name = nmTok.text;
                 pf.isPub = fPub;
-                mergedPf := mergeAttrSpans(mut p.m, leadFAttrs, (start = pf.attrStart, count = pf.attrCount));
+                mergedPf := mergeAttrSpans(mut p.m, allLeadFAttrs, (start = pf.attrStart, count = pf.attrCount));
                 pf.attrStart = mergedPf.start;
                 pf.attrCount = mergedPf.count;
                 mut fields.pushBack(pf);
@@ -1320,7 +1368,7 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                     _eq := mut p.advance();
                     defId = mut p.parseExpr(0, true);
                 }
-                fAttrSpan := mergeAttrSpans(mut p.m, leadFAttrs, inlFAttrs);
+                fAttrSpan := mergeAttrSpans(mut p.m, allLeadFAttrs, inlFAttrs);
                 mut fields.pushBack(ast.FieldNode {
                     name = nmTok.text,
                     isPub = fPub,
@@ -1349,14 +1397,14 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                 var pf := mut p.parsePropertyBlock(fTokIdx);
                 pf.name = nmTok.text;
                 pf.isPub = fPub;
-                mergedPf := mergeAttrSpans(mut p.m, leadFAttrs, (start = pf.attrStart, count = pf.attrCount));
+                mergedPf := mergeAttrSpans(mut p.m, allLeadFAttrs, (start = pf.attrStart, count = pf.attrCount));
                 pf.attrStart = mergedPf.start;
                 pf.attrCount = mergedPf.count;
                 mut fields.pushBack(pf);
             } else {
                 defId := mut p.parseExpr(0, true);
                 inlFAttrs2 := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
-                fAttrSpan2 := mergeAttrSpans(mut p.m, leadFAttrs, inlFAttrs2);
+                fAttrSpan2 := mergeAttrSpans(mut p.m, allLeadFAttrs, inlFAttrs2);
                 mut fields.pushBack(ast.FieldNode {
                     name = nmTok.text,
                     isPub = fPub,
@@ -1582,6 +1630,8 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
             break;
         }
         _nm := mut p.advance();
+        postMemAttrs := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
+        allLeadMAttrs := mergeAttrSpans(mut p.m, leadMAttrs, postMemAttrs);
         if p.peek().isSym(":") {
             _c := mut p.advance();
             if p.peek().isName("property") and
@@ -1589,14 +1639,14 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 var pf := mut p.parsePropertyBlock(mIdx);
                 pf.name = nmTok.text;
                 pf.isPub = memberIsPub;
-                mergedMp := mergeAttrSpans(mut p.m, leadMAttrs, (start = pf.attrStart, count = pf.attrCount));
+                mergedMp := mergeAttrSpans(mut p.m, allLeadMAttrs, (start = pf.attrStart, count = pf.attrCount));
                 pf.attrStart = mergedMp.start;
                 pf.attrCount = mergedMp.count;
                 mut members.pushBack(pf);
             } else {
                 tyId := mut p.parseTypeExpr();
                 inlMAttrs := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
-                aSpan := mergeAttrSpans(mut p.m, leadMAttrs, inlMAttrs);
+                aSpan := mergeAttrSpans(mut p.m, allLeadMAttrs, inlMAttrs);
                 var defId := -1;
                 if p.peek().isSym("=") {
                     _eq := mut p.advance();
@@ -1644,14 +1694,14 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 var pf := mut p.parsePropertyBlock(mIdx);
                 pf.name = nmTok.text;
                 pf.isPub = memberIsPub;
-                mergedMp2 := mergeAttrSpans(mut p.m, leadMAttrs, (start = pf.attrStart, count = pf.attrCount));
+                mergedMp2 := mergeAttrSpans(mut p.m, allLeadMAttrs, (start = pf.attrStart, count = pf.attrCount));
                 pf.attrStart = mergedMp2.start;
                 pf.attrCount = mergedMp2.count;
                 mut members.pushBack(pf);
             } else {
                 defId := mut p.parseExpr(0, true);
                 inlMAttrs2 := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
-                mAttrSpan2 := mergeAttrSpans(mut p.m, leadMAttrs, inlMAttrs2);
+                mAttrSpan2 := mergeAttrSpans(mut p.m, allLeadMAttrs, inlMAttrs2);
                 mut members.pushBack(ast.FieldNode {
                     name = nmTok.text,
                     isPub = memberIsPub,
@@ -2987,13 +3037,16 @@ Parser.parseComptimeOrModAtom := fn(p: mut Self, tok: lexer.Token, tokenId: Int,
         e.endTokenId = p.tokenId - 1;
         return ast.pushExpr(mut p.m, e);
     }
-    if tok.isName("module") and p.peekAt(1).isSym("{") {
+    if tok.isName("module") and (p.peekAt(1).isSym("{") or p.peekAt(1).isSym("#")) {
         _mkw := mut p.advance();
+        mAttrs := if p.peek().isSym("#") { mut p.parseAttrs() } else { emptySpan() };
         cSpan := mut p.parseModuleBody();
         synNm := "$modlit_" + tokenId.toText();
         mut md := makeDecl(.Module, tokenId);
         md.name = synNm;
         md.isPub = false;
+        md.attrStart = mAttrs.start;
+        md.attrCount = mAttrs.count;
         md.childStart = cSpan.start;
         md.childCount = cSpan.count;
         md.endTokenId = p.tokenId - 1;
@@ -3001,6 +3054,8 @@ Parser.parseComptimeOrModAtom := fn(p: mut Self, tok: lexer.Token, tokenId: Int,
         mut me := makeExpr(.ModuleLit, tokenId);
         me.extraId = mdId;
         me.text = synNm;
+        me.attrStart = mAttrs.start;
+        me.attrCount = mAttrs.count;
         me.endTokenId = p.tokenId - 1;
         return ast.pushExpr(mut p.m, me);
     }
@@ -3674,6 +3729,17 @@ Parser.looksLikeValueOrPlaceAliasTarget := fn(p: Self, startIdx: Int): Bool {
 };
 
 /** Parses RHS of `TypeDeclName := record/enum/interface/alias/distinct ...`. */
+/** Parses optional construct attributes immediately following `alias`/`distinct` when not targeting a `fn` type. */
+Parser.parsePreAliasOrDistinctAttrs := fn(p: mut Self): (start: Int, count: Int) {
+    if not p.peek().isSym("#") { return emptySpan(); }
+    afterPre := p.skipAttrTokensLookahead(p.tokenId);
+    isFnTypeAttr := afterPre < p.m.tokens.length and
+        (p.m.tokens[afterPre].isKw("fn") or p.m.tokens[afterPre].isName("async") or
+            p.m.tokens[afterPre].isName("gen") or p.m.tokens[afterPre].isName("flow"));
+    if isFnTypeAttr { return emptySpan(); }
+    mut p.parseAttrs()
+};
+
 Parser.parseDeclAfterColonEq := fn(
     p: mut Self, dIdx: Int, declName: String, ownerType: String, isPub: Bool, isVar: Bool, isMut: Bool
 ): Int {
@@ -3766,6 +3832,7 @@ Parser.parseDeclAfterColonEq := fn(
     if rhsTok.isName("alias") {
         _ak := mut p.advance();
         tpSpan := mut p.parseTypeParamList();
+        preASpan := mut p.parsePreAliasOrDistinctAttrs();
         var targetId := -1;
         var initExprId := -1;
         if p.peek().isKw("comptime") or (p.peek().isKw("import") and p.peekAt(1).kind =!= lexer.TokenKind.String) or
@@ -3777,7 +3844,7 @@ Parser.parseDeclAfterColonEq := fn(
                 p.errorMsg = "invalid alias target: " + p.errorMsg;
             }
         }
-        aSpan := mut p.parseAttrs();
+        aSpan := mergeAttrSpans(mut p.m, preASpan, mut p.parseAttrs());
         mut d := makeDecl(.Alias, dIdx);
         d.name = declName;
         d.ownerType = ownerType;
@@ -3796,6 +3863,7 @@ Parser.parseDeclAfterColonEq := fn(
     if rhsTok.isName("distinct") {
         _dk := mut p.advance();
         tpSpan := mut p.parseTypeParamList();
+        preDSpan := mut p.parsePreAliasOrDistinctAttrs();
         var baseId := -1;
         var initExprId := -1;
         nxt := p.peek();
@@ -3805,7 +3873,7 @@ Parser.parseDeclAfterColonEq := fn(
             nxt.kind =!= lexer.TokenKind.EOF {
             baseId = mut p.parseTypeExpr();
         }
-        aSpan := mut p.parseAttrs();
+        aSpan := mergeAttrSpans(mut p.m, preDSpan, mut p.parseAttrs());
         mut d := makeDecl(.Distinct, dIdx);
         d.name = declName;
         d.ownerType = ownerType;
@@ -3891,7 +3959,8 @@ Parser.parseDeclAfterColonEq := fn(
     } else {
         .Value
     };
-    if p.m.exprs[initId].kind == ast.ExprKind.FnLit and p.m.exprs[initId].armCount > 0 {
+    if (p.m.exprs[initId].kind == ast.ExprKind.FnLit or p.m.exprs[initId].kind == ast.ExprKind.Lambda) and
+        p.m.exprs[initId].armCount > 0 {
         fnASpan := (start = p.m.exprs[initId].armStart, count = p.m.exprs[initId].armCount);
         aSpan = mergeAttrSpans(mut p.m, fnASpan, aSpan);
     }
@@ -3936,11 +4005,7 @@ Parser.parseTypedAliasOrDistinct := fn(
     } else {
         targetId = mut p.parseTypeExpr();
     }
-    var aSpan := leadAttrs;
-    if p.peek().isSym("#") {
-        trailSpan := mut p.parseAttrs();
-        aSpan = mergeAttrSpans(mut p.m, aSpan, trailSpan);
-    }
+    var aSpan := if p.peek().isSym("#") { mut p.parseAttrs() } else { emptySpan() };
     mut d := makeDecl(if isDist { .Distinct } else { .Alias }, dIdx);
     d.name = name;
     d.isPub = isPub;
@@ -3953,6 +4018,8 @@ Parser.parseTypedAliasOrDistinct := fn(
     d.paramCount = tpSpan.count;
     d.attrStart = aSpan.start;
     d.attrCount = aSpan.count;
+    d.bindingAttrStart = leadAttrs.start;
+    d.bindingAttrCount = leadAttrs.count;
     d.endTokenId = p.tokenId - 1;
     ast.pushDecl(mut p.m, d)
 };
@@ -4047,7 +4114,8 @@ Parser.looksLikeTypeMemberDecl := fn(p: Self, idx: Int): Bool {
         }
     }
     if dotCount < 1 or cur >= n { return false; }
-    p.m.tokens[cur].isSym(":=") or p.m.tokens[cur].isSym(":")
+    afterM := p.skipAttrTokensLookahead(cur);
+    afterM < n and (p.m.tokens[afterM].isSym(":=") or p.m.tokens[afterM].isSym(":"))
 };
 
 /** Parses `[pub] { ... } := [alias] <target>` or `(a, b as c)` / `[a, b, ...rest] := expr` destructuring declarations. */
@@ -4366,6 +4434,7 @@ Parser.parseTypeMemberDecl := fn(p: mut Self, startIdx: Int, nameTok: lexer.Toke
         si = si + 1;
     }
     opSpan := ast.pushParams(mut p.m, allOwnerParams);
+    postMemBAttrs := if p.peek().isSym("#") { mut p.parseAttrsEx(false) } else { emptySpan() };
     dId := if p.peek().isSym(":") {
         mut p.parseTypedDecl(startIdx, memName, ownerStr, isPub, false, false)
     } else {
@@ -4376,6 +4445,11 @@ Parser.parseTypeMemberDecl := fn(p: mut Self, startIdx: Int, nameTok: lexer.Toke
         dn.ownerTypeId = ownerTyId;
         dn.ownerParamStart = opSpan.start;
         dn.ownerParamCount = opSpan.count;
+        if postMemBAttrs.count > 0 {
+            bmM := mergeAttrSpans(mut p.m, postMemBAttrs, (start = dn.bindingAttrStart, count = dn.bindingAttrCount));
+            dn.bindingAttrStart = bmM.start;
+            dn.bindingAttrCount = bmM.count;
+        }
         mut p.m.decls.setAt(dId, dn);
     }
     dId
@@ -4496,9 +4570,18 @@ Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
         if leadAttrs.count > 0 or leadTag =!= "" {
             var d := p.m.decls[dId];
             if leadAttrs.count > 0 {
-                merged := mergeAttrSpans(mut p.m, leadAttrs, (start = d.attrStart, count = d.attrCount));
-                d.attrStart = merged.start;
-                d.attrCount = merged.count;
+                if d.kind == .Destructure or d.kind == .DestructureImport {
+                    mut p.failTok(
+                        p.m.tokens[leadStartIdx],
+                        "binding attributes cannot be attached to destructuring declarations"
+                    );
+                    return ast.pushDecl(mut p.m, makeDecl(.Error, leadStartIdx));
+                }
+                bMerged := mergeAttrSpans(
+                    mut p.m, leadAttrs, (start = d.bindingAttrStart, count = d.bindingAttrCount)
+                );
+                d.bindingAttrStart = bMerged.start;
+                d.bindingAttrCount = bMerged.count;
             }
             if leadTag =!= "" { d.tagName = leadTag; }
             mut p.m.decls.setAt(dId, d);
@@ -4580,6 +4663,7 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
     if p.looksLikeImplStart(p.tokenId, isTopLevel) {
         _im := mut p.advance();
         tpSpan := mut p.parseTypeParamList();
+        preImplA := if p.peek().isSym("#") { mut p.parseAttrs() } else { emptySpan() };
         targetTy := mut p.parseTypeExpr();
         var ifaceTy := -1;
         if p.peek().isName("as") {
@@ -4599,7 +4683,8 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
                 mut p.failTok(p.peek(), "expected field path after 'via' in impl declaration");
             }
         }
-        aSpan := mut p.parseAttrs();
+        trailImplA := mut p.parseAttrs();
+        aSpan := mergeAttrSpans(mut p.m, preImplA, trailImplA);
         var bodySpan := emptySpan();
         if p.peek().isSym("{") { bodySpan = mut p.parseInterfaceBody(); }
         mut d := makeDecl(.Impl, startIdx);
@@ -4673,7 +4758,8 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
     }
     if p.peek().isKw("mut") {
         afterMut := p.peekAt(1);
-        afterMut2 := p.peekAt(2);
+        afterMutIdx := p.skipAttrTokensLookahead(p.tokenId + 2);
+        afterMut2 := if afterMutIdx < p.m.tokens.length { p.m.tokens[afterMutIdx] } else { p.eofTok() };
         if afterMut.isSym("{") or afterMut.isSym("(") or afterMut.isSym("[") or
             (afterMut.isNameOrKw() and (afterMut2.isSym(":=") or afterMut2.isSym(":") or isVar)) {
             isMut = true;
@@ -4711,6 +4797,27 @@ Parser.tryParseDeclInner := fn(p: mut Self, isTopLevel: Bool): Int {
     if afterName.isSym(":") {
         _nm := mut p.advance();
         return mut p.parseTypedDecl(startIdx, nameTok.text, "", isPub, isVar, isMut);
+    }
+    if afterName.isSym("#") {
+        afterPostIdx := p.skipAttrTokensLookahead(p.tokenId + 1);
+        if afterPostIdx < p.m.tokens.length and
+            (p.m.tokens[afterPostIdx].isSym(":=") or p.m.tokens[afterPostIdx].isSym(":")) {
+            _nm := mut p.advance();
+            postBAttrs := mut p.parseAttrsEx(false);
+            dIdPost := if p.peek().isSym(":=") {
+                mut p.parseDeclAfterColonEq(startIdx, nameTok.text, "", isPub, isVar, isMut)
+            } else {
+                mut p.parseTypedDecl(startIdx, nameTok.text, "", isPub, isVar, isMut)
+            };
+            if dIdPost >= 0 and dIdPost < p.m.decls.length and postBAttrs.count > 0 {
+                var dp := p.m.decls[dIdPost];
+                bmP := mergeAttrSpans(mut p.m, postBAttrs, (start = dp.bindingAttrStart, count = dp.bindingAttrCount));
+                dp.bindingAttrStart = bmP.start;
+                dp.bindingAttrCount = bmP.count;
+                mut p.m.decls.setAt(dIdPost, dp);
+            }
+            return dIdPost;
+        }
     }
     if not isVar and not isMut and p.looksLikeTypeMemberDecl(p.tokenId) {
         return mut p.parseTypeMemberDecl(startIdx, nameTok, isPub);

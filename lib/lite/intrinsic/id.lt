@@ -379,6 +379,8 @@ pub IntrinsicId.Attr.AnyTarget: IntrinsicId := "lite.attr.any_target";
 pub IntrinsicId.Attr.Contract: IntrinsicId := "lite.attr.contract";
 /** Marker contract allowing an attribute to be attached multiple times (`RepeatableAttribute`). */
 pub IntrinsicId.Attr.Repeatable: IntrinsicId := "lite.attr.repeatable";
+/** Active Layer-1 compile-time attribute validator interface (`AttributeValidate<Target>`). */
+pub IntrinsicId.Attr.Validate: IntrinsicId := "lite.attr.validate";
 /** Compiler-intrinsic binding attribute (`#intrinsic(...)`). */
 pub IntrinsicId.Attr.Intrinsic: IntrinsicId := "lite.attr.intrinsic";
 /** Function/field inlining policy attribute (`#inline(...)`). */

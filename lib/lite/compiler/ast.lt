@@ -119,6 +119,8 @@ pub ExprNode := record {
     pub paramCount: Int;
     pub armStart: Int;
     pub armCount: Int;
+    pub attrStart: Int = 0;
+    pub attrCount: Int = 0;
     pub capStart: Int = 0;
     pub capCount: Int = 0;
     pub hasExplicitCaps: Bool = false;
@@ -207,6 +209,8 @@ pub DeclNode := record {
     pub fieldCount: Int;
     pub attrStart: Int;
     pub attrCount: Int;
+    pub bindingAttrStart: Int = 0;
+    pub bindingAttrCount: Int = 0;
     pub childStart: Int;
     pub childCount: Int;
     pub nameStart: Int;
@@ -291,6 +295,8 @@ pub FieldNode := record {
     pub setExprCount: Int;
     pub attrStart: Int;
     pub attrCount: Int;
+    pub bindingAttrStart: Int = 0;
+    pub bindingAttrCount: Int = 0;
     pub tagName: String = "";
     pub tokenId: lexer.TokenId;
 };

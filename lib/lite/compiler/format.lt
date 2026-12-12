@@ -1508,10 +1508,10 @@ lineIndentPrefix := fn(line: String): String {
 scanLineAttrEnd := fn(tokens: List<lexer.Token>, startIdx: Int): Int {
     n := tokens.length;
     var i := startIdx + 1;
-    if i >= n { return i; }
+    if i >= n or tokens[i].kind == .EOF { return i; }
     if tokens[i].isSym("(") {
         var dp := 0;
-        loop i < n {
+        loop i < n and tokens[i].kind =!= .EOF {
             if tokens[i].isSym("(") { dp += 1; }
             else if tokens[i].isSym(")") {
                 dp -= 1;
@@ -1519,12 +1519,12 @@ scanLineAttrEnd := fn(tokens: List<lexer.Token>, startIdx: Int): Int {
             }
             i += 1;
         }
-        return i;
+        return startIdx + 1;
     }
     if tokens[i].isSym(".") and i + 1 < n and tokens[i + 1].isNameOrKw() { i += 2; }
     else if tokens[i].isNameOrKw() { i += 1; }
     else { return i; }
-    loop i < n {
+    loop i < n and tokens[i].kind =!= .EOF {
         t := tokens[i];
         if t.isSym(".") and i + 1 < n and tokens[i + 1].isNameOrKw() {
             i += 2;
@@ -1532,16 +1532,38 @@ scanLineAttrEnd := fn(tokens: List<lexer.Token>, startIdx: Int): Int {
             openS := t.text;
             closeS := if openS == "(" { ")" } else { "]" };
             var dp := 0;
-            loop i < n {
+            var closed := false;
+            loop i < n and tokens[i].kind =!= .EOF {
                 if tokens[i].isSym(openS) { dp += 1; }
                 else if tokens[i].isSym(closeS) {
                     dp -= 1;
                     if dp == 0 {
                         i += 1;
+                        closed = true;
                         break;
                     }
                 }
                 i += 1;
+            }
+            if not closed { return startIdx + 1; }
+        } else if t.isSym("<") {
+            var angle := 1;
+            var bracket := 0;
+            var scan := i + 1;
+            loop scan < n and tokens[scan].kind =!= .EOF and angle > 0 {
+                st := tokens[scan];
+                if st.isSym("[") { bracket += 1; }
+                else if st.isSym("]") { if bracket > 0 { bracket -= 1; } }
+                else if st.isSym("<") { angle += 1; }
+                else if st.isSym(">") { angle -= 1; }
+                else if st.isSym(">>") { angle -= 2; }
+                else if st.isSym(";") or st.isSym("{") or st.isSym("}") { break; }
+                scan += 1;
+            }
+            if angle == 0 and bracket == 0 {
+                i = scan;
+            } else {
+                break;
             }
         } else {
             break;
@@ -1550,12 +1572,12 @@ scanLineAttrEnd := fn(tokens: List<lexer.Token>, startIdx: Int): Int {
     i
 };
 
-/** True when `line` contains only one or more leading `#...` attributes. */
+/** True when `line` contains only one or more leading `#...` attributes (and no comments). */
 isLeadingAttrOnlyLine := fn(line: String): Bool {
     tr := line.trim();
     if not tr.startsWith("#") or tr.startsWith("#!") { return false; }
     lr := lexer.tokenize(tr);
-    if not lr.ok or lr.tokens.length == 0 { return false; }
+    if not lr.ok or lr.comments.length > 0 or lr.tokens.length == 0 { return false; }
     var i := 0;
     n := lr.tokens.length;
     loop i < n and lr.tokens[i].kind =!= .EOF {
@@ -1567,28 +1589,128 @@ isLeadingAttrOnlyLine := fn(line: String): Bool {
     true
 };
 
-/** Finds the byte offset of the last top-level `{` or `;` on a single declaration header line (`-1` if none). */
-findDeclAttrInsertOffset := fn(line: String): Int {
-    lr := lexer.tokenize(line);
-    if not lr.ok { return -1; }
-    var depth := 0;
-    var braceOff := -1;
-    var semiOff := -1;
-    loop lr.tokens as t {
-        if t.kind == .EOF { break; }
-        if t.isSym("(") or t.isSym("[") { depth += 1; }
-        else if t.isSym(")") or t.isSym("]") { if depth > 0 { depth -= 1; } }
-        else if depth == 0 and t.isSym("{") {
-            braceOff = t.offset;
-            break;
-        }
-        else if depth == 0 and t.isSym(";") { semiOff = t.offset; }
-    }
-    if braceOff >= 0 { return braceOff; }
-    semiOff
+/** Result of scanning a single-line named binding or field header up to its first top-level `:=`, `:`, or `=`. */
+BindingAttrHeader := record {
+    valid: Bool;
+    opOffset: Int;
+    firstAttrOff: Int;
+    lastAttrEnd: Int;
+    attrTexts: List<String>;
 };
 
-/** Moves inline `#...` attributes on declarations to leading lines (`.Leading`) or leading `#...` lines inline (`.Inline`). */
+invalidBindingAttrHeader := fn(): BindingAttrHeader {
+    emptyAttrs: List<String> = [];
+    BindingAttrHeader {
+        valid = false,
+        opOffset = -1,
+        firstAttrOff = -1,
+        lastAttrEnd = -1,
+        attrTexts = emptyAttrs
+    }
+};
+
+/** Scans a single-line named binding/field header (`[pub] [var] [mut] Name[.Member] [#attrs] (:= | : | =)`),
+    returning the operator offset and any post-name inline `#...` attributes before the operator. */
+scanBindingAttrHeader := fn(line: String): BindingAttrHeader {
+    lr := lexer.tokenize(line);
+    if not lr.ok { return invalidBindingAttrHeader(); }
+    tokens := lr.tokens;
+    n := tokens.length;
+    var i := 0;
+
+    if i < n and tokens[i].isSym("@") and i + 1 < n and tokens[i + 1].isNameOrKw() {
+        i += 2;
+    }
+    if i < n and tokens[i].isKw("pub") {
+        i += 1;
+    }
+    if i < n and tokens[i].isName("context") and i + 1 < n and
+        (tokens[i + 1].isKw("var") or tokens[i + 1].isKw("mut") or tokens[i + 1].isAnyName()) {
+        i += 1;
+    }
+    loop i < n and (tokens[i].isKw("pub") or tokens[i].isKw("var") or tokens[i].isKw("mut")) {
+        i += 1;
+    }
+    if i >= n or not tokens[i].isAnyName() {
+        return invalidBindingAttrHeader();
+    }
+    i += 1;
+
+    var dotCount := 0;
+    loop i < n and tokens[i].kind =!= .EOF {
+        var segIdx := i;
+        if tokens[segIdx].isSym("<") {
+            var angle := 1;
+            var bracket := 0;
+            segIdx += 1;
+            loop segIdx < n and tokens[segIdx].kind =!= .EOF and angle > 0 {
+                st := tokens[segIdx];
+                if st.isSym("[") { bracket += 1; }
+                else if st.isSym("]") { if bracket > 0 { bracket -= 1; } }
+                else if st.isSym("<") { angle += 1; }
+                else if st.isSym(">") { angle -= 1; }
+                else if st.isSym(">>") { angle -= 2; }
+                else if st.isSym("{") or st.isSym(";") { return invalidBindingAttrHeader(); }
+                segIdx += 1;
+            }
+            if angle =!= 0 or bracket =!= 0 { return invalidBindingAttrHeader(); }
+        }
+        if segIdx < n and tokens[segIdx].isSym(".") and segIdx + 1 < n and tokens[segIdx + 1].isNameOrKw() {
+            dotCount += 1;
+            i = segIdx + 2;
+            continue;
+        }
+        if segIdx =!= i {
+            /* Reject un-dotted `<...>` headers such as `module<Contract>;` or `impl<T> Foo` */
+            return invalidBindingAttrHeader();
+        }
+        break;
+    }
+
+    mut attrTexts: List<String> = [];
+    var firstAttrOff := -1;
+    var lastAttrEnd := -1;
+    loop i < n and tokens[i].kind =!= .EOF and tokens[i].isSym("#") {
+        endIdx := scanLineAttrEnd(tokens, i);
+        if endIdx <= i + 1 or endIdx - 1 >= n {
+            return invalidBindingAttrHeader();
+        }
+        aStartOff := tokens[i].offset;
+        lastT := tokens[endIdx - 1];
+        aEndOff := lastT.endOffset;
+        if firstAttrOff < 0 { firstAttrOff = aStartOff; }
+        lastAttrEnd = aEndOff;
+        mut attrTexts.pushBack(line.slice(aStartOff, aEndOff));
+        i = endIdx;
+    }
+
+    if i >= n or tokens[i].kind == .EOF {
+        return invalidBindingAttrHeader();
+    }
+    opTok := tokens[i];
+    isOp := opTok.isSym(":=") or opTok.isSym(":") or (opTok.isSym("=") and dotCount == 0);
+    if not isOp {
+        return invalidBindingAttrHeader();
+    }
+
+    BindingAttrHeader {
+        valid = true,
+        opOffset = opTok.offset,
+        firstAttrOff = firstAttrOff,
+        lastAttrEnd = lastAttrEnd,
+        attrTexts = attrTexts
+    }
+};
+
+/** Finds the byte offset of the first top-level `:=`, `:`, or `=` on a single named binding/field header line (`-1` if none). */
+findDeclAttrInsertOffset := fn(line: String): Int {
+    hdr := scanBindingAttrHeader(line);
+    if hdr.valid { return hdr.opOffset; }
+    -1
+};
+
+/** Moves post-name `#...` binding/field attributes to leading lines (`.Leading`) or leading `#...` lines inline before `:=`/`:`/`=` (`.Inline`).
+    Construct attributes (`fn`/`record`/`enum`/`interface`/`module`/`distinct`/`alias`/`impl`) remain strictly inline. */
 applyAttributePlacement := fn(lines: List<String>, placement: AttributePlacement): List<String> {
     if placement == .Preserve or lines.length == 0 { return lines; }
     if placement == .Leading {
@@ -1600,62 +1722,21 @@ applyAttributePlacement := fn(lines: List<String>, placement: AttributePlacement
                 mut out.pushBack(ln);
                 continue;
             }
-            lr := lexer.tokenize(ln);
-            if not lr.ok {
-                mut out.pushBack(ln);
+            hdr := scanBindingAttrHeader(ln);
+            if hdr.valid and hdr.attrTexts.length > 0 and hdr.firstAttrOff > 0 and hdr.lastAttrEnd > hdr.firstAttrOff {
+                indent := lineIndentPrefix(ln);
+                loop hdr.attrTexts as at { mut out.pushBack(indent + at); }
+                before := ln.slice(0, hdr.firstAttrOff).trimEnd();
+                tail := ln.slice(hdr.lastAttrEnd, ln.length).trimStart();
+                sep := if tail.startsWith(":") and not tail.startsWith(":=") { "" } else { " " };
+                mut out.pushBack(before + sep + tail);
                 continue;
-            }
-            /* Find contiguous `#...` attributes immediately preceding `{` or `;` at paren depth 0 */
-            mut attrTexts: List<String> = [];
-            var firstAttrOff := -1;
-            var lastAttrEnd := -1;
-            var pDepth := 0;
-            var i := 0;
-            n := lr.tokens.length;
-            loop i < n and lr.tokens[i].kind =!= .EOF {
-                t := lr.tokens[i];
-                if t.isSym("(") or t.isSym("[") {
-                    pDepth += 1;
-                    i += 1;
-                    continue;
-                }
-                if t.isSym(")") or t.isSym("]") {
-                    if pDepth > 0 { pDepth -= 1; } i += 1;
-                    continue;
-                }
-                if pDepth == 0 and t.isSym("{") { break; }
-                if pDepth == 0 and t.isSym("#") and not (i > 0 and lr.tokens[i - 1].isSym(".")) {
-                    endIdx := scanLineAttrEnd(lr.tokens, i);
-                    if endIdx > i + 1 and endIdx - 1 < n {
-                        aStartOff := t.offset;
-                        lastT := lr.tokens[endIdx - 1];
-                        aEndOff := lastT.offset + lastT.text.length;
-                        if firstAttrOff < 0 { firstAttrOff = aStartOff; }
-                        lastAttrEnd = aEndOff;
-                        mut attrTexts.pushBack(ln.slice(aStartOff, aEndOff));
-                        i = endIdx;
-                        continue;
-                    }
-                }
-                i += 1;
-            }
-            if attrTexts.length > 0 and firstAttrOff > 0 and lastAttrEnd > firstAttrOff {
-                /* Verify remaining token after lastAttrEnd is `{` or `;` */
-                tail := ln.slice(lastAttrEnd, ln.length).trimStart();
-                if tail.startsWith("{") or tail.startsWith(";") {
-                    indent := lineIndentPrefix(ln);
-                    loop attrTexts as at { mut out.pushBack(indent + at); }
-                    before := ln.slice(0, firstAttrOff).trimEnd();
-                    sep := if tail.startsWith("{") { " " } else { "" };
-                    mut out.pushBack(before + sep + tail);
-                    continue;
-                }
             }
             mut out.pushBack(ln);
         }
         return out;
     }
-    /* `.Inline`: splice leading `#...` lines into the following declaration header */
+    /* `.Inline`: splice leading `#...` lines into the post-name binding/field position before `:=`, `:`, or `=` */
     mut outI: List<String> = [];
     var li := 0;
     loop li < lines.length {
@@ -1673,7 +1754,7 @@ applyAttributePlacement := fn(lines: List<String>, placement: AttributePlacement
                     attrStr := pending.join(" ");
                     before := declLine.slice(0, insOff).trimEnd();
                     after := declLine.slice(insOff, declLine.length);
-                    sepAfter := if after.startsWith("{") { " " } else { "" };
+                    sepAfter := if after.startsWith(":") and not after.startsWith(":=") { "" } else { " " };
                     mut outI.pushBack(before + " " + attrStr + sepAfter + after);
                     li = j + 1;
                     continue;
