@@ -58,5 +58,14 @@ pub ptrDerefMut := fn<T: Type>(p: RawPtr<T>): mut T #intrinsic(.Op.PtrDerefMut);
 /** Projects a mutable `distinct` value into a live mutable reference to its backing storage `Inner` without copying. */
 pub distinctUnwrapMut := fn<D: Type, Inner: Type>(v: mut D): mut Inner #intrinsic(.Op.DistinctUnwrapMut);
 
+/** Grows WebAssembly linear memory by `pages` 64 KiB pages, returning previous page count or `-1` on OOM. */
+pub wasmMemoryGrow := fn(pages: RawInt): RawInt #intrinsic(.Op.WasmMemoryGrow);
+
+/** Returns current WebAssembly linear memory size in 64 KiB pages. */
+pub wasmMemorySize := fn(): RawInt #intrinsic(.Op.WasmMemorySize);
+
+/** Returns the 16-byte-aligned start address of the WebAssembly heap region (`>= 64`). */
+pub wasmHeapBase := fn(): RawPtr<RawByte> #intrinsic(.Op.WasmHeapBase);
+
 prim := import "./primitives";
-{ IntegerBits, RawBool, RawPtr, RawUnit } := import "./primitives";
+{ IntegerBits, RawBool, RawByte, RawInt, RawPtr, RawUnit } := import "./primitives";
