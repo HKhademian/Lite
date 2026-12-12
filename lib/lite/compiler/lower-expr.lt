@@ -4856,39 +4856,64 @@ lowerTypeScopePlaceAliasExpr := fn(
             innerTyId := check.unwrapTypeSingletonTy(sess, pa.targetTyId);
             if innerTyId >= 0 and innerTyId < sess.types.length {
                 innerTd := sess.types[innerTyId];
+                innerLmirTy := if innerTd.kind == .TypeParam and ctx.curTypeParamMap.has(innerTd.name) {
+                    ctx.curTypeParamMap[innerTd.name]
+                } else {
+                    lowerTypes.resolveTypeInMod(
+                        ctx,
+                        mod,
+                        if innerTd.modulePath =!= "" { innerTd.modulePath } else { modPath },
+                        innerTd.name
+                    )
+                };
                 if memNm == "name" {
-                    mut sc := lmir.makeExpr(.StringConst, 4); sc.strVal = innerTd.name;
+                    mut sc := lmir.makeExpr(.StringConst, 4);
+                    sc.strVal = if innerTd.kind == .TypeParam and innerLmirTy >= 0 and innerLmirTy < mod.types.length {
+                        cleanMetaTypeName(mod.types[innerLmirTy].name)
+                    } else { innerTd.name };
                     return lmir.pushExpr(mut mod, sc);
                 }
                 if memNm == "isRecord" or memNm == "isEnum" or memNm == "isTuple" or memNm == "isNumeric" or
                     memNm == "isSigned" or memNm == "isFloat" or memNm == "isPrimitive" {
-                    bVal := if memNm == "isRecord" { innerTd.kind == .Record }
-                    else if memNm == "isEnum" { innerTd.kind == .Enum }
-                    else if memNm == "isTuple" { innerTd.kind == .Tuple }
-                    else if memNm == "isNumeric" {
-                        innerTd.kind == .Int or innerTd.kind == .UInt or innerTd.kind == .Float
+                    var bVal := false;
+                    if innerTd.kind == .TypeParam and innerLmirTy >= 0 and innerLmirTy < mod.types.length {
+                        lk := mod.types[innerLmirTy].kind;
+                        bVal = if memNm == "isRecord" { lk == .Record }
+                        else if memNm == "isEnum" { lk == .Enum }
+                        else if memNm == "isTuple" { lk == .Tuple }
+                        else if memNm == "isNumeric" { lk == .SignedBits or lk == .UnsignedBits or lk == .FloatBits }
+                        else if memNm == "isSigned" { lk == .SignedBits }
+                        else if memNm == "isFloat" { lk == .FloatBits }
+                        else {
+                            lk == .SignedBits or lk == .UnsignedBits or lk == .FloatBits or lk == .Bool or lk == .Unit
+                        };
+                    } else {
+                        bVal = if memNm == "isRecord" { innerTd.kind == .Record }
+                        else if memNm == "isEnum" { innerTd.kind == .Enum }
+                        else if memNm == "isTuple" { innerTd.kind == .Tuple }
+                        else if memNm == "isNumeric" {
+                            innerTd.kind == .Int or innerTd.kind == .UInt or innerTd.kind == .Float
+                        }
+                        else if memNm == "isSigned" { innerTd.kind == .Int }
+                        else if memNm == "isFloat" { innerTd.kind == .Float }
+                        else {
+                            innerTd.kind == .Int or innerTd.kind == .UInt or innerTd.kind == .Float or
+                                innerTd.kind == .Bool or innerTd.kind == .Unit
+                        };
                     }
-                    else if memNm == "isSigned" { innerTd.kind == .Int }
-                    else if memNm == "isFloat" { innerTd.kind == .Float }
-                    else {
-                        innerTd.kind == .Int or innerTd.kind == .UInt or innerTd.kind == .Float or
-                            innerTd.kind == .Bool or innerTd.kind == .Unit
-                    };
                     mut bc := lmir.makeExpr(.BoolConst, 1); bc.boolVal = bVal;
                     return lmir.pushExpr(mut mod, bc);
                 }
-                innerLmirTy := lowerTypes.resolveTypeInMod(
-                    ctx,
-                    mod,
-                    if innerTd.modulePath =!= "" { innerTd.modulePath } else { modPath },
-                    innerTd.name
-                );
                 if innerLmirTy >= 0 and innerLmirTy < mod.types.length {
+                    if memNm == "bitSize" {
+                        mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = mod.types[innerLmirTy].bitSize;
+                        return lmir.pushExpr(mut mod, ic);
+                    }
                     if memNm == "byteSize" or memNm == "size" {
                         mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = mod.types[innerLmirTy].byteSize;
                         return lmir.pushExpr(mut mod, ic);
                     }
-                    if memNm == "align" {
+                    if memNm == "byteAlign" or memNm == "align" {
                         mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = mod.types[innerLmirTy].byteAlign;
                         return lmir.pushExpr(mut mod, ic);
                     }
@@ -6143,7 +6168,7 @@ pub lowerCheckerTypeToLmir := fn(
 };
 
 /** Lowers one compile-time `ResolvedAttr` expression directly at a Scope Meta query site with zero runtime metadata tables. */
-lowerResolvedAttrExpr := fn(
+pub lowerResolvedAttrExpr := fn(
     mod: mut lmir.LmirModule,
     ctx: mut lowerTypes.LowerCtx,
     sess: check.CheckSession,
@@ -7876,8 +7901,7 @@ lowerComptimeExpr := fn(
             }
         );
         prog := litevm.compileLmirToLvm(mod);
-        emptyBps: Set<Int> = [];
-        ctPair := litevm.runLvmBoundedWithState(prog, ctFnNm, [], 100000, 16777216, emptyBps);
+        ctPair := litevm.runLvmComptimeStrictWithState(prog, ctFnNm, [], 100000, 16777216);
         ctRes := ctPair.result;
         ctVm := ctPair.state;
         _popFn := mut mod.fns.popBack();
@@ -7897,7 +7921,7 @@ lowerComptimeExpr := fn(
             mod.error = "comptime evaluation exceeded gas limit (100000)";
             loop ctx.curFnLocals.length > origFnLocalsLen { _popLocG := mut ctx.curFnLocals.popBack(); }
             return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
-        } else if ctRes.error.startsWith("compileError: ") {
+        } else if ctRes.error.startsWith("compileError: ") or ctRes.error.startsWith("non-deterministic") {
             mod.ok = false;
             mod.error = ctRes.error;
             loop ctx.curFnLocals.length > origFnLocalsLen { _popLocE := mut ctx.curFnLocals.popBack(); }
@@ -8067,8 +8091,7 @@ pub evalCalleeComptimeAtCallSite := fn(
         }
     );
     prog := litevm.compileLmirToLvm(mod);
-    emptyBps: Set<Int> = [];
-    ctPair := litevm.runLvmBoundedWithState(prog, ctFnNm, [], 100000, 16777216, emptyBps);
+    ctPair := litevm.runLvmComptimeStrictWithState(prog, ctFnNm, [], 100000, 16777216);
     ctRes := ctPair.result;
     ctVm := ctPair.state;
     _popFn := mut mod.fns.popBack();
@@ -8079,7 +8102,7 @@ pub evalCalleeComptimeAtCallSite := fn(
             mod.error = "comptime evaluation exceeded gas limit (100000)";
             return (folded = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
         }
-        if ctRes.error.startsWith("compileError: ") {
+        if ctRes.error.startsWith("compileError: ") or ctRes.error.startsWith("non-deterministic") {
             mod.ok = false;
             mod.error = ctRes.error;
             return (folded = true, exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));

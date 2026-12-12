@@ -1618,6 +1618,16 @@ callLvmProcHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmV
 };
 
 callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
+    if vm.comptimeStrict {
+        allowedCt := extNm == "rt_alloc_bytes" or extNm == "rt_calloc_bytes" or
+            extNm == "rt_realloc_bytes" or extNm == "rt_free_bytes" or
+            extNm.startsWith("rt_arena_") or extNm.startsWith("str_last_");
+        if not allowedCt {
+            vm.halted = true;
+            vm.error = "non-deterministic or host side-effect '" + extNm + "' is forbidden at compile time";
+            return valUnit();
+        }
+    }
     if extNm.startsWith("sys_") {
         return callLvmSysHost(mut vm, extNm, args);
     }
@@ -2931,16 +2941,18 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
     true
 };
 
-/** Executes `prog` from `entryFn(args)` with explicit gas and linear-memory caps, returning both result and final `LvmState`. */
-pub runLvmBoundedWithState := fn(
+/** Executes `prog` from `entryFn(args)` with explicit gas, linear-memory caps, and optional strict comptime sandbox. */
+runLvmBoundedCore := fn(
     prog: LvmProgram,
     entryFn: String,
     args: List<LvmVal>,
     gasLimit: GasBudget,
     memMaxBytes: Int,
     breakpoints: Set<Int>,
+    comptimeStrict: Bool,
 ): (result: LvmRunResult, state: LvmState) {
     var mut vm := initLvmState(prog, entryFn, args);
+    vm.comptimeStrict = comptimeStrict;
     if memMaxBytes > 0 { vm.memMaxBytes = memMaxBytes; }
     if vm.halted {
         r0 := LvmRunResult {
@@ -2977,6 +2989,30 @@ pub runLvmBoundedWithState := fn(
         pausedPc = vm.pc
     };
     (result = r1, state = vm)
+};
+
+/** Executes `prog` from `entryFn(args)` with explicit gas and linear-memory caps, returning both result and final `LvmState`. */
+pub runLvmBoundedWithState := fn(
+    prog: LvmProgram,
+    entryFn: String,
+    args: List<LvmVal>,
+    gasLimit: GasBudget,
+    memMaxBytes: Int,
+    breakpoints: Set<Int>,
+): (result: LvmRunResult, state: LvmState) {
+    runLvmBoundedCore(prog, entryFn, args, gasLimit, memMaxBytes, breakpoints, false)
+};
+
+/** Executes `prog` from `entryFn(args)` in strict deterministic compile-time sandbox mode (pure memory/string helpers only). */
+pub runLvmComptimeStrictWithState := fn(
+    prog: LvmProgram,
+    entryFn: String,
+    args: List<LvmVal>,
+    gasLimit: GasBudget,
+    memMaxBytes: Int,
+): (result: LvmRunResult, state: LvmState) {
+    emptyBps: Set<Int> = [];
+    runLvmBoundedCore(prog, entryFn, args, gasLimit, memMaxBytes, emptyBps, true)
 };
 
 /** Executes `prog` from `entryFn(args)` respecting optional `gasLimit` (`0` = unlimited) and debugger `breakpoints`. */

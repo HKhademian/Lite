@@ -232,6 +232,7 @@ pub LvmState := record {
     pub memTop: Int = 64;
     pub memMaxBytes: Int = 16777216;
     pub persistentMemMark: Int = 64;
+    pub comptimeStrict: Bool = false;
 };
 
 /** Named host-callback registry for embedded LiteVM execution (C11, WASM, or Lite hosts). */

@@ -646,6 +646,7 @@ pub CheckSession := record {
     pub metaQueryGenericTargetNameByExpr: Map<String, String> = [];
     pub metaQueryGenericAttrKeyByExpr: Map<String, String> = [];
     pub metaQueryGenericAttrNameByExpr: Map<String, String> = [];
+    pub attrValidators: List<AttrValidatorEntry> = [];
     pub fnDistinctModByKey: Map<String, String> = [];
     pub targetOs: String = "macos";
     pub targetArch: String = "arm64";
@@ -749,6 +750,21 @@ pub ResolvedAttr := record {
     pub intVal: Int;
     pub strVal1: String;
     pub strVal2: String;
+};
+
+/** One compile-time `AttributeValidate<Target>` implementation resolved structurally via `KEY_ATTR_VALIDATE`. */
+pub AttrValidatorEntry := record {
+    pub attrTypeKey: String;
+    pub attrTypeMod: String;
+    pub attrTypeDeclId: Int;
+    pub attrTypeName: String;
+    pub isTypeSingleton: Bool;
+    pub implMod: String;
+    pub implDeclId: Int;
+    pub methodMod: String;
+    pub methodExprId: Int;
+    pub targetKindsMask: Int;
+    pub isPub: Bool;
 };
 
 /** Resolved interface default method bound onto a concrete module satisfying `Module<Interface>`. */
@@ -1301,6 +1317,7 @@ resetTransientTables := fn(sess: mut CheckSession): Unit {
     sess.metaQueryGenericTargetNameByExpr = [];
     sess.metaQueryGenericAttrKeyByExpr = [];
     sess.metaQueryGenericAttrNameByExpr = [];
+    sess.attrValidators = [];
     sess.resolvedComptimeModByExpr = [];
     sess.resolvedComptimeBranchByExpr = [];
     sess.modNarrowedContracts = [];
@@ -4814,8 +4831,27 @@ attrTargetKindName := fn(k: AttrTargetKind): String {
     }
 };
 
+/** Stable bitmask bit for an `AttrTargetKind`. */
+pub attrTargetKindBit := fn(k: AttrTargetKind): Int {
+    match k {
+        .Module { 1 }
+        .Function { 2 }
+        .Record { 4 }
+        .Enum { 8 }
+        .Union { 16 }
+        .Distinct { 32 }
+        .Interface { 64 }
+        .Alias { 128 }
+        .Field { 256 }
+        .Binding { 512 }
+        .Impl { 1024 }
+        .Block { 2048 }
+        .Control { 4096 }
+    }
+};
+
 /** Maps a `DeclNode` to its `AttrTargetKind`. */
-declAttrTargetKind := fn(m: ast.ModuleAst, d: ast.DeclNode): AttrTargetKind {
+pub declAttrTargetKind := fn(m: ast.ModuleAst, d: ast.DeclNode): AttrTargetKind {
     match d.kind {
         .Module { .Module }
         .Fn { .Function }
@@ -4826,7 +4862,7 @@ declAttrTargetKind := fn(m: ast.ModuleAst, d: ast.DeclNode): AttrTargetKind {
         .Alias { .Alias }
         .Impl { .Impl }
         .Property { .Field }
-        .TypeMember {
+        .TypeMember or .Value {
             if d.initExprId >= 0 and d.initExprId < m.exprs.length and
                 (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) {
                 .Function
@@ -6090,6 +6126,113 @@ validateMemberFieldAttrs := fn(
     )
 };
 
+/** Computes a bitmask of `AttrTargetKind`s accepted by an `AttributeValidate<Target>` target AST node (`-1` for `AnyTarget`). */
+attrTargetAstKindMask := fn(sess: mut CheckSession, im: ast.ModuleAst, modPath: String, targetAstId: Int): Int {
+    allKinds: List<AttrTargetKind> = [
+        .Module, .Function, .Record, .Enum, .Union, .Distinct, .Interface, .Alias, .Field, .Binding, .Impl, .Block,
+        .Control
+    ];
+    mut dummy: List<String> = [];
+    var mask := 0;
+    loop allKinds as k {
+        if attrTargetAstMatches(mut sess, im, modPath, targetAstId, k, mut dummy) {
+            mask = mask.bitOr(attrTargetKindBit(k));
+        }
+    }
+    mask
+};
+
+/** Finds the validator method body `(modPath, exprId)` for an `impl Attr as AttributeValidate<Target>` structurally via `valMethodName`. */
+findAttrValidatorMethod := fn(
+    sess: CheckSession, im: ast.ModuleAst, implMod: String, id: ast.DeclNode, aTd: TyDesc, valMethodName: String
+): (modPath: String, exprId: Int) {
+    var fi := 0;
+    loop fi < id.fieldCount {
+        fld := im.fields[id.fieldStart + fi];
+        if fld.name == valMethodName and fld.defaultExprId >= 0 {
+            return (modPath = implMod, exprId = fld.defaultExprId);
+        }
+        fi += 1;
+    }
+    candMods: List<String> = if aTd.modulePath =!= "" and aTd.modulePath =!= implMod {
+        [aTd.modulePath, implMod]
+    } else {
+        [implMod]
+    };
+    loop candMods as cm {
+        if not sess.moduleIdxByPath.has(cm) { continue; }
+        cMod := getModule(sess, cm);
+        loop cMod.topDecls as tdId {
+            td := cMod.decls[tdId];
+            if td.kind == .TypeMember and td.ownerType == aTd.name and td.name == valMethodName and td.initExprId >= 0 {
+                return (modPath = cm, exprId = td.initExprId);
+            }
+        }
+    }
+    (modPath = "", exprId = -1)
+};
+
+/** Collects all `AttributeValidate<Target>` implementations structurally via `KEY_ATTR_VALIDATE` into `sess.attrValidators`. */
+collectAttrValidators := fn(sess: mut CheckSession): Unit {
+    sess.attrValidators = [];
+    prevMod := sess.currentCheckModPath;
+    prevErr := sess.hasError;
+    prevMsg := sess.errorMsg;
+    var ei := 0;
+    loop ei < sess.implDeclList.length {
+        entry := sess.implDeclList[ei];
+        ei += 1;
+        if not sess.moduleIdxByPath.has(entry.modPath) { continue; }
+        im := getModule(sess, entry.modPath);
+        if entry.declId < 0 or entry.declId >= im.decls.length { continue; }
+        id := im.decls[entry.declId];
+        if id.initExprId < 0 or id.initExprId >= im.types.length { continue; }
+        sess.currentCheckModPath = entry.modPath;
+        ifaceOrig := resolveAstIfaceOrigin(mut sess, entry.modPath, id.initExprId, 0);
+        if not ifaceOrig.found or ifaceOrig.key =!= intrinsics.KEY_ATTR_VALIDATE { continue; }
+        if not sess.moduleIdxByPath.has(ifaceOrig.declMod) { continue; }
+        ifaceM := getModule(sess, ifaceOrig.declMod);
+        if ifaceOrig.declId < 0 or ifaceOrig.declId >= ifaceM.decls.length { continue; }
+        ifaceD := ifaceM.decls[ifaceOrig.declId];
+        if ifaceD.fieldCount <= 0 or ifaceD.fieldStart < 0 or ifaceD.fieldStart >= ifaceM.fields.length { continue; }
+        /* Structural 1-method intrinsic interface resolution — zero hardcoded method name! */
+        valMethodName := ifaceM.fields[ifaceD.fieldStart].name;
+        if valMethodName == "" or id.typeId < 0 { continue; }
+        targetTyId := resolveAstTypeIn(mut sess, im, entry.modPath, id.typeId, -1, []);
+        if targetTyId < 0 or targetTyId >= sess.types.length or targetTyId == TY_ERROR { continue; }
+        isSing := isTypeSingletonTy(sess, targetTyId);
+        innerTyId := if isSing { unwrapTypeSingletonTy(sess, targetTyId) } else { targetTyId };
+        if innerTyId < 0 or innerTyId >= sess.types.length { continue; }
+        aTd := sess.types[innerTyId];
+        aKey := resolveCanonicalAttrTypeKey(mut sess, targetTyId);
+        mHit := findAttrValidatorMethod(sess, im, entry.modPath, id, aTd, valMethodName);
+        if mHit.exprId < 0 { continue; }
+        ifNode := im.types[id.initExprId];
+        var tMask := -1;
+        if ifNode.kind == .Generic and ifNode.childCount >= 1 {
+            tMask = attrTargetAstKindMask(mut sess, im, entry.modPath, im.childIds[ifNode.childStart]);
+        }
+        mut sess.attrValidators.pushBack(AttrValidatorEntry {
+            attrTypeKey = aKey,
+            attrTypeMod = if aTd.modulePath =!= "" { aTd.modulePath } else { entry.modPath },
+            attrTypeDeclId = aTd.declId,
+            attrTypeName = aTd.name,
+            isTypeSingleton = isSing,
+            implMod = entry.modPath,
+            implDeclId = entry.declId,
+            methodMod = mHit.modPath,
+            methodExprId = mHit.exprId,
+            targetKindsMask = tMask,
+            isPub = entry.isPub
+        });
+    }
+    sess.currentCheckModPath = prevMod;
+    if not prevErr {
+        sess.hasError = false;
+        sess.errorMsg = prevMsg;
+    }
+};
+
 /** Ensures all declaration & property/field attributes across loaded modules are resolved in `sess.resolvedAttrs` before lowering. */
 pub ensureAllLoadedModuleAttrsResolved := fn(sess: mut CheckSession): Unit {
     prevMod := sess.currentCheckModPath;
@@ -6166,6 +6309,7 @@ pub ensureAllLoadedModuleAttrsResolved := fn(sess: mut CheckSession): Unit {
         mi += 1;
     }
     sess.currentCheckModPath = prevMod;
+    collectAttrValidators(mut sess);
 };
 
 /** Pushes an enclosing compile-time attribute/tag scope onto the checker scope stack. */
@@ -6496,6 +6640,28 @@ resolveMetaScopeTarget := fn(
         locRes := lookupLocal(locals, nm);
         if locRes.found {
             lb := locRes.binding;
+            if isTypeSingletonTy(sess, lb.typeId) {
+                innerTy := unwrapTypeSingletonTy(sess, lb.typeId);
+                if innerTy >= 0 and innerTy < sess.types.length {
+                    innerTd := sess.types[innerTy];
+                    if innerTd.kind == .TypeParam {
+                        return MetaScopeTarget {
+                            ok = true, isScopeMeta = true, isGenericParam = true,
+                            genericParamName = innerTd.name, ownerKey = "", isDecl = true,
+                            label = innerTd.name, isTypeQuery = true
+                        };
+                    }
+                    if innerTd.declId >= 0 and innerTd.modulePath =!= "" {
+                        _okInner := ensureDeclAttrsReady(mut sess, innerTd.modulePath, innerTd.declId);
+                        return MetaScopeTarget {
+                            ok = true, isScopeMeta = true, isGenericParam = false,
+                            genericParamName = "",
+                            ownerKey = innerTd.modulePath + "#" + innerTd.declId.toText(),
+                            isDecl = true, label = innerTd.name, isTypeQuery = true
+                        };
+                    }
+                }
+            }
             if lb.isModule and lb.modulePath =!= "" {
                 lfm := ensureModuleHeaderAttrsReady(mut sess, lb.modulePath);
                 return MetaScopeTarget {

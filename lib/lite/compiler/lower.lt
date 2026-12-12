@@ -9559,6 +9559,613 @@ finalizeStructuralLmirFlags := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.Lowe
     }
 };
 
+AttrValJob := record {
+    validatorIdx: Int;
+    raIdx: Int;
+    targetLmirTy: Int;
+    instLabel: String;
+};
+
+LmirArenaSnap := record {
+    typesLen: Int;
+    fieldsLen: Int;
+    childIdsLen: Int;
+    exprsLen: Int;
+    stmtsLen: Int;
+    switchCasesLen: Int;
+    blocksLen: Int;
+    localsLen: Int;
+    fnsLen: Int;
+    globalsLen: Int;
+    typeDescsLen: Int;
+    vtablesLen: Int;
+    vtableMethodsLen: Int;
+};
+
+snapshotLmirArenas := fn(mod: lmir.LmirModule): LmirArenaSnap {
+    LmirArenaSnap {
+        typesLen = mod.types.length,
+        fieldsLen = mod.fields.length,
+        childIdsLen = mod.childIds.length,
+        exprsLen = mod.exprs.length,
+        stmtsLen = mod.stmts.length,
+        switchCasesLen = mod.switchCases.length,
+        blocksLen = mod.blocks.length,
+        localsLen = mod.locals.length,
+        fnsLen = mod.fns.length,
+        globalsLen = mod.globals.length,
+        typeDescsLen = mod.typeDescs.length,
+        vtablesLen = mod.vtables.length,
+        vtableMethodsLen = mod.vtableMethods.length
+    }
+};
+
+restoreLmirArenas := fn(mod: mut lmir.LmirModule, snap: LmirArenaSnap): Unit {
+    loop mod.types.length > snap.typesLen { _p := mut mod.types.popBack(); }
+    loop mod.fields.length > snap.fieldsLen { _p := mut mod.fields.popBack(); }
+    loop mod.childIds.length > snap.childIdsLen { _p := mut mod.childIds.popBack(); }
+    loop mod.exprs.length > snap.exprsLen { _p := mut mod.exprs.popBack(); }
+    loop mod.stmts.length > snap.stmtsLen { _p := mut mod.stmts.popBack(); }
+    loop mod.switchCases.length > snap.switchCasesLen { _p := mut mod.switchCases.popBack(); }
+    loop mod.blocks.length > snap.blocksLen { _p := mut mod.blocks.popBack(); }
+    loop mod.locals.length > snap.localsLen { _p := mut mod.locals.popBack(); }
+    loop mod.fns.length > snap.fnsLen { _p := mut mod.fns.popBack(); }
+    loop mod.globals.length > snap.globalsLen { _p := mut mod.globals.popBack(); }
+    loop mod.typeDescs.length > snap.typeDescsLen { _p := mut mod.typeDescs.popBack(); }
+    loop mod.vtables.length > snap.vtablesLen { _p := mut mod.vtables.popBack(); }
+    loop mod.vtableMethods.length > snap.vtableMethodsLen { _p := mut mod.vtableMethods.popBack(); }
+    loop mod.fnIdxByName.keys() as fk {
+        if mod.fnIdxByName[fk] >= snap.fnsLen { _rmF := mut mod.fnIdxByName.remove(fk); }
+    }
+    loop mod.typeIdxByKey.keys() as tk {
+        if mod.typeIdxByKey[tk] >= snap.typesLen { _rmT := mut mod.typeIdxByKey.remove(tk); }
+    }
+};
+
+parseSimpleNonNegInt := fn(s: String): Int {
+    if s.length == 0 { return -1; }
+    digits := "0123456789";
+    var acc := 0;
+    var i := 0;
+    loop i < s.length {
+        d := digits.indexOf(s.at(i), 0);
+        if d < 0 { return -1; }
+        acc = acc * 10 + d;
+        i += 1;
+    }
+    acc
+};
+
+lastIndexOfHash := fn(s: String): Int {
+    var pos := -1;
+    var p := s.indexOf("#", 0);
+    loop p >= 0 {
+        pos = p;
+        p = s.indexOf("#", p + 1);
+    }
+    pos
+};
+
+enqueueMatchingAttrValJobs := fn(
+    sess: check.CheckSession,
+    raStart: Int,
+    raCount: Int,
+    siteKind: check.AttrTargetKind,
+    targetLmirTy: Int,
+    instLabel: String,
+    jobs: mut List<AttrValJob>
+): Unit {
+    kBit := check.attrTargetKindBit(siteKind);
+    var ri := 0;
+    loop ri < raCount {
+        raIdx := sess.resolvedDeclAttrIds[raStart + ri];
+        ri += 1;
+        if raIdx < 0 or raIdx >= sess.resolvedAttrs.length { continue; }
+        ra := sess.resolvedAttrs[raIdx];
+        var vi := 0;
+        loop vi < sess.attrValidators.length {
+            v := sess.attrValidators[vi];
+            if v.attrTypeKey == ra.attrKey and
+                (v.targetKindsMask < 0 or v.targetKindsMask.bitAnd(kBit) =!= 0) and
+                (v.isPub or v.implMod == ra.modPath) {
+                mut jobs.pushBack(AttrValJob {
+                    validatorIdx = vi, raIdx = raIdx, targetLmirTy = targetLmirTy, instLabel = instLabel
+                });
+            }
+            vi += 1;
+        }
+    }
+};
+
+formatGenInstDisplayName := fn(mod: lmir.LmirModule, ctx: lowerTypes.LowerCtx, gDeclName: String, tyId: Int): String {
+    tk := tyId.toText();
+    if not ctx.genInstSigByTyKey.has(tk) {
+        return if tyId >= 0 and tyId < mod.types.length { mod.types[tyId].name } else { gDeclName };
+    }
+    sigStr := ctx.genInstSigByTyKey[tk];
+    cStr := ctx.genInstIsConstByTyKey.getOr(tk, "");
+    sigParts := sigStr.split(",");
+    cParts := cStr.split(",");
+    mut argsOut: List<String> = [];
+    var i := 0;
+    loop i < sigParts.length {
+        pv := parseSimpleNonNegInt(sigParts[i]);
+        isC := i < cParts.length and cParts[i] == "1";
+        if isC {
+            mut argsOut.pushBack(sigParts[i]);
+        } else if pv >= 0 and pv < mod.types.length {
+            mut argsOut.pushBack(mod.types[pv].name);
+        } else {
+            mut argsOut.pushBack(sigParts[i]);
+        }
+        i += 1;
+    }
+    gDeclName + "<" + argsOut.join(", ") + ">"
+};
+
+resolveDeclTargetLmirTyForVal := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    mp: String,
+    d: ast.DeclNode,
+    siteKind: check.AttrTargetKind,
+    isBind: Bool
+): Int {
+    if not isBind and (d.kind == .Record or d.kind == .Enum or d.kind == .Distinct or d.kind == .Interface) {
+        fullNm := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+        tId := lowerTypes.resolveTypeInMod(ctx, mod, mp, fullNm);
+        if tId >= 0 { return tId; }
+    }
+    if not isBind and siteKind == .Function {
+        ptrB := ctx.target.ptrBits;
+        fnNm := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+        tKey := "$attrval_fn#" + mp + "#" + fnNm + "#" + mod.types.length.toText();
+        fTy := lmir.pushType(
+            mut mod,
+            lmir.LmirType { kind = .Fn, name = fnNm, bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8 },
+            tKey
+        );
+        mut ctx.typeModByTypeIdKey.set(fTy.toText(), mp);
+        return fTy;
+    }
+    if d.typeId >= 0 and d.typeId < m.types.length {
+        tN := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId);
+        if tN >= 0 { return tN; }
+    }
+    if siteKind == .Binding and ctx.modConstGlobalName.has(mp + "#" + d.name) {
+        gn := ctx.modConstGlobalName[mp + "#" + d.name];
+        if ctx.globalVarTypes.has(gn) { return ctx.globalVarTypes[gn]; }
+    }
+    0
+};
+
+collectDeclAttrValJobs := fn(
+    mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, jobs: mut List<AttrValJob>
+): Unit {
+    loop sess.resolvedDeclAttrStart.keys() as dk {
+        isBind := dk.endsWith("#bind");
+        baseDk := if isBind { dk.slice(0, dk.length - 5) } else { dk };
+        hp := lastIndexOfHash(baseDk);
+        if hp <= 0 { continue; }
+        mp := baseDk.slice(0, hp);
+        dId := parseSimpleNonNegInt(baseDk.slice(hp + 1, baseDk.length));
+        if dId < 0 or sess.exhaustiveOnlyModules.has(mp) or not sess.moduleIdxByPath.has(mp) { continue; }
+        m := check.getModule(sess, mp);
+        if dId >= m.decls.length { continue; }
+        d := m.decls[dId];
+        if not isBind and (d.paramCount > 0 or d.ownerParamCount > 0 or lowerTypes.declHasTypeParams(m, d)) {
+            continue;
+        }
+        siteKind := if isBind { check.AttrTargetKind.Binding } else { check.declAttrTargetKind(m, d) };
+        tTy := resolveDeclTargetLmirTyForVal(mut mod, mut ctx, sess, m, mp, d, siteKind, isBind);
+        enqueueMatchingAttrValJobs(
+            sess, sess.resolvedDeclAttrStart[dk], sess.resolvedDeclAttrCount[dk], siteKind, tTy, "", mut jobs
+        );
+    }
+};
+
+collectExprAndGenAttrValJobs := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    snapTypesLen: Int,
+    jobs: mut List<AttrValJob>
+): Unit {
+    loop sess.resolvedExprAttrStart.keys() as ek {
+        st := sess.resolvedExprAttrStart[ek];
+        cnt := sess.resolvedExprAttrCount[ek];
+        fldPos := ek.indexOf("#fld#", 0);
+        if fldPos > 0 {
+            mp := ek.slice(0, fldPos);
+            rest := ek.slice(fldPos + 5, ek.length);
+            sp := rest.indexOf("#", 0);
+            if sp <= 0 or sess.exhaustiveOnlyModules.has(mp) or not sess.moduleIdxByPath.has(mp) { continue; }
+            dId := parseSimpleNonNegInt(rest.slice(0, sp));
+            fIdx := parseSimpleNonNegInt(rest.slice(sp + 1, rest.length));
+            m := check.getModule(sess, mp);
+            if dId < 0 or dId >= m.decls.length { continue; }
+            d := m.decls[dId];
+            if d.paramCount > 0 or d.ownerParamCount > 0 { continue; }
+            var fTy := 0;
+            if fIdx >= 0 and fIdx < d.fieldCount {
+                fld := m.fields[d.fieldStart + fIdx];
+                if fld.typeId >= 0 { fTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, fld.typeId); }
+            }
+            enqueueMatchingAttrValJobs(sess, st, cnt, .Field, fTy, "", mut jobs);
+            continue;
+        }
+        exPos := ek.indexOf("#expr#", 0);
+        if exPos > 0 {
+            mp := ek.slice(0, exPos);
+            eId := parseSimpleNonNegInt(ek.slice(exPos + 6, ek.length));
+            if sess.exhaustiveOnlyModules.has(mp) or not sess.moduleIdxByPath.has(mp) { continue; }
+            m := check.getModule(sess, mp);
+            if eId < 0 or eId >= m.exprs.length { continue; }
+            ex := m.exprs[eId];
+            sKind := match ex.kind {
+                .FnLit or .Lambda { check.AttrTargetKind.Function }
+                .If or .Match or .Loop { check.AttrTargetKind.Control }
+                .ModuleLit { check.AttrTargetKind.Module }
+                _ { check.AttrTargetKind.Block }
+            };
+            enqueueMatchingAttrValJobs(sess, st, cnt, sKind, 0, "", mut jobs);
+            continue;
+        }
+        prPos := ek.indexOf("#prop#", 0);
+        if prPos > 0 {
+            mp := ek.slice(0, prPos);
+            if sess.exhaustiveOnlyModules.has(mp) or not sess.moduleIdxByPath.has(mp) { continue; }
+            enqueueMatchingAttrValJobs(sess, st, cnt, .Field, 0, "", mut jobs);
+        }
+    }
+    /* Concrete monomorphized generic instantiations (e.g. `Box<Int>`, `Box<[Int; 10]>`). */
+    loop ctx.genInstBaseByTyKey.keys() as tyKeyStr {
+        tyId := parseSimpleNonNegInt(tyKeyStr);
+        if tyId < 0 or tyId >= snapTypesLen { continue; }
+        gb := ctx.genInstBaseByTyKey[tyKeyStr];
+        hp := lastIndexOfHash(gb);
+        if hp <= 0 { continue; }
+        gMod := gb.slice(0, hp);
+        gDeclNm := gb.slice(hp + 1, gb.length);
+        if sess.exhaustiveOnlyModules.has(gMod) or not sess.moduleIdxByPath.has(gMod) { continue; }
+        gm := check.getModule(sess, gMod);
+        var gDeclId := -1;
+        loop gm.topDecls as tdId {
+            td := gm.decls[tdId];
+            if td.name == gDeclNm and td.ownerType == "" and td.paramCount > 0 {
+                gDeclId = tdId;
+                break;
+            }
+        }
+        if gDeclId < 0 { continue; }
+        gd := gm.decls[gDeclId];
+        instDisp := formatGenInstDisplayName(mod, ctx, gDeclNm, tyId);
+        gDk := gMod + "#" + gDeclId.toText();
+        if sess.resolvedDeclAttrStart.has(gDk) {
+            enqueueMatchingAttrValJobs(
+                sess, sess.resolvedDeclAttrStart[gDk], sess.resolvedDeclAttrCount[gDk],
+                check.declAttrTargetKind(gm, gd), tyId, instDisp, mut jobs
+            );
+        }
+        tdInst := mod.types[tyId];
+        var fi := 0;
+        loop fi < gd.fieldCount {
+            fk := gMod + "#fld#" + gDeclId.toText() + "#" + fi.toText();
+            if sess.resolvedExprAttrStart.has(fk) {
+                fInstTy := if fi < tdInst.fieldCount and tdInst.fieldStart + fi < mod.fields.length {
+                    mod.fields[tdInst.fieldStart + fi].typeId
+                } else { 0 };
+                enqueueMatchingAttrValJobs(
+                    sess, sess.resolvedExprAttrStart[fk], sess.resolvedExprAttrCount[fk],
+                    .Field, fInstTy, instDisp, mut jobs
+                );
+            }
+            fi += 1;
+        }
+    }
+};
+
+lowerExtraValidatorDeps := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    normEntryPass1: String,
+    existingReachable: Set<String>,
+    jobs: List<AttrValJob>
+): Unit {
+    idx := buildReachIndex(sess);
+    mut reached: Set<String> = [];
+    mut workMods: List<String> = [];
+    mut workDecls: List<Int> = [];
+    mut typeStack: List<Int> = [];
+    mut exprStack: List<Int> = [];
+    mut stmtStack: List<Int> = [];
+    loop jobs as job {
+        v := sess.attrValidators[job.validatorIdx];
+        ra := sess.resolvedAttrs[job.raIdx];
+        if v.implDeclId >= 0 {
+            enqueueReachDecl(mut reached, mut workMods, mut workDecls, v.implMod, v.implDeclId);
+        }
+        if v.attrTypeDeclId >= 0 {
+            enqueueReachDecl(mut reached, mut workMods, mut workDecls, v.attrTypeMod, v.attrTypeDeclId);
+        }
+        if v.methodExprId >= 0 and sess.moduleIdxByPath.has(v.methodMod) {
+            mut exprStack.pushBack(v.methodExprId);
+            drainReachExprAndStmtStacks(
+                ctx, sess, idx, check.getModule(sess, v.methodMod), v.methodMod,
+                mut typeStack, mut exprStack, mut stmtStack, mut reached, mut workMods, mut workDecls
+            );
+        }
+        if ra.exprId >= 0 and sess.moduleIdxByPath.has(ra.modPath) {
+            mut exprStack.pushBack(ra.exprId);
+            drainReachExprAndStmtStacks(
+                ctx, sess, idx, check.getModule(sess, ra.modPath), ra.modPath,
+                mut typeStack, mut exprStack, mut stmtStack, mut reached, mut workMods, mut workDecls
+            );
+        }
+    }
+    var wi := 0;
+    loop wi < workDecls.length {
+        mp := workMods[wi];
+        dId := workDecls[wi];
+        wi += 1;
+        if not sess.moduleIdxByPath.has(mp) { continue; }
+        m := check.getModule(sess, mp);
+        if dId < 0 or dId >= m.decls.length { continue; }
+        d := m.decls[dId];
+        pushDeclNodesToReachStacks(m, d, mut typeStack, mut exprStack, mut stmtStack);
+        drainReachExprAndStmtStacks(
+            ctx, sess, idx, m, mp, mut typeStack, mut exprStack, mut stmtStack,
+            mut reached, mut workMods, mut workDecls
+        );
+        if d.kind == .Record or d.kind == .Enum or d.kind == .Distinct or d.kind == .Alias or d.kind == .Interface {
+            fullNm := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+            oh := idx.byModOwnerHead.getOr(mp + "#" + fullNm, -1);
+            if oh >= 0 { enqueueReachPoolList(idx, mut reached, mut workMods, mut workDecls, mp, oh); }
+            if d.name =!= "" { enqueueReachImplsForTarget(idx, mut reached, mut workMods, mut workDecls, d.name); }
+        }
+    }
+    mut extraOnly: Set<String> = [];
+    loop reached as rk {
+        if not existingReachable.has(rk) {
+            hp := lastIndexOfHash(rk);
+            if hp > 0 and rk.slice(0, hp) =!= normEntryPass1 {
+                mut extraOnly.add(rk);
+            }
+        }
+    }
+    if extraOnly.size > 0 {
+        preRegisterModuleDeclsPass15(mut mod, mut ctx, sess, "", extraOnly);
+        lowerModuleDeclsPass2a(mut mod, mut ctx, sess, "", extraOnly);
+    }
+};
+
+emitAttrValidatorThunk := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    job: AttrValJob,
+    jobIdx: Int
+): String {
+    v := sess.attrValidators[job.validatorIdx];
+    ra := sess.resolvedAttrs[job.raIdx];
+    if not sess.moduleIdxByPath.has(v.methodMod) { return ""; }
+    valMod := check.getModule(sess, v.methodMod);
+    if v.methodExprId < 0 or v.methodExprId >= valMod.exprs.length { return ""; }
+    fnE := valMod.exprs[v.methodExprId];
+    if (fnE.kind =!= .FnLit and fnE.kind =!= .Lambda) or fnE.rhsId < 0 { return ""; }
+
+    selfTy := if v.isTypeSingleton { 0 } else {
+        st0 := lowerTypes.resolveTypeInMod(ctx, mod, v.attrTypeMod, v.attrTypeName);
+        if st0 >= 0 { st0 } else { 0 }
+    };
+
+    /* 1. Lower instantiated validator method `$attr_val_m_<jobIdx>` with `T -> job.targetLmirTy`. */
+    valFnNm := "$attr_val_m_" + jobIdx.toText();
+    sv := saveFnBodyState(mut ctx);
+    prevTpMap := ctx.curTypeParamMap;
+    prevCurMod := ctx.currentModulePath;
+    ctx.curSelfTypeName = v.attrTypeName;
+    ctx.curSelfLmirTy = selfTy;
+    ctx.curFnName = valFnNm;
+    ctx.curFnRetTy = 0;
+    ctx.curFnLocals = [];
+    ctx.cleanupStack = [];
+    ctx.localRename = [];
+    ctx.preDeclaredLocals = [];
+    ctx.varRefParamInnerTy = [];
+    ctx.scopeRenameKeys = [];
+    ctx.scopeRenamePrev = [];
+    ctx.scopeRenameHad = [];
+    ctx.curTypeParamMap = [];
+    ctx.currentModulePath = v.methodMod;
+
+    mut paramIds: List<Int> = [];
+    var ti := 0;
+    loop ti < fnE.childCount {
+        tprm := valMod.params[fnE.childStart + ti];
+        if tprm.name =!= "" { mut ctx.curTypeParamMap.set(tprm.name, job.targetLmirTy); }
+        ti += 1;
+    }
+    var vpIdx := 0;
+    var pi := 0;
+    loop pi < fnE.paramCount {
+        prm := valMod.params[fnE.paramStart + pi];
+        if prm.isTypeParam {
+            if prm.name =!= "" { mut ctx.curTypeParamMap.set(prm.name, job.targetLmirTy); }
+        } else {
+            pTy := if vpIdx == 0 { selfTy } else { 0 };
+            pNm := if prm.name =!= "" and prm.name =!= "_" { prm.name } else { "$_avp" + vpIdx.toText() };
+            mut paramIds.pushBack(pTy);
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = pNm, typeId = pTy, defInit = true });
+            vpIdx += 1;
+        }
+        pi += 1;
+    }
+
+    mut bodyStmts: List<lmir.LmirStmt> = [];
+    _bodyE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, valMod, v.methodMod, fnE.rhsId, mut bodyStmts, 0);
+    mut retV := lmir.makeStmt(.Return);
+    retV.exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    mut bodyStmts.pushBack(retV);
+
+    mut valLocs: List<lmir.LmirLocal> = [];
+    loop ctx.curFnLocals as loc {
+        mut valLocs.pushBack(lmir.LmirLocal {
+            name = loc.name, typeId = loc.typeId, isMut = loc.isMut, hasInitGuard = loc.hasInitGuard,
+            needsZeroInit = not loc.defInit, needsDrop = loc.needsDrop, defInitProven = loc.defInit
+        });
+    }
+    ctx.curTypeParamMap = prevTpMap;
+    ctx.currentModulePath = prevCurMod;
+    restoreFnBodyState(mut ctx, sv);
+
+    valPSpan := lmir.pushChildren(mut mod, paramIds);
+    valLocSpan := lmir.pushLocals(mut mod, valLocs);
+    valBlk := lmir.pushBlock(mut mod, bodyStmts, -1);
+    _valFid := lmir.pushFn(
+        mut mod,
+        lmir.LmirFn {
+            name = valFnNm, paramStart = valPSpan.start, paramCount = valPSpan.count, retTypeId = 0,
+            localStart = valLocSpan.start, localCount = valLocSpan.count, bodyBlockId = valBlk,
+            noSuspend = true, isSynthetic = true, effect = .Mutating
+        }
+    );
+
+    /* 2. Lower 0-arg entry thunk `$attr_val_<jobIdx>` constructing the attribute value and invoking `$attr_val_m_<jobIdx>`. */
+    thunkNm := "$attr_val_" + jobIdx.toText();
+    svT := saveFnBodyState(mut ctx);
+    prevCurModT := ctx.currentModulePath;
+    ctx.curFnName = thunkNm;
+    ctx.curFnRetTy = 0;
+    ctx.curFnLocals = [];
+    ctx.cleanupStack = [];
+    ctx.localRename = [];
+    ctx.preDeclaredLocals = [];
+    ctx.varRefParamInnerTy = [];
+    ctx.currentModulePath = ra.modPath;
+
+    mut thunkStmts: List<lmir.LmirStmt> = [];
+    selfExpr := if v.isTypeSingleton {
+        lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
+    } else {
+        lowerExpr.lowerResolvedAttrExpr(mut mod, mut ctx, sess, ra.modPath, ra.exprId, selfTy, mut thunkStmts, 0, 0)
+    };
+    mut callArgs: List<Int> = [];
+    if paramIds.length >= 1 { mut callArgs.pushBack(selfExpr); }
+    var ai := 1;
+    loop ai < paramIds.length {
+        mut callArgs.pushBack(lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0)));
+        ai += 1;
+    }
+    mut dc := lmir.makeExpr(.DirectCall, 0);
+    dc.strVal = valFnNm;
+    dcSpan := lmir.pushChildren(mut mod, callArgs);
+    dc.argStart = dcSpan.start;
+    dc.argCount = dcSpan.count;
+    callE := lmir.pushExpr(mut mod, dc);
+    mut evalSt := lmir.makeStmt(.ExprEval);
+    evalSt.exprId = callE;
+    mut thunkStmts.pushBack(evalSt);
+    mut retT := lmir.makeStmt(.Return);
+    retT.exprId = lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+    mut thunkStmts.pushBack(retT);
+
+    mut tLocs: List<lmir.LmirLocal> = [];
+    loop ctx.curFnLocals as locT {
+        mut tLocs.pushBack(lmir.LmirLocal {
+            name = locT.name, typeId = locT.typeId, isMut = locT.isMut, hasInitGuard = locT.hasInitGuard,
+            needsZeroInit = not locT.defInit, needsDrop = locT.needsDrop, defInitProven = locT.defInit
+        });
+    }
+    ctx.currentModulePath = prevCurModT;
+    restoreFnBodyState(mut ctx, svT);
+
+    tLocSpan := lmir.pushLocals(mut mod, tLocs);
+    tBlk := lmir.pushBlock(mut mod, thunkStmts, -1);
+    _tFid := lmir.pushFn(
+        mut mod,
+        lmir.LmirFn {
+            name = thunkNm, retTypeId = 0, localStart = tLocSpan.start, localCount = tLocSpan.count,
+            bodyBlockId = tBlk, noSuspend = true, isSynthetic = true, effect = .Mutating
+        }
+    );
+    thunkNm
+};
+
+/** Post-layout, pre-DCE sandboxed execution of all `AttributeValidate<Target>` attributes with true 0-byte cleanup. */
+runAttributeValidatorsPass := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    normEntryPass1: String,
+    reachableDecls: Set<String>
+): Unit {
+    if not mod.ok or sess.attrValidators.length == 0 { return; }
+    snap := snapshotLmirArenas(mod);
+    mut jobs: List<AttrValJob> = [];
+    collectDeclAttrValJobs(mut mod, mut ctx, sess, mut jobs);
+    collectExprAndGenAttrValJobs(mut mod, mut ctx, sess, snap.typesLen, mut jobs);
+    if jobs.length == 0 {
+        restoreLmirArenas(mut mod, snap);
+        return;
+    }
+    lowerExtraValidatorDeps(mut mod, mut ctx, sess, normEntryPass1, reachableDecls, jobs);
+    mut thunkNames: List<String> = [];
+    var ji := 0;
+    loop ji < jobs.length {
+        mut thunkNames.pushBack(emitAttrValidatorThunk(mut mod, mut ctx, sess, jobs[ji], ji));
+        if not mod.ok {
+            restoreLmirArenas(mut mod, snap);
+            return;
+        }
+        ji += 1;
+    }
+    drainPendingGenImpls(mut mod, mut ctx, sess);
+    flushPendingDynGenTrampolines(mut mod, mut ctx, sess);
+    recomputeAggregateTypeLayouts(mut mod);
+    if not mod.ok {
+        restoreLmirArenas(mut mod, snap);
+        return;
+    }
+    /* O(1) batched LVM compile across all attribute validator thunks! */
+    prog := litevm.compileLmirToLvm(mod);
+    if not prog.ok {
+        mod.ok = false;
+        mod.error = "attribute validator LiteVM compile failed: " + prog.error;
+        restoreLmirArenas(mut mod, snap);
+        return;
+    }
+    var runIdx := 0;
+    loop runIdx < jobs.length {
+        tNm := thunkNames[runIdx];
+        if tNm =!= "" {
+            ctPair := litevm.runLvmComptimeStrictWithState(prog, tNm, [], 200000, 16777216);
+            ctRes := ctPair.result;
+            if not ctRes.ok {
+                job := jobs[runIdx];
+                ra := sess.resolvedAttrs[job.raIdx];
+                detail := if ctRes.outOfGas {
+                    "attribute validator exceeded compile-time gas limit (200000)"
+                } else if ctRes.error =!= "" {
+                    ctRes.error
+                } else {
+                    "attribute validator trapped at compile time"
+                };
+                instSuffix := if job.instLabel =!= "" { " (for " + job.instLabel + ")" } else { "" };
+                mod.ok = false;
+                mod.error = ra.modPath + ":" + ra.line.toText() + ":" + ra.column.toText() + ": " +
+                    detail + instSuffix;
+                break;
+            }
+        }
+        runIdx += 1;
+    }
+    restoreLmirArenas(mut mod, snap);
+};
+
 /** Checks, lowers, and optionally optimizes `entryPath` governed by `cfg` (`-Odev`, `-O0`..`-Oz`, composable knobs). */
 pub lowerProjectWithConfig := fn(
     sess: mut check.CheckSession, entryPath: String, target: TargetProfile, runOpts: Bool, cfg: optCfg.OptConfig
@@ -9615,7 +10222,9 @@ pub lowerProjectWithConfig := fn(
     flushPendingDynGenTrampolines(mut mod, mut ctx, sess);
     recomputeAggregateTypeLayouts(mut mod);
     finalizeStructuralLmirFlags(mut mod, ctx, sess);
+    runAttributeValidatorsPass(mut mod, mut ctx, sess, normEntryPass1, reachableDecls);
     sess.modulePaths = savedModPaths;
+    if not mod.ok { return mod; }
 
     cycErr := opt.checkAlwaysInlineCycles(mod);
     if cycErr =!= "" {
@@ -9679,5 +10288,6 @@ lowerExpr := import "./lower-expr";
 lowerStmt := import "./lower-stmt";
 lowerTypes := import "./lower-types";
 pub { TargetProfile, LmirBuilder } := import "./lower-types";
+litevm := import "./lvm";
 opt := import "./opt";
 validate := import "./validate";

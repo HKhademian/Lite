@@ -34,6 +34,11 @@ pub runLvmBoundedWithState := fn(
 ): (result: LvmRunResult, state: LvmState) {
     lvmRt.runLvmBoundedWithState(prog, entryFn, args, gasLimit, memMaxBytes, breakpoints)
 };
+pub runLvmComptimeStrictWithState := fn(
+    prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit: GasBudget, memMaxBytes: Int
+): (result: LvmRunResult, state: LvmState) {
+    lvmRt.runLvmComptimeStrictWithState(prog, entryFn, args, gasLimit, memMaxBytes)
+};
 pub lvmCurrentFnName := fn(prog: LvmProgram, vm: LvmState): String { lvmRt.lvmCurrentFnName(prog, vm) };
 pub lvmLineForPc := fn(prog: LvmProgram, pc: LvmPc): Int { lvmRt.lvmLineForPc(prog, pc) };
 pub lvmFormatLocals := fn(prog: LvmProgram, vm: LvmState): List<String> { lvmRt.lvmFormatLocals(prog, vm) };
