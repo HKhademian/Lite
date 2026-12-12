@@ -616,7 +616,7 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     goldenPreloadSyms: List<String> = [
         "Alias", "Align", "AnyTarget", "Array", "ArrayIter", "ArrayLiteral", "ArraySugar",
         "AsMutView", "AsView",
-        "Attribute", "AutoWrap", "AwaitCarrier", "AwaitOutput", "Awaitable", "Binding", "Block", "Bool",
+        "Attribute", "AttributeValidate", "AutoWrap", "AwaitCarrier", "AwaitOutput", "Awaitable", "Binding", "Block", "Bool",
         "BoolLiteral", "Byte", "CollectBuilder", "Control", "Copy", "Coro", "Debug", "Distinct", "Drop", "Enum",
         "EnumValue", "Error", "Escaping", "Export", "Extern", "Field", "FieldOf", "FieldType", "Float",
         "Float16", "Float32", "Float64", "Float8", "Floating", "FloatingLiteral", "Flow",
@@ -699,7 +699,7 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         if nm =!= "" { mut actualAttrs.add(nm); }
     }
     goldenAttrs: List<String> = [
-        "Alias", "Align", "AnyTarget", "Attribute", "AutoWrap", "Binding", "Block", "Control",
+        "Alias", "Align", "AnyTarget", "Attribute", "AttributeValidate", "AutoWrap", "Binding", "Block", "Control",
         "Escaping", "Export", "Extern", "Field", "Impl", "Inline", "Intrinsic", "NoEscape",
         "NoNiche", "NoPanic", "Overlap", "Packed", "Pure", "RepeatableAttribute", "Sealed", "align",
         "export", "extern", "inline", "intrinsic", "no_niche", "overlap", "packed", "pure",
@@ -728,11 +728,11 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
         }
         ii += 1;
     }
-    INTRINSIC_ID_RATCHET_LEAF := 268;
-    INTRINSIC_ID_RATCHET_TOTAL := 277;
+    INTRINSIC_ID_RATCHET_LEAF := 269;
+    INTRINSIC_ID_RATCHET_TOTAL := 278;
     test.check("100% of pub IntrinsicId.* entries documented: missing=" + undocIds.join("; "), undocIds.length == 0);
-    test.checkInt("IntrinsicId leaf count exact ratchet == 268", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
-    test.checkInt("IntrinsicId total pub count exact ratchet == 277", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
+    test.checkInt("IntrinsicId leaf count exact ratchet == 269", INTRINSIC_ID_RATCHET_LEAF, leafIdDecls);
+    test.checkInt("IntrinsicId total pub count exact ratchet == 278", INTRINSIC_ID_RATCHET_TOTAL, totalIdDecls);
 }
 
 /* 17d. Zero ghost hardcoded built-in type names across compiler front/middle-end & LSP. */

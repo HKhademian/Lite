@@ -1,0 +1,638 @@
+/** Wave 17F (Topic 013 Layer 1 `AttributeValidate<Target>` + `S1` Strict Attachment + `4A` Guard):
+    - S1 positive pre-header/post-name binding attributes, lambda/record post-header construct attrs,
+      and 3-backend parity (C11 `-Wall -Wextra -Werror`, Direct `.wasm`, LiteVM).
+    - S1 negative strict-attachment rejections in `checkProject`.
+    - Formatter & linter `AttributePlacement` S1 safety (binding/field attrs only) + idempotency.
+    - Multi-module & generic `AttributeValidate<Target>` positive parity + `-Oz` 0-byte survival (`4A`).
+    - Negative `AttributeValidate` diagnostics & `comptimeStrict` sandbox enforcement (gas, CSPRNG, `sys_exit`). */
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+libDir := path.join(root, "lib");
+stdPreload := path.join(libDir, "$preload.lt");
+
+tmpRes := fs.makeTempDir("lite-w17f-attrs-l1-s1-");
+test.check(
+    "makeTempDir: " + (match tmpRes { .ok(_) { "" } .err(e) { e.format() } }),
+    (match tmpRes { .ok(_) { true } .err(_) { false } })
+);
+wsDir := (tmpRes else { "" });
+
+writeSrc := fn(filePath: String, content: String): Unit {
+    res := fs.writeText(filePath, content);
+    test.check(
+        "write " + filePath + ": " + (match res { .ok(_) { "" } .err(e) { e.format() } }),
+        (match res { .ok(_) { true } .err(_) { false } })
+    );
+};
+
+bytesContainAscii := fn(haystack: List<Int>, needle: String): Bool {
+    pat := needle.utf8Encode();
+    pLen := pat.length;
+    hLen := haystack.length;
+    if pLen == 0 { return true; }
+    if pLen > hLen { return false; }
+    var i := 0;
+    loop i <= hLen - pLen {
+        var j := 0;
+        var matched := true;
+        loop j < pLen {
+            if haystack[i + j] =!= pat[j] {
+                matched = false;
+                break;
+            }
+            j += 1;
+        }
+        if matched { return true; }
+        i += 1;
+    }
+    false
+};
+
+runC11 := fn(name: String, mC: lmir.LmirModule, wantOut: String): String {
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    writeSrc(cPath, cRes.code);
+    flags := ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath];
+    cc := proc.run(ccBin, flags, wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+    cRes.code
+};
+
+runWasm := fn(name: String, projDir: String, entryPath: String, wantOut: String): List<Int> {
+    emptyPkgs: Map<String, String> = [];
+    var mut sessW := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    mW := lower.lowerProject(mut sessW, entryPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    if not mW.ok { return []; }
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", testBytes.writeIntBytesOk(wasmPath, wRes.bytes));
+    runJs := "import { readFileSync } from 'node:fs';" +
+        " import { runLiteWasm } from './site/compile.ts';" +
+        " const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\")));" +
+        " if (!r.ok) { console.error(r.error); process.exit(1); }" +
+        " process.stdout.write(r.stdout);";
+    nodeExe := project.nodeExecPath();
+    rW := proc.run(nodeExe, ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+    wRes.bytes
+};
+
+runAll3 := fn(name: String, projDir: String, entryPath: String, wantOut: String): String {
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, entryPath, .ActiveAll);
+    test.check(name + " checks ok: " + res.error, res.ok);
+    if not res.ok { return ""; }
+    mC := lower.lowerProject(mut sess, entryPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    if not mC.ok { return ""; }
+    cCode := runC11(name, mC, wantOut);
+    _wBytes := runWasm(name, projDir, entryPath, wantOut);
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+    cCode
+};
+
+expectRejectAll := fn(name: String, projDir: String, src: String, wants: List<String>): Unit {
+    srcPath := path.join(projDir, name + ".lts");
+    writeSrc(srcPath, src);
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    res := check.checkProject(mut sess, srcPath, .ActiveAll);
+    test.check(name + " fails checkProject (err=" + res.error + ")", not res.ok);
+    loop wants as w {
+        msg := name + " err contains '" + w + "' (got: " + res.error + ")";
+        test.check(msg, res.error.contains(w));
+    }
+};
+
+expectLowerFail := fn(name: String, projDir: String, src: String, wants: List<String>): Unit {
+    srcPath := path.join(projDir, name + ".lts");
+    writeSrc(srcPath, src);
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(projDir, libDir, emptyPkgs, stdPreload);
+    chk := check.checkProject(mut sess, srcPath, .ActiveAll);
+    test.check(name + " passes checkProject before lowering: " + chk.error, chk.ok);
+    if not chk.ok { return; }
+    m := lower.lowerProject(mut sess, srcPath, lower.native64Profile(), true);
+    test.check(name + " fails lowering (err=" + m.error + ")", not m.ok);
+    loop wants as w {
+        msg := name + " lower err contains '" + w + "' (got: " + m.error + ")";
+        test.check(msg, m.error.contains(w));
+    }
+};
+
+countAttrPlacementWarns := fn(fileName: String, src: String, placement: fmt.AttributePlacement): Int {
+    lr := lexer.tokenize(src);
+    astM := parser.parseTokens(fileName, "", lr);
+    cfg := lint.LintLimits { enabled = true, attributes = placement };
+    diags := lint.lintModule(astM, cfg);
+    var count := 0;
+    loop diags as dg {
+        if dg.code == "attribute-placement" { count += 1; }
+    }
+    count
+};
+
+/* ============================================================================
+   1. S1 Positive: pre-header & post-name Binding attrs, lambda & record
+      post-header construct attrs, and 3-backend parity (C11, Wasm, LiteVM).
+   ============================================================================ */
+s1PosSrc := [
+    "io := import \"core/io\";",
+    "BindA := record {};",
+    "impl Type<BindA> as Attribute<Binding>;",
+    "BindB := record {};",
+    "impl Type<BindB> as Attribute<Binding>;",
+    "MaxBytes := record {",
+    "    pub limit: Int;",
+    "};",
+    "impl MaxBytes as Attribute<Record>;",
+    "Rec := record {",
+    "    pub base: Int;",
+    "};",
+    "pub Rec.meth #BindA := fn(): Int #Pure { 6 };",
+    "#BindA var x := 1;",
+    "var y #BindA := 2;",
+    "c #BindA #BindB := 3;",
+    "d #BindA: Int = 4;",
+    "var mut m #BindA: Int = 5;",
+    "f := (v: Int): Int #Pure { v + 1 };",
+    "User := record #Packed #(MaxBytes { limit = 16 }) {",
+    "    pub a: Int;",
+    "    pub b: Int;",
+    "};",
+    "x = x + 10;",
+    "m = m + 1;",
+    "u := User { a = 7, b = 8 };",
+    "io.outputLine(",
+    "    \"s1=\" + x.toText() + \":\" + y.toText() + \":\" + c.toText() + \":\" + d.toText() +",
+    "        \":\" + m.toText() + \":\" + Rec.meth().toText() + \":\" + f(9).toText() +",
+    "        \":\" + (u.a + u.b).toText() + \":\" + Type<User>.byteSize.toText() +",
+    "        \":\" + Type<User>.hasAttr<Type<Packed>>().toText() +",
+    "        \":\" + Type<User>.hasAttr<MaxBytes>().toText() +",
+    "        \":\" + Type<User>.getAttr<MaxBytes>().limit.toText()",
+    ");"
+].join("\n") + "\n";
+
+s1PosPath := path.join(wsDir, "s1_positive.lts");
+writeSrc(s1PosPath, s1PosSrc);
+_s1C := runAll3("s1_positive", wsDir, s1PosPath, "s1=11:2:3:4:6:6:10:15:16:true:true:16\n");
+
+/* ============================================================================
+   2. S1 Negative: strict binding vs construct attachment rejections.
+   ============================================================================ */
+s1BindPrelude := [
+    "BindA := record {};",
+    "impl Type<BindA> as Attribute<Binding>;"
+].join("\n") + "\n";
+
+expectRejectAll(
+    "s1_reject_packed_pre_header",
+    wsDir,
+    "#Packed User := record { pub a: Int; };\n",
+    ["layout attributes go after record/enum", "cannot be applied to Binding"]
+);
+
+expectRejectAll(
+    "s1_reject_pure_pre_header",
+    wsDir,
+    "#Pure foo := fn(): Int { 1 };\n",
+    ["cannot be applied to Binding", "place construct attributes post-header"]
+);
+
+expectRejectAll(
+    "s1_reject_binding_attr_on_fn_header",
+    wsDir,
+    s1BindPrelude + "foo := fn(): Int #BindA { 1 };\n",
+    ["cannot be applied to Function"]
+);
+
+expectRejectAll(
+    "s1_reject_binding_attr_on_destructure",
+    wsDir,
+    s1BindPrelude + "#BindA (a, b) := (1, 2);\n",
+    ["leading attribute"]
+);
+
+expectRejectAll(
+    "s1_reject_binding_attr_on_var_destructure",
+    wsDir,
+    s1BindPrelude + "#BindA var (a, b) := (1, 2);\n",
+    ["binding attributes cannot be attached to destructuring declarations"]
+);
+
+/* ============================================================================
+   3. Formatter & Linter S1 Safety + Idempotency (.Leading / .Inline / .Preserve).
+   ============================================================================ */
+s1FmtInlineSrc := [
+    "x #BindA := 1;",
+    "User := record #Packed {",
+    "    pub a: Int;",
+    "};",
+    "pub f := fn(): Int #Pure { 1 };",
+    "pub g #BindA := fn(): Int #Pure { 2 };"
+].join("\n") + "\n";
+
+s1FmtLeadingWant := [
+    "#BindA",
+    "x := 1;",
+    "User := record #Packed {",
+    "    pub a: Int;",
+    "};",
+    "pub f := fn(): Int #Pure { 1 };",
+    "#BindA",
+    "pub g := fn(): Int #Pure { 2 };"
+].join("\n") + "\n";
+
+leadOpts := fmt.FormatOptions { attributes = .Leading };
+inlOpts := fmt.FormatOptions { attributes = .Inline };
+presOpts := fmt.FormatOptions { attributes = .Preserve };
+
+fmtLead := fmt.formatLiteOpts(s1FmtInlineSrc, leadOpts);
+test.checkText(
+    "fmt .Leading moves only binding attrs to leading lines and keeps construct attrs inline",
+    s1FmtLeadingWant,
+    fmtLead
+);
+test.checkText("fmt .Leading is idempotent", fmtLead, fmt.formatLiteOpts(fmtLead, leadOpts));
+
+fmtInl := fmt.formatLiteOpts(fmtLead, inlOpts);
+test.checkText(
+    "fmt .Inline moves leading binding attrs post-name and keeps construct attrs untouched",
+    s1FmtInlineSrc,
+    fmtInl
+);
+test.checkText("fmt .Inline is idempotent", fmtInl, fmt.formatLiteOpts(fmtInl, inlOpts));
+
+s1FmtMixedSrc := [
+    "#BindA",
+    "x := 1;",
+    "y #BindB := 2;",
+    "User := record #Packed {",
+    "    pub a: Int;",
+    "};",
+    "pub f := fn(): Int #Pure { 1 };"
+].join("\n") + "\n";
+
+fmtPres := fmt.formatLiteOpts(s1FmtMixedSrc, presOpts);
+test.checkText("fmt .Preserve leaves mixed placement unchanged", s1FmtMixedSrc, fmtPres);
+test.checkText("fmt .Preserve is idempotent", fmtPres, fmt.formatLiteOpts(fmtPres, presOpts));
+
+lintInlineBindAndFieldSrc := [
+    "x #BindA := 1;",
+    "User := record #Packed {",
+    "    pub a #FldA: Int;",
+    "};",
+    "pub f := fn(): Int #Pure { 1 };"
+].join("\n") + "\n";
+
+lintLeadingBindAndFieldSrc := [
+    "#BindA",
+    "x := 1;",
+    "User := record #Packed {",
+    "    #FldA",
+    "    pub a: Int;",
+    "};",
+    "pub f := fn(): Int #Pure { 1 };"
+].join("\n") + "\n";
+
+lintConstructOnlySrc := [
+    "User := record #Packed {",
+    "    pub a: Int;",
+    "};",
+    "pub f := fn(): Int #Pure { 1 };"
+].join("\n") + "\n";
+
+test.checkInt(
+    "lint .Leading flags inline binding + field attrs only",
+    2,
+    countAttrPlacementWarns("s1_lint_lead.lt", lintInlineBindAndFieldSrc, .Leading)
+);
+test.checkInt(
+    "lint .Inline flags leading binding + field attrs only",
+    2,
+    countAttrPlacementWarns("s1_lint_inl.lt", lintLeadingBindAndFieldSrc, .Inline)
+);
+test.checkInt(
+    "lint .Leading emits 0 warnings on construct attrs",
+    0,
+    countAttrPlacementWarns("s1_lint_construct_lead.lt", lintConstructOnlySrc, .Leading)
+);
+test.checkInt(
+    "lint .Inline emits 0 warnings on construct attrs",
+    0,
+    countAttrPlacementWarns("s1_lint_construct_inl.lt", lintConstructOnlySrc, .Inline)
+);
+
+/* ============================================================================
+   4. AttributeValidate Positive, Multi-Module, Generic & 0-Byte Survival (4A).
+   ============================================================================ */
+valPosDir := path.join(wsDir, "val_pos");
+mkValDir := fs.makeDir(valPosDir);
+test.check(
+    "makeDir val_pos: " + (match mkValDir { .ok(_) { "" } .err(e) { e.format() } }),
+    (match mkValDir { .ok(_) { true } .err(_) { false } })
+);
+
+validatorsSrc := [
+    "pub MaxBytes := record {",
+    "    pub limit: Int;",
+    "};",
+    "pub impl MaxBytes as Attribute<Record>;",
+    "pub impl MaxBytes as AttributeValidate<Record> {",
+    "    validate := fn<T: Type<Record>>(self: Self, _: Type<T>): Unit {",
+    "        if Type<T>.byteSize > self.limit {",
+    "            compileError(\"VAL_SENTINEL_MAXBYTES_ZERO_BYTES: record exceeds MaxBytes limit\");",
+    "        }",
+    "    };",
+    "};",
+    "pub Route := record {",
+    "    pub path: String;",
+    "};",
+    "pub Route.get := fn(path: String): Self {",
+    "    Route { =path }",
+    "};",
+    "pub impl Route as Attribute<Function>;",
+    "pub impl Route as AttributeValidate<Function> {",
+    "    validate := fn<T: Type<Function>>(self: Self, _: Type<T>): Unit {",
+    "        if not self.path.startsWith(\"/\") {",
+    "            compileError(\"VAL_SENTINEL_ROUTE_ZERO_BYTES: Route path must start with /\");",
+    "        }",
+    "    };",
+    "};"
+].join("\n") + "\n";
+
+valAppSrc := [
+    "io := import \"core/io\";",
+    "validators := import \"./validators\";",
+    "OkRec := record #(validators.MaxBytes { limit = 16 }) {",
+    "    pub a: Int;",
+    "    pub b: Int;",
+    "};",
+    "Box := record<T: Type> #(validators.MaxBytes { limit = 16 }) {",
+    "    pub v: T;",
+    "};",
+    "NeverUsed := record<T: Type> #(validators.MaxBytes { limit = 1 }) {",
+    "    pub v: T;",
+    "};",
+    "handler := fn(): String #validators.Route.get(\"/users/:id\") {",
+    "    .#(validators.Route).path",
+    "};",
+    "r := OkRec { a = 10, b = 32 };",
+    "bx := Box<Int> { v = 7 };",
+    "io.outputLine(",
+    "    \"val=\" + (r.a + r.b).toText() + \":\" + bx.v.toText() +",
+    "        \":\" + Type<OkRec>.byteSize.toText() + \":\" + Type<Box<Int>>.byteSize.toText() +",
+    "        \":\" + handler()",
+    ");"
+].join("\n") + "\n";
+
+writeSrc(path.join(valPosDir, "validators.lt"), validatorsSrc);
+valAppPath := path.join(valPosDir, "app.lts");
+writeSrc(valAppPath, valAppSrc);
+
+_valC := runAll3("attr_validate_pos", valPosDir, valAppPath, "val=42:7:16:8:/users/:id\n");
+
+/* 4A Guard: 0-byte survival under -Oz for both C11 (native64) and Direct .wasm (wasm32). */
+emptyPkgsOz: Map<String, String> = [];
+var mut sessOzC := check.newMultiRootCheckSession(valPosDir, libDir, emptyPkgsOz, stdPreload);
+mOzC := lower.lowerProjectWithConfig(mut sessOzC, valAppPath, lower.native64Profile(), true, optCfg.OptConfig.Oz);
+test.check("4A Oz lower native64 ok: " + mOzC.error, mOzC.ok);
+if mOzC.ok {
+    cOzRes := emitC.emitCWithConfig(mOzC, false, optCfg.OptConfig.Oz);
+    test.check("4A Oz emitC ok: " + cOzRes.error, cOzRes.ok);
+    test.check(
+        "4A C11 -Oz has 0 occurrences of VAL_SENTINEL_MAXBYTES_ZERO_BYTES",
+        not cOzRes.code.contains("VAL_SENTINEL_MAXBYTES_ZERO_BYTES")
+    );
+    test.check(
+        "4A C11 -Oz has 0 occurrences of VAL_SENTINEL_ROUTE_ZERO_BYTES",
+        not cOzRes.code.contains("VAL_SENTINEL_ROUTE_ZERO_BYTES")
+    );
+    test.check(
+        "4A C11 -Oz has 0 occurrences of $attr_val",
+        not cOzRes.code.contains("$attr_val")
+    );
+}
+
+var mut sessOzW := check.newMultiRootCheckSession(valPosDir, libDir, emptyPkgsOz, stdPreload);
+mOzW := lower.lowerProjectWithConfig(mut sessOzW, valAppPath, lower.wasm32Profile(), true, optCfg.OptConfig.Oz);
+test.check("4A Oz lower wasm32 ok: " + mOzW.error, mOzW.ok);
+if mOzW.ok {
+    wOzRes := emitWasm.emitWasm(mOzW);
+    test.check("4A Oz emitWasm ok: " + wOzRes.error, wOzRes.ok);
+    test.check(
+        "4A Wasm -Oz has 0 occurrences of VAL_SENTINEL_MAXBYTES_ZERO_BYTES",
+        not bytesContainAscii(wOzRes.bytes, "VAL_SENTINEL_MAXBYTES_ZERO_BYTES")
+    );
+    test.check(
+        "4A Wasm -Oz has 0 occurrences of VAL_SENTINEL_ROUTE_ZERO_BYTES",
+        not bytesContainAscii(wOzRes.bytes, "VAL_SENTINEL_ROUTE_ZERO_BYTES")
+    );
+    test.check(
+        "4A Wasm -Oz has 0 occurrences of $attr_val",
+        not bytesContainAscii(wOzRes.bytes, "$attr_val")
+    );
+}
+
+/* ============================================================================
+   5. AttributeValidate Negative & comptimeStrict Sandbox Enforcement.
+   ============================================================================ */
+maxBytesPrelude := [
+    "MaxBytes := record {",
+    "    pub limit: Int;",
+    "};",
+    "impl MaxBytes as Attribute<Record>;",
+    "impl MaxBytes as AttributeValidate<Record> {",
+    "    validate := fn<T: Type<Record>>(self: Self, _: Type<T>): Unit {",
+    "        if Type<T>.byteSize > self.limit {",
+    "            compileError(\"record exceeds MaxBytes limit\");",
+    "        }",
+    "    };",
+    "};"
+].join("\n") + "\n";
+
+expectLowerFail(
+    "val_neg_unreferenced_big_record",
+    wsDir,
+    maxBytesPrelude + [
+        "UnusedBig := record #(MaxBytes { limit = 8 }) {",
+        "    pub a: Int;",
+        "    pub b: Int;",
+        "};",
+        "ok := 1;",
+        "_ := ok;"
+    ].join("\n") + "\n",
+    ["record exceeds MaxBytes limit"]
+);
+
+expectLowerFail(
+    "val_neg_referenced_big_record",
+    wsDir,
+    maxBytesPrelude + [
+        "UsedBig := record #(MaxBytes { limit = 8 }) {",
+        "    pub a: Int;",
+        "    pub b: Int;",
+        "};",
+        "u := UsedBig { a = 1, b = 2 };",
+        "_ := u.a;"
+    ].join("\n") + "\n",
+    ["record exceeds MaxBytes limit"]
+);
+
+expectLowerFail(
+    "val_neg_generic_box_too_big",
+    wsDir,
+    [
+        "GenLimit := record {",
+        "    pub limit: Int;",
+        "};",
+        "impl GenLimit as Attribute<Record>;",
+        "impl GenLimit as AttributeValidate<Record> {",
+        "    validate := fn<T: Type<Record>>(self: Self, _: Type<T>): Unit {",
+        "        if Type<T>.byteSize > self.limit {",
+        "            compileError(\"generic record too big\");",
+        "        }",
+        "    };",
+        "};",
+        "Box := record<T: Type> #(GenLimit { limit = 16 }) {",
+        "    pub v: T;",
+        "};",
+        "b := Box<[Int; 10]> { v = [0; 10] };",
+        "_ := b.v[0];"
+    ].join("\n") + "\n",
+    ["generic record too big", "Box<"]
+);
+
+expectLowerFail(
+    "val_neg_route_missing_slash",
+    wsDir,
+    [
+        "Route := record {",
+        "    pub path: String;",
+        "};",
+        "Route.get := fn(path: String): Self {",
+        "    Route { =path }",
+        "};",
+        "impl Route as Attribute<Function>;",
+        "impl Route as AttributeValidate<Function> {",
+        "    validate := fn<T: Type<Function>>(self: Self, _: Type<T>): Unit {",
+        "        if not self.path.startsWith(\"/\") {",
+        "            compileError(\"Route path must start with /\");",
+        "        }",
+        "    };",
+        "};",
+        "badHandler := fn(): Int #Route.get(\"missing-slash\") { 1 };",
+        "_ := badHandler();"
+    ].join("\n") + "\n",
+    ["Route path must start with /"]
+);
+
+expectLowerFail(
+    "val_neg_infinite_loop_gas_limit",
+    wsDir,
+    [
+        "SpinAttr := record {};",
+        "impl Type<SpinAttr> as Attribute<Record>;",
+        "impl Type<SpinAttr> as AttributeValidate<Record> {",
+        "    validate := fn<T: Type<Record>>(_: Self, _: Type<T>): Unit {",
+        "        var i := 0;",
+        "        loop i >= 0 {",
+        "            i += 1;",
+        "        }",
+        "    };",
+        "};",
+        "SpinRec := record #SpinAttr {",
+        "    pub a: Int;",
+        "};",
+        "_ := SpinRec { a = 1 };"
+    ].join("\n") + "\n",
+    ["gas limit"]
+);
+
+expectLowerFail(
+    "val_neg_crypto_random_forbidden",
+    wsDir,
+    [
+        "crypto := import \"core/crypto\";",
+        "RandAttr := record {};",
+        "impl Type<RandAttr> as Attribute<Record>;",
+        "impl Type<RandAttr> as AttributeValidate<Record> {",
+        "    validate := fn<T: Type<Record>>(_: Self, _: Type<T>): Unit {",
+        "        bs := crypto.randomBytes(4);",
+        "        if bs.length == 0 {",
+        "            compileError(\"unreachable\");",
+        "        }",
+        "    };",
+        "};",
+        "RandRec := record #RandAttr {",
+        "    pub a: Int;",
+        "};",
+        "_ := RandRec { a = 1 };"
+    ].join("\n") + "\n",
+    ["forbidden at compile time"]
+);
+
+expectLowerFail(
+    "val_neg_sys_exit_forbidden",
+    wsDir,
+    [
+        "sysExit := fn(code: Int): Unit #extern(\"lite_host\", \"sys_exit\");",
+        "ExitAttr := record {};",
+        "impl Type<ExitAttr> as Attribute<Record>;",
+        "impl Type<ExitAttr> as AttributeValidate<Record> {",
+        "    validate := fn<T: Type<Record>>(_: Self, _: Type<T>): Unit {",
+        "        sysExit(0);",
+        "        compileError(\"should not reach\");",
+        "    };",
+        "};",
+        "ExitRec := record #ExitAttr {",
+        "    pub a: Int;",
+        "};",
+        "_ := ExitRec { a = 1 };"
+    ].join("\n") + "\n",
+    ["forbidden at compile time"]
+);
+
+_rm := fs.remove(wsDir);
+test.done("active-attrs-layer1-s1");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+fmt := import "lite/compiler/format";
+lexer := import "lite/compiler/lexer";
+lint := import "lite/compiler/lint";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvm := import "lite/compiler/lvm";
+parser := import "lite/compiler/parser";
+optCfg := import "lite/internal/opt-config";
+project := import "lite/test-host";
+testBytes := import "tests/internal/test-bytes";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
