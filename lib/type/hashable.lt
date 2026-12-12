@@ -26,15 +26,15 @@ pub FnvHasher := record {
 };
 
 /** Creates a fresh 64-bit FNV-1a hasher initialized to the standard offset basis. */
-pub FnvHasher.create := fn(): Self #inline(.Required) {
+pub FnvHasher.create := fn(): Self #inline(.Hint) {
     Self { state = FNV1A_64_OFFSET }
 };
 
 pub impl FnvHasher as Hasher {
-    writeByte := fn(self: mut Self, byte: Byte): Unit #inline(.Required) {
+    writeByte := fn(self: mut Self, byte: Byte): Unit #inline(.Hint) {
         self.state = self.state.bitXor(cast<UnsignedInt64>(byte)).wrappingMul(FNV1A_64_PRIME);
     };
-    writeBytes := fn(self: mut Self, bytes: SliceView<Byte>): Unit #inline(.Required) {
+    writeBytes := fn(self: mut Self, bytes: SliceView<Byte>): Unit #inline(.Hint) {
         n := bytes.length;
         ptr := bytes.rawDataPtr();
         var s := self.state;
@@ -46,7 +46,7 @@ pub impl FnvHasher as Hasher {
         }
         self.state = s;
     };
-    finish := fn(self: Self): UnsignedInt64 #inline(.Required) {
+    finish := fn(self: Self): UnsignedInt64 #inline(.Hint) {
         self.state.bitXor(self.state.uncheckedShiftRight(33))
     };
 };
@@ -58,7 +58,7 @@ pub hashValue := fn<T: Type<Hashable>>(value: T): UnsignedInt64 #inline(.Never) 
     h.finish()
 };
 
-writeU64 := fn<H: Type<Hasher>>(h: mut H, value: UnsignedInt64): Unit #inline(.Required) {
+writeU64 := fn<H: Type<Hasher>>(h: mut H, value: UnsignedInt64): Unit #inline(.Hint) {
     var x := value;
     var i := 0;
     loop i < 8 {
@@ -69,7 +69,7 @@ writeU64 := fn<H: Type<Hasher>>(h: mut H, value: UnsignedInt64): Unit #inline(.R
     }
 };
 
-writeI64 := fn<H: Type<Hasher>>(h: mut H, value: Int): Unit #inline(.Required) {
+writeI64 := fn<H: Type<Hasher>>(h: mut H, value: Int): Unit #inline(.Hint) {
     writeU64(mut h, cast<UnsignedInt64>(value));
 };
 
@@ -84,13 +84,13 @@ hashFloat64 := fn<H: Type<Hasher>>(h: mut H, value: Float64): Unit {
 };
 
 pub impl SignedInteger as Hashable {
-    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Required) {
+    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Hint) {
         writeI64(mut h, cast<Int>(self));
     };
 };
 
 pub impl UnsignedInteger as Hashable {
-    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Required) {
+    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Hint) {
         writeU64(mut h, cast<UnsignedInt64>(self));
     };
 };
@@ -102,14 +102,14 @@ pub impl Floating as Hashable {
 /* --- Built-in Bool and String conformances --- */
 
 pub impl Bool as Hashable {
-    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Required) {
+    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Hint) {
         b: Byte = if self { 1 } else { 0 };
         mut h.writeByte(b);
     };
 };
 
 pub impl String as Hashable {
-    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Required) {
+    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Hint) {
         mut h.writeBytes(self.bytes());
         mut h.writeByte(255);
     };

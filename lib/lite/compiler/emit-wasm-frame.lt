@@ -886,6 +886,14 @@ pub buildWasmFramePlanWithOpt := fn(m: lmir.LmirModule, f: lmir.LmirFn, enablePo
         }
     }
 
+    if enablePool and zeroInitBytes > 0 {
+        newZeroCur := reorderFrameSlotsByFreq(m, f, mut localOff, liveAcc.useCount, 0);
+        if newZeroCur >= 0 {
+            cursor = newZeroCur;
+            zeroInitBytes = newZeroCur;
+        }
+    }
+
     /* 2. Parameter spill slots (written non-mut ValueMem params or addrTaken scalar/pair params). */
     var pi := 0;
     loop pi < f.paramCount {

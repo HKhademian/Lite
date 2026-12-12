@@ -218,7 +218,7 @@ nestedSrc := [
     "    m: Arena;",
     "    pos: Int;",
     "};",
-    "Pass.add := fn(p: mut Self, v: Int): Int {",
+    "Pass.add := fn(p: mut Self, v: Int): Int #inline(.Never) {",
     "    p.pos += 1;",
     "    pushArena(mut p.m, v)",
     "};",

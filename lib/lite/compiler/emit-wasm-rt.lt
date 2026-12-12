@@ -394,6 +394,14 @@ pub WasmRtIds := record {
     pub zeroFpFn: Int = -1;
     pub cp24DstFpFn: Int = -1;
     pub cpDstFpFn: Int = -1;
+    pub fpFn: Int = -1;
+    pub fp2Fn: Int = -1;
+    pub emptyStrFn: Int = -1;
+    pub fpLd64Fn: Int = -1;
+    pub fpLd8uFn: Int = -1;
+    pub fpLd32Fn: Int = -1;
+    pub fpSt64Fn: Int = -1;
+    pub fpSt8Fn: Int = -1;
     pub float64ToTextFn: Int = -1;
     pub float32ToTextFn: Int = -1;
     pub fmaF64Fn: Int = -1;
@@ -858,18 +866,27 @@ pub encodeRtStrSubView := fn(ids: WasmRtIds): List<Int> {
     finishBody(4, 0, b)
 };
 
-/** `__rt_lit_str(ptr: i32, byteLen: i32) -> (i64, i64)`: packs an ASCII external static string literal in 12 ops. */
+/** `__rt_lit_str(ptr: i32) -> (i64, i64)`: packs a NUL-terminated ASCII external static string literal. */
 pub encodeRtLitStr := fn(): List<Int> {
     mut b: List<Int> = [];
-    /* w0 = (u64(byteLen) << 32) | u64(ptr) */
+    /* Param 0=ptr. Local 1=len (i32). */
+    wBlock(mut b, .Void);
+    wLoop(mut b, .Void);
+    wLGet(mut b, 0); wLGet(mut b, 1); wOp(mut b, .I32Add); wLoad8U(mut b, 0); wOp(mut b, .I32Eqz);
+    wBrIf(mut b, 1);
+    wLGet(mut b, 1); wI32(mut b, 1); wOp(mut b, .I32Add); wLSet(mut b, 1);
+    wBr(mut b, 0);
+    wOp(mut b, .End);
+    wOp(mut b, .End);
+    /* w0 = (u64(len) << 32) | u64(ptr) */
     wLGet(mut b, 1); wOp(mut b, WasmOpcode.I64ExtendI32U);
     wI64(mut b, 32); wOp(mut b, WasmOpcode.I64Shl);
     wLGet(mut b, 0); wOp(mut b, WasmOpcode.I64ExtendI32U);
     wOp(mut b, WasmOpcode.I64Or);
-    /* w1 = EXT_SIGN_BIT | u64(byteLen) */
+    /* w1 = EXT_SIGN_BIT | u64(len) */
     wLGet(mut b, 1); wOp(mut b, WasmOpcode.I64ExtendI32U);
     wI64(mut b, EXT_SIGN_BIT); wOp(mut b, WasmOpcode.I64Or);
-    finishBody(0, 0, b)
+    finishBody(1, 0, b)
 };
 
 /** `__rt_st16(w0: i64, w1: i64, ptr: i32)`: stores a 16-byte i64 pair (`String`) at `ptr`. */
@@ -1007,6 +1024,64 @@ pub encodeRtCp24DstFp := fn(): List<Int> {
     wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
     wLGet(mut b, 1);
     wI32(mut b, 24); wMemCopy(mut b);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_fp(off: i32) -> i32`: returns `$__stack_pointer + off` (-1B/site vs `local.get fp; i32.const off; i32.add`). */
+pub encodeRtFp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_fp2(off1: i32, off2: i32) -> (i32, i32)`: returns two `$__stack_pointer`-relative addresses (-4B/pair). */
+pub encodeRtFp2 := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
+    wGGet(mut b, .StackPtr); wLGet(mut b, 1); wOp(mut b, .I32Add);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_empty_str() -> (i64, i64)`: returns packed empty SSO string `(0, 0)` (-2B/site). */
+pub encodeRtEmptyStr := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wI64(mut b, 0); wI64(mut b, 0);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_fp_ld64(off: i32) -> i64`: loads i64 at `$__stack_pointer + off` (-1B/site when offset < 64 or >= 128). */
+pub encodeRtFpLd64 := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add); wLoad64(mut b, 0);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_fp_ld8u(off: i32) -> i32`: loads u8 at `$__stack_pointer + off` (-1B/site when offset < 64 or >= 128). */
+pub encodeRtFpLd8u := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add); wLoad8U(mut b, 0);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_fp_ld32(off: i32) -> i32`: loads i32 at `$__stack_pointer + off` (-1B/site when offset < 64 or >= 128). */
+pub encodeRtFpLd32 := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 0); wOp(mut b, .I32Add);
+    wOp(mut b, .I32Load); mut b.pushBack(0); u32Leb(mut b, 0);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_fp_st64(val: i64, off: i32)`: stores i64 at `$__stack_pointer + off` (-1B/site when offset < 64 or >= 128). */
+pub encodeRtFpSt64 := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 1); wOp(mut b, .I32Add); wLGet(mut b, 0); wStore64(mut b, 0);
+    finishBody(0, 0, b)
+};
+
+/** `__rt_fp_st8(val: i32, off: i32)`: stores u8 at `$__stack_pointer + off` (-1B/site when offset < 64 or >= 128). */
+pub encodeRtFpSt8 := fn(): List<Int> {
+    mut b: List<Int> = [];
+    wGGet(mut b, .StackPtr); wLGet(mut b, 1); wOp(mut b, .I32Add); wLGet(mut b, 0); wStore8(mut b, 0);
     finishBody(0, 0, b)
 };
 

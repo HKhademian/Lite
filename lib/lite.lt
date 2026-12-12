@@ -14,6 +14,16 @@ buildProject := fn(): m.ProjectConfig {
         m.grant(.IntrinsicImport, ["core/**", "type/**", "lite/intrinsic/**", "lite/compiler/intrinsics.lt"]),
         m.grant(.ExternFfi, ["core/internal/**", "core/crypto.lt", "core/process.lt", "core/time.lt", "gfx/internal/host/**", "external/**", "type/string.lt"])
     ];
+    cfg.cSources = [
+        "core/internal/c/alloc.c",
+        "core/internal/c/sys_io.c",
+        "core/internal/c/sys_net.c",
+        "core/internal/c/process.c",
+        "core/internal/c/time.c",
+        "core/internal/c/crypto.c",
+        "external/internal/c/pool.c",
+        "gfx/internal/c/surface_stub.c"
+    ];
     cfg.lint.warnUndocumented = true;
     cfg
 };

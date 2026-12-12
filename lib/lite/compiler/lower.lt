@@ -9566,6 +9566,7 @@ pub lowerProjectWithConfig := fn(
 
     var mut mod := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
     mod.targetWordBits = target.wordBits;
+    mod.targetFreestanding = target.freestanding;
     savedModPaths := sess.modulePaths;
     if sess.exhaustiveOnlyModules.size > 0 {
         mut filtMods: List<String> = [];
@@ -9614,6 +9615,23 @@ pub lowerProjectWithConfig := fn(
         mod.ok = false;
         mod.error = npErr;
         return mod;
+    }
+    if target.arch =!= "wasm32" and not target.freestanding {
+        loop sess.accessPolicies as pol {
+            if pol.cSources.length > 0 {
+                mut mod.cFfiPkgs.pushBack(lmir.LmirCFfiPkg {
+                    pkgName = pol.pkgName,
+                    rootDir = pol.rootDir,
+                    cSources = pol.cSources,
+                    includeDirs = pol.includeDirs
+                });
+            }
+        }
+        loop sess.virtualFiles.keys() as vk {
+            if vk.endsWith(".c") or vk.endsWith(".h") {
+                mut mod.cFfiVfs.set(vk, sess.virtualFiles[vk]);
+            }
+        }
     }
     mod
 };

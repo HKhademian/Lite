@@ -84,10 +84,9 @@ compileWithSession := fn(
                 };
             }
             mut extraSyms: List<String> = [];
-            if not freestanding and
-                (cRes.code.contains("lt_alloc(") or cRes.code.contains("lt_calloc(") or
-                    cRes.code.contains("lt_realloc(") or cRes.code.contains("lt_free(")) {
-                mut extraSyms.pushBack("lt_alloc");
+            if not freestanding {
+                if cRes.needsAlloc { mut extraSyms.pushBack("lt_alloc"); }
+                if cRes.needsSyncParkWait { mut extraSyms.pushBack("sys_poll_wait"); }
             }
             liveSyms := cFfi.collectLiveExternSymbols(lm, extraSyms);
             ffi := cFfi.resolvePackageCFfi(sess.accessPolicies, liveSyms, sess.virtualFiles);

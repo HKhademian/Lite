@@ -56,15 +56,51 @@ pub ensureLtBoxRuntimeFns := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     bp := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, 5);
     pp := lowerTypes.ensureRawPtrTypeId(mut mod, ctx, bp);
 
-    if not mod.fnIdxByName.has("__lt_box_alloc_raw") {
-        erPushHelperFn(
-            mut mod, mut ctx, "__lt_box_alloc_raw", bp, [2], [erLocal("n", 2, false)], -1, false, true, "rt_alloc_bytes"
-        );
+    var allocFnNm := "";
+    var allocWasmRawNm := "";
+    var allocCallocNm := "";
+    var freeFnNm := "";
+    var freeWasmRawNm := "";
+    loop ctx.modFnNameMap.keys() as fk {
+        if fk.endsWith("/core/internal/alloc.lt#allocBytes") or fk == "core/internal/alloc.lt#allocBytes" {
+            allocFnNm = ctx.modFnNameMap[fk];
+        } else if fk.endsWith("/core/internal/alloc-wasm.lt#allocRaw") or fk == "core/internal/alloc-wasm.lt#allocRaw" {
+            allocWasmRawNm = ctx.modFnNameMap[fk];
+        } else if fk.endsWith("/core/internal/alloc.lt#callocBytes") or fk == "core/internal/alloc.lt#callocBytes" {
+            allocCallocNm = ctx.modFnNameMap[fk];
+        } else if fk.endsWith("/core/internal/alloc.lt#freeBytes") or fk == "core/internal/alloc.lt#freeBytes" {
+            freeFnNm = ctx.modFnNameMap[fk];
+        } else if fk.endsWith("/core/internal/alloc-wasm.lt#freeRaw") or fk == "core/internal/alloc-wasm.lt#freeRaw" {
+            freeWasmRawNm = ctx.modFnNameMap[fk];
+        }
     }
-    if not mod.fnIdxByName.has("__lt_box_free_raw") {
-        erPushHelperFn(
-            mut mod, mut ctx, "__lt_box_free_raw", 0, [bp], [erLocal("p", bp, false)], -1, true, true, "rt_free_bytes"
-        );
+    var useCalloc := false;
+    if allocFnNm == "" {
+        if allocWasmRawNm =!= "" {
+            allocFnNm = allocWasmRawNm;
+        } else if allocCallocNm =!= "" {
+            allocFnNm = allocCallocNm;
+            useCalloc = true;
+        } else {
+            allocFnNm = "__lt_box_alloc_raw";
+            if not mod.fnIdxByName.has(allocFnNm) {
+                erPushHelperFn(
+                    mut mod, mut ctx, allocFnNm, bp, [2], [erLocal("n", 2, false)], -1, false, true, "rt_alloc_bytes"
+                );
+            }
+        }
+    }
+    if freeFnNm == "" {
+        if freeWasmRawNm =!= "" {
+            freeFnNm = freeWasmRawNm;
+        } else {
+            freeFnNm = "__lt_box_free_raw";
+            if not mod.fnIdxByName.has(freeFnNm) {
+                erPushHelperFn(
+                    mut mod, mut ctx, freeFnNm, 0, [bp], [erLocal("p", bp, false)], -1, true, true, "rt_free_bytes"
+                );
+            }
+        }
     }
 
     mut retD := lmir.makeStmt(.Return);
@@ -84,7 +120,8 @@ pub ensureLtBoxRuntimeFns := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     if8.thenBlockId = lmir.pushBlock(mut mod, [setP], -1); if8.elseBlockId = -1;
     mut stN.pushBack(if8);
     totSz := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [erLGet(mut mod, 2, "paySz"), erIConst(mut mod, 16)]);
-    mut stN.pushBack(erLDecl("box", erDCall(mut mod, "__lt_box_alloc_raw", bp, [totSz])));
+    allocArgs := if useCalloc { [totSz, erIConst(mut mod, 1)] } else { [totSz] };
+    mut stN.pushBack(erLDecl("box", erDCall(mut mod, allocFnNm, bp, allocArgs)));
     hdrP := lmir.makeIntrinsicCall(mut mod, .PtrCast, pp, [erLGet(mut mod, bp, "box")]);
     mut evH := lmir.makeStmt(.ExprEval); evH.exprId = lmir.makeIntrinsicCall(
         mut mod,
@@ -147,7 +184,7 @@ pub ensureLtBoxRuntimeFns := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
     edDr.targetId = lmir.makeIntrinsicCall(mut mod, .PtrAdd, bp, [erLGet(mut mod, bp, "box"), erIConst(mut mod, 16)]);
     mut evFr := lmir.makeStmt(.ExprEval); evFr.exprId = erDCall(
         mut mod,
-        "__lt_box_free_raw",
+        freeFnNm,
         0,
         [erLGet(mut mod, bp, "box")]
     );
@@ -167,7 +204,7 @@ pub ensureLtBoxRuntimeFns := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lo
 
     mut evFo := lmir.makeStmt(.ExprEval); evFo.exprId = erDCall(
         mut mod,
-        "__lt_box_free_raw",
+        freeFnNm,
         0,
         [erLGet(mut mod, bp, "box")]
     );

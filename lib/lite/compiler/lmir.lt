@@ -555,6 +555,14 @@ pub LmirOptStats := record {
     pub devirtualized: Int = 0;
 };
 
+/** Transient (non-wire) validated package C-FFI source descriptor propagated for single-file `emitC`. */
+pub LmirCFfiPkg := record {
+    pub pkgName: String;
+    pub rootDir: String;
+    pub cSources: List<String> = [];
+    pub includeDirs: List<String> = [];
+};
+
 /** Complete lowered LMIR program/package module.
     NOTE on `childIds`: `childIds` is a single shared heterogeneous flat integer pool
     whose slices hold `LmirTypeId` (for `LmirType.paramStart..` and `LmirFn.paramStart..`)
@@ -570,6 +578,7 @@ pub LmirModule := record {
     pub targetPtrBits: Int = 64;
     pub targetWordBits: Int = 64;
     pub targetSimdBits: Int = 128;
+    pub targetFreestanding: Bool = false;
     pub types: List<LmirType> = [];
     pub typeIdxByKey: Map<String, LmirTypeId> = [];
     pub fields: List<LmirField> = [];
@@ -586,6 +595,8 @@ pub LmirModule := record {
     pub vtables: List<LmirVtable> = [];
     pub vtableMethods: List<String> = [];
     pub optStats: LmirOptStats = LmirOptStats {};
+    pub cFfiPkgs: List<LmirCFfiPkg> = [];
+    pub cFfiVfs: Map<String, String> = [];
 };
 
 /** Appends a static `.rodata` type descriptor and returns its `typeDescs` index. */

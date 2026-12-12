@@ -643,6 +643,29 @@ pub amalgamateCOutput := fn(emittedC: String, ffi: ResolvedCFfi, vfs: Map<String
     (ok = true, code = out, error = "")
 };
 
+/** Resolves and amalgamates pre-validated `m.cFfiPkgs` into `emittedC` for direct `emitC.emitC(m, ...)` callers. */
+pub amalgamateForModule := fn(
+    m: lmir.LmirModule, emittedC: String, needsAlloc: Bool, needsSyncParkWait: Bool
+): (ok: Bool, code: String, error: String) {
+    if m.targetFreestanding or m.cFfiPkgs.length == 0 {
+        return (ok = true, code = emittedC, error = "");
+    }
+    mut extraSyms: List<String> = [];
+    if needsAlloc { mut extraSyms.pushBack("lt_alloc"); }
+    if needsSyncParkWait { mut extraSyms.pushBack("sys_poll_wait"); }
+    liveSyms := collectLiveExternSymbols(m, extraSyms);
+    mut policies: List<access.PackageAccessPolicy> = [];
+    loop m.cFfiPkgs as cp {
+        var mut pol := access.emptyPackagePolicy(cp.pkgName, cp.rootDir, true, false);
+        pol.cSources = cp.cSources;
+        pol.includeDirs = cp.includeDirs;
+        mut policies.pushBack(pol);
+    }
+    ffi := resolvePackageCFfi(policies, liveSyms, m.cFfiVfs);
+    if not ffi.ok { return (ok = false, code = "", error = ffi.error); }
+    amalgamateCOutput(emittedC, ffi, m.cFfiVfs)
+};
+
 fs := import "core/file";
 path := import "core/path";
 tb := import "core/text-builder";
