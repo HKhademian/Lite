@@ -5368,8 +5368,7 @@ exprHasObservableEffect := fn(m: lmir.LmirModule, exprId: Int, obsFns: Set<Strin
 };
 
 blockHasObservableEffect := fn(
-    m: lmir.LmirModule, blkId: Int, globalNames: Set<String>, obsFns: Set<String>, anyTdDropObs: Bool,
-    isCleanupRoot: Bool, depth: Int
+    m: lmir.LmirModule, blkId: Int, obsFns: Set<String>, anyTdDropObs: Bool, isCleanupRoot: Bool, depth: Int
 ): Bool {
     if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return false; }
     blk := m.blocks[blkId];
@@ -5384,8 +5383,6 @@ blockHasObservableEffect := fn(
             if s.exprId >= 0 and s.exprId < m.exprs.length and m.exprs[s.exprId].kind =!= .UnitConst {
                 if exprHasObservableEffect(m, s.exprId, obsFns, 0) { return true; }
             }
-        } else if s.kind == .LocalSet and globalNames.has(s.strVal) {
-            return true;
         } else if isCleanupRoot and s.kind == .ErasedDrop and anyTdDropObs {
             return true;
         }
@@ -5395,23 +5392,22 @@ blockHasObservableEffect := fn(
             return true;
         }
         if s.thenBlockId >= 0 and
-            blockHasObservableEffect(m, s.thenBlockId, globalNames, obsFns, anyTdDropObs, isCleanupRoot, depth + 1) {
+            blockHasObservableEffect(m, s.thenBlockId, obsFns, anyTdDropObs, isCleanupRoot, depth + 1) {
             return true;
         }
         if s.elseBlockId >= 0 and
-            blockHasObservableEffect(m, s.elseBlockId, globalNames, obsFns, anyTdDropObs, isCleanupRoot, depth + 1) {
+            blockHasObservableEffect(m, s.elseBlockId, obsFns, anyTdDropObs, isCleanupRoot, depth + 1) {
             return true;
         }
         if s.bodyBlockId >= 0 and
-            blockHasObservableEffect(m, s.bodyBlockId, globalNames, obsFns, anyTdDropObs, isCleanupRoot, depth + 1) {
+            blockHasObservableEffect(m, s.bodyBlockId, obsFns, anyTdDropObs, isCleanupRoot, depth + 1) {
             return true;
         }
         if s.kind == .Switch {
             var sci := 0;
             loop sci < s.caseCount {
                 if blockHasObservableEffect(
-                    m, m.switchCases[s.caseStart + sci].blockId, globalNames, obsFns, anyTdDropObs, isCleanupRoot,
-                    depth + 1
+                    m, m.switchCases[s.caseStart + sci].blockId, obsFns, anyTdDropObs, isCleanupRoot, depth + 1
                 ) {
                     return true;
                 }
@@ -5420,14 +5416,13 @@ blockHasObservableEffect := fn(
         }
         si += 1;
     }
-    false
+    blk.resultExprId >= 0 and exprHasObservableEffect(m, blk.resultExprId, obsFns, 0)
 };
 
 /** Recursively scans a live function body for `.RecoverBlock` or `.UnwindCheck`/`.PanicTrap` cleanup blocks with observable side effects. */
 blockNeedsPanicUnwind := fn(
     m: lmir.LmirModule,
     blkId: Int,
-    globalNames: Set<String>,
     obsFns: Set<String>,
     anyTdDropObs: Bool,
     depth: Int,
@@ -5443,29 +5438,29 @@ blockNeedsPanicUnwind := fn(
         }
         if s.kind == .RecoverBlock { return true; }
         if (s.kind == .UnwindCheck or s.kind == .PanicTrap) and s.bodyBlockId >= 0 {
-            if blockHasObservableEffect(m, s.bodyBlockId, globalNames, obsFns, anyTdDropObs, true, 0) {
+            if blockHasObservableEffect(m, s.bodyBlockId, obsFns, anyTdDropObs, true, 0) {
                 return true;
             }
             si += 1;
             continue;
         }
         if s.thenBlockId >= 0 and
-            blockNeedsPanicUnwind(m, s.thenBlockId, globalNames, obsFns, anyTdDropObs, depth + 1) {
+            blockNeedsPanicUnwind(m, s.thenBlockId, obsFns, anyTdDropObs, depth + 1) {
             return true;
         }
         if s.elseBlockId >= 0 and
-            blockNeedsPanicUnwind(m, s.elseBlockId, globalNames, obsFns, anyTdDropObs, depth + 1) {
+            blockNeedsPanicUnwind(m, s.elseBlockId, obsFns, anyTdDropObs, depth + 1) {
             return true;
         }
         if s.bodyBlockId >= 0 and
-            blockNeedsPanicUnwind(m, s.bodyBlockId, globalNames, obsFns, anyTdDropObs, depth + 1) {
+            blockNeedsPanicUnwind(m, s.bodyBlockId, obsFns, anyTdDropObs, depth + 1) {
             return true;
         }
         if s.kind == .Switch {
             var sci := 0;
             loop sci < s.caseCount {
                 if blockNeedsPanicUnwind(
-                    m, m.switchCases[s.caseStart + sci].blockId, globalNames, obsFns, anyTdDropObs, depth + 1
+                    m, m.switchCases[s.caseStart + sci].blockId, obsFns, anyTdDropObs, depth + 1
                 ) {
                     return true;
                 }
@@ -5477,16 +5472,92 @@ blockNeedsPanicUnwind := fn(
     false
 };
 
-/** True when `m` contains a live `.RecoverBlock`, non-entry `#export`, or any live cleanup block with observable side effects (`P0-W1675-3` Option A). */
+/** True when `blkId` or any transitive callee contains a recoverable `.PanicTrap`, `.RecoverBlock`, or indirect call. */
+exprMayUnwindPanic := fn(m: lmir.LmirModule, exprId: Int, visited: mut Set<String>, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length or depth > 24 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .IndirectCall or .DynCall or .VtableCall { return true; }
+        .DirectCall {
+            if e.strVal =!= "" and m.fnIdxByName.has(e.strVal) {
+                if fnMayUnwindPanic(m, m.fnIdxByName[e.strVal], mut visited, depth + 1) { return true; }
+            }
+        }
+        _ { }
+    };
+    if e.lhsId >= 0 and exprMayUnwindPanic(m, e.lhsId, mut visited, depth + 1) { return true; }
+    if e.rhsId >= 0 and exprMayUnwindPanic(m, e.rhsId, mut visited, depth + 1) { return true; }
+    var i := 0;
+    loop i < e.argCount {
+        if exprMayUnwindPanic(m, m.childIds[e.argStart + i], mut visited, depth + 1) { return true; }
+        i += 1;
+    }
+    false
+};
+
+blockMayUnwindPanic := fn(m: lmir.LmirModule, blkId: Int, visited: mut Set<String>, depth: Int): Bool {
+    if blkId < 0 or blkId >= m.blocks.length or depth > 32 { return false; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .Nop {
+            si += 1;
+            continue;
+        }
+        if s.kind == .RecoverBlock { return true; }
+        if s.kind == .PanicTrap {
+            isRawTrap := s.bodyBlockId < 0 and (s.strVal == "" or s.strVal == "trap") and
+                (s.exprId < 0 or (s.exprId < m.exprs.length and m.exprs[s.exprId].kind == .IntrinsicCall and
+                    m.exprs[s.exprId].intrinsicOp == .Trap and m.exprs[s.exprId].argCount == 0));
+            if not isRawTrap { return true; }
+        }
+        if s.exprId >= 0 and exprMayUnwindPanic(m, s.exprId, mut visited, depth + 1) { return true; }
+        if s.condId >= 0 and exprMayUnwindPanic(m, s.condId, mut visited, depth + 1) { return true; }
+        if s.targetId >= 0 and s.kind =!= .UnwindCheck and exprMayUnwindPanic(m, s.targetId, mut visited, depth + 1) {
+            return true;
+        }
+        if s.thenBlockId >= 0 and blockMayUnwindPanic(m, s.thenBlockId, mut visited, depth + 1) { return true; }
+        if s.elseBlockId >= 0 and blockMayUnwindPanic(m, s.elseBlockId, mut visited, depth + 1) { return true; }
+        if s.bodyBlockId >= 0 and s.kind =!= .UnwindCheck and
+            blockMayUnwindPanic(m, s.bodyBlockId, mut visited, depth + 1) {
+            return true;
+        }
+        if s.kind == .Switch {
+            var sci := 0;
+            loop sci < s.caseCount {
+                if blockMayUnwindPanic(m, m.switchCases[s.caseStart + sci].blockId, mut visited, depth + 1) {
+                    return true;
+                }
+                sci += 1;
+            }
+        }
+        si += 1;
+    }
+    blk.resultExprId >= 0 and exprMayUnwindPanic(m, blk.resultExprId, mut visited, depth + 1)
+};
+
+fnMayUnwindPanic := fn(m: lmir.LmirModule, fnIdx: Int, visited: mut Set<String>, depth: Int): Bool {
+    if fnIdx < 0 or fnIdx >= m.fns.length or depth > 32 { return false; }
+    f := m.fns[fnIdx];
+    if f.noPanic or f.isIntrinsic or f.isExtern { return false; }
+    if visited.has(f.name) { return false; }
+    mut visited.add(f.name);
+    if f.cleanupBlockId >= 0 { return true; }
+    f.bodyBlockId >= 0 and blockMayUnwindPanic(m, f.bodyBlockId, mut visited, depth + 1)
+};
+
+/** True when `m` contains a live `.RecoverBlock`, unwinding non-entry `#export`, or any live cleanup block with observable side effects (`P0-W1675-3` Option A). */
 moduleNeedsPanicUnwind := fn(m: lmir.LmirModule): Bool {
     var fi := 0;
     loop fi < m.fns.length {
-        if m.fns[fi].isExport and m.fns[fi].name =!= lmir.ENTRY_MAIN { return true; }
+        if m.fns[fi].isExport and m.fns[fi].name =!= lmir.ENTRY_MAIN {
+            mut vis: Set<String> = [];
+            if fnMayUnwindPanic(m, fi, mut vis, 0) { return true; }
+        }
         fi += 1;
     }
 
-    mut globalNames: Set<String> = [];
-    loop m.globals as g { mut globalNames.add(g.name); }
     mut obsFns: Set<String> = [];
     var fiE := 0;
     loop fiE < m.fns.length {
@@ -5508,7 +5579,7 @@ moduleNeedsPanicUnwind := fn(m: lmir.LmirModule): Bool {
         loop fIdx < m.fns.length {
             fnO := m.fns[fIdx];
             if not fnO.isExtern and not fnO.isIntrinsic and fnO.bodyBlockId >= 0 and not obsFns.has(fnO.name) {
-                if blockHasObservableEffect(m, fnO.bodyBlockId, globalNames, obsFns, false, false, 0) {
+                if blockHasObservableEffect(m, fnO.bodyBlockId, obsFns, false, false, 0) {
                     mut obsFns.add(fnO.name);
                     changed = true;
                 }
@@ -5530,10 +5601,10 @@ moduleNeedsPanicUnwind := fn(m: lmir.LmirModule): Bool {
         fu := m.fns[fiU];
         if not fu.isExtern and not fu.isIntrinsic {
             if fu.cleanupBlockId >= 0 and
-                blockHasObservableEffect(m, fu.cleanupBlockId, globalNames, obsFns, anyTdDropObs, true, 0) {
+                blockHasObservableEffect(m, fu.cleanupBlockId, obsFns, anyTdDropObs, true, 0) {
                 return true;
             }
-            if fu.bodyBlockId >= 0 and blockNeedsPanicUnwind(m, fu.bodyBlockId, globalNames, obsFns, anyTdDropObs, 0) {
+            if fu.bodyBlockId >= 0 and blockNeedsPanicUnwind(m, fu.bodyBlockId, obsFns, anyTdDropObs, 0) {
                 return true;
             }
         }

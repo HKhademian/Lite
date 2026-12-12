@@ -1,18 +1,15 @@
 /* Freestanding Direct-.wasm linear-memory runtime: segregated free-list allocator, 2x i64 SSO String, SWAR UTF-8 cursor cache, and native in-WASM string/int helpers. */
 
-/* Fixed linear-memory layout below STATIC_BASE = 4096:
+/* Fixed linear-memory layout below STATIC_BASE = 8192:
    [0..64)      null guard
    [64..80)     16B SIMD dynamic-lane scratch buffer (RT_SIMD_SCRATCH, 16-byte aligned)
    [128..132)   SSO edge-materialization ring cursor (i32)
-   [160..1184)  64-slot UTF-8 cursor cache (64 x 16B: ptr, byteLen, cpIdx, byteOff)
    [1184..1280) 3 x 32B internal scratch slots (SCRATCH_0/1/2) for SSO unpacking
-   [1280..1408) 32 segregated free-list heads (i32 x 32: 0..15 = 16..256B step 16B, 16..31 = 512B..16MB)
    [2048..4096) 2048B SSO edge-materialization ring buffer (128 x 16B slots)
-   [4096..)     static interned string literals (> 14 bytes) */
+   [4096..8192) UTF-8 cursor cache
+   [8192..)     static interned string literals (> 14 bytes) */
 pub RT_SIMD_SCRATCH := 64;
-pub RT_FREE_HEADS := 1280;
 pub RT_SSO_RING_POS := 128;
-pub RT_HEAP_BASE := 132;
 pub RT_UTF8_CACHE := 4096;
 pub RT_SCRATCH_0 := 1184;
 pub RT_SCRATCH_1 := 1216;
@@ -667,133 +664,7 @@ emitIsNameContByte := fn(b: mut List<Int>, byteLoc: Int): Unit {
 };
 
 /* =========================================================================
-   1. Segregated Free-List Allocator (`__lite_alloc` / `__lite_free`)
-   ========================================================================= */
-
-/** `__lite_alloc(size: i32) -> i32`: 32-class segregated free-list (16..256B step 16B, 512B..16MB pow2) + bump + memory.grow. */
-pub encodeRtAlloc := fn(): List<Int> {
-    mut b: List<Int> = [];
-    /* Params: 0=size. Locals (i32): 1=cls, 2=bsz, 3=head, 4=raw, 5=tot, 6=needEnd */
-    /* If size <= 0 { size = 1 }; trap on huge >2GB-32 requests to prevent 32-bit wraparound */
-    wLGet(mut b, 0); wI32(mut b, 0); wOp(mut b, WasmOpcode.I32LeS);
-    wIf(mut b, WasmValType.Void); wI32(mut b, 1); wLSet(mut b, 0); wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 0); wI32(mut b, 2147483616); wOp(mut b, WasmOpcode.I32GtU);
-    wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-
-    /* Fast path: size <= 256MB -> classes 0..15 (16..256B step 16B) or 16..35 (512B..256MB pow2) */
-    wLGet(mut b, 0); wI32(mut b, 268435456); wOp(mut b, WasmOpcode.I32LeU);
-    wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 0); wI32(mut b, 256); wOp(mut b, WasmOpcode.I32LeU);
-    wIf(mut b, WasmValType.Void);
-    /* cls = (size - 1) >>> 4; bsz = (cls + 1) << 4 */
-    wLGet(mut b, 0); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Sub);
-    wI32(mut b, 4); wOp(mut b, WasmOpcode.I32ShrU); wLTee(mut b, 1);
-    wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add);
-    wI32(mut b, 4); wOp(mut b, WasmOpcode.I32Shl); wLSet(mut b, 2);
-    wOp(mut b, WasmOpcode.Else);
-    wI32(mut b, 16); wLSet(mut b, 1);
-    wI32(mut b, 512); wLSet(mut b, 2);
-    wBlock(mut b, WasmValType.Void);
-    wLoop(mut b, WasmValType.Void);
-    wLGet(mut b, 2); wLGet(mut b, 0); wOp(mut b, WasmOpcode.I32GeU); wBrIf(mut b, 1);
-    wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Shl); wLSet(mut b, 2);
-    wLGet(mut b, 1); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 1);
-    wBr(mut b, 0);
-    wOp(mut b, WasmOpcode.End);
-    wOp(mut b, WasmOpcode.End);
-    wOp(mut b, WasmOpcode.End);
-    /* head = i32.load(RT_FREE_HEADS + cls * 4) */
-    wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, WasmOpcode.I32Shl); wLoad32(mut b, RT_FREE_HEADS); wLTee(mut b, 3);
-    wIf(mut b, WasmValType.Void);
-    /* pop head -> store next = i32.load(head), clear freed bit in header, zero-fill size bytes, return head */
-    wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, WasmOpcode.I32Shl);
-    wLGet(mut b, 3); wLoad32(mut b, 0);
-    wStore32(mut b, RT_FREE_HEADS);
-    wLGet(mut b, 3); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Sub); wLGet(mut b, 1); wStore32(mut b, 0);
-    wLGet(mut b, 3); wI32(mut b, 0); wLGet(mut b, 0); wMemFill(mut b);
-    wLGet(mut b, 3); wOp(mut b, WasmOpcode.Return);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 2); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 5);
-    wOp(mut b, WasmOpcode.Else);
-    /* Large alloc: cls = -1, tot = ((size + 7) & ~7) + 8 */
-    wI32(mut b, -1); wLSet(mut b, 1);
-    wLGet(mut b, 0); wI32(mut b, 7); wOp(mut b, WasmOpcode.I32Add);
-    wI32(mut b, -8); wOp(mut b, WasmOpcode.I32And);
-    wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 5);
-    wOp(mut b, WasmOpcode.End);
-
-    /* Bump __heap_ptr (guard 32-bit wraparound and memory.grow failure) */
-    wGGet(mut b, WasmGlobalId.HeapPtr); wLTee(mut b, 4);
-    wLGet(mut b, 5); wOp(mut b, WasmOpcode.I32Add); wLTee(mut b, 6);
-    wLGet(mut b, 4); wOp(mut b, WasmOpcode.I32LtU);
-    wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 6);
-    wOp(mut b, WasmOpcode.MemorySize); mut b.pushBack(0);
-    wLTee(mut b, 7);
-    wI32(mut b, 16); wOp(mut b, WasmOpcode.I32Shl);
-    wOp(mut b, WasmOpcode.I32GtU);
-    wIf(mut b, WasmValType.Void);
-    /* Geometric growth (2x clamped to [32, 512] pages = 2MB..32MB) with exact-fit fallback to avoid 1-page kernel trap storms. */
-    wLGet(mut b, 6);
-    wLGet(mut b, 7); wI32(mut b, 16); wOp(mut b, WasmOpcode.I32Shl);
-    wOp(mut b, WasmOpcode.I32Sub);
-    wI32(mut b, 65535); wOp(mut b, WasmOpcode.I32Add);
-    wI32(mut b, 16); wOp(mut b, WasmOpcode.I32ShrU);
-    wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add);
-    wLSet(mut b, 3); /* local 3 = neededPages */
-    wLGet(mut b, 7); wLSet(mut b, 8); /* local 8 = growPages */
-    wLGet(mut b, 8); wI32(mut b, 32); wOp(mut b, WasmOpcode.I32LtU);
-    wIf(mut b, WasmValType.Void); wI32(mut b, 32); wLSet(mut b, 8); wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 8); wI32(mut b, 512); wOp(mut b, WasmOpcode.I32GtU);
-    wIf(mut b, WasmValType.Void); wI32(mut b, 512); wLSet(mut b, 8); wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 8); wLGet(mut b, 3); wOp(mut b, WasmOpcode.I32LtU);
-    wIf(mut b, WasmValType.Void); wLGet(mut b, 3); wLSet(mut b, 8); wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 8);
-    wOp(mut b, WasmOpcode.MemoryGrow); mut b.pushBack(0);
-    wI32(mut b, 0); wOp(mut b, WasmOpcode.I32LtS);
-    wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 3);
-    wOp(mut b, WasmOpcode.MemoryGrow); mut b.pushBack(0);
-    wI32(mut b, 0); wOp(mut b, WasmOpcode.I32LtS);
-    wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-    wOp(mut b, WasmOpcode.End);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 6); wGSet(mut b, WasmGlobalId.HeapPtr);
-    /* Store header [cls, 0] at raw, return raw + 8 */
-    wLGet(mut b, 4); wLGet(mut b, 1); wStore32(mut b, 0);
-    wLGet(mut b, 4); wI32(mut b, 0); wStore32(mut b, 4);
-    wLGet(mut b, 4); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Add);
-    finishBody(8, 0, b)
-};
-
-/** `__lite_free(ptr: i32)`: pushes valid small blocks back onto their class free-list in O(1). */
-pub encodeRtFree := fn(): List<Int> {
-    mut b: List<Int> = [];
-    /* Params: 0=ptr. Locals (i32): 1=cls */
-    /* Reject null, fixed runtime, static data, static .bss globals, and shadow-stack pointers (< RT_HEAP_BASE) */
-    wLGet(mut b, 0); wI32(mut b, 0); wLoad32(mut b, RT_HEAP_BASE); wOp(mut b, WasmOpcode.I32LtU);
-    wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
-    /* Ignore stale pointers at or above HeapPtr (e.g. Drop running after rt_arena_reset) */
-    wLGet(mut b, 0); wGGet(mut b, WasmGlobalId.HeapPtr); wOp(mut b, WasmOpcode.I32GeU);
-    wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 0); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Sub); wLoad32(mut b, 0); wLTee(mut b, 1);
-    wI32(mut b, 35); wOp(mut b, WasmOpcode.I32LeU);
-    wIf(mut b, WasmValType.Void);
-    /* Mark header as freed (cls | 64) so any duplicate free is an O(1) no-op */
-    wLGet(mut b, 0); wI32(mut b, 8); wOp(mut b, WasmOpcode.I32Sub);
-    wLGet(mut b, 1); wI32(mut b, 64); wOp(mut b, WasmOpcode.I32Or); wStore32(mut b, 0);
-    wLGet(mut b, 0);
-    wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, WasmOpcode.I32Shl); wLoad32(mut b, RT_FREE_HEADS);
-    wStore32(mut b, 0);
-    wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, WasmOpcode.I32Shl);
-    wLGet(mut b, 0);
-    wStore32(mut b, RT_FREE_HEADS);
-    wOp(mut b, WasmOpcode.End);
-    finishBody(1, 0, b)
-};
-
-/* =========================================================================
-   2. Core 2x i64 SSO String & UTF-8 Cursor Cache Primitives
+   1. Core 2x i64 SSO String & UTF-8 Cursor Cache Primitives
    ========================================================================= */
 
 /** `__rt_str_to_slice(w0: i64, w1: i64) -> (ptr: i32, len: i32)` using 2048B ring for SSO. */
@@ -940,7 +811,11 @@ pub encodeRtStrFromBytes := fn(ids: WasmRtIds): List<Int> {
     wIf(mut b, WasmValType.Void);
     wLGet(mut b, 0); wLGet(mut b, 2); wCall(mut b, ids.strFromSliceFn); wOp(mut b, WasmOpcode.Return);
     wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wCall(mut b, ids.allocFn); wLSet(mut b, 3);
+    if ids.allocFn >= 0 {
+        wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wCall(mut b, ids.allocFn); wLSet(mut b, 3);
+    } else {
+        wOp(mut b, WasmOpcode.Unreachable); wI32(mut b, 0); wLSet(mut b, 3);
+    }
     wLGet(mut b, 3); wLGet(mut b, 0); wLGet(mut b, 2); wMemCopy(mut b);
     wLGet(mut b, 3); wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32Add); wI32(mut b, 0); wStore8(mut b, 0);
     wLGet(mut b, 3); wLGet(mut b, 2); wCall(mut b, ids.strFromSliceFn);
@@ -1183,177 +1058,8 @@ pub encodeRtMemCmp := fn(): List<Int> {
 };
 
 /* =========================================================================
-   3. Native In-WASM Allocator & Poll Runtime Implementations
+   2. Exact IEEE-754 FMA Helpers
    ========================================================================= */
-
-/** Returns true if `lite_host.<fldNm>` is implemented natively in-WASM by Step R3.1. */
-pub isNativeRtHostFn := fn(fldNm: String): Bool {
-    fldNm == "rt_alloc_bytes" or fldNm == "rt_calloc_bytes" or
-        fldNm == "rt_realloc_bytes" or fldNm == "rt_free_bytes" or
-        fldNm == "rt_arena_reset" or fldNm == "rt_arena_used_bytes"
-};
-
-/** Dispatches encoding for any native in-WASM `lite_host.<fldNm>` runtime function. */
-pub encodeNativeRtHostBody := fn(fldNm: String, ids: WasmRtIds): List<Int> {
-    if fldNm == "rt_alloc_bytes" {
-        mut b: List<Int> = [];
-        /* Param 0: n(i64) -> i32 */
-        wLGet(mut b, 0); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LeS);
-        wIf(mut b, WasmValType.Void); wI32(mut b, 1); wCall(mut b, ids.allocFn); wOp(mut b, WasmOpcode.Return); wOp(
-            mut b,
-            WasmOpcode.End
-        );
-        wLGet(mut b, 0); wI64(mut b, 2147483616); wOp(mut b, WasmOpcode.I64GtU);
-        wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 0); wOp(mut b, WasmOpcode.I32WrapI64);
-        wCall(mut b, ids.allocFn);
-        return finishBody(0, 0, b);
-    }
-    if fldNm == "rt_calloc_bytes" {
-        mut b: List<Int> = [];
-        /* Params 0: count(i64), 1: elemSize(i64). Locals: 2=total(i32), 3=ptr(i32), 4=tot64(i64) */
-        wLGet(mut b, 0); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LtS);
-        wLGet(mut b, 1); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LtS);
-        wOp(mut b, WasmOpcode.I32Or);
-        wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 0); wOp(mut b, WasmOpcode.I64Eqz);
-        wLGet(mut b, 1); wOp(mut b, WasmOpcode.I64Eqz);
-        wOp(mut b, WasmOpcode.I32Or);
-        wIf(mut b, WasmValType.Void);
-        wI32(mut b, 1); wCall(mut b, ids.allocFn); wLTee(mut b, 3);
-        wI32(mut b, 0); wI32(mut b, 1); wMemFill(mut b);
-        wLGet(mut b, 3); wOp(mut b, WasmOpcode.Return);
-        wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 0); wI64(mut b, 2147483616); wOp(mut b, WasmOpcode.I64GtU);
-        wLGet(mut b, 1); wI64(mut b, 2147483616); wOp(mut b, WasmOpcode.I64GtU);
-        wOp(mut b, WasmOpcode.I32Or);
-        wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 0); wLGet(mut b, 1); wOp(mut b, WasmOpcode.I64Mul); wLTee(mut b, 4);
-        wI64(mut b, 2147483616); wOp(mut b, WasmOpcode.I64GtU);
-        wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 4); wOp(mut b, WasmOpcode.I32WrapI64); wLTee(mut b, 2);
-        wCall(mut b, ids.allocFn); wLTee(mut b, 3);
-        wI32(mut b, 0); wLGet(mut b, 2); wMemFill(mut b);
-        wLGet(mut b, 3);
-        return finishBody(2, 1, b);
-    }
-    if fldNm == "rt_realloc_bytes" {
-        mut b: List<Int> = [];
-        /* Params 0: ptr(i32), 1: oldBytes(i64), 2: newBytes(i64). Locals (i32): 3=newPtr, 4=oldN, 5=newN, 6=copyN */
-        wLGet(mut b, 2); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LtS);
-        wLGet(mut b, 2); wI64(mut b, 2147483616); wOp(mut b, WasmOpcode.I64GtU);
-        wOp(mut b, WasmOpcode.I32Or);
-        wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 1); wI64(mut b, 0); wOp(mut b, WasmOpcode.I64LtS);
-        wIf(mut b, WasmValType.I32); wI32(mut b, 0);
-        wOp(mut b, WasmOpcode.Else);
-        wLGet(mut b, 1); wI64(mut b, 2147483616); wOp(mut b, WasmOpcode.I64GtU);
-        wIf(mut b, WasmValType.Void); wOp(mut b, WasmOpcode.Unreachable); wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 1); wOp(mut b, WasmOpcode.I32WrapI64);
-        wOp(mut b, WasmOpcode.End);
-        wLSet(mut b, 4);
-        wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32WrapI64); wLTee(mut b, 5);
-        wCall(mut b, ids.allocFn); wLSet(mut b, 3);
-        wLGet(mut b, 0); wI32(mut b, 0); wOp(mut b, WasmOpcode.I32Ne);
-        wIf(mut b, WasmValType.Void);
-        wLGet(mut b, 4); wLGet(mut b, 5); wOp(mut b, WasmOpcode.I32LtU);
-        wIf(mut b, WasmValType.I32); wLGet(mut b, 4); wOp(mut b, WasmOpcode.Else); wLGet(mut b, 5); wOp(
-            mut b,
-            WasmOpcode.End
-        );
-        wLTee(mut b, 6);
-        wI32(mut b, 0); wOp(mut b, WasmOpcode.I32GtU);
-        wIf(mut b, WasmValType.Void);
-        wLGet(mut b, 3); wLGet(mut b, 0); wLGet(mut b, 6); wMemCopy(mut b);
-        wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 0); wCall(mut b, ids.freeFn);
-        wOp(mut b, WasmOpcode.End);
-        wLGet(mut b, 3);
-        return finishBody(4, 0, b);
-    }
-    if fldNm == "rt_free_bytes" {
-        mut b: List<Int> = [];
-        wLGet(mut b, 0); wCall(mut b, ids.freeFn);
-        return finishBody(0, 0, b);
-    }
-    if fldNm == "rt_arena_reset" {
-        mut b: List<Int> = [];
-        wI32(mut b, 0); wLoad32(mut b, RT_HEAP_BASE); wGSet(mut b, WasmGlobalId.HeapPtr);
-        wI32(mut b, RT_FREE_HEADS); wI32(mut b, 0); wI32(mut b, 144); wMemFill(mut b);
-        return finishBody(0, 0, b);
-    }
-    if fldNm == "rt_arena_used_bytes" {
-        mut b: List<Int> = [];
-        wGGet(mut b, WasmGlobalId.HeapPtr); wI32(mut b, 0); wLoad32(mut b, RT_HEAP_BASE); wOp(mut b, WasmOpcode.I32Sub);
-        wOp(mut b, WasmOpcode.I64ExtendI32U);
-        return finishBody(0, 0, b);
-    }
-    finishBody(0, 0, [])
-};
-
-/** Encodes public ABI `lt_wasm_alloc(size: i32, align: i32) -> i32`. */
-pub encodeLtWasmAlloc := fn(ids: WasmRtIds): List<Int> {
-    mut b: List<Int> = [];
-    wLGet(mut b, 0);
-    wCall(mut b, ids.allocFn);
-    finishBody(0, 0, b)
-};
-
-/** Encodes public ABI `lt_wasm_free(ptr: i32, size: i32, align: i32)`. */
-pub encodeLtWasmFree := fn(ids: WasmRtIds): List<Int> {
-    mut b: List<Int> = [];
-    wLGet(mut b, 0);
-    wCall(mut b, ids.freeFn);
-    finishBody(0, 0, b)
-};
-
-/** Encodes Component Model Canonical ABI `cabi_realloc(oldPtr: i32, oldSize: i32, align: i32, newSize: i32) -> i32`. */
-pub encodeCabiRealloc := fn(ids: WasmRtIds): List<Int> {
-    mut b: List<Int> = [];
-    /* Params: 0=oldPtr, 1=oldSize, 2=align, 3=newSize. Locals (i32): 4=newPtr, 5=copyN */
-    wLGet(mut b, 3);
-    wCall(mut b, ids.allocFn);
-    wLSet(mut b, 4);
-    wLGet(mut b, 0);
-    wI32(mut b, 0);
-    wOp(mut b, WasmOpcode.I32Ne);
-    wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 1);
-    wLGet(mut b, 3);
-    wOp(mut b, WasmOpcode.I32LtU);
-    wIf(mut b, WasmValType.I32);
-    wLGet(mut b, 1);
-    wOp(mut b, WasmOpcode.Else);
-    wLGet(mut b, 3);
-    wOp(mut b, WasmOpcode.End);
-    wLTee(mut b, 5);
-    wI32(mut b, 0);
-    wOp(mut b, WasmOpcode.I32GtU);
-    wIf(mut b, WasmValType.Void);
-    wLGet(mut b, 4);
-    wLGet(mut b, 0);
-    wLGet(mut b, 5);
-    wMemCopy(mut b);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 0);
-    wCall(mut b, ids.freeFn);
-    wOp(mut b, WasmOpcode.End);
-    wLGet(mut b, 4);
-    finishBody(2, 0, b)
-};
-
-/** Encodes `wasi_snapshot_preview1` `clock_time_get(clockId, 1, &out) -> i64`. */
-pub encodeWasiClockNs := fn(clockId: Int, clockFn: Int): List<Int> {
-    mut b: List<Int> = [];
-    wI32(mut b, clockId);
-    wI64(mut b, 1);
-    wI32(mut b, 184);
-    wCall(mut b, clockFn);
-    wOp(mut b, WasmOpcode.Drop);
-    wI32(mut b, 0);
-    wLoad64(mut b, 184);
-    finishBody(0, 0, b)
-};
 
 /** Exact IEEE-754 single-rounding `__rt_fma_f32(a: f32, b: f32, c: f32) -> f32` via Boldo-Melquiond round-to-odd in `f64`. */
 pub encodeRtFmaF32 := fn(): List<Int> {

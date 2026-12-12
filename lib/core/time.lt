@@ -1,15 +1,36 @@
 /* Provisional core host time signatures and pure-Lite calendar derivations. This module adds no host authority by itself. */
 
+TimeBackend := interface {
+    monotonicNs: fn(): Int;
+    epochNs: fn(): Int;
+    sleepMs: fn(ms: Int): Unit;
+    utcOffsetSec: fn(): Int;
+};
+
+backend: Module<TimeBackend> = alias comptime if target.OS == "wasi" {
+    import "./internal/time-wasi"
+} else {
+    import "./internal/time-host"
+};
+
 /** Returns monotonic elapsed time in nanoseconds suitable for duration measurements. */
-pub monotonicNs := fn(): Int #extern("lite_host", "time_monotonic_ns");
+pub monotonicNs := fn(): Int #inline(.Always) {
+    backend.monotonicNs()
+};
 
 /** Returns wall-clock nanoseconds since the Unix epoch. */
-pub epochNs := fn(): Int #extern("lite_host", "time_epoch_ns");
+pub epochNs := fn(): Int #inline(.Always) {
+    backend.epochNs()
+};
 
 /** Blocks execution synchronously for at least `ms` milliseconds when `ms > 0`. */
-pub sleepMs := fn(ms: Int): Unit #extern("lite_host", "time_sleep_ms");
+pub sleepMs := fn(ms: Int): Unit #inline(.Always) {
+    backend.sleepMs(ms);
+};
 
-timeUtcOffsetSec := fn(): Int #extern("lite_host", "time_utc_offset_sec");
+timeUtcOffsetSec := fn(): Int #inline(.Always) {
+    backend.utcOffsetSec()
+};
 
 /** Returns wall-clock milliseconds since the Unix epoch. */
 pub epochMs := fn(): Int {
@@ -68,3 +89,4 @@ pub utcIsoNow := fn(): String {
 { Int } := import "type/int";
 { String } := import "type/string";
 { Unit } := import "type/unit";
+target := import "./target";

@@ -1,0 +1,251 @@
+/* Pure-Lite 36-class segregated free-list + bump + `wasmMemoryGrow` linear-memory allocator (`wasm32`/`wasi`).
+   Zero recursive heap allocations (fixed inline `.bss` `[RawPtr<Byte>; 36]` free-list heads + direct `ctrl.trap()`). */
+
+MAX_ALLOC_BYTES: Int := 2147483616; /* 2 GiB - 32 (guards 32-bit size + 8B header wraparound) */
+MAX_SMALL_BYTES: Int := 268435456; /* 256 MiB (classes 0..35) */
+MAX_WASM_ADDR: Int := 4294967295; /* 0xFFFF_FFFF */
+
+var wasmHeapBaseCache: Int = 0;
+var wasmHeapPtr: Int = 0;
+var wasmFreeHeads: [RawPtr<Byte>; 36] = [intrMem.ptrNull<Byte>(); 36];
+
+castPtrInt := fn(n: Int): prim.IntegerBits<prim.TARGET_PTR_BITS> #inline(.Always) #NoPanic {
+    prim.intTruncate<64, prim.TARGET_PTR_BITS>(cast<RawInt>(n))
+};
+
+truncI32 := fn(n: Int): Int32 #inline(.Always) #NoPanic {
+    cast<Int32>(prim.intTruncate<64, 32>(cast<RawInt>(n)))
+};
+
+ptrToAddr := fn(p: RawPtr<Byte>): Int #inline(.Always) #NoPanic {
+    cast<Int>(prim.unsignedIntExtend<32, 64>(prim.bitCast<RawPtr<Byte>, prim.IntegerBits<32>>(p)))
+};
+
+addrToPtr := fn(addr: Int): RawPtr<Byte> #inline(.Always) #NoPanic {
+    prim.bitCast<prim.IntegerBits<32>, RawPtr<Byte>>(prim.intTruncate<64, 32>(cast<RawInt>(addr)))
+};
+
+getHeapBase := fn(): Int #inline(.Always) #NoPanic {
+    if wasmHeapBaseCache == 0 {
+        var b := ptrToAddr(intrMem.ptrCast<RawByte, Byte>(intrMem.wasmHeapBase()));
+        if b < 64 { b = 64; }
+        if b.bitAnd(15) =!= 0 { b = b.wrappingAdd(15).bitAnd(-16); }
+        wasmHeapBaseCache = b;
+    }
+    wasmHeapBaseCache
+};
+
+getHeapPtr := fn(): Int #inline(.Always) #NoPanic {
+    if wasmHeapPtr == 0 {
+        wasmHeapPtr = getHeapBase();
+    }
+    wasmHeapPtr
+};
+
+freeHeadGet := fn(cls: Int): RawPtr<Byte> #inline(.Always) #NoPanic {
+    wasmFreeHeads.uncheckedGet(cls)
+};
+
+freeHeadSet := fn(cls: Int, p: RawPtr<Byte>): Unit #inline(.Always) #NoPanic {
+    mut wasmFreeHeads.uncheckedSet(cls, p);
+};
+
+headerPtr := fn(userPtr: RawPtr<Byte>): RawPtr<Int32> #inline(.Always) #NoPanic {
+    intrMem.ptrCast<Byte, Int32>(intrMem.ptrAdd<Byte>(userPtr, castPtrInt(-8)))
+};
+
+/** Computes `(cls, blockBytes)` for `size <= MAX_SMALL_BYTES` (classes 0..15: 16..256B step 16B; 16..35: 512B..256MB pow2). */
+sizeToClass := fn(size: Int): (cls: Int, blockBytes: Int) #inline(.Always) {
+    if size <= 256 {
+        cls := size.wrappingSub(1).uncheckedShiftRight(4);
+        return (cls = cls, blockBytes = cls.wrappingAdd(1).uncheckedShiftLeft(4));
+    }
+    var cls := 16;
+    var bsz := 512;
+    loop bsz < size {
+        bsz = bsz.uncheckedShiftLeft(1);
+        cls = cls.wrappingAdd(1);
+    }
+    (cls = cls, blockBytes = bsz)
+};
+
+growLinearMemoryIfNeeded := fn(needEnd: Int): Unit {
+    curPages := cast<Int>(intrMem.wasmMemorySize());
+    curBytes := curPages.uncheckedShiftLeft(16);
+    if needEnd <= curBytes { return; }
+    neededPages := needEnd.wrappingSub(curBytes).wrappingAdd(65535).uncheckedShiftRight(16).wrappingAdd(1);
+    var growPages := curPages;
+    if growPages < 32 { growPages = 32; }
+    if growPages > 512 { growPages = 512; }
+    if growPages < neededPages { growPages = neededPages; }
+    if cast<Int>(intrMem.wasmMemoryGrow(cast<RawInt>(growPages))) < 0 {
+        if cast<Int>(intrMem.wasmMemoryGrow(cast<RawInt>(neededPages))) < 0 {
+            ctrl.trap();
+        }
+    }
+};
+
+/** Core allocator: 36-class segregated free-list + bump + geometric `wasmMemoryGrow` with wraparound & OOM traps. */
+allocRaw := fn(reqSize: Int): RawPtr<Byte> {
+    size := if reqSize <= 0 { 1 } else { reqSize };
+    if size > MAX_ALLOC_BYTES { ctrl.trap(); }
+
+    var cls := -1;
+    var tot := 0;
+    if size <= MAX_SMALL_BYTES {
+        sc := sizeToClass(size);
+        cls = sc.cls;
+        head := freeHeadGet(cls);
+        if not intrMem.ptrEq<Byte>(head, intrMem.ptrNull<Byte>()) {
+            next := intrMem.ptrLoad<RawPtr<Byte>>(intrMem.ptrCast<Byte, RawPtr<Byte>>(head));
+            freeHeadSet(cls, next);
+            intrMem.ptrStore<Int32>(headerPtr(head), truncI32(cls));
+            intrMem.memZero<Byte>(head, castPtrInt(size));
+            return head;
+        }
+        tot = sc.blockBytes.wrappingAdd(8);
+    } else {
+        tot = size.wrappingAdd(7).bitAnd(-8).wrappingAdd(8);
+    }
+
+    raw := getHeapPtr();
+    needEnd := raw.wrappingAdd(tot);
+    if needEnd > MAX_WASM_ADDR or needEnd < raw { ctrl.trap(); }
+    growLinearMemoryIfNeeded(needEnd);
+    wasmHeapPtr = needEnd;
+
+    rawPtr := addrToPtr(raw);
+    hdr := intrMem.ptrCast<Byte, Int32>(rawPtr);
+    intrMem.ptrStore<Int32>(hdr, truncI32(cls));
+    intrMem.ptrStore<Int32>(intrMem.ptrAdd<Int32>(hdr, castPtrInt(1)), truncI32(0));
+    intrMem.ptrAdd<Byte>(rawPtr, castPtrInt(8))
+};
+
+/** Core deallocator: pushes valid small heap blocks onto their class free-list in O(1); ignores non-heap & duplicate frees. */
+freeRaw := fn(ptr: RawPtr<Byte>): Unit #NoPanic {
+    cur := wasmHeapPtr;
+    if cur == 0 { return; }
+    base := wasmHeapBaseCache;
+    addr := ptrToAddr(ptr);
+    if addr < base or addr >= cur { return; }
+    cls := cast<Int>(intrMem.ptrLoad<Int32>(headerPtr(ptr)));
+    if cls >= 0 and cls <= 35 {
+        intrMem.ptrStore<Int32>(headerPtr(ptr), truncI32(cls.wrappingAdd(64)));
+        intrMem.ptrStore<RawPtr<Byte>>(intrMem.ptrCast<Byte, RawPtr<Byte>>(ptr), freeHeadGet(cls));
+        freeHeadSet(cls, ptr);
+    }
+};
+
+/** Allocates `byteCount` bytes from the WASM linear-memory heap (8-byte aligned). */
+pub allocBytes := fn(byteCount: Int): RawPtr<Byte> {
+    allocRaw(byteCount)
+};
+
+/** Allocates `count * elemSize` zero-initialized bytes with 64-bit overflow and `MAX_ALLOC_BYTES` traps. */
+pub callocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> {
+    if count < 0 or elemSize < 0 { ctrl.trap(); }
+    if count == 0 or elemSize == 0 {
+        p := allocRaw(1);
+        intrMem.memZero<Byte>(p, castPtrInt(1));
+        return p;
+    }
+    if count > MAX_ALLOC_BYTES or elemSize > MAX_ALLOC_BYTES { ctrl.trap(); }
+    total := count.wrappingMul(elemSize);
+    if total > MAX_ALLOC_BYTES { ctrl.trap(); }
+    p := allocRaw(total);
+    intrMem.memZero<Byte>(p, castPtrInt(total));
+    p
+};
+
+/** Resizes `ptr` from `oldBytes` to `newBytes`, preserving `min(oldBytes, newBytes)` bytes. */
+pub reallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> {
+    if newBytes < 0 or newBytes > MAX_ALLOC_BYTES { ctrl.trap(); }
+    oldN := if oldBytes < 0 {
+        0
+    } else if oldBytes > MAX_ALLOC_BYTES {
+        ctrl.trap();
+        0
+    } else {
+        oldBytes
+    };
+    newPtr := allocRaw(newBytes);
+    if not intrMem.ptrEq<Byte>(ptr, intrMem.ptrNull<Byte>()) {
+        copyN := if oldN < newBytes { oldN } else { newBytes };
+        if copyN > 0 {
+            intrMem.memCopy<Byte>(newPtr, ptr, castPtrInt(copyN));
+        }
+        freeRaw(ptr);
+    }
+    newPtr
+};
+
+/** Releases an allocation previously returned by `allocBytes`/`callocBytes`/`reallocBytes`. */
+pub freeBytes := fn(ptr: RawPtr<Byte>): Unit #NoPanic {
+    freeRaw(ptr);
+};
+
+/** Resets the WASM linear-memory bump pointer and all 36 free-list heads to 0 live bytes in O(1). */
+pub arenaReset := fn(): Unit {
+    wasmHeapPtr = getHeapBase();
+    var i := 0;
+    loop i < 36 {
+        freeHeadSet(i, intrMem.ptrNull<Byte>());
+        i = i.wrappingAdd(1);
+    }
+};
+
+/** Returns currently used bytes above `wasmHeapBase()`. */
+pub arenaUsedBytes := fn(): Int {
+    cur := getHeapPtr();
+    base := getHeapBase();
+    if cur >= base { cur.wrappingSub(base) } else { 0 }
+};
+
+/** Exported WASM ABI allocator (`__lite_alloc(size: i32) -> i32`). */
+pub wasmExportAlloc := fn(size: Int32): RawPtr<Byte> #export("__lite_alloc") {
+    allocRaw(cast<Int>(size))
+};
+
+/** Exported WASM ABI deallocator (`__lite_free(ptr: i32)`). */
+pub wasmExportFree := fn(ptr: RawPtr<Byte>): Unit #export("__lite_free") #NoPanic {
+    freeRaw(ptr);
+};
+
+/** Exported public WASM ABI allocator (`lt_wasm_alloc(size: i32, align: i32) -> i32`). */
+pub wasmExportLtAlloc := fn(size: Int32, align: Int32): RawPtr<Byte> #export("lt_wasm_alloc") {
+    _ := align;
+    allocRaw(cast<Int>(size))
+};
+
+/** Exported public WASM ABI deallocator (`lt_wasm_free(ptr: i32, size: i32, align: i32)`). */
+pub wasmExportLtFree := fn(ptr: RawPtr<Byte>, size: Int32, align: Int32): Unit #export("lt_wasm_free") #NoPanic {
+    _ := size;
+    _ := align;
+    freeRaw(ptr);
+};
+
+/** Exported Component Model Canonical ABI realloc (`cabi_realloc(oldPtr, oldSize, align, newSize) -> i32`). */
+pub wasmExportCabiRealloc := fn(
+    oldPtr: RawPtr<Byte>, oldSize: Int32, align: Int32, newSize: Int32
+): RawPtr<Byte> #export("cabi_realloc") {
+    _ := align;
+    newN := cast<Int>(newSize);
+    oldN := cast<Int>(oldSize);
+    newPtr := allocRaw(newN);
+    if not intrMem.ptrEq<Byte>(oldPtr, intrMem.ptrNull<Byte>()) {
+        copyN := if oldN < newN { oldN } else { newN };
+        if copyN > 0 {
+            intrMem.memCopy<Byte>(newPtr, oldPtr, castPtrInt(copyN));
+        }
+        freeRaw(oldPtr);
+    }
+    newPtr
+};
+
+ctrl := import "lite/intrinsic/control";
+intrMem := import "lite/intrinsic/mem";
+prim := import "lite/intrinsic/primitives";
+{ RawByte, RawInt, RawPtr } := import "lite/intrinsic/primitives";
+{ Int, Int32 } := import "type/int";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

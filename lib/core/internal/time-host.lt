@@ -1,0 +1,16 @@
+/* Hosted / browser / C11 host time bindings (`lib/core/internal/time-host.lt`). */
+
+/** Returns monotonic elapsed time in nanoseconds suitable for duration measurements. */
+pub monotonicNs := fn(): Int #extern("lite_host", "time_monotonic_ns");
+
+/** Returns wall-clock nanoseconds since the Unix epoch. */
+pub epochNs := fn(): Int #extern("lite_host", "time_epoch_ns");
+
+/** Blocks execution synchronously for at least `ms` milliseconds when `ms > 0`. */
+pub sleepMs := fn(ms: Int): Unit #extern("lite_host", "time_sleep_ms");
+
+/** Returns local UTC offset in seconds east of UTC. */
+pub utcOffsetSec := fn(): Int #extern("lite_host", "time_utc_offset_sec");
+
+{ Int } := import "type/int";
+{ Unit } := import "type/unit";

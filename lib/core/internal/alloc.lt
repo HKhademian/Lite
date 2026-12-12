@@ -1,19 +1,23 @@
 /* Pure-Lite dual-mode allocator (`lib/core/internal/alloc.lt`).
-   - Hosted native builds (`TARGET_FREESTANDING == false`): delegates to system `malloc`/`calloc`/`realloc`/`free`
-     for zero mixed-heap FFI mismatches and native ASan/Valgrind/jemalloc compatibility.
-   - Freestanding builds (`TARGET_FREESTANDING == true`, `-ffreestanding -DLITE_FREESTANDING`, `wasm32`/`wasi`):
-     delegates to the deterministic freestanding segregated free-list & resettable arena (`arenaReset()`).
-   Restricted to `core/` and `type/` via `lib/lite.lt` `restrictPaths`; zero compiler intrinsics. */
+   - Hosted native builds (`TARGET_ARCH != "wasm32"`): delegates to `alloc-host.lt` (`lib/core/internal/c/alloc.c`).
+   - WebAssembly builds (`TARGET_ARCH == "wasm32"`): delegates to pure-Lite `alloc-wasm.lt`
+     (36-class segregated free-list + bump + `wasmMemoryGrow`, zero compiler magic).
+   Restricted to `core/` and `type/` via `lib/lite.lt` `restrictPaths`. */
 
-rtAllocBytes := fn(byteCount: Int): RawPtr<Byte> #extern("lite_host", "rt_alloc_bytes");
-rtCallocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #extern("lite_host", "rt_calloc_bytes");
-rtReallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #extern(
-    "lite_host",
-    "rt_realloc_bytes"
-);
-rtFreeBytes := fn(ptr: RawPtr<Byte>): Unit #extern("lite_host", "rt_free_bytes") #NoPanic;
-rtArenaReset := fn(): Unit #extern("lite_host", "rt_arena_reset");
-rtArenaUsedBytes := fn(): Int #extern("lite_host", "rt_arena_used_bytes");
+AllocBackend := interface {
+    allocBytes: fn(byteCount: Int): RawPtr<Byte>;
+    callocBytes: fn(count: Int, elemSize: Int): RawPtr<Byte>;
+    reallocBytes: fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte>;
+    freeBytes: fn(ptr: RawPtr<Byte>): Unit;
+    arenaReset: fn(): Unit;
+    arenaUsedBytes: fn(): Int;
+};
+
+backend: Module<AllocBackend> = alias comptime if target.TARGET_ARCH == "wasm32" {
+    import "./alloc-wasm"
+} else {
+    import "./alloc-host"
+};
 
 /** True when running on the freestanding runtime (`--freestanding` or `wasm32`/`wasi`). */
 pub isFreestanding := fn(): Bool #inline(.Always) {
@@ -22,43 +26,43 @@ pub isFreestanding := fn(): Bool #inline(.Always) {
 
 /** Allocates `byteCount` bytes from the active runtime heap/arena (8-byte aligned). */
 pub allocBytes := fn(byteCount: Int): RawPtr<Byte> #inline(.Always) {
-    rtAllocBytes(byteCount)
+    backend.allocBytes(byteCount)
 };
 
 /** Allocates `count * elemSize` zero-initialized bytes from the active runtime heap/arena. */
 pub callocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #inline(.Always) {
-    rtCallocBytes(count, elemSize)
+    backend.callocBytes(count, elemSize)
 };
 
 /** Resizes `ptr` from `oldBytes` to `newBytes`, preserving `min(oldBytes, newBytes)` bytes. */
 pub reallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #inline(.Always) {
-    rtReallocBytes(ptr, oldBytes, newBytes)
+    backend.reallocBytes(ptr, oldBytes, newBytes)
 };
 
 /** Releases an allocation previously returned by `allocBytes`/`callocBytes`/`reallocBytes`. */
-pub freeBytes := fn(ptr: RawPtr<Byte>): Unit #inline(.Always) {
-    rtFreeBytes(ptr);
+pub freeBytes := fn(ptr: RawPtr<Byte>): Unit #inline(.Always) #NoPanic {
+    backend.freeBytes(ptr);
 };
 
 /** Resets the freestanding bump/arena pool to 0 live bytes (O(1) frame reset for embedded hosts). */
 pub arenaReset := fn(): Unit #inline(.Always) {
-    rtArenaReset();
+    backend.arenaReset();
 };
 
 /** Returns currently used bytes in the active arena/heap tracker. */
 pub arenaUsedBytes := fn(): Int #inline(.Always) {
-    rtArenaUsedBytes()
+    backend.arenaUsedBytes()
 };
 
 /** Allocates `count` zeroed elements of type `T`. */
 pub allocTyped := fn<T: Type>(count: Int): RawPtr<T> #inline(.Always) {
     n := if count > 0 { count } else { 1 };
-    mem.ptrCast<Byte, T>(rtCallocBytes(n, Type<T>.byteSize))
+    mem.ptrCast<Byte, T>(backend.callocBytes(n, Type<T>.byteSize))
 };
 
 /** Releases a typed raw pointer previously allocated with `allocTyped<T>`. */
-pub freeTyped := fn<T: Type>(ptr: RawPtr<T>): Unit #inline(.Always) {
-    rtFreeBytes(mem.ptrCast<T, Byte>(ptr));
+pub freeTyped := fn<T: Type>(ptr: RawPtr<T>): Unit #inline(.Always) #NoPanic {
+    backend.freeBytes(mem.ptrCast<T, Byte>(ptr));
 };
 
 { Type } := import "lite/intrinsic/meta";

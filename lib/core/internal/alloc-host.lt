@@ -1,0 +1,46 @@
+/* Hosted / C11 allocator bindings (`lib/core/internal/alloc-host.lt`, provided by `lib/core/internal/c/alloc.c`). */
+
+rtAllocBytes := fn(byteCount: Int): RawPtr<Byte> #extern("lite_host", "rt_alloc_bytes");
+rtCallocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #extern("lite_host", "rt_calloc_bytes");
+rtReallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #extern(
+    "lite_host",
+    "rt_realloc_bytes"
+);
+rtFreeBytes := fn(ptr: RawPtr<Byte>): Unit #extern("lite_host", "rt_free_bytes") #NoPanic;
+rtArenaReset := fn(): Unit #extern("lite_host", "rt_arena_reset");
+rtArenaUsedBytes := fn(): Int #extern("lite_host", "rt_arena_used_bytes");
+
+/** Allocates `byteCount` bytes from the hosted C11 runtime heap/arena. */
+pub allocBytes := fn(byteCount: Int): RawPtr<Byte> #inline(.Always) {
+    rtAllocBytes(byteCount)
+};
+
+/** Allocates `count * elemSize` zero-initialized bytes from the hosted C11 runtime heap/arena. */
+pub callocBytes := fn(count: Int, elemSize: Int): RawPtr<Byte> #inline(.Always) {
+    rtCallocBytes(count, elemSize)
+};
+
+/** Resizes `ptr` from `oldBytes` to `newBytes`, preserving `min(oldBytes, newBytes)` bytes. */
+pub reallocBytes := fn(ptr: RawPtr<Byte>, oldBytes: Int, newBytes: Int): RawPtr<Byte> #inline(.Always) {
+    rtReallocBytes(ptr, oldBytes, newBytes)
+};
+
+/** Releases an allocation previously returned by `allocBytes`/`callocBytes`/`reallocBytes`. */
+pub freeBytes := fn(ptr: RawPtr<Byte>): Unit #inline(.Always) #NoPanic {
+    rtFreeBytes(ptr);
+};
+
+/** Resets the freestanding arena pool to 0 live bytes when active. */
+pub arenaReset := fn(): Unit #inline(.Always) {
+    rtArenaReset();
+};
+
+/** Returns currently used bytes in the active arena/heap tracker. */
+pub arenaUsedBytes := fn(): Int #inline(.Always) {
+    rtArenaUsedBytes()
+};
+
+{ RawPtr } := import "lite/intrinsic/primitives";
+{ Int } := import "type/int";
+{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";

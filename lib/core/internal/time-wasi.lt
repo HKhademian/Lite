@@ -1,0 +1,35 @@
+/* Pure-Lite WASI Preview 1 time backend (`target.OS == "wasi"`, direct `wasi_snapshot_preview1.clock_time_get`). */
+
+wasiClockTimeGet := fn(clockId: Int32, precision: Int, outNs: RawPtr<Int>): Int32 #extern(
+    "wasi_snapshot_preview1",
+    "clock_time_get"
+);
+
+/** Returns monotonic elapsed time in nanoseconds via WASI clock ID 1 (`CLOCKID_MONOTONIC`). */
+pub monotonicNs := fn(): Int {
+    var mut outNs: Int = 0;
+    _ := wasiClockTimeGet(cast<Int32>(1), 1, intrMem.addrOf<Int>(mut outNs));
+    outNs
+};
+
+/** Returns wall-clock nanoseconds since the Unix epoch via WASI clock ID 0 (`CLOCKID_REALTIME`). */
+pub epochNs := fn(): Int {
+    var mut outNs: Int = 0;
+    _ := wasiClockTimeGet(cast<Int32>(0), 1, intrMem.addrOf<Int>(mut outNs));
+    outNs
+};
+
+/** No-op sleep placeholder on WASI Preview 1. */
+pub sleepMs := fn(ms: Int): Unit {
+    _ := ms;
+};
+
+/** Returns UTC offset (`0` on WASI Preview 1). */
+pub utcOffsetSec := fn(): Int {
+    0
+};
+
+intrMem := import "lite/intrinsic/mem";
+{ RawPtr } := import "lite/intrinsic/primitives";
+{ Int, Int32 } := import "type/int";
+{ Unit } := import "type/unit";
