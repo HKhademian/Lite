@@ -1,6 +1,46 @@
-/* Public compile-time attribute protocol (`Attribute<Target>`, `RepeatableAttribute`) and
-   built-in compiler attributes (`Packed`, `Overlap`, `Align`, `Extern`, `Export`, `Sealed`,
-   `NoNiche`, `Inline`, `Pure`, `Intrinsic`, `NoEscape`, `Escaping`, `AutoWrap`),
-   re-exported from `lib/lite/intrinsic/attrs.lt`. */
+/* Public compile-time attribute protocol (`Attribute<Target>`, `RepeatableAttribute`,
+   `AttributeValidate<Target>`) and built-in compiler attributes (`Packed`, `Overlap`, `Align`,
+   `Extern`, `Export`, `Sealed`, `NoNiche`, `Inline`, `Pure`, `Intrinsic`, `NoEscape`, `Escaping`,
+   `AutoWrap`, `NoPanic`), re-exported from `lib/lite/intrinsic/attrs.lt`. */
 
-pub import "lite/intrinsic/attrs";
+/** Active Layer-1 compile-time attribute validator interface (`impl MyAttr as AttributeValidate<Record>`). */
+pub AttributeValidate := alias<Target: Type> IntrAttributeValidate<Target, Unit>;
+
+pub {
+    Alias,
+    Align,
+    AnyTarget,
+    Attribute,
+    AutoWrap,
+    Binding,
+    Block,
+    Control,
+    Escaping,
+    Export,
+    Extern,
+    Field,
+    Impl,
+    Inline,
+    Intrinsic,
+    NoEscape,
+    NoNiche,
+    NoPanic,
+    Overlap,
+    Packed,
+    Pure,
+    RepeatableAttribute,
+    Sealed,
+    align,
+    export,
+    extern,
+    inline,
+    intrinsic,
+    no_niche,
+    overlap,
+    packed,
+    pure,
+    sealed,
+} := import "lite/intrinsic/attrs";
+{ AttributeValidate as IntrAttributeValidate } := import "lite/intrinsic/attrs";
+{ Type } := import "type/meta";
+{ Unit } := import "type/unit";

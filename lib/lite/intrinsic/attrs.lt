@@ -9,6 +9,11 @@ pub Attribute := interface<Target: Type> #intrinsic(.Attr.Contract) {};
 /** Opt-in marker interface allowing an attribute type to be attached multiple times to the same declaration. */
 pub RepeatableAttribute := interface #intrinsic(.Attr.Repeatable) {};
 
+/** Active Layer-1 compile-time attribute validator interface (`impl MyAttr as AttributeValidate<Record>`). */
+pub AttributeValidate := interface<Target: Type, U: Type = RawUnit> #intrinsic(.Attr.Validate) {
+    validate: fn<T: Type<Target>>(self: Self, target: Type<T>): U;
+};
+
 /** Record/interface field attribute target category (`Attribute<Field>`). */
 pub Field := interface #Sealed #intrinsic(.Meta.Field) {};
 
@@ -181,4 +186,4 @@ pub impl Type<NoPanic> as Attribute<Function>;
 { RawString } := import "./containers";
 { IntrinsicId } := import "./id";
 { Distinct, Enum, Function, InlineMode, Interface, Record, Type } := import "./meta";
-{ RawInt } := import "./primitives";
+{ RawInt, RawUnit } := import "./primitives";
