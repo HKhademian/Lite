@@ -2794,6 +2794,7 @@ typeSatisfiesMetaCategory := fn(
         .Function { return aTd.kind == .Fn; }
         .Interface { return aTd.kind == .Interface; }
         .Module { return aTd.kind == .Module; }
+        .AnyTarget or .Binding or .Field or .Block or .Control or .Alias or .Impl { return true; }
         .Distinct {
             if aTd.kind =!= .Distinct { return false; }
             if boundBaseTy < 0 or boundBaseTy == TY_UNKNOWN or boundBaseTy == TY_ANY { return true; }
@@ -4871,14 +4872,27 @@ pub declGetIntrinsicAttr := fn(
             i += 1;
         }
     }
+    bk := dk + "#bind";
+    if sess.resolvedDeclAttrStart.has(bk) {
+        stB := sess.resolvedDeclAttrStart[bk];
+        cntB := sess.resolvedDeclAttrCount[bk];
+        var bi := 0;
+        loop bi < cntB {
+            raB := sess.resolvedAttrs[sess.resolvedDeclAttrIds[stB + bi]];
+            if raB.builtinKind == wantKind { return (found = true, attr = raB); }
+            bi += 1;
+        }
+    }
     if sess.moduleIdxByPath.has(modPath) {
         m := getModule(sess, modPath);
         if declId >= 0 and declId < m.decls.length {
             d := m.decls[declId];
             r1 := attrSpanGetIntrinsicAttr(sess, modPath, d.attrStart, d.attrCount, wantKind);
             if r1.found { return r1; }
+            rB := attrSpanGetIntrinsicAttr(sess, modPath, d.bindingAttrStart, d.bindingAttrCount, wantKind);
+            if rB.found { return rB; }
             if declHasInitExpr(d) and d.initExprId >= 0 and d.initExprId < m.exprs.length and
-                m.exprs[d.initExprId].kind == .FnLit {
+                (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) {
                 fe := m.exprs[d.initExprId];
                 r2 := attrSpanGetIntrinsicAttr(sess, modPath, fe.armStart, fe.armCount, wantKind);
                 if r2.found { return r2; }
@@ -5687,6 +5701,40 @@ checkAttrExprType := fn(
 };
 
 /** Validates and resolves one `#expr` attribute under the universal P1 rule. */
+/** Reports an S1 attribute target mismatch error with layout & post-header guidance. */
+reportAttrTargetMismatch := fn(
+    sess: mut CheckSession,
+    modPath: String,
+    aLoc: (line: Int, column: Int),
+    valTy: Int,
+    targetKind: AttrTargetKind,
+    allowedTargets: List<String>
+): Unit {
+    effErrTy := if isTypeSingletonTy(sess, valTy) { unwrapTypeSingletonTy(sess, valTy) } else { valTy };
+    effErrTd := if effErrTy >= 0 and effErrTy < sess.types.length { sess.types[effErrTy] } else { sess.types[valTy] };
+    errIntrK := if effErrTd.declId >= 0 and effErrTd.modulePath =!= "" {
+        resolveDeclIntrinsicKey(mut sess, effErrTd.modulePath, effErrTd.declId)
+    } else { "" };
+    errBKind := intrinsics.keyToBuiltinAttr(errIntrK);
+    if targetKind == .Binding and
+        (errBKind == .Packed or errBKind == .Overlap or errBKind == .Align or errBKind == .NoNiche) {
+        setError(
+            mut sess, modPath, aLoc.line, aLoc.column,
+            "layout attributes go after record/enum (attribute '" + formatType(sess, valTy) +
+                "' cannot be applied to Binding)"
+        );
+        return;
+    }
+    s1Hint := if targetKind == .Binding {
+        "; place construct attributes post-header after 'fn(...)' / 'record' / 'enum' / 'interface' / 'module' / 'distinct' / 'alias' / 'impl'"
+    } else { "" };
+    setError(
+        mut sess, modPath, aLoc.line, aLoc.column,
+        "attribute '" + formatType(sess, valTy) + "' cannot be applied to " +
+            attrTargetKindName(targetKind) + " (implements Attribute<" + allowedTargets.join(" | ") + ">)" + s1Hint
+    );
+};
+
 resolveOneAttr := fn(
     sess: mut CheckSession,
     m: ast.ModuleAst,
@@ -5838,15 +5886,7 @@ resolveOneAttr := fn(
         return (ok = false, resolved = emptyResolvedAttr());
     }
     if not conforms.targetMatched {
-        setError(
-            mut sess,
-            modPath,
-            aLoc.line,
-            aLoc.column,
-            "attribute '" + formatType(sess, valTy) + "' cannot be applied to " +
-                attrTargetKindName(targetKind) + " (implements Attribute<" +
-                conforms.allowedTargets.join(" | ") + ">)"
-        );
+        reportAttrTargetMismatch(mut sess, modPath, aLoc, valTy, targetKind, conforms.allowedTargets);
         return (ok = false, resolved = emptyResolvedAttr());
     }
     td := sess.types[valTy];
@@ -6061,7 +6101,8 @@ pub ensureAllLoadedModuleAttrsResolved := fn(sess: mut CheckSession): Unit {
         sess.currentCheckModPath = mp;
         if m.fileModuleDeclId >= 0 and m.fileModuleDeclId < m.decls.length {
             fmd := m.decls[m.fileModuleDeclId];
-            if fmd.attrCount > 0 and not sess.checkedAttrKeys.has(mp + "#" + m.fileModuleDeclId.toText()) {
+            if (fmd.attrCount > 0 or fmd.bindingAttrCount > 0) and
+                not sess.checkedAttrKeys.has(mp + "#" + m.fileModuleDeclId.toText()) {
                 prevErrM := sess.hasError;
                 prevMsgM := sess.errorMsg;
                 _okM := validateDeclAttrsAndHeaders(mut sess, m, mp, m.fileModuleDeclId, fmd, tokLoc(m, fmd.tokenId));
@@ -6079,8 +6120,8 @@ pub ensureAllLoadedModuleAttrsResolved := fn(sess: mut CheckSession): Unit {
             dk := mp + "#" + dId.toText();
             d := m.decls[dId];
             if not sess.checkedAttrKeys.has(dk) {
-                hasA := d.attrCount > 0
-                or (declHasInitExpr(d) and d.initExprId >= 0 and d.initExprId < m.exprs.length and m.exprs[d.initExprId].kind == .FnLit and m.exprs[d.initExprId].armCount > 0)
+                hasA := d.attrCount > 0 or d.bindingAttrCount > 0
+                or (declHasInitExpr(d) and d.initExprId >= 0 and d.initExprId < m.exprs.length and (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) and m.exprs[d.initExprId].armCount > 0)
                 or (d.kind == .Property and d.fieldCount > 0 and d.fieldStart >= 0 and d.fieldStart < m.fields.length and m.fields[d.fieldStart].attrCount > 0);
                 if hasA {
                     prevErr := sess.hasError;
@@ -6151,8 +6192,8 @@ ensureDeclAttrsReady := fn(sess: mut CheckSession, modPath: String, declId: Int)
     m := getModule(sess, modPath);
     if declId >= m.decls.length { return true; }
     d := m.decls[declId];
-    hasA := d.attrCount > 0 or
-        (declHasInitExpr(d) and d.initExprId >= 0 and d.initExprId < m.exprs.length and m.exprs[d.initExprId].kind == .FnLit and m.exprs[d.initExprId].armCount > 0);
+    hasA := d.attrCount > 0 or d.bindingAttrCount > 0 or
+        (declHasInitExpr(d) and d.initExprId >= 0 and d.initExprId < m.exprs.length and (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) and m.exprs[d.initExprId].armCount > 0);
     if not hasA { return true; }
     prevMod := sess.currentCheckModPath;
     sess.currentCheckModPath = modPath;
@@ -6215,6 +6256,7 @@ MetaScopeTarget := record {
     genericParamName: String;
     ownerKey: String;
     isDecl: Bool;
+    isTypeQuery: Bool = false;
     label: String;
 };
 
@@ -6289,8 +6331,8 @@ resolveMetaScopeTypeSingletonTarget := fn(
             _okT := ensureDeclAttrsReady(mut sess, argTd.modulePath, argTd.declId);
             return (handled = true, target = MetaScopeTarget {
                 ok = true, isScopeMeta = true, isGenericParam = false, genericParamName = "",
-                ownerKey = argTd.modulePath + "#" + argTd.declId.toText(), isDecl = true, label = "Type<" + argTd.name +
-                    ">"
+                ownerKey = argTd.modulePath + "#" + argTd.declId.toText(), isDecl = true, isTypeQuery = true,
+                label = "Type<" + argTd.name + ">"
             });
         }
     }
@@ -6604,7 +6646,11 @@ checkMetaAttrQuery := fn(
         if queryKind == 4 { return (handled = true, tyId = instantiateStdListTy(mut sess, modPath, attrTyId, loc)); }
         return (handled = true, tyId = TY_UNKNOWN);
     }
-    matches := findMatchingResolvedAttrs(sess, target.ownerKey, target.isDecl, wantKey);
+    var mut matches := findMatchingResolvedAttrs(sess, target.ownerKey, target.isDecl, wantKey);
+    if target.isDecl and not target.isTypeQuery and target.ownerKey =!= "" {
+        bindMatches := findMatchingResolvedAttrs(sess, target.ownerKey + "#bind", true, wantKey);
+        loop bindMatches as bRaIdx { mut matches.pushBack(bRaIdx); }
+    }
     stIdx := sess.metaQueryAttrIds.length;
     loop matches as raIdx { mut sess.metaQueryAttrIds.pushBack(raIdx); }
     mut sess.metaQueryAttrStartByExpr.set(ek, stIdx);
@@ -7152,6 +7198,10 @@ typeSatisfiesAstConstraintSilent := fn(
     origMetaCat := if orig.found {
         intrinsics.keyToMetaCategory(orig.key)
     } else { intrinsics.MetaCategoryKind.None };
+    if origMetaCat == .AnyTarget or origMetaCat == .Binding or origMetaCat == .Field or
+        origMetaCat == .Block or origMetaCat == .Control or origMetaCat == .Alias or origMetaCat == .Impl {
+        return true;
+    }
     if aTd.kind == .TypeParam {
         if intrinsics.isTypeMetaCategory(origMetaCat) {
             if aTd.intrinsicKey == intrinsics.KEY_META_FIELD_OF { return origMetaCat == .Enum; }
@@ -11465,6 +11515,11 @@ pub evalComptimeModuleExpr := fn(
                 return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
             }
             md := m.decls[mdId];
+            if md.attrCount > 0 {
+                if not validateDeclAttrsAndHeaders(mut sess, m, modPath, mdId, md, eLoc) {
+                    return (ok = false, modPath = "", isCompileError = false, errMsg = sess.errorMsg);
+                }
+            }
             vPath := modPath + "::" + md.name;
             if not hasModule(sess, vPath) {
                 materializeInlineModule(mut sess, modPath, m, md, vPath);
@@ -16243,22 +16298,41 @@ validateDeclAttrsAndHeaders := fn(
         );
         return false;
     }
+    dk := modPath + "#" + declId.toText();
+    tKind := declAttrTargetKind(m, d);
+    tLabel := if d.ownerType =!= "" {
+        d.ownerType + "." + d.name
+    } else if d.name =!= "" { d.name } else { attrTargetKindName(tKind) };
+    if d.bindingAttrCount > 0 {
+        if d.kind == .Impl or d.kind == .Default or d.kind == .PubImport or d.kind == .ComptimeBlock or
+            (d.kind == .Module and d.name == "") {
+            bLoc := tokLoc(m, m.attrs[d.bindingAttrStart].tokenId);
+            setError(
+                mut sess, modPath, bLoc.line, bLoc.column,
+                "construct attribute must be placed after '" + attrTargetKindName(tKind) +
+                    "', not before the declaration"
+            );
+            return false;
+        }
+        mut emptyLocsB: List<LocalBinding> = [];
+        if not validateAttrSpans(
+            mut sess, m, modPath, dk + "#bind", true, .Binding, tLabel, declId, d.name, d.ownerType,
+            [(start = d.bindingAttrStart, count = d.bindingAttrCount)], -1, [], mut emptyLocsB, 0
+        ) {
+            return false;
+        }
+    }
     mut spans: List<(start: Int, count: Int)> = [];
     skipTemplateModAttrs := d.kind == ast.DeclKind.Module and d.paramCount > 0 and not sess.modInstMetaIdx.has(modPath);
     if not skipTemplateModAttrs and d.attrCount > 0 { mut spans.pushBack((start = d.attrStart, count = d.attrCount)); }
     if declHasInitExpr(d) and d.initExprId >= 0 and d.initExprId < m.exprs.length and
-        m.exprs[d.initExprId].kind == .FnLit {
+        (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) {
         fnIe := m.exprs[d.initExprId];
         if fnIe.armCount > 0 and (fnIe.armStart =!= d.attrStart or fnIe.armCount =!= d.attrCount) {
             mut spans.pushBack((start = fnIe.armStart, count = fnIe.armCount));
         }
     }
     if spans.length > 0 {
-        tKind := declAttrTargetKind(m, d);
-        tLabel := if d.ownerType =!= "" {
-            d.ownerType + "." + d.name
-        } else if d.name =!= "" { d.name } else { attrTargetKindName(tKind) };
-        dk := modPath + "#" + declId.toText();
         mut emptyLocs: List<LocalBinding> = [];
         if not validateAttrSpans(
             mut sess,
@@ -23512,8 +23586,8 @@ checkStmt := fn(
                 return TY_UNIT;
             }
             dLoc := tokLoc(m, d.tokenId);
-            if d.attrCount > 0 or
-                (declHasInitExpr(d) and d.initExprId >= 0 and d.initExprId < m.exprs.length and m.exprs[d.initExprId].kind == .FnLit and m.exprs[d.initExprId].armCount > 0) {
+            if d.attrCount > 0 or d.bindingAttrCount > 0 or
+                (declHasInitExpr(d) and d.initExprId >= 0 and d.initExprId < m.exprs.length and (m.exprs[d.initExprId].kind == .FnLit or m.exprs[d.initExprId].kind == .Lambda) and m.exprs[d.initExprId].armCount > 0) {
                 if not validateDeclAttrsAndHeaders(mut sess, m, modPath, st.declId, d, dLoc) {
                     return TY_ERROR;
                 }
@@ -23655,7 +23729,7 @@ checkLocalDeclInitAndBind := fn(
         isRecZeroOrEmpty := annTy >= 0 and annTy < sess.types.length and sess.types[annTy].kind == .Record and
             (((initNode.kind == ast.ExprKind.Block and initNode.childCount == 0) and recordAllowsEmptyInit(sess, annTy)) or
                 ((initNode.kind == ast.ExprKind.IntLit and initNode.text == "0") and not typeDescIsUninhabited(sess, sess.types[annTy], 0)));
-        pushedLocSc := d.kind == ast.DeclKind.Fn or d.tagName =!= "" or d.attrCount > 0;
+        pushedLocSc := d.kind == ast.DeclKind.Fn or d.tagName =!= "" or d.attrCount > 0 or d.bindingAttrCount > 0;
         if pushedLocSc {
             pushAttrScope(
                 mut sess, modPath + "#" + st.declId.toText(), true, d.tagName,
@@ -32152,6 +32226,15 @@ checkFnLitExpr := fn(
         sess.curFnDepth += 1;
         sess.lastSingleIfCondId = -1;
         sess.lastSingleIfDepth = -1;
+        if e.armCount > 0 and not sess.resolvedAttrIdxByKey.has(modPath + "#" + e.armStart.toText()) {
+            fnExprKey := modPath + "#expr#" + exprId.toText();
+            if not validateAttrSpans(
+                mut sess, m, modPath, fnExprKey, false, .Function, "function", -1, "", "",
+                [(start = e.armStart, count = e.armCount)], selfTyId, fnTParams, mut locals, depth + 1
+            ) {
+                return TY_ERROR;
+            }
+        }
         prevMutRetTailFn := sess.inMutRetTail;
         prevDiscFn := sess.discardingExprValue;
         sess.inMutRetTail = fnRetIsMut;

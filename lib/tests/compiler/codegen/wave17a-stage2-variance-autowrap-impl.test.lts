@@ -57,8 +57,8 @@ checkFail("anon_rec_collision", "var a := { x = 1 };\na = { y = 1 };\n_ := a;\n"
 checkFail("non_generic_type_args", "x: Int<String> = 1;\n_ := x;\n");
 
 /* 5. General #AutoWrap negative rules */
-checkFail("autowrap_law0_ambig", "#AutoWrap\nAmb := enum { A(Int); B(Int); };\nx: Amb = 1;\n_ := x;\n");
-checkFail("autowrap_non_transitive_user", "#AutoWrap\nInner := enum { I(Int); };\n#AutoWrap\nOuter := enum { O(Inner); };\nx: Outer = 1;\n_ := x;\n");
+checkFail("autowrap_law0_ambig", "Amb := enum #AutoWrap { A(Int); B(Int); };\nx: Amb = 1;\n_ := x;\n");
+checkFail("autowrap_non_transitive_user", "Inner := enum #AutoWrap { I(Int); };\nOuter := enum #AutoWrap { O(Inner); };\nx: Outer = 1;\n_ := x;\n");
 checkFail("autowrap_non_transitive_opt", "x: Option<Option<Int>> = 1;\n_ := x;\n");
 
 /* 6. P0-A09 impl & interface soundness */
@@ -73,8 +73,7 @@ checkFail("generic_constraint_unconstrained_tp", "Show := interface { show: fn(s
     awPath := path.join(wsDir, "autowrap_parity.lts");
     awSrc :=
     "io := import \"core/io\";\n" +
-        "#AutoWrap\n" +
-        "Val := enum {\n" +
+        "Val := enum #AutoWrap {\n" +
         "    Num(Int);\n" +
         "    Text(String);\n" +
         "};\n" +

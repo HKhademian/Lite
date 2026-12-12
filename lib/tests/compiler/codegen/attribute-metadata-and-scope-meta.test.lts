@@ -125,8 +125,7 @@ apiSrc := [
     "usersRoute: http.Route = { method = .Get, path = \"/users\" };",
     "pub getUsers := fn(): String #usersRoute #http.tag(.Public) { .#(http.Route).path };",
     "pub createUser := fn(): String #(http.Route { method = .Post, path = \"/users\" }) { .#(http.Route).method.name + \":\" + .#(http.Route).path };",
-    "#http.Route.get(\"/ping\")",
-    "pub ping := fn(): String { .#(http.Route).path };",
+    "pub ping := fn(): String #http.Route.get(\"/ping\") { .#(http.Route).path };",
     "pub multi := fn(): Int #http.note(\"a\") #http.note(\"b\") #http.note(\"c\") { .listAttrOf<http.Note>().length };"
 ].join("\n") + "\n";
 
@@ -247,21 +246,22 @@ expectRejectAll("reject_unknown_tag_query", wsDir,
     ["unknown scope tag", "@noSuchTag"]);
 
 /* 4. Formatter & linter `AttributePlacement` (`.Preserve` / `.Leading` / `.Inline`)
+      under S1 strict attachment (binding attrs toggle; construct attrs stay inline)
       and non-interference with `.#Attr` / `.#(mod.Attr)` queries. */
 sampleAttrSrc := [
-    "pub ping := fn(): String #Route.get(\"/ping\") {",
+    "pub ping #BindTag := fn(): String #Route.get(\"/ping\") {",
     "    .#Route.path + .#(http.Tag).name",
     "};"
 ].join("\n") + "\n";
 
 leadCfg := fmt.FormatOptions { attributes = .Leading };
 fmtLead := fmt.formatLiteOpts(sampleAttrSrc, leadCfg);
-test.check("fmt .Leading moves declaration attr to leading line", fmtLead.startsWith("#Route.get(\"/ping\")\npub ping := fn(): String {"));
+test.check("fmt .Leading moves binding attr to leading line and keeps construct attr inline", fmtLead.startsWith("#BindTag\npub ping := fn(): String #Route.get(\"/ping\") {"));
 test.check("fmt .Leading preserves .#Route and .#(http.Tag) queries", fmtLead.contains(".#Route.path + .#(http.Tag).name"));
 
 inlCfg := fmt.FormatOptions { attributes = .Inline };
 fmtInl := fmt.formatLiteOpts(fmtLead, inlCfg);
-test.check("fmt .Inline moves leading attr inline", fmtInl.contains("pub ping := fn(): String #Route.get(\"/ping\") {"));
+test.check("fmt .Inline moves leading binding attr post-name and keeps construct attr inline", fmtInl.contains("pub ping #BindTag := fn(): String #Route.get(\"/ping\") {"));
 test.check("fmt .Inline preserves .#Route and .#(http.Tag) queries", fmtInl.contains(".#Route.path + .#(http.Tag).name"));
 
 presCfg := fmt.FormatOptions { attributes = .Preserve };
@@ -276,7 +276,17 @@ var sawAttrPlacement := false;
 loop diagsLead as dg {
     if dg.code == "attribute-placement" { sawAttrPlacement = true; }
 }
-test.check("lint attributes = .Leading flags inline attribute", sawAttrPlacement);
+test.check("lint attributes = .Leading flags inline binding attribute", sawAttrPlacement);
+
+constructOnlySrc := "pub ping := fn(): String #Route.get(\"/ping\") { .#Route.path };\n";
+lrC := lexer.tokenize(constructOnlySrc);
+astMC := parser.parseTokens("attr_lint_construct.lt", "", lrC);
+diagsConstruct := lint.lintModule(astMC, lintLeadCfg);
+var sawConstructWarn := false;
+loop diagsConstruct as dgc {
+    if dgc.code == "attribute-placement" { sawConstructWarn = true; }
+}
+test.check("lint attributes = .Leading does not flag post-header construct attr", not sawConstructWarn);
 
 _rm := fs.remove(wsDir);
 test.done("attribute-metadata-and-scope-meta");
