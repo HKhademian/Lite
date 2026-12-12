@@ -931,6 +931,46 @@ walkPreloadPublicSurface := fn(libDir: String, filePath: String, visited: mut Se
     test.checkText("Wave 17D local shadowing stdout", "10 42\n", shRun.stdout);
 }
 
+/* 20. Wave 17E (Topic 038 Part 2 — M-13) Runtime Decoupling Source-Ban CI Guards:
+ *     Zero `"lite_host"` special cases across opt/emit-c/emit-wasm/emit-wasm-rt,
+ *     zero hardcoded LITE_LINK_FRAMEWORKS sniffing in builder.lt, and standalone C11 shim files live under lib/. */
+{
+    optSrc17e := fs.readText(path.join(libRoot, "lite/compiler/opt.lt")) else { "" };
+    emitCSrc17e := fs.readText(path.join(libRoot, "lite/compiler/emit-c.lt")) else { "" };
+    emitWSrc17e := fs.readText(path.join(libRoot, "lite/compiler/emit-wasm.lt")) else { "" };
+    emitWRtSrc17e := fs.readText(path.join(libRoot, "lite/compiler/emit-wasm-rt.lt")) else { "" };
+    builderSrc17e := fs.readText(path.join(libRoot, "lite/builder.lt")) else { "" };
+
+    test.check("Wave 17E M-13: opt.lt has zero \"lite_host\" special cases", not optSrc17e.contains("\"lite_host\""));
+    test.check("Wave 17E M-13: emit-c.lt has zero \"lite_host\" special cases", not emitCSrc17e.contains("\"lite_host\""));
+    test.check("Wave 17E M-13: emit-wasm.lt has zero \"lite_host\" special cases", not emitWSrc17e.contains("\"lite_host\""));
+    test.check("Wave 17E M-13: emit-wasm-rt.lt has zero \"lite_host\" special cases", not emitWRtSrc17e.contains("\"lite_host\""));
+    test.check("Wave 17E M-13: builder.lt has zero LITE_LINK_FRAMEWORKS sniffing", not builderSrc17e.contains("LITE_LINK_FRAMEWORKS"));
+
+    bannedLegacyEmitCFns: List<String> = [
+        "emitCPlatformEdgeAndAlloc :=",
+        "emitCPosixFsHost :=",
+        "emitCSurfaceHost :=",
+        "emitCPoolHost :=",
+        "emitC11SysNetRuntime :=",
+        "emitC11SysIoRuntime :=",
+        "emitC11LiteHostRuntime :="
+    ];
+    loop bannedLegacyEmitCFns as fnSig {
+        test.check("Wave 17E M-13: emit-c.lt purged legacy " + fnSig, not emitCSrc17e.contains(fnSig));
+    }
+
+    bannedLegacyWasmRtFns: List<String> = [
+        "encodeRtAlloc :=",
+        "isNativeRtHostFn :=",
+        "encodeNativeRtHostBody :=",
+        "encodeWasiClockNs :="
+    ];
+    loop bannedLegacyWasmRtFns as fnSig {
+        test.check("Wave 17E M-13: emit-wasm-rt.lt purged legacy " + fnSig, not emitWRtSrc17e.contains(fnSig));
+    }
+}
+
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";

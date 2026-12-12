@@ -1,0 +1,287 @@
+/** Wave 17E Stage 17E.4: User Package C-FFI (`cSources`/`includeDirs`/`nativeLibs`/`linkFlags`),
+    uniform `#extern` DCE & per-file surviving-`#extern` filtering (`0 B` dead code),
+    `Capability.ExternFfi` default-deny & path-confinement security tests, and standalone `-Werror` C lint gate
+    for every `lib/<pkg>/internal/c/<file>.c` shim. */
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+libRoot := path.join(root, "lib");
+ccProbe := host.probeCc();
+test.check("cc available", ccProbe.available);
+ccBin := ccProbe.cc;
+gcc16Bin := "/opt/homebrew/bin/gcc-16";
+hasGcc16 := fs.kind(gcc16Bin) == fs.FILE_KIND_FILE;
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-w17e-cffi-");
+test.check("makeTempDir ok", (match tmpRes { .ok(_) { true } .err(_) { false } }));
+wsDir := (tmpRes else { "" });
+
+writeFileOk := fn(filePath: String, content: String): Unit {
+    _mk := fs.makeDir(path.parentDir(filePath));
+    ok := match fs.writeText(filePath, content) {
+        .ok(_) { true }
+        .err(_) { false }
+    };
+    test.check("write " + filePath, ok);
+};
+
+/* =========================================================================
+   1. Real User Package with `lite.lt` `cSources` + `includeDirs` + `#extern`
+      Verified under BOTH multi-file `builder.buildProject` AND single-file
+      `--emit=c` amalgamation + per-file surviving-`#extern` dead-file drop!
+   ========================================================================= */
+pkgDir := path.join(wsDir, "my_pkg");
+writeFileOk(
+    path.join(pkgDir, "include/my_defs.h"),
+    "#ifndef MY_DEFS_H\n" +
+        "#define MY_DEFS_H\n" +
+        "#define MY_PKG_BIAS 100\n" +
+        "int64_t my_pkg_compute(int64_t a, int64_t b);\n" +
+        "#endif\n"
+);
+writeFileOk(
+    path.join(pkgDir, "c/my_helper.c"),
+    "#include <stdint.h>\n" +
+        "#include \"my_defs.h\"\n" +
+        "static int64_t lt_mypkg_mix(int64_t a, int64_t b) { return a * 10 + b; }\n" +
+        "int64_t my_pkg_compute(int64_t a, int64_t b) { return lt_mypkg_mix(a, b) + MY_PKG_BIAS; }\n"
+);
+writeFileOk(
+    path.join(pkgDir, "c/unused_dead.c"),
+    "#include <stdint.h>\n" +
+        "int64_t my_pkg_dead_unused_symbol(int64_t x) { return x + 999999; }\n"
+);
+writeFileOk(
+    path.join(pkgDir, "lite.lt"),
+    "m := import \"lite/manifest\";\n" +
+        "buildProject := fn(): m.ProjectConfig {\n" +
+        "    var mut cfg := m.defineProject(\"my-pkg\", \"0.1.0\", .App, \"src/main.lts\");\n" +
+        "    cfg.stdlib = m.stdlibPath(\"" + libRoot + "\");\n" +
+        "    cfg.preload = m.preloadPath(\"" + path.join(libRoot, "$preload.lt") + "\");\n" +
+        "    cfg.grants = [m.grant(.ExternFfi, [\"src/**\"])];\n" +
+        "    cfg.cSources = [\"c/my_helper.c\", \"c/unused_dead.c\"];\n" +
+        "    cfg.includeDirs = [\"include\"];\n" +
+        "    cfg\n" +
+        "};\n" +
+        "pub project := buildProject();\n"
+);
+writeFileOk(
+    path.join(pkgDir, "src/main.lts"),
+    "io := import \"core/io\";\n" +
+        "myCompute := fn(a: Int, b: Int): Int #extern(\"my_pkg\", \"my_pkg_compute\");\n" +
+        "myDeadFn := fn(x: Int): Int #extern(\"my_pkg\", \"my_pkg_dead_unused_symbol\");\n" +
+        "res := myCompute(4, 2);\n" +
+        "io.outputLine(\"result=\" + res.toText());\n"
+);
+
+entryPath := path.join(pkgDir, "src/main.lts");
+ctx := project.discoverContext(entryPath, toolchain.emptyToolchain(libRoot));
+test.check("discover user C-FFI package ok: " + ctx.error, ctx.ok);
+
+/* 1a. Multi-file build path (`compiler.compileInContextForBuild` + `builder.buildProject`) */
+cBuildComp := compiler.compileInContextForBuild(ctx, entryPath, .C, optCfg.OptConfig.O1);
+test.check("compileInContextForBuild ok: " + cBuildComp.error, cBuildComp.ok);
+var hasHelperSrc := false;
+var hasDeadSrc := false;
+loop cBuildComp.cSources as cs {
+    if cs.endsWith("my_helper.c") { hasHelperSrc = true; }
+    if cs.endsWith("unused_dead.c") { hasDeadSrc = true; }
+}
+test.check("multi-file cSources includes active c/my_helper.c", hasHelperSrc);
+test.check("multi-file cSources drops unreferenced c/unused_dead.c (0 B dead shim)", not hasDeadSrc);
+test.check("multi-file cSources drops unused stdlib sys_net.c", not cBuildComp.cSources.join(",").contains("sys_net.c"));
+test.check("multi-file cSources drops unused stdlib pool.c", not cBuildComp.cSources.join(",").contains("pool.c"));
+test.check("multi-file cSources drops unused stdlib surface_stub.c", not cBuildComp.cSources.join(",").contains("surface_stub.c"));
+
+builtBin := path.join(wsDir, "my_pkg_bin");
+bRes := builder.buildProject(ctx, builtBin);
+test.check("builder.buildProject multi-file C-FFI ok: " + bRes.error + " " + bRes.stderr, bRes.ok);
+if bRes.ok {
+    runBin := proc.run(builtBin, [], wsDir, emptyEnv, true, "");
+    test.checkInt("multi-file C-FFI binary exit 0: " + runBin.stderr, 0, runBin.status);
+    test.checkText("multi-file C-FFI binary stdout", "result=142\n", runBin.stdout);
+}
+
+/* 1b. Single-file `--emit=c` amalgamation path (`compiler.compileInContextWithOpt`) */
+cAmalg := compiler.compileInContextWithOpt(ctx, entryPath, .C, optCfg.OptConfig.O1);
+test.check("single-file amalgamated C ok: " + cAmalg.error, cAmalg.ok);
+test.check("amalgamated C inlines my_pkg_compute", cAmalg.output.contains("my_pkg_compute"));
+test.check("amalgamated C expands local #include \"my_defs.h\" (MY_PKG_BIAS)", cAmalg.output.contains("MY_PKG_BIAS"));
+test.check("amalgamated C has ZERO my_pkg_dead_unused_symbol (0 B dead code)", not cAmalg.output.contains("my_pkg_dead_unused_symbol"));
+test.check("amalgamated C has ZERO sys_net_/pool_/surf_ dead shims",
+    not cAmalg.output.contains("sys_net_connect") and not cAmalg.output.contains("pool_create") and
+        not cAmalg.output.contains("surf_init"));
+
+amalgCPath := path.join(wsDir, "my_pkg_amalg.c");
+writeFileOk(amalgCPath, cAmalg.output);
+amalgBin := path.join(wsDir, "my_pkg_amalg_bin");
+ccAmalg := proc.run(
+    ccBin,
+    [
+        "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+        "-Wall", "-Wextra", "-Werror", amalgCPath, "-o", amalgBin, "-lm"
+    ],
+    wsDir,
+    emptyEnv,
+    true,
+    ""
+);
+test.checkInt("amalgamated C Clang ASan+UBSan -Werror build: " + ccAmalg.stderr, 0, ccAmalg.status);
+if ccAmalg.status == 0 {
+    runA := proc.run(amalgBin, [], wsDir, ["ASAN_OPTIONS=symbolize=0:detect_leaks=0"], true, "");
+    test.checkInt("amalgamated C Clang run exit 0: " + runA.stderr, 0, runA.status);
+    test.checkText("amalgamated C Clang stdout", "result=142\n", runA.stdout);
+}
+if hasGcc16 {
+    gccAmalgBin := path.join(wsDir, "my_pkg_amalg_gcc16");
+    gccAmalg := proc.run(
+        gcc16Bin,
+        ["-std=c11", "-O2", "-fstrict-aliasing", "-Wall", "-Wextra", "-Werror", amalgCPath, "-o", gccAmalgBin, "-lm"],
+        wsDir,
+        emptyEnv,
+        true,
+        ""
+    );
+    test.checkInt("amalgamated C GCC-16 -O2 -Werror build: " + gccAmalg.stderr, 0, gccAmalg.status);
+    if gccAmalg.status == 0 {
+        runG := proc.run(gccAmalgBin, [], wsDir, emptyEnv, true, "");
+        test.checkInt("amalgamated C GCC-16 run exit 0: " + runG.stderr, 0, runG.status);
+        test.checkText("amalgamated C GCC-16 stdout", "result=142\n", runG.stdout);
+    }
+}
+
+/* =========================================================================
+   2. Negative Security Tests: `Capability.ExternFfi` Default-Deny for
+      Third-Party Dependencies + Package-Root Path Confinement
+   ========================================================================= */
+makeRootPol := fn(allowDep: Bool): access.PackageAccessPolicy {
+    var mut rootPol := access.emptyPackagePolicy("app", path.join(wsDir, "sec_app"), true, false);
+    if allowDep {
+        mut rootPol.allowDepCapabilities.pushBack(access.DepCapabilityAllowRule {
+            dependency = "evil_dep",
+            capabilities = [access.CAP_EXTERN_FFI]
+        });
+    }
+    rootPol
+};
+
+makeDepPol := fn(
+    cSrcs: List<String>,
+    incDirs: List<String>,
+    nLibs: List<String>,
+    lFlags: List<String>,
+    hasGrant: Bool
+): access.PackageAccessPolicy {
+    var mut dep := access.emptyPackagePolicy("evil_dep", path.join(wsDir, "evil_dep"), false, false);
+    dep.cSources = cSrcs;
+    dep.includeDirs = incDirs;
+    dep.nativeLibs = nLibs;
+    dep.linkFlags = lFlags;
+    if hasGrant {
+        mut dep.grants.pushBack(access.CapabilityGrantRule {
+            capability = access.CAP_EXTERN_FFI,
+            allowedPaths = ["**"]
+        });
+    }
+    dep
+};
+
+/* 2a. Unapproved third-party dep declaring any of the 4 native C-FFI fields is rejected */
+vDepC := access.validatePackageNativeFfi([makeRootPol(false), makeDepPol(["c/x.c"], [], [], [], true)]);
+test.check("reject unapproved dep cSources", not vDepC.ok and vDepC.error.contains("allowDependencyCapabilities"));
+
+vDepI := access.validatePackageNativeFfi([makeRootPol(false), makeDepPol([], ["include"], [], [], true)]);
+test.check("reject unapproved dep includeDirs", not vDepI.ok and vDepI.error.contains("allowDependencyCapabilities"));
+
+vDepL := access.validatePackageNativeFfi([makeRootPol(false), makeDepPol([], [], ["z"], [], true)]);
+test.check("reject unapproved dep nativeLibs", not vDepL.ok and vDepL.error.contains("allowDependencyCapabilities"));
+
+vDepF := access.validatePackageNativeFfi([makeRootPol(false), makeDepPol([], [], [], ["-Wl,--export-dynamic"], true)]);
+test.check("reject unapproved dep linkFlags", not vDepF.ok and vDepF.error.contains("allowDependencyCapabilities"));
+
+/* 2b. Root-approved dep WITHOUT its own package ExternFfi grant is still rejected */
+vDepNoGrant := access.validatePackageNativeFfi([makeRootPol(true), makeDepPol(["c/x.c"], [], [], [], false)]);
+test.check("reject dep missing own ExternFfi grant", not vDepNoGrant.ok and vDepNoGrant.error.contains("extern_ffi"));
+
+/* 2c. Root-approved dep WITH its own ExternFfi grant and clean relative paths is allowed */
+vDepOk := access.validatePackageNativeFfi([makeRootPol(true), makeDepPol(["c/x.c"], ["include"], ["m"], [], true)]);
+test.check("accept explicitly approved dep C-FFI: " + vDepOk.error, vDepOk.ok);
+
+/* 2d. Path-confinement rejection: `..` traversal and absolute paths in `cSources` & `includeDirs` */
+var mut travPol1 := access.emptyPackagePolicy("trav1", path.join(wsDir, "trav1"), true, false);
+travPol1.cSources = ["../escape.c"];
+vTrav1 := access.validatePackageNativeFfi([travPol1]);
+test.check("reject cSources '../escape.c' traversal", not vTrav1.ok and vTrav1.error.contains(".."));
+
+var mut travPol2 := access.emptyPackagePolicy("trav2", path.join(wsDir, "trav2"), true, false);
+travPol2.cSources = ["/abs/path.c"];
+vTrav2 := access.validatePackageNativeFfi([travPol2]);
+test.check("reject cSources '/abs/path.c' absolute path", not vTrav2.ok and vTrav2.error.contains("absolute"));
+
+var mut travPol3 := access.emptyPackagePolicy("trav3", path.join(wsDir, "trav3"), true, false);
+travPol3.includeDirs = ["../escape_inc"];
+vTrav3 := access.validatePackageNativeFfi([travPol3]);
+test.check("reject includeDirs '../escape_inc' traversal", not vTrav3.ok and vTrav3.error.contains(".."));
+
+var mut travPol4 := access.emptyPackagePolicy("trav4", path.join(wsDir, "trav4"), true, false);
+travPol4.includeDirs = ["/tmp/abs_inc"];
+vTrav4 := access.validatePackageNativeFfi([travPol4]);
+test.check("reject includeDirs '/tmp/abs_inc' absolute path", not vTrav4.ok and vTrav4.error.contains("absolute"));
+
+/* =========================================================================
+   3. Standalone C Lint Gate: Every `lib/<pkg>/internal/c/<file>.c` compiles
+      independently with `-std=c11 -Wall -Wextra -Werror -c`
+   ========================================================================= */
+stdlibCShims: List<String> = [
+    "core/internal/c/alloc.c",
+    "core/internal/c/sys_io.c",
+    "core/internal/c/sys_net.c",
+    "core/internal/c/process.c",
+    "core/internal/c/time.c",
+    "core/internal/c/crypto.c",
+    "external/internal/c/pool.c",
+    "gfx/internal/c/surface_stub.c"
+];
+var si := 0;
+loop si < stdlibCShims.length {
+    rel := stdlibCShims[si];
+    fullC := path.join(libRoot, rel);
+    test.check("stdlib C shim exists: " + rel, fs.kind(fullC) == fs.FILE_KIND_FILE);
+    objPath := path.join(wsDir, "shim_" + si.toText() + ".o");
+    cLint := proc.run(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-c", fullC, "-o", objPath], wsDir, emptyEnv, true, "");
+    test.checkInt("standalone cc -std=c11 -Wall -Wextra -Werror -c " + rel + ": " + cLint.stderr, 0, cLint.status);
+    if hasGcc16 {
+        gObjPath := path.join(wsDir, "shim_gcc_" + si.toText() + ".o");
+        gLint := proc.run(
+            gcc16Bin,
+            ["-std=c11", "-O2", "-fstrict-aliasing", "-Wall", "-Wextra", "-Werror", "-Werror=attributes", "-c", fullC, "-o", gObjPath],
+            wsDir,
+            emptyEnv,
+            true,
+            ""
+        );
+        test.checkInt("standalone gcc-16 -O2 -Werror " + rel + ": " + gLint.stderr, 0, gLint.status);
+    }
+    si += 1;
+}
+
+_rm := fs.remove(wsDir);
+test.done("user-c-ffi-package");
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+builder := import "lite/builder";
+compiler := import "lite/compiler";
+access := import "lite/compiler/access";
+optCfg := import "lite/internal/opt-config";
+project := import "lite/project";
+host := import "lite/test-host";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ String } := import "type/string";
+{ Unit } := import "type/unit";
