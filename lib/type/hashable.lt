@@ -26,12 +26,12 @@ pub FnvHasher := record {
 };
 
 /** Creates a fresh 64-bit FNV-1a hasher initialized to the standard offset basis. */
-pub FnvHasher.create := fn(): Self #inline(.Hint) {
+pub FnvHasher.create := fn(): Self #inline(.Always) {
     Self { state = FNV1A_64_OFFSET }
 };
 
 pub impl FnvHasher as Hasher {
-    writeByte := fn(self: mut Self, byte: Byte): Unit #inline(.Hint) {
+    writeByte := fn(self: mut Self, byte: Byte): Unit #inline(.Always) {
         self.state = self.state.bitXor(cast<UnsignedInt64>(byte)).wrappingMul(FNV1A_64_PRIME);
     };
     writeBytes := fn(self: mut Self, bytes: SliceView<Byte>): Unit #inline(.Hint) {
@@ -46,7 +46,7 @@ pub impl FnvHasher as Hasher {
         }
         self.state = s;
     };
-    finish := fn(self: Self): UnsignedInt64 #inline(.Hint) {
+    finish := fn(self: Self): UnsignedInt64 #inline(.Always) {
         self.state.bitXor(self.state.uncheckedShiftRight(33))
     };
 };
@@ -69,7 +69,7 @@ writeU64 := fn<H: Type<Hasher>>(h: mut H, value: UnsignedInt64): Unit #inline(.H
     }
 };
 
-writeI64 := fn<H: Type<Hasher>>(h: mut H, value: Int): Unit #inline(.Hint) {
+writeI64 := fn<H: Type<Hasher>>(h: mut H, value: Int): Unit #inline(.Always) {
     writeU64(mut h, cast<UnsignedInt64>(value));
 };
 
@@ -84,13 +84,13 @@ hashFloat64 := fn<H: Type<Hasher>>(h: mut H, value: Float64): Unit {
 };
 
 pub impl SignedInteger as Hashable {
-    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Hint) {
+    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Always) {
         writeI64(mut h, cast<Int>(self));
     };
 };
 
 pub impl UnsignedInteger as Hashable {
-    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Hint) {
+    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Always) {
         writeU64(mut h, cast<UnsignedInt64>(self));
     };
 };
@@ -109,7 +109,7 @@ pub impl Bool as Hashable {
 };
 
 pub impl String as Hashable {
-    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Hint) {
+    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit #inline(.Always) {
         mut h.writeBytes(self.bytes());
         mut h.writeByte(255);
     };

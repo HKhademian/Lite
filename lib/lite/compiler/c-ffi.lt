@@ -48,25 +48,25 @@ isIdentContByte := fn(b: Int): Bool {
     isIdentStartByte(b) or (b >= 48 and b <= 57)
 };
 
-skipWsAndComments := fn(src: String, start: Int): Int {
-    n := src.length;
+skipWsAndComments := fn(bs: SliceView<Byte>, start: Int): Int {
+    n := bs.length;
     var i := start;
     loop i < n {
-        b := src.codePointAt(i);
+        b := cast<Int>(bs.uncheckedGet(i));
         if b == 32 or b == 9 or b == 10 or b == 13 {
             i += 1;
             continue;
         }
         if b == 47 and i + 1 < n {
-            nb := src.codePointAt(i + 1);
+            nb := cast<Int>(bs.uncheckedGet(i + 1));
             if nb == 47 {
                 i += 2;
-                loop i < n and src.codePointAt(i) =!= 10 { i += 1; }
+                loop i < n and cast<Int>(bs.uncheckedGet(i)) =!= 10 { i += 1; }
                 continue;
             }
             if nb == 42 {
                 i += 2;
-                loop i + 1 < n and not (src.codePointAt(i) == 42 and src.codePointAt(i + 1) == 47) { i += 1; }
+                loop i + 1 < n and not (cast<Int>(bs.uncheckedGet(i)) == 42 and cast<Int>(bs.uncheckedGet(i + 1)) == 47) { i += 1; }
                 i = if i + 1 < n { i + 2 } else { n };
                 continue;
             }
@@ -76,11 +76,11 @@ skipWsAndComments := fn(src: String, start: Int): Int {
     i
 };
 
-skipQuotedLit := fn(src: String, start: Int, quote: Int): Int {
-    n := src.length;
+skipQuotedLit := fn(bs: SliceView<Byte>, start: Int, quote: Int): Int {
+    n := bs.length;
     var i := start + 1;
     loop i < n {
-        b := src.codePointAt(i);
+        b := cast<Int>(bs.uncheckedGet(i));
         if b == 92 {
             i += 2;
             continue;
@@ -91,19 +91,20 @@ skipQuotedLit := fn(src: String, start: Int, quote: Int): Int {
     n
 };
 
-skipBalancedParens := fn(src: String, start: Int): Int {
-    n := src.length;
-    if start >= n or src.codePointAt(start) =!= 40 { return start; }
+skipBalancedParens := fn(bs: SliceView<Byte>, start: Int): Int {
+    n := bs.length;
+    if start >= n or cast<Int>(bs.uncheckedGet(start)) =!= 40 { return start; }
     var i := start + 1;
     var pDepth := 1;
     loop i < n and pDepth > 0 {
-        b := src.codePointAt(i);
+        b := cast<Int>(bs.uncheckedGet(i));
         if b == 34 or b == 39 {
-            i = skipQuotedLit(src, i, b);
+            i = skipQuotedLit(bs, i, b);
             continue;
         }
-        if b == 47 and i + 1 < n and (src.codePointAt(i + 1) == 47 or src.codePointAt(i + 1) == 42) {
-            i = skipWsAndComments(src, i);
+        if b == 47 and i + 1 < n and
+            (cast<Int>(bs.uncheckedGet(i + 1)) == 47 or cast<Int>(bs.uncheckedGet(i + 1)) == 42) {
+            i = skipWsAndComments(bs, i);
             continue;
         }
         if b == 40 { pDepth += 1; }
@@ -113,28 +114,30 @@ skipBalancedParens := fn(src: String, start: Int): Int {
     i
 };
 
-skipPreprocLine := fn(src: String, start: Int, syms: mut Set<String>): Int {
-    n := src.length;
+skipPreprocLine := fn(src: String, bs: SliceView<Byte>, start: Int, syms: mut Set<String>): Int {
+    n := bs.length;
     var i := start + 1;
-    loop i < n and (src.codePointAt(i) == 32 or src.codePointAt(i) == 9) { i += 1; }
+    loop i < n and (cast<Int>(bs.uncheckedGet(i)) == 32 or cast<Int>(bs.uncheckedGet(i)) == 9) { i += 1; }
     dirStart := i;
-    loop i < n and isIdentContByte(src.codePointAt(i)) { i += 1; }
-    dir := src.slice(dirStart, i);
-    if dir == "define" {
-        loop i < n and (src.codePointAt(i) == 32 or src.codePointAt(i) == 9) { i += 1; }
+    loop i < n and isIdentContByte(cast<Int>(bs.uncheckedGet(i))) { i += 1; }
+    if i - dirStart == 6 and
+        cast<Int>(bs.uncheckedGet(dirStart)) == 100 and cast<Int>(bs.uncheckedGet(dirStart + 1)) == 101 and
+        cast<Int>(bs.uncheckedGet(dirStart + 2)) == 102 and cast<Int>(bs.uncheckedGet(dirStart + 3)) == 105 and
+        cast<Int>(bs.uncheckedGet(dirStart + 4)) == 110 and cast<Int>(bs.uncheckedGet(dirStart + 5)) == 101 {
+        loop i < n and (cast<Int>(bs.uncheckedGet(i)) == 32 or cast<Int>(bs.uncheckedGet(i)) == 9) { i += 1; }
         mStart := i;
-        if i < n and isIdentStartByte(src.codePointAt(i)) {
-            loop i < n and isIdentContByte(src.codePointAt(i)) { i += 1; }
+        if i < n and isIdentStartByte(cast<Int>(bs.uncheckedGet(i))) {
+            loop i < n and isIdentContByte(cast<Int>(bs.uncheckedGet(i))) { i += 1; }
             mut syms.add(src.slice(mStart, i));
         }
     }
     loop i < n {
-        b := src.codePointAt(i);
-        if b == 92 and i + 1 < n and src.codePointAt(i + 1) == 10 {
+        b := cast<Int>(bs.uncheckedGet(i));
+        if b == 92 and i + 1 < n and cast<Int>(bs.uncheckedGet(i + 1)) == 10 {
             i += 2;
             continue;
         }
-        if b == 92 and i + 2 < n and src.codePointAt(i + 1) == 13 and src.codePointAt(i + 2) == 10 {
+        if b == 92 and i + 2 < n and cast<Int>(bs.uncheckedGet(i + 1)) == 13 and cast<Int>(bs.uncheckedGet(i + 2)) == 10 {
             i += 3;
             continue;
         }
@@ -145,19 +148,19 @@ skipPreprocLine := fn(src: String, start: Int, syms: mut Set<String>): Int {
 };
 
 /** Checks whether a parameter list ending at `afterParen` is followed by a C function body `{`. */
-isFollowedByFnBody := fn(src: String, afterParen: Int): Bool {
-    n := src.length;
-    var j := skipWsAndComments(src, afterParen);
+isFollowedByFnBody := fn(bs: SliceView<Byte>, afterParen: Int): Bool {
+    n := bs.length;
+    var j := skipWsAndComments(bs, afterParen);
     loop j < n {
-        b := src.codePointAt(j);
+        b := cast<Int>(bs.uncheckedGet(j));
         if b == 123 { return true; }
         if b == 59 or b == 44 or b == 61 or b == 41 { return false; }
         if isIdentStartByte(b) {
-            loop j < n and isIdentContByte(src.codePointAt(j)) { j += 1; }
-            j = skipWsAndComments(src, j);
-            if j < n and src.codePointAt(j) == 40 {
-                j = skipBalancedParens(src, j);
-                j = skipWsAndComments(src, j);
+            loop j < n and isIdentContByte(cast<Int>(bs.uncheckedGet(j))) { j += 1; }
+            j = skipWsAndComments(bs, j);
+            if j < n and cast<Int>(bs.uncheckedGet(j)) == 40 {
+                j = skipBalancedParens(bs, j);
+                j = skipWsAndComments(bs, j);
             }
             continue;
         }
@@ -169,13 +172,14 @@ isFollowedByFnBody := fn(src: String, afterParen: Int): Bool {
 /** Scans `src` for top-level non-`static` C function definitions and `#define` macros. */
 pub scanDefinedCSymbols := fn(src: String): Set<String> {
     mut syms: Set<String> = [];
-    n := src.length;
+    bs := src.bytes();
+    n := bs.length;
     var i := 0;
     var depth := 0;
     var atLineStart := true;
     var sawStatic := false;
     loop i < n {
-        b := src.codePointAt(i);
+        b := cast<Int>(bs.uncheckedGet(i));
         if b == 32 or b == 9 or b == 13 {
             i += 1;
             continue;
@@ -186,18 +190,19 @@ pub scanDefinedCSymbols := fn(src: String): Set<String> {
             continue;
         }
         if b == 35 and atLineStart {
-            i = skipPreprocLine(src, i, mut syms);
+            i = skipPreprocLine(src, bs, i, mut syms);
             atLineStart = true;
             if depth == 0 { sawStatic = false; }
             continue;
         }
-        if b == 47 and i + 1 < n and (src.codePointAt(i + 1) == 47 or src.codePointAt(i + 1) == 42) {
-            i = skipWsAndComments(src, i);
+        if b == 47 and i + 1 < n and
+            (cast<Int>(bs.uncheckedGet(i + 1)) == 47 or cast<Int>(bs.uncheckedGet(i + 1)) == 42) {
+            i = skipWsAndComments(bs, i);
             continue;
         }
         if b == 34 or b == 39 {
             atLineStart = false;
-            i = skipQuotedLit(src, i, b);
+            i = skipQuotedLit(bs, i, b);
             continue;
         }
         atLineStart = false;
@@ -220,16 +225,19 @@ pub scanDefinedCSymbols := fn(src: String): Set<String> {
         }
         if depth == 0 and isIdentStartByte(b) {
             idStart := i;
-            loop i < n and isIdentContByte(src.codePointAt(i)) { i += 1; }
-            ident := src.slice(idStart, i);
-            if ident == "static" {
+            loop i < n and isIdentContByte(cast<Int>(bs.uncheckedGet(i))) { i += 1; }
+            idLen := i - idStart;
+            if idLen == 6 and
+                cast<Int>(bs.uncheckedGet(idStart)) == 115 and cast<Int>(bs.uncheckedGet(idStart + 1)) == 116 and
+                cast<Int>(bs.uncheckedGet(idStart + 2)) == 97 and cast<Int>(bs.uncheckedGet(idStart + 3)) == 116 and
+                cast<Int>(bs.uncheckedGet(idStart + 4)) == 105 and cast<Int>(bs.uncheckedGet(idStart + 5)) == 99 {
                 sawStatic = true;
             } else if not sawStatic {
-                afterId := skipWsAndComments(src, i);
-                if afterId < n and src.codePointAt(afterId) == 40 {
-                    afterParen := skipBalancedParens(src, afterId);
-                    if isFollowedByFnBody(src, afterParen) {
-                        mut syms.add(ident);
+                afterId := skipWsAndComments(bs, i);
+                if afterId < n and cast<Int>(bs.uncheckedGet(afterId)) == 40 {
+                    afterParen := skipBalancedParens(bs, afterId);
+                    if isFollowedByFnBody(bs, afterParen) {
+                        mut syms.add(src.slice(idStart, i));
                     }
                 }
             }
@@ -611,36 +619,54 @@ pub amalgamateCOutput := fn(emittedC: String, ffi: ResolvedCFfi, vfs: Map<String
         mut bodies.append("\n");
     }
 
-    var out := emittedC;
-    if featLines.length > 0 {
-        featBlock := featLines.join("\n") + "\n";
-        stddefPos := out.indexOf("#include <stddef.h>", 0);
-        if stddefPos >= 0 {
-            out = out.slice(0, stddefPos) + featBlock + out.slice(stddefPos, out.length);
-        } else {
-            out = featBlock + out;
-        }
-    }
-    if incLines.length > 0 {
-        incBlock := "#if !defined(__wasm__) && !defined(LT_FREESTANDING)\n" + incLines.join("\n") + "\n#endif\n";
-        anchor := "#include <float.h>\n";
-        fltPos := out.indexOf(anchor, 0);
-        if fltPos >= 0 {
-            ins := fltPos + anchor.length;
-            out = out.slice(0, ins) + incBlock + out.slice(ins, out.length);
-        } else {
-            out = incBlock + out;
-        }
-    }
+    featBlock := if featLines.length > 0 { featLines.join("\n") + "\n" } else { "" };
+    incBlock := if incLines.length > 0 {
+        "#if !defined(__wasm__) && !defined(LT_FREESTANDING)\n" + incLines.join("\n") + "\n#endif\n"
+    } else { "" };
     bodyText := bodies.build();
+
+    stddefPos := if featBlock =!= "" { emittedC.indexOf("#include <stddef.h>", 0) } else { -1 };
+    anchor := "#include <float.h>\n";
+    fltPos := if incBlock =!= "" { emittedC.indexOf(anchor, if stddefPos >= 0 { stddefPos } else { 0 }) } else { -1 };
+    insInc := if fltPos >= 0 { fltPos + anchor.length } else { -1 };
     mainAnchor := "\nint main(";
-    mainPos := out.indexOf(mainAnchor, 0);
-    if mainPos >= 0 {
-        out = out.slice(0, mainPos) + "\n" + bodyText + out.slice(mainPos, out.length);
-    } else {
-        out = out + "\n" + bodyText;
+    mainSearchStart := if emittedC.length > 4096 { emittedC.length - 4096 } else { 0 };
+    var mainPos := emittedC.indexOf(mainAnchor, mainSearchStart);
+    if mainPos < 0 and mainSearchStart > 0 {
+        mainPos = emittedC.indexOf(mainAnchor, 0);
     }
-    (ok = true, code = out, error = "")
+
+    mut outB: tb.TextBuilder;
+    var cur := 0;
+    if featBlock =!= "" {
+        if stddefPos >= 0 {
+            if stddefPos > cur { mut outB.append(emittedC.slice(cur, stddefPos)); }
+            mut outB.append(featBlock);
+            cur = stddefPos;
+        } else {
+            mut outB.append(featBlock);
+        }
+    }
+    if incBlock =!= "" {
+        if insInc >= cur {
+            if insInc > cur { mut outB.append(emittedC.slice(cur, insInc)); }
+            mut outB.append(incBlock);
+            cur = insInc;
+        } else {
+            mut outB.append(incBlock);
+        }
+    }
+    if mainPos >= cur {
+        if mainPos > cur { mut outB.append(emittedC.slice(cur, mainPos)); }
+        mut outB.append("\n");
+        mut outB.append(bodyText);
+        mut outB.append(emittedC.slice(mainPos, emittedC.length));
+    } else {
+        if cur < emittedC.length { mut outB.append(emittedC.slice(cur, emittedC.length)); }
+        mut outB.append("\n");
+        mut outB.append(bodyText);
+    }
+    (ok = true, code = outB.build(), error = "")
 };
 
 /** Resolves and amalgamates pre-validated `m.cFfiPkgs` into `emittedC` for direct `emitC.emitC(m, ...)` callers. */
@@ -674,7 +700,9 @@ tb := import "core/text-builder";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+{ SliceView } := import "type/slice";
 { String } := import "type/string";
+{ Byte } := import "type/uint";
 { Unit } := import "type/unit";
 access := import "./access";
 lmir := import "./lmir";

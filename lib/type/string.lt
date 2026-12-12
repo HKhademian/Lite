@@ -263,6 +263,8 @@ eqStrings := fn(a: String, b: String): Bool {
     aPtr := c.strBytesPtr(cast<c.RawString>(a));
     bPtr := c.strBytesPtr(cast<c.RawString>(b));
     if mem.ptrEq<c.RawByte>(aPtr, bPtr) { return true; }
+    if strPtrByte(aPtr, 0) =!= strPtrByte(bPtr, 0) { return false; }
+    if aLen == 1 { return true; }
     cast<Int>(mem.memCmp<c.RawByte>(aPtr, bPtr, cast<prim.IntegerBits<prim.TARGET_PTR_BITS>>(aLen))) == 0
 };
 

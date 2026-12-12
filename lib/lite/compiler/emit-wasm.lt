@@ -6482,7 +6482,7 @@ s32NonNegLebLen := fn(v: Int): Int {
 /** Post-hoist rewrite replacing remaining `(fp + off)` and profitable fp-relative loads/stores with compact `__rt_fp*` helpers. */
 rewriteFpAddrCalls := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocalId: Int, rt: wasmRt.WasmRtIds): List<Int> {
     if fpLocalId < 0 or rt.fpFn < 0 or code.length < 4 { return code; }
-    mut insns: List<WasmDecodedInsn> = [];
+    mut insns: List<WasmDecodedInsn> = List<WasmDecodedInsn>.withCapacity(code.length / 2);
     if not decodeWasmInsns(code, relocs, mut insns) { return code; }
     n := insns.length;
     var hasAny := false;
@@ -6495,7 +6495,7 @@ rewriteFpAddrCalls := fn(code: List<Int>, relocs: mut List<WasmFnReloc>, fpLocal
         si += 1;
     }
     if not hasAny { return code; }
-    mut out: List<Int> = [];
+    mut out: List<Int> = List<Int>.withCapacity(code.length);
     mut newRelocs: List<WasmFnReloc> = [];
     var k := 0;
     loop k < n {

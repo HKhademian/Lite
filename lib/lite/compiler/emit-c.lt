@@ -543,7 +543,7 @@ emitFnSignature := fn(
             .Hint { mut b.append("LT_INLINE "); }
             .Never { mut b.append(if isTerse { "LT_NI " } else { "static LT_NOINLINE " }); }
             .Default {
-                isLargeNoInl := em.noInlineLarge and f.localCount > 3;
+                isLargeNoInl := em.noInlineLarge and f.localCount > 1;
                 mut b.append(
                     if isLargeNoInl { if isTerse { "LT_NI " } else { "static LT_NOINLINE " } }
                     else if isTerse { "LT_U " } else { "static LT_UNUSED " }
